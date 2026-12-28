@@ -368962,5 +368962,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap769\"}]}";
         "{\"model\":\"m769\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f769\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D770 Provider_gemini eighty-sixth deep
+     boundary remainder: rotation
+     D767 gemini eighty-fifth/D768 ai_core
+     eighty-sixth/D769 openai eighty-sixth;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with eighty-five prior faces still has a
+     full remainder (180/256 values differ from
+     D767 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     eighty-sixth is taken. Pins flipped
+     spellings/shapes (770/1540 numerics, gen770
+     flips 215/215 gen574 pairs backward b->a,
+     same as D764 direction, opposite D767):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D767 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M770 = struct
+   module G770 = Provider_gemini let js770 = Provider_openai.json_to_string let obj770 f770 = Message.Object f770
+   let str770 s770 = Message.String s770 let b770 = string_of_bool
+   let asset770 source770 media_type770 : Ai_core.Media.asset = { source = source770; media_type = media_type770 }
+   let url770 url media_type770 = asset770 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type770 let ref770 provider id media_type770 =
+   asset770 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type770 let b64_770 data media_type770 =
+   asset770 (Ai_core.Media.Base64 { data; media_type = media_type770 }) media_type770
+   let bytes770 data media_type770 = asset770 (Ai_core.Media.Bytes { data; media_type = media_type770 })
+   media_type770 let try770 f770 = try js770 (f770 ()) with Failure m770 -> "Failure: " ^ m770
+   let req770 ?(model770 = "gemini-3-pro") msgs770 =
+   G770.default_request ~provider:"google" ~model:model770 msgs770 let contents770 ?model770 msgs770 =
+   js770 (Message.Array (G770.lower_contents (req770 ?model770 msgs770))) let call770 id770 name770 ?signature770
+   ?(input770 = obj770 [ ("a", Message.Int 1) ]) () : G770.tool_call =
+   { id = id770; name = name770; input = input770; signature = signature770 }
+   let asst770 ?(text770 = "") ?text_signature770 ?reasoning770 ?reasoning_signature770 ?(tool_calls770 = []) () =
+   G770.Assistant { text = text770; text_signature = text_signature770;
+   reasoning = reasoning770; reasoning_signature = reasoning_signature770; tool_calls = tool_calls770 }
+   let mcp770 asset770 = Ai_core.Content_part.Media { asset = asset770; filename = None; native = None }
+   let tcp770 t770 = Ai_core.Content_part.Text t770 let tool770 name770 : G770.tool =
+   Provider_openai.make_tool ~name:name770 ~description:("d-" ^ name770)
+   ~input_schema:(obj770 [ ("type", str770 "object") ]) () let err770 (e770 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e770.problem e770.message
+   (match e770.status with None -> "-" | Some i770 -> string_of_int i770) (Option.value e770.code ~default:"-")
+   (Option.value e770.body ~default:"-") (Option.value e770.cause ~default:"-") let native770 = function
+   | None -> "None" | Some l770 -> String.concat "," (List.map (fun (k770, v770) -> k770 ^ "=" ^ js770 v770) l770)
+   let usage770 = function | None -> "None" | Some u770 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u770.Turn.inputTokens with
+   | None -> "-" | Some f770 -> string_of_float f770) (match u770.outputTokens with
+   | None -> "-" | Some f770 -> string_of_float f770) (match u770.nonCachedInputTokens with
+   | None -> "-" | Some f770 -> string_of_float f770) (match u770.cacheReadInputTokens with
+   | None -> "-" | Some f770 -> string_of_float f770) (match u770.reasoningTokens with
+   | None -> "-" | Some f770 -> string_of_float f770) (match u770.totalTokens with
+   | None -> "-" | Some f770 -> string_of_float f770) (match u770.cost_usd with
+   | None -> "-" | Some f770 -> string_of_float f770) (Option.value u770.cost_source ~default:"-")
+   let norm_id770 id770 = if String.length id770 > 5 && String.sub id770 0 5 = "tool_" then "tool_GEN" else id770
+   let ev770 = function | Turn.Text_start t770 -> "Text_start " ^ t770.id | Turn.Text_delta t770 ->
+   "Text_delta " ^ t770.id ^ " " ^ t770.text ^ " native=" ^ native770 t770.native
+   | Turn.Text_end t770 -> "Text_end " ^ t770.id ^ " native=" ^ native770 t770.native
+   | Turn.Reasoning_start t770 -> "Reasoning_start " ^ t770.id | Turn.Reasoning_delta t770 ->
+   "Reasoning_delta " ^ t770.id ^ " " ^ t770.text ^ " native=" ^ native770 t770.native | Turn.Reasoning_end t770 ->
+   "Reasoning_end " ^ t770.id ^ " native=" ^ native770 t770.native | Turn.Tool_call t770 ->
+   "Tool_call " ^ norm_id770 t770.id ^ " " ^ t770.name ^ " " ^ js770 t770.input
+   ^ " native=" ^ native770 t770.native | Turn.Finish t770 ->
+   "Finish " ^ Turn.finish_reason_to_string t770.finish.reason
+   ^ " raw=" ^ Option.value t770.finish.raw ~default:"-" ^ " usage=" ^ usage770 t770.usage
+   ^ " native=" ^ native770 t770.native | Turn.Raw r770 -> "Raw " ^ js770 r770 | _ -> "Other" let evs770 = function
+   | Error e770 -> "Error " ^ err770 e770 | Ok es770 -> Printf.sprintf "Ok[%d] %s" (List.length es770)
+   (String.concat " | " (List.map ev770 es770))
+   let step1_770 payload770 = evs770 (G770.step (G770.create_parser ()) payload770) let seq770 payloads770 =
+   let parser770 = G770.create_parser () in
+   let steps770 = List.map (fun p770 -> evs770 (G770.step parser770 p770)) payloads770 in
+   String.concat " ;; " steps770 ^ " ;; finish: " ^ evs770 (Ok (G770.finish_events parser770))
+   let seqnr770 items770 = let parser770 = G770.create_parser () in let steps770 = List.map (fun item770 ->
+   match item770 with | `S s770 -> evs770 (G770.step parser770 s770)
+   | `N -> "next:" ^ evs770 (Ok (G770.next_request parser770))) items770 in String.concat " ;; " steps770
+   ^ " ;; finish: " ^ evs770 (Ok (G770.finish_events parser770)) let cand770 parts770 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts770 let gen770 r770 =
+   js770 (Option.value (G770.generation_config r770) ~default:Message.Null)
+   let body770 r770 = js770 (G770.body r770) let contains770 needle770 hay770 =
+   let n770 = String.length needle770 and h770 = String.length hay770 in let rec go770 i770 = i770 + n770 <= h770
+   && (String.sub hay770 i770 n770 = needle770 || go770 (i770 + 1)) in go770 0 let collected770 = ref []
+   let p770 _label770 value770 = let buf770 = Buffer.create (String.length value770) in String.iter (function
+   | '\n' -> Buffer.add_string buf770 "\\n" | '\t' -> Buffer.add_string buf770 "\\t"
+   | '\r' -> Buffer.add_string buf770 "\\r" | c770 -> Buffer.add_char buf770 c770) value770;
+   collected770 := Buffer.contents buf770 :: !collected770
+   let () =
+   (* A path consts (8) *)
+   p770 "path slash" (G770.path "m770:x"); p770 "path paren" (G770.path "m770{y}");
+   p770 "path star" (G770.path "m770@x"); p770 "path dquote" (G770.path "m770~q");
+   p770 "path models nested" (G770.path "models/m770/");
+   p770 "consts base sentinel min" (G770.default_base_url ^ "@" ^ string_of_int (G770.min_thinking_budget - 770)
+   ^ "@" ^ G770.skip_thought_signature_validator);
+   p770 "native keys order" (String.concat "|" G770.native_keys);
+   p770 "lower starts edges" (G770.lower "770GeMiNi" ^ " " ^ b770 (G770.starts_with "gemini" "gemini-770")
+   ^ " " ^ b770 (G770.starts_with "g" "") ^ " " ^ b770 (G770.starts_with "g" "g770"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p770 ("routes " ^ m) (b770 (G770.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-770x"; "gemini-2.5-pro770x"; "gemini-2.5_flash-770"; "gemini-2.5@770";
+   "gemini-2.5#770"; "gemini-2.5$770"; "gemini-2.5*770"; "gemini-2.5!770";
+   "gemini-2.5.7700"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash770"; "gemini-770-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r770" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p770 ("omits " ^ m) (b770 (G770.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-770-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-770-flash"; "gemma-5"; "gemini-1540-pro"; " gemini-770";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash770"; "gemini-live-3-flash-770" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p770 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G770.fit_thinking_budget b m)))
+   [ (1540, Some 563); (770, Some 1145); (770, Some 573); (770, Some 563);
+   (16384, None); (16383, None); (-770, Some 1540); (4, Some 770);
+   (770, Some (-770)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p770 "escape quotes" (G770.escape_system_update_text "'770'&");
+   p770 "escape double amp" (G770.escape_system_update_text "&lt;770&gt;");
+   p770 "wrap space only" (String.escaped (G770.wrap_system_update "\t"));
+   p770 "wrap crlf" (String.escaped (G770.wrap_system_update "a770\tb770\t"));
+   p770 "text part sig empty" (js770 (G770.text_part ~signature:"\n" "v770"));
+   p770 "text part empty sig" (js770 (G770.text_part ~signature:"" "x770"));
+   p770 "lower tool schema string" (js770 (G770.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj770 [ ("n770", Message.Int 770) ]) ())));
+   p770 "lower tool schema null" (js770 (G770.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p770 "lower tool schema float" (js770 (G770.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.70)) ())));
+   p770 "tool config required" (js770 (G770.lower_tool_config (G770.Function "")));
+   p770 "tool config none" (js770 (G770.lower_tool_config G770.None_choice));
+   p770 "tool config function spaces" (js770 (G770.lower_tool_config G770.Required));
+   p770 "escape unicode lt" (G770.escape_system_update_text "770>\240\159\152\128");
+   p770 "wrap nested tags" (G770.wrap_system_update "</system-update>770<system-update>");
+   p770 "lower tool desc empty" (js770 (G770.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d770" ~input_schema:(obj770 [ ("type", str770 "770") ]) ())));
+   p770 "lower content part text" (js770 (G770.lower_content_part (tcp770 "x770")));
+   (* F media part (16) *)
+   p770 "media video Gs mixed" (try770 (fun () -> G770.media_part (url770 "gs://b770/v770.mov" "video/quicktime")));
+   p770 "media image https url" (try770 (fun () -> G770.media_part (url770 "https://h770/i770.png#770" "image/png")));
+   p770 "media pdf http url" (try770 (fun () -> G770.media_part (url770 "http://h770/a770.flac" "audio/flac")));
+   p770 "media data uri video" (try770 (fun () -> G770.media_part (url770 "data:video/mp4;base64,AA770" "video/mp4")));
+   p770 "media ref google video" (try770 (fun () -> G770.media_part (ref770 "google" "files/770" "video/mp4")));
+   p770 "media bytes wav" (try770 (fun () -> G770.media_part (bytes770 "GIF770" "image/gif")));
+   p770 "media b64 pdf" (try770 (fun () -> G770.media_part (b64_770 "BB770" "application/pdf")));
+   p770 "media url audio mp3" (try770 (fun () -> G770.media_part (url770 "gs://b770/a770.ogg" "audio/ogg")));
+   p770 "media type svg" (try770 (fun () -> G770.media_part (b64_770 "AA770" "image/svg+xml")));
+   p770 "media type empty" (try770 (fun () -> G770.media_part (b64_770 "" "image/png")));
+   p770 "media type slash only" (try770 (fun () -> G770.media_part (b64_770 "AA770" "image/")));
+   p770 "media bytes empty video" (try770 (fun () -> G770.media_part (bytes770 "x770" "audio/wav")));
+   p770 "media ref other provider" (try770 (fun () -> G770.media_part (ref770 "openai" "file-770" "image/png")));
+   p770 "media gs pdf url" (try770 (fun () -> G770.media_part (url770 "gs://b770/d770.txt" "text/plain")));
+   p770 "media b64 webp" (try770 (fun () -> G770.media_part (b64_770 "AA770" "image/webp")));
+   p770 "media video gs query" (try770 (fun () -> G770.media_part (url770 "gs://b770/v770.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p770 "contents system only" (contents770 [ G770.System "s770"; G770.User "u770"; G770.System "t770" ]);
+   p770 "contents user assistant" (contents770 [ G770.User "u770"; asst770 ~text770:"a770" () ]);
+   p770 "contents reasoning sig" (contents770 [ asst770 ~reasoning770:"r770" ~reasoning_signature770:"rs770" () ]);
+   p770 "contents text sig reasoning sig" (contents770 [ asst770 ~text770:"t770" ~text_signature770:"ts770" () ]);
+   p770 "contents user content media only" (contents770
+   [ G770.User_content [ tcp770 "x770"; mcp770 (b64_770 "AA770" "image/png") ] ]);
+   p770 "contents assistant content text only" ((try contents770 [ G770.Assistant_content [ tcp770 "a770"; mcp770 (b64_770 "AA770" "image/png") ] ] with Failure m770 -> "Failure: " ^ m770));
+   p770 "contents result then assistant" (contents770
+   [ G770.User "u770"; G770.Tool_result { id = "c770"; name = "f"; content = "r770" } ]);
+   p770 "contents system user system user" (contents770
+   [ asst770 ~text770:"a770" (); G770.System "s770"; G770.User "u770" ]);
+   p770 "contents reasoning sig only empty" (contents770 [ asst770 ~text770:"" ~reasoning770:"" () ]);
+   p770 "contents empty assistant" (contents770 [ asst770 () ]);
+   p770 "contents user spaces" (contents770 [ G770.User "   " ]);
+   p770 "contents system tab merge" (contents770 [ G770.System "\t770\r" ]);
+   p770 "contents two results diff" (contents770
+   [ G770.Tool_result { id = "c1"; name = "f"; content = "r770" };
+   G770.Tool_result { id = "c2"; name = "g770"; content = "s770" } ]);
+   p770 "contents user content empty" (contents770 [ G770.User_content [ tcp770 "" ] ]);
+   p770 "contents assistant content empty" (contents770 [ G770.Assistant_content [ tcp770 "" ] ]);
+   p770 "contents live3 call keep" (contents770 ~model770:"gemini-3-flash"
+   [ asst770 ~tool_calls770:[ call770 "id770" "f" () ] () ]);
+   p770 "contents gemini2 call omit" (contents770 ~model770:"gemini-2.5-flash"
+   [ asst770 ~tool_calls770:[ call770 "id770" "f" () ] () ]);
+   p770 "contents user emoji" (contents770 [ G770.User "\240\159\152\128770 <x>" ]);
+   p770 "contents system tags" (contents770 [ G770.System " 770 " ]);
+   p770 "contents assistant text spaces" (contents770 [ asst770 ~text770:"\t770\n" () ]);
+   (* H calls results tool content (24) *)
+   p770 "calls four unsigned" (contents770 [ asst770 ~tool_calls770:
+   [ call770 "c1" "a" (); call770 "c2" "b" (); call770 "c3" "c" (); call770 "c4" "d" () ] () ]);
+   p770 "calls signed first only" (contents770 [ asst770 ~tool_calls770:
+   [ call770 "c1" "a" ~signature770:"s770" (); call770 "c2" "b" (); call770 "c3" "c" () ] () ]);
+   p770 "calls signed last only" (contents770 [ asst770 ~tool_calls770:
+   [ call770 "c1" "a" ~signature770:"" (); call770 "c2" "b" ~signature770:"s770" () ] () ]);
+   p770 "call input string" (contents770 [ asst770 ~tool_calls770:[ call770 "c770" "f" ~input770:(str770 "") () ] () ]);
+   p770 "call input int" (contents770 [ asst770 ~tool_calls770:[ call770 "c770" "f" ~input770:(Message.Float 7.70) () ] () ]);
+   p770 "call input bool" (contents770 [ asst770 ~tool_calls770:[ call770 "c770" "f" ~input770:(Message.Bool false) () ] () ]);
+   p770 "call input nested array" (contents770 [ asst770 ~tool_calls770:[ call770 "c770" "f"
+   ~input770:(obj770 [ ("x770", Message.Array [ Message.Int 1540 ]) ]) () ] () ]);
+   p770 "result spaces content" (contents770 [ G770.Tool_result { id = "c770"; name = "f"; content = "" } ]);
+   p770 "result json like" (contents770 [ G770.Tool_result { id = "c770"; name = "f"; content = "[770]" } ]);
+   p770 "results same id diff name" (contents770
+   [ G770.Tool_result { id = "c770"; name = "f"; content = "r770" };
+   G770.Tool_result { id = "c770"; name = "f"; content = "s770" } ]);
+   p770 "tool content media only modern" (contents770 [ G770.Tool_result_content { id = "c770"; name = "f";
+   content = [ tcp770 ""; mcp770 (b64_770 "AA770" "image/png") ] } ]);
+   p770 "tool content legacy text only" (contents770 ~model770:"gemini-2.5-pro"
+   [ G770.Tool_result_content { id = "c770"; name = "f"; content = [ mcp770 (b64_770 "AA770" "image/png"); tcp770 "a770" ] } ]);
+   p770 "pending flush by user" ((try contents770 [ G770.Tool_result_content { id = "c770"; name = "f";
+   content = [ mcp770 (url770 "gs://b770/v770.mov" "video/quicktime") ] }; G770.User "next770" ] with Failure m770 -> "Failure: " ^ m770));
+   p770 "pending flush by result" (contents770 [ G770.Tool_result_content { id = "c770"; name = "f";
+   content = [ mcp770 (b64_770 "AA770" "image/png") ] };
+   G770.Tool_result { id = "c2"; name = "g"; content = "r770" } ]);
+   p770 "result omit gemini2" (contents770 ~model770:"gemini-2-flash"
+   [ G770.Tool_result { id = "c770"; name = "f"; content = "r770" } ]);
+   p770 "result keep gemini3" (contents770 ~model770:"gemini-3-pro"
+   [ G770.Tool_result { id = "c770"; name = "f"; content = "r770" } ]);
+   p770 "call name unicode" (contents770 [ asst770 ~tool_calls770:[ call770 "c770" "f770.g" () ] () ]);
+   p770 "call id spaces" (contents770 [ asst770 ~tool_calls770:[ call770 "" "f770" () ] () ]);
+   p770 "result name empty" (contents770 [ G770.Tool_result { id = ""; name = "f770"; content = "r770" } ]);
+   p770 "tool content three texts" (contents770 [ G770.Tool_result_content { id = "c770"; name = "f";
+   content = [ tcp770 "a770"; tcp770 "b770"; tcp770 "c770" ] } ]);
+   p770 "tool content media text media" (contents770 [ G770.Tool_result_content { id = "c770"; name = "f";
+   content = [ mcp770 (b64_770 "AA770" "image/png"); tcp770 "post770"; mcp770 (b64_770 "BB770" "image/jpeg") ] } ]);
+   p770 "tool content legacy bytes text" ((try contents770 ~model770:"gemini-2.5-flash"
+   [ G770.Tool_result_content { id = "c770"; name = "f"; content =
+   [ mcp770 (bytes770 "x770" "audio/wav"); tcp770 "tail770" ] } ] with Failure m770 -> "Failure: " ^ m770));
+   p770 "tool content modern ref inline" ((try contents770 [ G770.Tool_result_content { id = "c770"; name = "f";
+   content = [ tcp770 "cap770"; mcp770 (ref770 "google" "files/770" "image/png") ] } ] with Failure m770 -> "Failure: " ^ m770));
+   p770 "calls text reasoning calls" (contents770 [ asst770 ~text770:"t770" ~reasoning770:"r770"
+   ~tool_calls770:[ call770 "c1" "a" ~signature770:"s770" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req770 [ G770.User "hi770" ] in
+   p770 "gen temp zero" (gen770 { req0 with temperature = Some 2.770 });
+   p770 "gen temp negative" (gen770 { req0 with temperature = Some 0. });
+   p770 "gen top p one" (gen770 { req0 with top_p = Some 0.770 });
+   p770 "gen top k zero" (gen770 { req0 with top_k = Some 770 });
+   p770 "gen seed negative" (gen770 { req0 with seed = Some 1540 });
+   p770 "gen max zero" (gen770 { req0 with max_tokens = Some (-770) });
+   p770 "gen penalties zero" (gen770 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p770 "gen stop empty list" (gen770 { req0 with stop = Some [] });
+   p770 "gen stop one empty" (gen770 { req0 with stop = Some [ "770" ] });
+   p770 "gen budget zero" (gen770 { req0 with options = { G770.default_options with thinking_config =
+   Some { G770.thinking_budget = Some 770; include_thoughts = Some true; thinking_level = None } } });
+   p770 "gen budget negative" (gen770 { req0 with options = { G770.default_options with thinking_config =
+   Some { G770.thinking_budget = Some 1540; include_thoughts = None; thinking_level = Some "high" } } });
+   p770 "gen include false" (gen770 { req0 with options = { G770.default_options with thinking_config =
+   Some { G770.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium770" } } });
+   p770 "gen level high" (gen770 { req0 with options = { G770.default_options with thinking_config =
+   Some { G770.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH770" } } });
+   p770 "gen level High caps" (gen770 { req0 with options = { G770.default_options with thinking_config =
+   Some { G770.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p770 "gen level empty" (gen770 { req0 with options = { G770.default_options with thinking_config =
+   Some { G770.thinking_budget = None; include_thoughts = None; thinking_level = Some "770" } } });
+   p770 "body cached spaces" (body770 { req0 with options = { G770.default_options with cached_content = Some "" } });
+   p770 "body tier flex" (body770 { req0 with options = { G770.default_options with service_tier = Some "standard770" } });
+   p770 "body tier unknown" (body770 { req0 with options = { G770.default_options with service_tier = Some "" } });
+   p770 "body labels empty key val" (body770 { req0 with options = { G770.default_options with
+   labels = [ ("k770", "v770"); ("k770", "w770") ] } });
+   p770 "body safety array" (body770 { req0 with options = { G770.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 770 ]) } });
+   p770 "body safety null" (body770 { req0 with options = { G770.default_options with
+   safety_settings = Some (str770 "770") } });
+   p770 "body safety int" (body770 { req0 with options = { G770.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p770 "body system one empty" (body770 { req0 with system = [ "s770" ] });
+   p770 "body tools two" (body770 { req0 with tools = [ tool770 "f770" ] });
+   p770 "body choice required no tools" (body770 { req0 with tool_choice = Some G770.Required });
+   p770 "body choice auto tools" (body770 { req0 with tools = [ tool770 "f770"; tool770 "g770" ]; tool_choice = Some G770.None_choice });
+   p770 "body model legacy" (body770 (req770 ~model770:"gemini-770" [ G770.User "hi770" ]));
+   p770 "gen all fields" (gen770 { req0 with max_tokens = Some 770; temperature = Some 7.70;
+   top_p = Some (-0.770); top_k = Some 1540; seed = Some (-1540); stop = Some [ ""; "x770" ] });
+   (* J error of event (16) *)
+   let eoe s = err770 (G770.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p770 "err code 400 plain" (eoe {|{"error":{"message":"ia770","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p770 "err code 401" (eoe {|{"error":{"message":"ua770","code":401,"status":"PERMISSION_DENIED"}}|});
+   p770 "err code 403 plain" (eoe {|{"error":{"message":"pd770","code":403,"status":"PERMISSION_DENIED770"}}|});
+   p770 "err code 429 plain" (eoe {|{"error":{"message":"rl770","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p770 "err code 500 plain" (eoe {|{"error":{"message":"int770","code":501}}|});
+   p770 "err code 502" (eoe {|{"error":{"message":"bg770","code":503}}|});
+   p770 "err code 503 no status" (eoe {|{"error":{"message":"de770","code":504,"status":"UNAVAILABLE"}}|});
+   p770 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc770","code":404}}|});
+   p770 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p770 "err code string numeric" (eoe {|{"error":{"message":"m770","code":"400"}}|});
+   p770 "err code float" (eoe {|{"error":{"message":"m770","code":429.9}}|});
+   p770 "err null fields" (eoe {|{"error":true}|});
+   p770 "err empty object" (eoe {|{"error":null}|});
+   p770 "err details message" (eoe {|{"error":{"message":"m770","code":400,"details":{"x":770}}}|});
+   p770 "err status lowercase" (eoe {|{"error":{"message":"m770","code":400,"status":""}}|});
+   p770 "err top level string" (eoe {|770|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G770.map_finish_reason r tc) in
+   p770 "fin stop no tools" (fin (Some "STOP") true);
+   p770 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p770 "fin safety no tools" (fin (Some "SAFETY") false);
+   p770 "fin recitation" (fin (Some "RECITATION770") false);
+   p770 "fin blocklist" (fin (Some "blocklist") true);
+   p770 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p770 "fin spii" (fin (Some "SPII770") true);
+   p770 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p770 "fin image other" (fin (Some "IMAGE_OTHER770") false);
+   p770 "fin other" (fin (Some "") false);
+   p770 "fin unspecified no tools" (fin None true);
+   p770 "terminal stop" (match G770.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p770 "terminal max tokens" (match G770.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p770 "terminal other" (match G770.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p770 "terminal none" (match G770.terminal_finish_reason (Some "770") with None -> "none" | Some s -> s);
+   p770 "filtered recitation" (b770 (G770.content_filtered (Some "RECITATION")));
+   p770 "filtered blocklist" (b770 (G770.content_filtered (Some "PROHIBITED_CONTENT")));
+   p770 "filtered spii" (b770 (G770.content_filtered (Some "STOP")));
+   p770 "filtered none" (b770 (G770.content_filtered None));
+   p770 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G770.error_finish_reasons)
+   (List.length G770.recoverable_finish_reasons) (List.length G770.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage770 (G770.map_usage (Stream.Json.parse_opt s)) in
+   p770 "usage prompt only" (mu {|{"promptTokenCount":770}|});
+   p770 "usage candidates only" (mu {|{"candidatesTokenCount":770}|});
+   p770 "usage total only" (mu {|{"totalTokenCount":770}|});
+   p770 "usage thoughts only" (mu {|{"thoughtsTokenCount":770}|});
+   p770 "usage cached only" (mu {|{"cachedContentTokenCount":770}|});
+   p770 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1540}|});
+   p770 "usage negative prompt" (mu {|{"promptTokenCount":-1540,"candidatesTokenCount":-770}|});
+   p770 "usage float counts" (mu {|{"promptTokenCount":770.5,"candidatesTokenCount":1540.5}|});
+   p770 "usage cost string" (mu {|{"cost":"770","promptTokenCount":770}|});
+   p770 "usage empty object" (mu {|{}|});
+   p770 "usage null json" (mu {|{"trafficType":"770","promptTokenCount":1540}|});
+   p770 "usage extra fields" (mu {|{"promptTokenCount":770,"candidatesTokenCount":770,"totalTokenCount":770,"cachedContentTokenCount":1540,"thoughtsTokenCount":1540,"toolUsePromptTokenCount":770,"cost":7.70}|});
+   let cont ss = usage770 (G770.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p770 "continued empty" (cont []);
+   p770 "continued single" (cont [ {|{"candidatesTokenCount":770,"cost":1.770}|} ]);
+   p770 "continued three cost" (cont
+   [ {|{"promptTokenCount":770,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1540,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":770,"candidatesTokenCount":7}|} ]);
+   p770 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1540,"cachedContentTokenCount":770,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":770,"candidatesTokenCount":2}|} ]);
+   p770 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1540,"totalTokenCount":770}|}; {|{"thoughtsTokenCount":770,"totalTokenCount":1540}|} ]);
+   p770 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":770,"cost":2.770}|}; {|{"promptTokenCount":1540,"cost":0.770}|} ]);
+   p770 "sum tokens empty" (match G770.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p770 "sum tokens single neg" (match G770.sum_tokens [ Some (-770.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p770 "step text finish same" (seq770
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi770"}]}}]}|} ]);
+   p770 "step call finish same" (seq770
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c770","name":"f","args":{"x":770}}},{"text":"post770"}]}}]}|} ]);
+   p770 "step reasoning only frame" (step1_770 (cand770 {|{"text":"t770","thoughtSignature":"ts770"}|}));
+   p770 "step two calls same frame" (step1_770 (cand770
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":770}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p770 "step thought sig only part" (step1_770 (cand770 {|{"text":"t770","thought":false,"thoughtSignature":"sig770"}|}));
+   p770 "step text empty no thought" (seq770 [ cand770 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p770 "step call args string" (step1_770 (cand770 {|{"functionCall":{"id":"c770","name":"f","args":770}}|}));
+   p770 "step call args int" (step1_770 (cand770 {|{"functionCall":{"id":"c770","name":"f","args":true}}|}));
+   p770 "step call args null" (step1_770 (cand770 {|{"functionCall":{"id":"c770","name":"f","args":"x770"}}|}));
+   p770 "step call args array" (step1_770 (cand770 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p770 "step call id numeric" (step1_770 (cand770 {|{"functionCall":{"id":"c770","args":{}}}|}));
+   p770 "step call name numeric" (step1_770 (cand770 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p770 "step executable code part" (step1_770 (cand770 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK770","output":"770"}}|}));
+   p770 "step inline missing mime" (step1_770 (cand770 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p770 "step inline missing data" (step1_770 (cand770 {|{"inlineData":{"mimeType":770,"data":"AA770"}}|}));
+   p770 "step file data part" (step1_770 (cand770 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b770/v770.mov"}}|}));
+   p770 "step candidate index" (step1_770
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p770 "step finish numeric" (seq770 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p770 "step usage only frame" (seq770 [ {|{"usageMetadata":{"promptTokenCount":770}}|} ]);
+   p770 "step feedback other" (seq770 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p770 "step error code string" (step1_770 {|{"error":{"message":"m770","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p770 "step candidates empty" (seq770 [ {|{"candidates":[]}|} ]);
+   p770 "step candidates null" (seq770 [ {|{"candidates":null}|} ]);
+   p770 "step top array" (step1_770 {|{}|});
+   p770 "step top number" (step1_770 {|"x770"|});
+   p770 "step role MODEL caps" (step1_770 {|{"candidates":[{"content":{"role":"MODEL770","parts":[{"text":"hi770"}]}}]}|});
+   p770 "step text thought false" (step1_770 (cand770 {|{"text":"hi770","thought":false}|}));
+   p770 "step text thought string" (step1_770 (cand770 {|{"functionCall":{"id":"c770","name":"f","args":{}},"thoughtSignature":"cs770"},{"text":"hi770"}|}));
+   (* N seq finish next sse (16) *)
+   p770 "seq text then error" (seq770 [ cand770 {|{"text":"hi770"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p770 "seq call finish max" (seq770 [ cand770 {|{"functionCall":{"id":"c770","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p770 "seq next before any" (seqnr770 [ `S {|{"text":"hi770"}|}; `N ]);
+   p770 "seq next after finish" (seqnr770 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p770 "sse crlf" (evs770 (G770.parse_sse ("data: " ^ cand770 {|{"text":"hi770"}|} ^ "\n")));
+   p770 "sse multiline data" (evs770 (G770.parse_sse ("id: 770\ndata: " ^ cand770 {|{"text":"hi770"}|} ^ "\n\n")));
+   p770 "sse done marker" (evs770 (G770.parse_sse "data: [DONE]\n\n"));
+   p770 "sse empty body" (evs770 (G770.parse_sse ""));
+   p770 "sse include raw error" (evs770 (G770.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m770\",\"code\":500}}\n\n"));
+   p770 "seq two finishes" (seq770 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p770 "seq feedback then finish" (seq770 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p770 "seq usage twice finish" (seq770
+   [ {|{"usageMetadata":{"promptTokenCount":1540,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":770,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p770 "sse custom route valid" (evs770 (G770.parse_sse ~route:"google/generate770"
+   ("data: " ^ cand770 {|{"text":"hi770"}|} ^ "\n\n")));
+   p770 "sse custom metadata key" (evs770 (G770.parse_sse ~metadata_key:"google770"
+   ("data: " ^ cand770 {|{"text":"hi770"}|} ^ "\n\n")));
+   p770 "seq reasoning call sig" (seq770 [ cand770 {|{"functionCall":{"id":"c770","name":"f","args":{}},"thoughtSignature":"cs770"}|};
+   cand770 {|{"text":"r770","thought":true,"thoughtSignature":"rs770"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p770 "finish events empty parser" (evs770 (Ok (G770.next_request (G770.create_parser ()))))
+   end in
+   let all770 = List.rev !M770.collected770 in
+   let slice770 a770 b770 =
+     List.filteri (fun i770 _ -> i770 >= a770 && i770 < b770) all770
+   in
+   check "D770 1 path consts"
+     (slice770 0 8 =
+      [
+        "/models/m770:x:streamGenerateContent?alt=sse";
+        "/models/m770{y}:streamGenerateContent?alt=sse";
+        "/models/m770@x:streamGenerateContent?alt=sse";
+        "/models/m770~q:streamGenerateContent?alt=sse";
+        "/models/models/m770/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-258@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "770gemini true false true" ])
+   ;
+   check "D770 2 legacy suffix punct"
+     (slice770 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D770 3 legacy version caps"
+     (slice770 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D770 4 omits majors"
+     (slice770 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D770 5 omits live gemma"
+     (slice770 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D770 6 fit escape wrap"
+     (slice770 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-770";
+        "4" ])
+   ;
+   check "D770 7 escape tool schema"
+     (slice770 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'770'&amp;";
+        "&amp;lt;770&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na770\\tb770\\t\\n</system-update>" ])
+   ;
+   check "D770 8 tool config media"
+     (slice770 56 64 =
+      [
+        "{\"text\":\"v770\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x770\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n770\":770}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.7}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D770 9 media ref bytes"
+     (slice770 64 72 =
+      [
+        "770&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;770&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d770\",\"parametersJsonSchema\":{\"type\":\"770\"}}";
+        "{\"text\":\"x770\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b770/v770.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D770 10 media types gs"
+     (slice770 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/770\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzcw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB770\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA770\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA770\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc3MA==\"}}" ])
+   ;
+   check "D770 11 contents system sig"
+     (slice770 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA770\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b770/v770.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns770\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u770\"},{\"text\":\"<system-update>\\nt770\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u770\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a770\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r770\",\"thought\":true,\"thoughtSignature\":\"rs770\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t770\",\"thoughtSignature\":\"ts770\"}]}]" ])
+   ;
+   check "D770 12 contents empty lists"
+     (slice770 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x770\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA770\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a770\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA770\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u770\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r770\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a770\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns770\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u770\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t770\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D770 13 contents omit emoji"
+     (slice770 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r770\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g770\",\"response\":{\"name\":\"g770\",\"content\":\"s770\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id770\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128770 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 770 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t770\\n\"}]}]" ])
+   ;
+   check "D770 14 calls signed inputs"
+     (slice770 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s770\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s770\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c770\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c770\",\"name\":\"f\",\"args\":7.7},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c770\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c770\",\"name\":\"f\",\"args\":{\"x770\":[1540]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D770 15 call inputs results"
+     (slice770 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[770]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r770\"}}},{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s770\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA770\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a770\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA770\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b770/v770.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next770\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA770\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r770\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r770\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r770\"}}}]}]" ])
+   ;
+   check "D770 16 tool content pending"
+     (slice770 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c770\",\"name\":\"f770.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f770\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f770\",\"response\":{\"name\":\"f770\",\"content\":\"r770\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a770\\nb770\\nc770\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post770\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA770\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB770\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail770\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc3MA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c770\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap770\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/770\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r770\",\"thought\":true},{\"text\":\"t770\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s770\"}]}]" ])
+   ;
+   check "D770 17 result omit keep"
+     (slice770 128 136 =
+      [
+        "{\"temperature\":2.77}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.77}";
+        "{\"topK\":770}";
+        "{\"seed\":1540}";
+        "{\"maxOutputTokens\":-770}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D770 18 tool content order"
+     (slice770 136 144 =
+      [
+        "{\"stopSequences\":[\"770\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":770,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1540,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium770\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH770\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"770\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}]}" ])
+   ;
+   check "D770 19 gen temp top seed"
+     (slice770 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"serviceTier\":\"standard770\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"labels\":{\"k770\":\"v770\",\"k770\":\"w770\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"safetySettings\":[770]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"safetySettings\":\"770\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s770\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f770\",\"description\":\"d-f770\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D770 20 gen budget level body"
+     (slice770 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f770\",\"description\":\"d-f770\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g770\",\"description\":\"d-g770\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi770\"}]}]}";
+        "{\"maxOutputTokens\":770,\"temperature\":7.7,\"topP\":-0.77,\"topK\":1540,\"seed\":-1540,\"stopSequences\":[\"\",\"x770\"]}";
+        "problem=invalid-request message=ia770 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia770\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua770 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua770\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd770 status=403 code=PERMISSION_DENIED770 body={\"error\":{\"message\":\"pd770\",\"code\":403,\"status\":\"PERMISSION_DENIED770\"}} cause=-";
+        "problem=rate-limit message=rl770 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl770\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D770 21 body tier labels safety"
+     (slice770 160 168 =
+      [
+        "problem=internal message=int770 status=501 code=- body={\"error\":{\"message\":\"int770\",\"code\":501}} cause=-";
+        "problem=internal message=bg770 status=503 code=- body={\"error\":{\"message\":\"bg770\",\"code\":503}} cause=-";
+        "problem=internal message=de770 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de770\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc770 status=404 code=- body={\"error\":{\"message\":\"cc770\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m770 status=- code=400 body={\"error\":{\"message\":\"m770\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m770 status=429 code=- body={\"error\":{\"message\":\"m770\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D770 22 body system tools choice"
+     (slice770 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m770 status=400 code=- body={\"error\":{\"message\":\"m770\",\"code\":400,\"details\":{\"x\":770}}} cause=-";
+        "problem=invalid-request message=m770 status=400 code= body={\"error\":{\"message\":\"m770\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=770 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D770 23 error codes status"
+     (slice770 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D770 24 error fields top"
+     (slice770 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "770";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D770 25 finish mapping terminal"
+     (slice770 192 200 =
+      [
+        "in=770. out=- noncached=770. cached=- reasoning=- total=770. cost=- src=-";
+        "in=- out=770. noncached=- cached=- reasoning=- total=770. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=770. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=770. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=770. reasoning=- total=- cost=- src=-";
+        "in=1540. out=- noncached=1540. cached=- reasoning=- total=1540. cost=- src=-";
+        "in=-1540. out=-770. noncached=-1540. cached=- reasoning=- total=-2310. cost=- src=-";
+        "in=770.5 out=1540.5 noncached=770.5 cached=- reasoning=- total=2311. cost=- src=-" ])
+   ;
+   check "D770 26 filtered usage single"
+     (slice770 200 208 =
+      [
+        "in=770. out=- noncached=770. cached=- reasoning=- total=770. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1540. out=- noncached=1540. cached=- reasoning=- total=1540. cost=- src=-";
+        "in=1540. out=2310. noncached=0. cached=1540. reasoning=1540. total=770. cost=7.7 src=provider";
+        "None";
+        "in=- out=770. noncached=- cached=- reasoning=- total=770. cost=1.77 src=provider";
+        "in=770. out=18. noncached=770. cached=- reasoning=- total=788. cost=- src=-";
+        "in=1540. out=3. noncached=770. cached=770. reasoning=- total=1543. cost=- src=-" ])
+   ;
+   check "D770 27 usage combos continued"
+     (slice770 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2310. total=- cost=- src=-";
+        "in=770. out=- noncached=770. cached=- reasoning=- total=770. cost=3.54 src=provider";
+        "none";
+        "-770.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi770 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c770 f {\"x\":770} native=None | Text_start text-0 | Text_delta text-0 post770 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t770 native=google={\"thoughtSignature\":\"ts770\"}";
+        "Ok[2] Tool_call c1 f {\"y\":770} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D770 28 continued sum parser"
+     (slice770 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t770 native=google={\"thoughtSignature\":\"sig770\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c770 f 770 native=None";
+        "Ok[1] Tool_call c770 f true native=None";
+        "Ok[1] Tool_call c770 f \"x770\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D770 29 parser calls args"
+     (slice770 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":770,\"data\":\"AA770\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=770. out=- noncached=770. cached=- reasoning=- total=770. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D770 30 parser parts candidates"
+     (slice770 232 240 =
+      [
+        "Error problem=rate-limit message=m770 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m770\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi770 native=None";
+        "Ok[3] Tool_call c770 f {} native=google={\"thoughtSignature\":\"cs770\"} | Text_start text-0 | Text_delta text-0 hi770 native=None" ])
+   ;
+   check "D770 31 seq next sse"
+     (slice770 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi770 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c770 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi770 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D770 32 sse seq text finish"
+     (slice770 248 256 =
+      [
+        "Error problem=internal message=m770 status=500 code=- body={\"error\":{\"message\":\"m770\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=770. out=1. noncached=770. cached=- reasoning=- total=771. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi770 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi770 native=None";
+        "Ok[1] Tool_call c770 f {} native=google={\"thoughtSignature\":\"cs770\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r770 native=google={\"thoughtSignature\":\"rs770\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs770\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
