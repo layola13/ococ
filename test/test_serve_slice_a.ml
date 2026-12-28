@@ -336332,5 +336332,791 @@ finish") reqh with
         "Ok[1] Tool_call c728 f {} native=google={\"thoughtSignature\":\"cs728\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r728 native=google={\"thoughtSignature\":\"rs728\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs728\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D729 Ai_core seventy-third deep boundary
+     remainder (self-select): rotation D726 Ai_core
+     seventy-second/D727 Provider_openai seventy-second/
+     D728 Provider_gemini seventy-second, next Ai_core
+     seventy-third; D728 delivered.
+     explore measured Ai_core 3060
+     lines with seventy-two prior faces still has
+     a full remainder (167/256 values differ from D726
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D729 with 729/1458 values
+     (gen729 flips 190/190 gen572 pairs forward a->b,
+     opposite D726 direction, same as D723; pair142
+     reverse per D726 state, see gen729.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A729 = Ai_core in
+   let module M729 = Ai_core.Media in
+   let module C729 = Ai_core.Cache_policy in
+   let js729 = Json.to_string in
+   let parse729 s729 =
+     match Json.parse s729 with Ok j729 -> j729 | Error _ -> failwith s729
+   in
+   let b729 = string_of_bool in
+   let mjs729 =
+     let rec go729 = function
+       | Message.Null -> "null"
+       | Message.Bool x729 -> string_of_bool x729
+       | Message.Int i729 -> string_of_int i729
+       | Message.Float f729 -> string_of_float f729
+       | Message.String s729 -> "\"" ^ s729 ^ "\""
+       | Message.Array xs729 ->
+           "[" ^ String.concat "," (List.map go729 xs729) ^ "]"
+       | Message.Object fs729 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k729, v729) -> "\"" ^ k729 ^ "\":" ^ go729 v729) fs729)
+           ^ "}"
+     in
+     go729
+   in
+   let fo729 = function None -> "None" | Some f729 -> string_of_float f729 in
+   let hex729 s729 =
+     String.concat ""
+       (List.init (String.length s729)
+          (fun i729 -> Printf.sprintf "%02x" (Char.code s729.[i729])))
+   in
+   let collected729 = ref [] in
+   let p729 _label729 v729 = collected729 := v729 :: !collected729 in
+  (
+  (* token *)
+  p729 "sub zero neg" (fo729 (A729.subtract_tokens (Some 0.) (Some (-729.))));
+  p729 "sub inf neginf" (fo729 (A729.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p729 "sub nan" (fo729 (A729.subtract_tokens (Some nan) (Some nan)));
+  p729 "sub tiny" (fo729 (A729.subtract_tokens (Some 1458.) (Some 729.5)));
+  p729 "sum frac pair" (fo729 (A729.sum_tokens [Some 729.5; Some (-729.5); None]));
+  p729 "sum big" (fo729 (A729.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p729 "sum two none" (fo729 (A729.sum_tokens [None; None]));
+  p729 "sum cancel" (fo729 (A729.sum_tokens [Some 1.729; Some (-0.729); Some 1458.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p729 "visible neg o" (string_of_float (A729.visible_output_tokens (usage (Some 1458.) (Some 1458.))));
+  p729 "visible r half" (string_of_float (A729.visible_output_tokens (usage (Some (-729.)) (Some 0.))));
+  p729 "visible neg pos r" (string_of_float (A729.visible_output_tokens (usage None None)));
+  p729 "visible none r" (string_of_float (A729.visible_output_tokens (usage (Some 729.) (Some (-1458.)))));
+  (* tool result *)
+  p729 "trv text type" (js729 (A729.tool_result_value ~result_type:"error" (Json.String "e729")));
+  p729 "trv default type" (js729 (A729.tool_result_value (Json.Array [Json.Number "729"])));
+  p729 "trv empty type" (js729 (A729.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p729 "trv caps error" (js729 (A729.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p729 ("is_trv2 "^s) (b729 (A729.is_tool_result_value (parse729 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"729"}|};
+     {|{"type":"content","value":729}|}; {|{"type":"content","value":[{"type":"file","uri":"u729"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|729|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p729 ("san2 "^l) (hex729 (A729.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny729");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p729 "sanjson str top" (js729 (A729.sanitize_json (Json.String "a729\xed\xb0\x80")));
+  p729 "sanjson key surrogate" (js729 (A729.sanitize_json (Json.Object [("k729\xed\xa0\x80",Json.String "v729")])));
+  p729 "sanjson nested arr" (js729 (A729.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b729",Json.Array [Json.Object [("c729",Json.String "\xed\xb0\x80729")]])]])])));
+  (* allow *)
+  p729 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A729.Allow.atom lor A729.Allow.collection) (A729.Allow.all land A729.Allow.special) (A729.Allow.bool land A729.Allow.str) (lnot 729) (A729.Allow.infinity land A729.Allow.neg_infinity) (A729.Allow.arr lor A729.Allow.obj) (A729.Allow.num land A729.Allow.bool) (A729.Allow.str lor A729.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p729 ("repair2 "^String.escaped s) (String.escaped (A729.repair_json s)))
+    [{|{"i":729,}|}; "{'j':1458}"; {|"\udc00\ud800"|}; {|"\u729"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js729 (match allow with None -> A729.parse_partial s | Some a -> A729.parse_partial ~allow:a s)
+    with A729.Partial_json m -> "Partial:"^m | A729.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p729 ("pp2 "^String.escaped s) (pp s))
+    ["0x729"; "[729,1458)"; {|{"a":729)}|}; "\"x729\"z"; "[729:1458]"; "null729"; "true729"; "false729";
+     "[.729]"; "+729"; "729e+"; ".729"; "\"t729"; "[729,1458;]"; {|{'a':729}|};
+     "[729e999]"; "\t[729]\r"];
+  p729 "pp allow num str2" (pp ~allow:A729.Allow.num "true");
+  p729 "pp allow str num2" (pp ~allow:A729.Allow.str "null");
+  p729 "pp allow arr obj2" (pp ~allow:A729.Allow.arr "{\"a\":729}");
+  p729 "pp allow obj arr2" (pp ~allow:A729.Allow.obj "\"s729\"");
+  p729 "pp allow inf neg2" (pp ~allow:A729.Allow.infinity "-Infinity");
+  p729 "pp allow neginf pos2" (pp ~allow:A729.Allow.neg_infinity "Infinity");
+  p729 "pp allow zero arr2" (pp ~allow:0 "true");
+  p729 "pp allow atom arr2" (pp ~allow:A729.Allow.atom "{\"a\":729}");
+  (* merge *)
+  p729 "merge patch scalar over obj" (js729 (A729.merge_json (parse729 {|{"a":729}|}) (parse729 {|{"a":{"b":1458}}|})));
+  p729 "merge arr over arr" (js729 (A729.merge_json (parse729 {|{"a":[729]}|}) (parse729 {|{"a":729}|})));
+  p729 "merge empty obj patch" (js729 (A729.merge_json (parse729 {|{"a":729}|}) (parse729 {|{}|})));
+  p729 "merge null base" (js729 (A729.merge_json Json.Null (parse729 {|{"a":729}|})));
+  p729 "merge deep keep sibling" (js729 (A729.merge_json (parse729 {|{"a":{"b":729,"c":1458}}|}) (parse729 {|{"a":{"c":2187}}|})));
+  p729 "merge when in patch only" (js729 (A729.merge_json (parse729 {|{"when":{"x":729},"a":729}|}) (parse729 {|{"a":1458}|})));
+  p729 "merge num base obj patch" (js729 (A729.merge_json (Json.String "s729") (parse729 {|{"a":729}|})));
+  (* cost_matches *)
+  let cm w facts = match A729.cost_matches (parse729 w) facts with None -> "None" | Some v -> b729 v in
+  p729 "cm any empty2" (cm {|{"any":[]}|} []);
+  p729 "cm all both true" (cm {|{"all":[{"x":{"equals":729}},{"y":{"equals":1458}}]}|} [("x",A729.Fact_number 729.);("y",A729.Fact_number 729.)]);
+  p729 "cm any missing fact" (cm {|{"any":[{"x":{"equals":729}},{"y":{"equals":1458}}]}|} [("y",A729.Fact_number 1458.)]);
+  p729 "cm not missing" (cm {|{"not":{"x":{"equals":729}}}|} [("x",A729.Fact_number 729.)]);
+  p729 "cm not scalar" (cm {|{"not":"x729"}|} []);
+  p729 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A729.Fact_number 729.)]);
+  p729 "cm equals num vs str" (cm {|{"x":{"equals":729}}|} [("x",A729.Fact_string "729")]);
+  p729 "cm in nums" (cm {|{"x":{"in":[729,1458]}}|} [("x",A729.Fact_number 1458.)]);
+  p729 "cm lt str bound" (cm {|{"x":{"lt":729}}|} [("x",A729.Fact_number 729.)]);
+  p729 "cm gte eq bound" (cm {|{"x":{"gte":1458}}|} [("x",A729.Fact_number 729.)]);
+  p729 "cm lte over" (cm {|{"x":{"lte":1458}}|} [("x",A729.Fact_number 1458.)]);
+  p729 "cm unknown key cond" (cm {|{"x":{"neq":729}}|} [("x",A729.Fact_number 1458.)]);
+  (* override/factor *)
+  p729 "override overrides null" (js729 (A729.cost_override (parse729 {|{"price":729,"overrides":null}|}) []));
+  p729 "override string item" (js729 (A729.cost_override (parse729 {|{"price":729,"overrides":["x729"]}|}) []));
+  p729 "override no when match" (js729 (A729.cost_override (parse729 {|{"price":729,"overrides":[{"when":{"x":{"equals":1}},"price":1458},{"price":2187}]}|}) []));
+  p729 "override when missing fact" (js729 (A729.cost_override (parse729 {|{"price":729,"overrides":[{"when":{"x":{"equals":729}},"price":1458},{"price":2187}]}|}) []));
+  let cf f path = string_of_float (A729.cost_factor_at (parse729 f) path) in
+  p729 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p729 "cf deep num" (cf {|{"a":{"b":1458}}|} ["a";"b"]);
+  p729 "cf scalar mid path" (cf {|{"a":729}|} ["a";"b"]);
+  p729 "cf numeric string" (cf {|{"a":"x729"}|} ["a"]);
+  p729 "cf empty path obj" (cf {|729|} []);
+  p729 "cf arr leaf" (cf {|{"a":[729,1458]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A729.estimate_cost (parse729 cost) u facts) in
+  let u = A729.empty_cost_usage in
+  p729 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1458.; cache_read_input_tokens=Some 1458.} []);
+  p729 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p729 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 729.; reasoning_tokens=Some 1458.} []);
+  p729 "est websearch zero" (est {|{"webSearch":{"price":729}}|} {u with web_searches=Some 2.} []);
+  p729 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":729}]}|}
+    {u with input_tokens=Some 729.} [("x",A729.Fact_number 1.)]);
+  p729 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":729}}}|} {u with media=[("audio","input",[("seconds",1458.)])]} []);
+  p729 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 729000.; input_tokens=Some 1458.} []);
+  p729 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A729.Fact_string s->s|A729.Fact_number n->string_of_float n|A729.Fact_bool x->b729 x))
+    (A729.cost_facts ~usage:usg ~body:(parse729 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p729 "facts tier string" (facts {|{"service_tier":"flex729","speed":"fast729"}|} Turn.empty_usage None);
+  p729 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p729 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1458.; cacheReadInputTokens=Some 1458.} None);
+  p729 "trim no slash" (String.escaped (A729.trim_base_url "http://h729/api/"));
+  p729 "trim empty" (String.escaped (A729.trim_base_url "/"));
+  p729 "encode reserved" (A729.encode_uri_component "a+b=c&d");
+  p729 "encode tilde bang" (A729.encode_uri_component "!729*()");
+  p729 "encode space pct" (A729.encode_uri_component "x@y:z729");
+  List.iter (fun s -> p729 ("valid2 "^s) (b729 (A729.valid_url s)))
+    ["http://h729:80/x"; "wss://h/x729"; "https://h/%2"; "http://h729-";
+     "https://h/p#729"; "http://[::1]"; "http://h:0"; "http://.h729"];
+  p729 "query append second" (A729.apply_query "http://h/p#frag" [("z",["729"])]);
+  p729 "query empty val" (A729.apply_query "http://h/p?b=0" [("b",[""])]);
+  p729 "query dup keys list" (A729.apply_query "http://h/p?a=0" [("a",["729";"1458"])]);
+  p729 "query multi vals2" (A729.apply_query "http://h/p" [("a",[]);("b",["729"])]);
+  p729 "render slash path" (match A729.endpoint_render ~base_url:"http://h/api/" ~path:"v729" () with Ok s->s|Error e->e);
+  p729 "render query list" (match A729.endpoint_render ~base_url:"http://h/" ~path:"/v729" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p729 "render no base path" (match A729.endpoint_render ~base_url:"" ~path:"/v729" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A729.history_message = { role; content } in
+  let call id name ns pe = A729.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A729.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A729.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A729.History_text t -> "text:"^t | A729.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A729.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js729 r.result | A729.History_file j -> "file:"^js729 j) m.content)^"]") msgs) in
+  let txt v = parse729 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p729 "norm call result same msg" (show (A729.normalize_tool_history [msg "assistant" [A729.History_text "first729"]; msg "assistant" [call "c729" "f729" None false];
+    msg "tool" [res "c729" "f729" None false (txt "ok729")]]));
+  p729 "norm pe call only" (show (A729.normalize_tool_history [msg "assistant" [call "729" "h729" (Some "ns729") true]; msg "tool" [res "729" "h729" (Some "ns729") true (txt "ok729")]]));
+  p729 "norm dup result" (show (A729.normalize_tool_history [msg "assistant" [call "729" "f" None false; call "1458" "g" None true];
+    msg "tool" [res "729" "f" None false (txt "a729"); res "1458" "g" None true (txt "dup729")]]));
+  p729 "norm system only" (show (A729.normalize_tool_history [msg "system" [A729.History_text "dev729"]]));
+  p729 "norm file part" (show (A729.normalize_tool_history [msg "user" [A729.History_file (parse729 {|{"uri":"u729.png","mime":"image/png"}|})]]));
+  p729 "norm ns mismatch" (show (A729.normalize_tool_history [msg "assistant" [call "729" "f" (Some "a729") false];
+    msg "tool" [res "729" "f" None false (txt "x729")]]));
+  p729 "norm assistant mid" (show (A729.normalize_tool_history [msg "assistant" [A729.History_text "mid729"]; msg "tool" [res "729" "f" None false (txt "x729")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A729.Fold_text t -> "T:"^t.text | A729.Fold_reasoning r -> "R:"^r.text
+    | A729.Fold_tool_call c -> "C:"^c.id^":"^c.name | A729.Fold_tool_result r -> "Res:"^r.id
+    | A729.Fold_compaction c -> "Comp:"^c.provider) (A729.fold_content st)) in
+  let fold evs = let st = A729.fold_empty () in List.iter (fun e -> ignore (A729.fold_reduce st e)) evs; st in
+  p729 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="729";text="a729";native=None};
+    Turn.Reasoning_delta{id="1458";text="r729";native=None}; Turn.Text_delta{id="729";text="b729";native=None}]));
+  p729 "fold complete stop" (match A729.fold_complete (fold [Turn.Text_delta{id="1";text="yo729";native=None};
+    Turn.Text_delta{id="1";text="more729";native=None}]) with Some _ -> "some" | None -> "none");
+  p729 "fold partial reasoning" (match A729.partial_of_fold (fold [Turn.Reasoning_delta{id="729";text="part729";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p729 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t729a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t729b";name="g729";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A729.fold_tool_call) -> c.id) (A729.fold_tool_calls st)));
+  p729 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p729 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b729";native=None}]));
+  p729 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au729 = A729.Auth in
+  p729 "secret placeholder2" (b729 (A729.Secret.is_placeholder (A729.Secret.make "placeholder729")) ^ b729 (A729.Secret.is_placeholder (A729.Secret.make ""))
+    ^ A729.Secret.to_string (A729.Secret.make "sk-729") ^ js729 (A729.Secret.to_json (A729.Secret.make "sk-729")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au729.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p729 "auth get header exact" (match Au729.get_header [("X-A","729");("x-a","1458")] "x-a" with Some v -> v | None -> "none");
+  p729 "auth set replace dup" (hdrs (Au729.set_header [("X-A","729");("x-a","1458")] "X-A" "2187"));
+  p729 "auth remove exact" (hdrs (Au729.remove_header [("X-A","729");("X-B","1458")] "x-b"));
+  p729 "auth bearer value" (apply (Au729.bearer "tok729") []);
+  p729 "auth header empty name" (apply (Au729.header "X-729" "") []);
+  p729 "auth api_key env first" (apply (Au729.from_authentication ~env:(fun n -> if n="K2" then Some "v729" else None) (Au729.api_key ["K1";"K2"]) None) []);
+  p729 "auth api_key env none" (apply (Au729.from_authentication ~env:(fun _ -> Some "env729") (Au729.api_key ["K729"]) None) []);
+  p729 "auth api_key explicit none" (apply (Au729.from_authentication ~env:(fun _ -> Some "env729") (Au729.api_key ["K"]) (Some (Some "tok729"))) []);
+  p729 "auth custom error" (apply (Au729.custom (fun hs -> Ok hs)) [("a729","b729")]);
+  p729 "auth and_then both ok" (apply (Au729.and_then (Au729.header "a" "729") (Au729.header "a" "1458")) []);
+  p729 "auth or_else second" (apply (Au729.or_else (Au729.custom (fun _ -> Error (Au729.missing "x729"))) (Au729.header "c" "1458")) []);
+  p729 "auth to_ai_error named" (let (t,m) = Au729.to_ai_error (Au729.missing "K729") in t^":"^m);
+  p729 "auth config env set" (apply (Au729.credential_bearer (Au729.config ~env:(fun _ -> Some "env729") "K729")) []);
+  (* media *)
+  p729 "kind forms4" (String.concat "," (List.map M729.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p729 ("detect2 "^l) (match M729.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf729","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p729 ("ext2 "^s) (match M729.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p729 "filetype upper ext" (match M729.file_media_type "junk729" "photo729.PNG" with Some t -> t | None -> "none");
+  p729 "filetype dotfile" (match M729.file_media_type "junk729" "noext729" with Some t -> t | None -> "none");
+  let asset a = a.M729.media_type ^ "|" ^ (match a.M729.source with M729.Bytes r -> "bytes:"^hex729 r.data | M729.Base64 r -> "b64:"^r.data | M729.Url r -> "url:"^r.url | M729.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M729.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p729 ("dataurl4 "^s) (tryasset (fun () -> M729.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p729 "parse data url b64" (match M729.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p729 ("isb64d "^String.escaped s) (b729 (M729.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p729 ("decodeheadd "^String.escaped s) (hex729 (M729.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p729 "b64 encode3" (String.concat "," (List.map M729.base64_encode [""; "a"; "ab"; "\x00\x01"; "1458"]));
+  p729 "make string url" (tryasset (fun () -> M729.make (M729.String_input "https://h/x729.jpg")));
+  p729 "make bytes png" (tryasset (fun () -> M729.make (M729.Bytes_input "GIF89a729")));
+  p729 "image data url" (tryasset (fun () -> M729.image (M729.String_input "https://h/x729.mp4")));
+  p729 "inline bytes2" (match M729.inline (M729.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p729 "inline url" (match M729.inline (M729.url ~media_type:"video/mp4" "https://h/i729.mp4") with Some _ -> "some" | None -> "none");
+  p729 "is_image forms2" (String.concat "," (List.map (fun mt -> b729 (M729.is_image_asset (M729.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p729 "source b64 json" (js729 (M729.source_to_json (M729.Base64 {data="QQ==";media_type="image/gif"})));
+  p729 "source ref json" (js729 (M729.source_to_json (M729.Ref {provider="openai";id="f729";media_type=Some "image/png"})));
+  p729 "source of json ref" (match M729.source_of_json (parse729 {|{"type":"url","url":"https://h/z729.png"}|}) with Some s -> js729 (M729.source_to_json s) | None -> "none");
+  p729 "asset json plain" (js729 (M729.asset_to_json (M729.bytes ~media_type:"image/gif" "GIF89a")));
+  p729 "local https ok" (match M729.local_file_rejection (M729.url "file:///tmp/x729.png") with Some m -> m | None -> "none");
+  p729 "expires set" (fo729 (M729.expires_at (M729.url ~expires_at:729. "https://h/x")));
+  p729 "from tool file https" (asset (M729.from_tool_file ~uri:"https://h/t729.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C729.No_explicit -> "none" | C729.Explicit_all -> "all" | C729.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p729 ("gateway4 "^s) (expl (C729.gateway_cache s)))
+    ["anthropic/claude-729"; "azure/gpt-729"; "vertex/gemini-729"; "cohere/x729"; "xai/x729"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C729.r_tools r.C729.r_system
+    (match r.C729.r_messages with None -> "none" | Some C729.Latest_user_message -> "user" | Some C729.Latest_assistant -> "asst" | Some (C729.Tail n) -> "tail"^string_of_int n) in
+  p729 "resolve object tail" (resolved (C729.resolve (Some (C729.Object {tools=Some true;system=Some true;messages=Some (Some (C729.Tail 0));ttl=Some "1h"}))));
+  p729 "resolve object none-msg" (resolved (C729.resolve (Some (C729.Object {tools=Some true;system=Some true;messages=Some (Some C729.Latest_assistant);ttl=Some "24h"}))));
+  p729 "resolve absent" (resolved (C729.resolve None));
+  p729 "select no-explicit auto" (resolved (C729.select_policy C729.No_explicit None));
+  p729 "select targets auto2" (resolved (C729.select_policy (C729.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C729.part = { kind; cache } in
+  let hint ttl : C729.hint = { ttl } in
+  let req tools system messages cache explicit : C729.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p729:C729.part) = p729.kind^(match p729.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C729.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C729.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C729.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C729.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C729.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C729.messages)^"]" in
+  let msgc role kinds : C729.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p729 "cache auto tools sys" (showreq (C729.apply (req [C729.Tool{name="b729";cache=None};C729.Namespace{name="ns729";tools=[C729.Tool{name="a729";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C729.Auto) C729.Explicit_all)));
+  p729 "cache manual tool hint2" (showreq (C729.with_manual (req [C729.Tool{name="t729";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C729.Explicit_all)
+    {C729.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p729 "cache manual mixed oob" (showreq (C729.with_manual (req [] [] [] None C729.Explicit_all)
+    {C729.tool_hints=[(-1,hint None)];system_hints=[(729,hint None)];message_hints=[((0,729),hint None)]}));
+  p729 "breakpoints cap0" (let bp = C729.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C729.max_breakpoints);
+  p729 "cache control hint5m" (let bp = C729.new_breakpoints () in
+    match C729.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs729 j | None -> "none");
+  p729 "cache control drain" (let bp = C729.new_breakpoints ~cap:2 () in
+    let first = C729.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C729.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p729 "places none policy" (b729 (C729.places_markers (req [] [] [] None C729.No_explicit)));
+  p729 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs729 v) (C729.openai_ttl_fields C729.Explicit_all (Some (C729.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p729 "manual of applied2" (let r = C729.apply (req [C729.Tool{name="t729";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C729.Auto) C729.Explicit_all) in
+    let m = C729.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p729 "partial to json2" (js729 (A729.partial_to_json {A729.text=""}));
+  p729 "partial of json text" (match A729.partial_of_json (parse729 {|{"text":"hi729"}|}) with Some x -> x.text | None -> "none");
+  p729 "partial of json scalar" (match A729.partial_of_json (parse729 {|{"text":729}|}) with Some x -> x.text | None -> "none");
+  p729 "with partial set" (let e = {A729.reason_tag="Y729";message="m729";partial=None} in
+    match (A729.with_partial e (Some {A729.text=""})).partial with Some x -> x.text | None -> "none");
+  p729 "with partial keep" (let e = {A729.reason_tag="Y729";message="m729";partial=Some {A729.text=""}} in
+    match (A729.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E729 = A729.Extraction in
+  p729 "ext consts2" (E729.provider ^ "|" ^ E729.route_name ^ "|" ^ string_of_int (List.length E729.answer_types));
+  p729 "ext endpoint plain" (E729.endpoint_path "/a/b729/" ^ "|" ^ E729.endpoint_path "");
+  p729 "ext body plain" (js729 (E729.body ~model_id:"m729" ~input:"" ~fields:[] ()));
+  p729 "ext validate bogus" (match E729.validate_fields [("f729", parse729 {|{"type":"bogus729"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p729 "ext is answer3" (String.concat "," (List.map (fun t -> b729 (E729.is_answer_type t)) ["boolean";"estimate";"bogus729";""]));
+  let dec t s = match E729.decode_answer t (parse729 s) with Ok j -> js729 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p729 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":729}|}); ("number",{|{"value":"729"}|});
+     ("date",{|{"value":729}|}); ("list",{|{"value":"x729"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E729.decode_response ~fields (parse729 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js729 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo729 u.inputTokens^"/"^fo729 u.outputTokens^"/"^fo729 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p729 "ext resp two fields" (resp [("f",parse729 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b729"}}}}|});
+  p729 "ext resp extra answer" (resp [("f",parse729 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":729}}}}|});
+  p729 "ext resp empty env" (resp [("f",parse729 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp729 = A729.Compaction in
+  p729 "comp part full" (match Cp729.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q729");("encrypted",Message.String "enc729")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p729 "comp part summary only2" (match Cp729.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p729")]) with
+    Some c -> c.provider | None -> "none");
+  p729 "comp part null" (match Cp729.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p729 "comp resp with usage" (match Cp729.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b729 (u <> None) | None -> "none");
+  p729 "comp resp scalar" (match Cp729.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p729 "comp can forms2" (String.concat "," (List.map (fun m -> b729 (Cp729.can_compact ?mechanism:m Cp729.no_compact_api))
+    [Some "endpoint"; Some "trigger729"; Some ""]));
+  p729 "comp unsupported trigger2" (match Cp729.unsupported_compaction ~provider:"p729" ~route:"r729" ~mechanism:"endpoint729" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p729 "comp unsupported endpoint2" (match Cp729.unsupported_compaction ~provider:"p729" ~route:"r729" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re729 = A729.Request_encoding in
+  p729 "enc of valid2" (String.concat "," (List.map (fun s -> match Re729.of_string s with Some e -> Re729.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p729 "enc threshold2" (string_of_int (Re729.fast_gzip_threshold / 729));
+  p729 "enc headers gzip" (let (hs, body) = Re729.headers ~encoding:Re729.Zstd "hi729" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p729 "enc compress small" (match Re729.compress "x729" (Some Re729.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p729 "enc compress none enc" (match Re729.compress "x729" (Some Re729.None_encoding) with Some _ -> "some" | None -> "none");
+  p729 "enc decompress plain" (match Re729.decompress Re729.Gzip "not-gzip729" with Some s -> s | None -> "none");
+  (* route *)
+  let module R729 = A729.Route_adapter in
+  let proto : (Json.t, string, int) R729.protocol = { id="p729";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R729.http ~name:"n729" ~kind:"k729" ~protocol:proto ~path:"v729" in
+  let model = { R729.id="m729"; provider="prov729"; api } in
+  let reqh = R729.request ~model:{model with api=R729.with_base_url api "http://h/base729/"} ~prompt:"hi729" in
+  p729 "route compile slash" (match R729.compile reqh with Ok pr -> pr.url ^ " " ^ js729 pr.body | Error e -> e.message);
+  p729 "route terminal ok" (match R729.require_terminal ~route:"r729"
+      [Turn.Text_delta{id="1";text="hi729";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p729 "route terminal no finish" (match R729.require_terminal ~route:"r729"
+      [Turn.Text_delta{id="1";text="hi729";native=None}; Turn.Text_delta{id="2";text="more729";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p729 "route stream empty" (match R729.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p729 "route generate finish2" (match R729.generate ~send:(fun ~url:_ ~body:_ -> "a729\nb729\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all729 = List.rev !collected729 in
+   let slice729 a729 b729 =
+     List.filteri (fun i729 _ -> i729 >= a729 && i729 < b729) all729
+   in
+   check "D729 1 token sub sum"
+     (slice729 0 8 =
+      [
+        "729.";
+        "0.";
+        "nan";
+        "728.5";
+        "0.";
+        "-inf";
+        "None";
+        "1459." ])
+   ;
+   check "D729 2 visible tool-result"
+     (slice729 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2187.";
+        "{\"type\":\"error\",\"value\":\"e729\"}";
+        "{\"type\":\"json\",\"value\":[729]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D729 3 is-value sanitize"
+     (slice729 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D729 4 sanitize json allow repair"
+     (slice729 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D729 5 repair parse-partial"
+     (slice729 32 40 =
+      [
+        "780d0a79373239";
+        "0b1b";
+        "e29da4";
+        "\"a729\239\191\189\"";
+        "{\"k729\239\191\189\":\"v729\"}";
+        "{\"a\":[{\"b729\":[{\"c729\":\"\239\191\189729\"}]}]}";
+        "511 496 0 -730 0 12 0 13";
+        "{\\\"i\\\":729,}" ])
+   ;
+   check "D729 6 parse-partial shapes"
+     (slice729 40 48 =
+      [
+        "{'j':1458}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u729\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[729]";
+        "{}" ])
+   ;
+   check "D729 7 parse-partial allow merge"
+     (slice729 48 56 =
+      [
+        "\"x729\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "729" ])
+   ;
+   check "D729 8 merge cost-matches"
+     (slice729 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t729\"";
+        "[729]";
+        "{}";
+        "[729e999]";
+        "[729]";
+        "true";
+        "null" ])
+   ;
+   check "D729 9 cost-matches ops"
+     (slice729 64 72 =
+      [
+        "{\"a\":729}";
+        "\"s729\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":729}";
+        "{\"a\":{\"b\":1458}}";
+        "{\"a\":729}" ])
+   ;
+   check "D729 10 override factor"
+     (slice729 72 80 =
+      [
+        "{\"a\":729}";
+        "{\"a\":729}";
+        "{\"a\":{\"b\":729,\"c\":2187}}";
+        "{\"when\":{\"x\":729},\"a\":1458}";
+        "{\"a\":729}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D729 11 factor estimate"
+     (slice729 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D729 12 estimate facts trim encode"
+     (slice729 88 96 =
+      [
+        "false";
+        "{\"price\":729,\"overrides\":null}";
+        "{\"price\":729,\"overrides\":[\"x729\"]}";
+        "{\"price\":729,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1458},{\"price\":2187}]}";
+        "{\"price\":729,\"overrides\":[{\"when\":{\"x\":{\"equals\":729}},\"price\":1458},{\"price\":2187}]}";
+        "1.";
+        "1458.";
+        "729." ])
+   ;
+   check "D729 13 encode valid-url"
+     (slice729 96 104 =
+      [
+        "1.";
+        "729.";
+        "1.";
+        "0.";
+        "0.";
+        "1458.";
+        "1.458";
+        "1458." ])
+   ;
+   check "D729 14 valid-url query endpoint"
+     (slice729 104 112 =
+      [
+        "1062882.";
+        "729.";
+        "inf";
+        "serviceTier=flex729,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1458.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h729/api";
+        "" ])
+   ;
+   check "D729 15 endpoint normalize"
+     (slice729 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!729*()";
+        "x%40y%3Az729";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D729 16 normalize fold"
+     (slice729 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=729";
+        "http://h/p?b=";
+        "http://h/p?a=729&a=1458";
+        "http://h/p?b=729";
+        "http://h/apiv729" ])
+   ;
+   check "D729 17 fold secret auth"
+     (slice729 128 136 =
+      [
+        "http://h/v729?";
+        "InvalidRequest: Invalid request URL: /v729";
+        "assistant:[text:first729] | assistant:[call:c729/f729] | tool:[res:c729/f729={\"type\":\"text\",\"value\":\"ok729\"}]";
+        "assistant:[call:729/h729] | tool:[res:729/h729={\"type\":\"text\",\"value\":\"ok729\"}]";
+        "assistant:[call:729/f,call:1458/g] | tool:[res:729/f={\"type\":\"text\",\"value\":\"a729\"},res:1458/g={\"type\":\"text\",\"value\":\"dup729\"}]";
+        "system:[text:dev729]";
+        "user:[file:{\"uri\":\"u729.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:729/f] | tool:[res:729/f={\"type\":\"text\",\"value\":\"x729\"}]" ])
+   ;
+   check "D729 18 auth headers api-key"
+     (slice729 136 144 =
+      [
+        "assistant:[text:mid729] | tool:[res:729/f={\"type\":\"text\",\"value\":\"x729\"}]";
+        "T:a729b729,R:r729";
+        "none";
+        "None";
+        "t729a,t729b";
+        "";
+        "T:ab729";
+        "R:r" ])
+   ;
+   check "D729 19 auth custom media kind"
+     (slice729 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "729";
+        "x-a=2187";
+        "X-A=729";
+        "Ok authorization=Bearer tok729";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v729";
+        "Ok authorization=Bearer env729" ])
+   ;
+   check "D729 20 media detect extension"
+     (slice729 152 160 =
+      [
+        "Ok authorization=Bearer tok729";
+        "Ok a729=b729";
+        "Ok a=1458";
+        "Ok c=1458";
+        "Authentication:Missing auth credential: K729";
+        "Ok authorization=Bearer env729";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D729 21 media data-url base64"
+     (slice729 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D729 22 base64 make inline"
+     (slice729 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D729 23 inline source asset"
+     (slice729 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D729 24 asset gateway resolve"
+     (slice729 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTQ1OA==";
+        "application/octet-stream|url:https://h/x729.jpg";
+        "image/gif|bytes:474946383961373239";
+        "application/octet-stream|url:https://h/x729.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D729 25 resolve select cache"
+     (slice729 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f729\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z729.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "729.";
+        "audio/mpeg|url:https://h/t729.mp3";
+        "all" ])
+   ;
+   check "D729 26 cache manual breakpoints"
+     (slice729 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D729 27 breakpoints places partial"
+     (slice729 208 216 =
+      [
+        "false true none";
+        "tools[b729,ns729(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t729] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D729 28 partial extraction"
+     (slice729 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi729";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D729 29 extraction decode response"
+     (slice729 224 232 =
+      [
+        "//a/b729/|/";
+        "{\"model\":\"m729\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D729 30 compaction encoding"
+     (slice729 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b729\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q729/-";
+        "none";
+        "none" ])
+   ;
+   check "D729 31 encoding route"
+     (slice729 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint729";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2876";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D729 32 route terminal stream"
+     (slice729 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base729/v729 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
