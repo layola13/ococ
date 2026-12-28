@@ -4533,6 +4533,25 @@ fn cl_models_openai_catalog(lines: &Vec<Str>) {
     cl_models_push(lines, cl_s("openai"), cl_s("gpt-audio-1.5"));
 }
 
+fn cl_models_anthropic_catalog(lines: &Vec<Str>) {
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-fable-5"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-fable-5-1"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-fable-5-2"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-haiku-4-5"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-haiku-4-5-20251001"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-haiku-5-5"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-opus-4-5"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-opus-4-5-20251101"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-opus-4-6"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-opus-4-7"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-opus-4-8"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-opus-5"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-opus-5-5"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-sonnet-4-6"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-sonnet-5"));
+    cl_models_push(lines, cl_s("anthropic"), cl_s("claude-sonnet-5-5"));
+}
+
 fn cl_models_provider_entry(lines: &Vec<Str>, pid: Str,
                             value: &JsonT) {
     if cl_eq(pid, cl_s("openai")) {
@@ -4611,6 +4630,19 @@ fn cl_models_config_models(lines: &Vec<Str>, st: &ClState) {
 fn cl_models_run(st: &ClState) -> ClFlow {
     let lines: Vec<Str> = Vec::new();
     cl_models_config_models(&lines, st);
+    // AB7-S395: ANTHROPIC_API_KEY set (empty counts as unset,
+    // provider_env.ml lookup) connects anthropic, so the bundled
+    // catalog models list like the oracle (16 anthropic/* rows).
+    let anthropic_key: Option<Str> =
+        cl_env_get(st, cl_s("ANTHROPIC_API_KEY"));
+    match anthropic_key {
+        Some(key) => {
+            if cl_len(key) > 0 {
+                cl_models_anthropic_catalog(&lines);
+            };
+        },
+        None => {}
+    }
     cl_models_free(&lines);
     // insertion sort + dedup
     let i: i64 = 1;
