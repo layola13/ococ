@@ -349047,5 +349047,811 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D745 Provider_openai seventy-eighth deep
+     boundary remainder: rotation D742 openai
+     seventy-seventh/D743 gemini seventy-seventh/
+     D744 ai_core seventy-eighth, next openai
+     seventy-eighth; self-take continuation,
+     D744 sent 103508 awaiting muse booking,
+     no new muse message since watermark
+     103510. explore measured Provider_openai
+     2004 lines with seventy-seven prior faces
+     still has a full remainder (160/256 values
+     differ from D742 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai seventy-eighth is
+     taken. Pins flipped spellings/shapes with
+     745/1490 values (255/255 gen573 shapes
+     flipped forward a->b, opposite D742
+     direction, same as D739): consts order
+     and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body745.inc /
+     labels745.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P745 = Provider_openai in
+  let js745 = P745.json_to_string in
+  let obj745 f745 = Message.Object f745 in
+  let str745 s745 = Message.String s745 in
+  let so745 = function None -> "None" | Some s745 -> "Some " ^ s745 in
+  let fo745 = function
+    | None -> "None" | Some f745 -> "Some " ^ string_of_float f745 in
+  let io745 = function
+    | None -> "None" | Some i745 -> "Some " ^ string_of_int i745 in
+  let b745 = string_of_bool in
+  let req745 ?(provider745 = "openai") ?(base_url745 = "")
+      ?(model745 = "m745") msgs745 =
+    { (P745.default_request ~provider:provider745 ~model:model745 msgs745)
+      with P745.base_url = base_url745 } in
+  let err745 (e745 : P745.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e745.problem e745.message (io745 e745.status) (so745 e745.code)
+      (so745 e745.body)
+      (match e745.http with
+       | None -> "None"
+       | Some h745 ->
+           h745.Provider_error.url ^ "/" ^ string_of_int h745.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k745, v745) -> k745 ^ "=" ^ v745) h745.headers))
+      (io745 e745.retry_after_ms) (so745 e745.cause) in
+  let usage745 = function
+    | None -> "None"
+    | Some (u745 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo745 u745.inputTokens) (fo745 u745.outputTokens)
+          (fo745 u745.nonCachedInputTokens) (fo745 u745.cacheReadInputTokens)
+          (fo745 u745.cacheWriteInputTokens) (fo745 u745.reasoningTokens)
+          (fo745 u745.totalTokens) (fo745 u745.cost_usd)
+          (match u745.cost_source with None -> "-" | Some s745 -> s745) in
+  let ev745 = function
+    | Turn.Text_start t745 -> "Text_start " ^ t745.id
+    | Turn.Text_delta t745 -> "Text_delta " ^ t745.id ^ " " ^ t745.text
+    | Turn.Text_end t745 -> "Text_end " ^ t745.id
+    | Turn.Reasoning_start t745 -> "Reasoning_start " ^ t745.id
+    | Turn.Reasoning_delta t745 ->
+        "Reasoning_delta " ^ t745.id ^ " " ^ t745.text
+    | Turn.Reasoning_end t745 -> "Reasoning_end " ^ t745.id
+    | Turn.Tool_input_start t745 -> "Tool_input_start " ^ t745.id ^ " " ^ t745.name
+    | Turn.Tool_input_delta t745 ->
+        "Tool_input_delta " ^ t745.id ^ " " ^ t745.name ^ " " ^ t745.text
+    | Turn.Tool_input_end t745 -> "Tool_input_end " ^ t745.id ^ " " ^ t745.name
+    | Turn.Tool_input_error t745 ->
+        "Tool_input_error " ^ t745.id ^ " " ^ t745.name ^ " raw=" ^ t745.raw
+    | Turn.Tool_call t745 ->
+        "Tool_call " ^ t745.id ^ " " ^ t745.name ^ " " ^ js745 t745.input
+        ^ " pe=" ^ (match t745.providerExecuted with
+                    | None -> "-" | Some x745 -> b745 x745)
+        ^ " nat=" ^ (match t745.native with
+                     | None -> "-" | Some ns745 -> js745 (obj745 ns745))
+    | Turn.Finish t745 ->
+        "Finish " ^ Turn.finish_reason_to_string t745.finish.Turn.reason
+        ^ " raw=" ^ Option.value t745.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage745 t745.usage
+    | Turn.Raw r745 -> "Raw " ^ js745 r745
+    | _ -> "Other" in
+  let evs745 = function
+    | Ok es745 ->
+        "Ok[" ^ string_of_int (List.length es745) ^ "] "
+        ^ String.concat " | " (List.map ev745 es745)
+    | Error e745 -> "Error " ^ err745 e745 in
+  let seq745 ?(require745 = true) ?(raw745 = false) payloads745 =
+    let parser745 =
+      P745.create_parser ~require_finish_reason:require745
+        ~include_raw:raw745 () in
+    let steps745 =
+      List.map (fun p745 -> evs745 (P745.step parser745 p745)) payloads745 in
+    String.concat " ;; " steps745
+    ^ " ;; finish: " ^ evs745 (P745.finish_events parser745) in
+  let sse745 ?(require745 = true) ?(raw745 = false) body745 =
+    evs745
+      (P745.parse_sse ~require_finish_reason:require745 ~include_raw:raw745
+         body745) in
+  let expl745 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t745 ->
+        "targets[" ^ String.concat "," t745.targets ^ "]cap="
+        ^ io745 t745.max_breakpoints in
+  let asset745 source745 mt745 : Ai_core.Media.asset =
+    { source = source745; media_type = mt745 } in
+  let bytes745 mt745 data745 =
+    asset745 (Ai_core.Media.Bytes { data = data745; media_type = mt745 }) mt745 in
+  let b64_745 mt745 data745 =
+    asset745 (Ai_core.Media.Base64 { data = data745; media_type = mt745 }) mt745 in
+  let url745 mt745 u745 =
+    asset745
+      (Ai_core.Media.Url { url = u745; media_type = Some mt745; expires_at = None })
+      mt745 in
+  let ref745 mt745 =
+    asset745
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt745 })
+      mt745 in
+  let try745 f745 = try js745 (f745 ()) with Failure m745 -> "Failure:" ^ m745 in
+  let text745 t745 = Ai_core.Content_part.Text t745 in
+  let med745 ?filename745 a745 =
+    Ai_core.Content_part.Media { asset = a745; filename = filename745; native = None } in
+  let marker745 = Some (obj745 [ ("type", str745 "ephemeral") ]) in
+  let asst745 ?(text745 = "") ?reasoning745 ?(parts745 = []) ?(calls745 = []) () =
+    P745.Assistant
+      { text = text745; reasoning = reasoning745; reasoning_parts = parts745;
+        tool_calls = calls745 } in
+  let call745 id745 name745 input745 : P745.tool_call =
+    { id = id745; name = name745; input = input745; native = None } in
+  let tool745 name745 =
+    P745.make_tool ~name:name745 ~description:"d" ~input_schema:(obj745 []) () in
+  let body745 r745 = try745 (fun () -> P745.body r745) in
+  let schema745 =
+    obj745
+      [ ("type", str745 "object");
+        ("properties", obj745 [ ("input", obj745 [ ("type", str745 "string") ]) ]);
+        ("required", Message.Array [ str745 "input" ]) ] in
+  let ff745 name745 =
+    P745.make_tool ~name:name745 ~description:"d" ~input_schema:schema745
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl745 r745 = expl745 (P745.explicit_of_request r745) in
+  let fr745 r745 =
+    match P745.map_finish_reason r745 with
+    | Ok f745 -> Turn.finish_reason_to_string f745
+    | Error e745 -> "Error:" ^ e745.problem ^ ":" ^ e745.message in
+   let collected745 = ref [] in
+   let p745 _label745 value745 = collected745 := value745 :: !collected745 in
+  (
+  p745 "consts rev" (P745.path ^ "|" ^ P745.default_base_url ^ "|" ^ P745.adapter);
+  p745 "body empty model slash" (body745 (req745 ~model745:"745@Model:745;z=1490" []));
+  p745 "js float 0" (js745 (Message.Float (745.375)));
+  p745 "js float 1" (js745 (Message.Float (-0.745)));
+  p745 "js float 2" (js745 (Message.Float (7.45e11)));
+  p745 "js float 3" (js745 (Message.Float (-1.490e14)));
+  p745 "js float 4" (js745 (Message.Float (745.1490)));
+  p745 "js float 5" (js745 (Message.Float (2e-323)));
+  p745 "js float 6" (js745 (Message.Float (7.45e-308)));
+  p745 "js float 7" (js745 (Message.Float (2.2250738585072014e-308)));
+  p745 "mj '00'" (js745 (P745.message_of_json (Json.Number "74500")));
+  p745 "mj '-00'" (js745 (P745.message_of_json (Json.Number "+745.5")));
+  p745 "mj '+2'" (js745 (P745.message_of_json (Json.Number "745E3")));
+  p745 "mj '007'" (js745 (P745.message_of_json (Json.Number "745_000_745")));
+  p745 "mj '2.'" (js745 (P745.message_of_json (Json.Number "745.e2")));
+  p745 "mj '.25'" (js745 (P745.message_of_json (Json.Number "-.745")));
+  p745 "mj '2e'" (js745 (P745.message_of_json (Json.Number "745e")));
+  p745 "mj '2e-'" (js745 (P745.message_of_json (Json.Number "745e+")));
+  p745 "mj '0x1f'" (js745 (P745.message_of_json (Json.Number "0b101")));
+  p745 "mj '2_000'" (js745 (P745.message_of_json (Json.Number "745_")));
+  p745 "jom 0.2" (Json.to_string (P745.json_of_message (Message.Float (0.))));
+  p745 "jom 2e6" (Json.to_string (P745.json_of_message (Message.Float (-7.45e5))));
+  p745 "jom 2e7" (Json.to_string (P745.json_of_message (Message.Float (7.45e-7))));
+  p745 "jom -2e-7" (Json.to_string (P745.json_of_message (Message.Float (2.718281828459045))));
+  p745 "jom 5.491234745890123" (Json.to_string (P745.json_of_message (Message.Float (nan))));
+  p745 "jom nan" (Json.to_string (P745.json_of_message (Message.Float (neg_infinity))));
+  p745 "jom infinity" (Json.to_string (P745.json_of_message (Message.Float (745.745))));
+  p745 "jom neg_infinity" (Json.to_string (P745.json_of_message (Message.Float (-745745745745745745.))));
+  p745 "field shape" (js745 (obj745 (P745.opt_field "aa745" (Some Message.Null) [("bb745", Message.Int 745)])));
+  p745 "field shape" (io745 (P745.int_field "nn745" (obj745 [("nn745", Message.Bool false)])));
+  p745 "native header" ((match P745.native_header (Some [("a", obj745 [("header", Message.Array [])])]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "native header" ((match P745.native_header (Some [("a", str745 "header")]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "native header" ((match P745.native_header (Some [("a", obj745 [("header", Message.Int 1490)]); ("b", obj745 [("header", Message.Array [str745 "h745"])])]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "native header" ((match P745.native_header (Some [("a", obj745 [("Header", str745 "cap745")])]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "native header" ((match P745.native_header (Some [("a", obj745 [("header", obj745 [("z745", str745 "nested745")])])]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "native header" ((match P745.native_header (Some [("k745", obj745 [("header", obj745 [])])]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "native header" ((match P745.native_header (Some [("a", obj745 [("header", Message.Null); ("header", str745 "second745")])]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "native header" ((match P745.native_header (Some [("header", obj745 [("header", str745 "deep745")])]) with None -> "None" | Some j745 -> Json.to_string j745));
+  p745 "audio audio/aac745" (P745.audio_format "audio/opus745");
+  p745 "audio audio/x-aac745" (P745.audio_format "audio/x-opus745");
+  p745 "audio audio/xx-aac745" (P745.audio_format "audio/vnd.opus745");
+  p745 "audio audio/X-AAC745" (P745.audio_format "Audio/Opus745");
+  p745 "audio aac" (P745.audio_format "opus");
+  p745 "audio x-flac" (P745.audio_format "x-opus");
+  p745 "audio audio/vnd.wave;codecs=745" (P745.audio_format "audio/ogg; codecs=745");
+  p745 "audio audio/" (P745.audio_format "audio745");
+  p745 "audio /" (P745.audio_format "745/");
+  p745 "audio " (P745.audio_format " ");
+  p745 "media" (try745 (fun () -> P745.lower_media_part (bytes745 "image/jxl745" "zz745") None));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (b64_745 "image/bmp745" "Qk0=") (Some "x745.bmp")));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (url745 "video/webm745" "http://v745") None));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (bytes745 "video/mov745" "zz745") None));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (ref745 "audio/mpeg745") None));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (ref745 "image/gif745") (Some "n745.gif")));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (bytes745 "text/csv745" "a,745") None));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (url745 "audio/mpeg" "http://j745") None));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (bytes745 "audio/aac745" "zz745") (Some "a745.aac")));
+  p745 "media" (try745 (fun () -> P745.lower_media_part (b64_745 "audio/opus745" "T2dn") None));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content None [text745 "a745"; text745 "b745"]));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content marker745 [text745 "m745"; med745 (bytes745 "image/png" "zz")]));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content None [med745 (url745 "image/png" "http://i"); med745 (url745 "image/jpeg" "http://j")]));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content marker745 []));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content None [text745 ""]));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content None [med745 (url745 "image/png" "http://i"); text745 "after745"]));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content marker745 [text745 "x745"]));
+  p745 "luc" (try745 (fun () -> P745.lower_user_content (Some (obj745 [("type", str745 "ephemeral"); ("ttl", str745 "745")])) [text745 "b745"]));
+  p745 "wrap lower" (P745.wrap_system_update "&745;");
+  p745 "wrap lower" (P745.wrap_system_update "\"745\" & 'x'");
+  p745 "wrap lower" (P745.wrap_system_update "&quot;745&quot;");
+  p745 "wrap lower" (try745 (fun () -> P745.lower_message (P745.System "\r745")));
+  p745 "wrap lower" (try745 (fun () -> P745.lower_message (P745.User "\t u745 \n")));
+  p745 "wrap lower" (try745 (fun () -> P745.lower_message (P745.System_update "  ")));
+  p745 "wrap lower" (try745 (fun () -> P745.lower_message ~groq:true (P745.System_update "x745")));
+  p745 "wrap lower" (try745 (fun () -> P745.lower_message (P745.User_content [])));
+  p745 "wrap lower" (try745 (fun () -> P745.lower_message (P745.User_content [text745 "h745"; text745 "i745"])));
+  p745 "wrap lower" (try745 (fun () -> P745.lower_message ~custom:(P745.custom_tools [ff745 "f745"] ["grammar745"]) (P745.User "u745")));
+  p745 "assistant" (try745 (fun () -> P745.lower_message (asst745 ~text745:"a745" ~reasoning745:"r745" ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message (asst745 ~reasoning745:"" ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message ~groq:true (asst745 ~reasoning745:"r745" ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message (asst745 ~calls745:[call745 "745" "f745" (Message.Array [Message.Int 745])] ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message (asst745 ~text745:"t" ~calls745:[call745 "1" "f" (obj745 [("n745", str745 "v745")])] ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message (asst745 ~calls745:[call745 "1" "f" (Message.Float 7.45); call745 "22" "g" (Message.Bool false)] ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message ~custom:(P745.custom_tools [ff745 "f745"] ["text"]) (asst745 ~calls745:[call745 "1" "f" (obj745 [("input", str745 "hi745")])] ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message ~custom:(P745.custom_tools [ff745 "f745"] ["text"]) (asst745 ~calls745:[call745 "1" "f" (obj745 [("input", Message.Null)])] ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message ~custom:(P745.custom_tools [ff745 "f745"] ["text"]) (asst745 ~calls745:[call745 "1" "g" (obj745 [("input", obj745 [])])] ())));
+  p745 "assistant" (try745 (fun () -> P745.lower_message (asst745 ~parts745:[("p745", None); ("q745", Some [("openai", obj745 [("k745", str745 "v745")])])] ~text745:"t745" ())));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Tool_result {id="x745"; content="r745"})));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Tool_result {id=" "; content=" "})));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Tool_result_content {id="1"; content=[med745 (url745 "image/png" "http://i"); text745 "cap745 tail"]})));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Tool_result_content {id="1"; content=[text745 "only745"]})));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Assistant_content [])));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Assistant_content [text745 "a745"; med745 (url745 "image/png" "http://i")])));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Assistant_compaction {provider="r745"; id=None; encrypted=Some "e745"; text=None})));
+  p745 "toolcontent" (try745 (fun () -> P745.lower_message (P745.Effort_update (Some "low745"))));
+  p745 "cached" (try745 (fun () -> P745.lower_message_cached marker745 (P745.System "s745")));
+  p745 "cached" (try745 (fun () -> P745.lower_message_cached None (P745.User_content [text745 "c745"])));
+  p745 "cached" (try745 (fun () -> P745.lower_message_cached marker745 (P745.User "u745")));
+  p745 "cached" (try745 (fun () -> P745.lower_message_cached marker745 (P745.User_content [text745 "a745"; text745 "b745"])));
+  p745 "cached" (try745 (fun () -> P745.lower_message_cached marker745 (asst745 ~text745:"t745" ~reasoning745:"r745" ())));
+  p745 "cached" (try745 (fun () -> P745.lower_message_cached marker745 (P745.Tool_result {id="1"; content="r745"})));
+  p745 "cached" (js745 (Message.Array (P745.lower_messages_cached marker745 (P745.User "u745"))));
+  p745 "cached" (js745 (Message.Array (P745.lower_messages_cached None (P745.Tool_result_content {id="1"; content=[text745 "a745"; text745 "b745"]}))));
+  p745 "cached" (js745 (Message.Array (P745.lower_messages_cached None (P745.User_content [med745 (url745 "image/png" "http://i")]))));
+  p745 "cached" (try745 (fun () -> P745.lower_message_cached marker745 (P745.System_update "x745")));
+  p745 "has tool" (b745 (P745.has_tool_history [P745.Tool_result {id="1"; content="r745"}]));
+  p745 "has tool" (b745 (P745.has_tool_history [asst745 ~calls745:[call745 "1" "f745" (obj745 [])] ()]));
+  p745 "has tool" (b745 (P745.has_tool_history [P745.System_update "x745"]));
+  p745 "has tool" (b745 (P745.has_tool_history [P745.Assistant_content [med745 (url745 "image/png" "http://i")]]));
+  p745 "has tool" (b745 (P745.has_tool_history [asst745 ~parts745:[("p745", None)] ()]));
+  p745 "has tool" (b745 (P745.has_tool_history [P745.User "u745"; P745.Tool_result_content {id="1"; content=[text745 "r745"]}]));
+  p745 "contains" (b745 (P745.contains_sub "7455" "55"));
+  p745 "contains" (b745 (P745.contains_sub "abc" "c745"));
+  p745 "contains" (b745 (P745.contains_sub "" "745"));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"groq745" ~base_url745:"" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"groq745" ~base_url745:"" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"groq745" ~base_url745:"" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"openrouter745" ~base_url745:"" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"openrouter745" ~base_url745:"" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"openrouter745" ~base_url745:"" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"together745" ~base_url745:"" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"together745" ~base_url745:"" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"together745" ~base_url745:"" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"fireworks745" ~base_url745:"" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"fireworks745" ~base_url745:"" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"fireworks745" ~base_url745:"" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"cerebras745" ~base_url745:"" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"cerebras745" ~base_url745:"" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"cerebras745" ~base_url745:"" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"xai745" ~base_url745:"" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"xai745" ~base_url745:"" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"xai745" ~base_url745:"" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"perplexity745" ~base_url745:"" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"perplexity745" ~base_url745:"" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"perplexity745" ~base_url745:"" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"x" ~base_url745:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"x" ~base_url745:"https://api.deepseek.com/v1" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"x" ~base_url745:"https://api.deepseek.com/v1" [])));
+  p745 "detect" (P745.max_tokens_field (req745 ~provider745:"x" ~base_url745:"https://api.moonshot.cn/v1" []) ^ "/" ^ b745 (P745.supports_store (req745 ~provider745:"x" ~base_url745:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b745 (P745.supports_strict_mode (req745 ~provider745:"x" ~base_url745:"https://api.z.ai/api/paas/v4" [])));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"openai" ~base_url745:"" ~model745:"gpt-745" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"digitalocean" ~base_url745:"" ~model745:"m745" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"openrouter" ~base_url745:"" ~model745:"anthropic/claude-745" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"openrouter" ~base_url745:"" ~model745:"openai/gpt-745-mini" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"alibaba" ~base_url745:"" ~model745:"qwen3-745-max" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"alibaba" ~base_url745:"" ~model745:"qwq-745" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"alibaba" ~base_url745:"" ~model745:"glm-745" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"x" ~base_url745:"https://openrouter.ai/api/v1" ~model745:"google/gemini-745" []));
+  p745 "explicit" (show_expl745 (req745 ~provider745:"x" ~base_url745:"https://inference.do-ai.run/v1" ~model745:"claude745" []));
+  p745 "split" ((let (s745,o745,r745)=P745.split_system [P745.System "a745"] in String.concat "+" s745 ^ "@" ^ string_of_int o745 ^ "/" ^ string_of_int (List.length r745)));
+  p745 "split" ((let (s745,o745,r745)=P745.split_system [P745.System_update "x745"; P745.System "a745"; P745.User "u"] in String.concat "+" s745 ^ "@" ^ string_of_int o745 ^ "/" ^ string_of_int (List.length r745)));
+  p745 "split" ((let (s745,o745,r745)=P745.split_system [P745.User "u"; P745.System_update "x745"] in String.concat "+" s745 ^ "@" ^ string_of_int o745 ^ "/" ^ string_of_int (List.length r745)));
+  p745 "split" ((let (s745,o745,r745)=P745.split_system [P745.System ""; P745.User "u"; P745.System "d745"] in String.concat "+" s745 ^ "@" ^ string_of_int o745 ^ "/" ^ string_of_int (List.length r745)));
+  p745 "abstract" ((let a745=P745.abstract_message (P745.System "s745") in a745.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt745 -> pt745.Ai_core.Cache_policy.kind) a745.content)));
+  p745 "abstract" ((let a745=P745.abstract_message (P745.User "u745") in a745.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt745 -> pt745.Ai_core.Cache_policy.kind) a745.content)));
+  p745 "abstract" ((let a745=P745.abstract_message (P745.Tool_result {id="1"; content="r745"}) in a745.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt745 -> pt745.Ai_core.Cache_policy.kind) a745.content)));
+  p745 "abstract" ((let a745=P745.abstract_message (P745.Assistant_content [text745 "a745"]) in a745.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt745 -> pt745.Ai_core.Cache_policy.kind) a745.content)));
+  p745 "abstract" ((let a745=P745.abstract_message (P745.Effort_update None) in a745.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt745 -> pt745.Ai_core.Cache_policy.kind) a745.content)));
+  p745 "cache" ((let (mm745,tm745)=P745.cache_markers (req745 [P745.User "u745"]) in string_of_int (List.length mm745) ^ "/" ^ string_of_int (List.length tm745)));
+  p745 "cache" ((let (mm745,tm745)=P745.cache_markers { (req745 ~provider745:"openrouter" [P745.System "s"; P745.User "u"]) with P745.tools=[tool745 "f745"] } in String.concat "," (List.map (fun (i745,m745)->string_of_int i745 ^ "=" ^ (match m745 with None->"-"|Some v745->js745 v745)) mm745) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v745->js745 v745) tm745)));
+  p745 "cache" ((let p745=P745.cache_placement { (req745 ~provider745:"digitalocean" [P745.System "s"; P745.User "u"]) with P745.tools=[tool745 "f745"; tool745 "g745"] } in string_of_int (List.length p745.system_hints) ^ "/" ^ string_of_int (List.length p745.message_hints) ^ "/" ^ string_of_int (List.length p745.tool_hints)));
+  p745 "cache" (body745 { (req745 ~provider745:"openrouter" [P745.System "s"; P745.User "u"]) with P745.tools=[tool745 "f745"] });
+  p745 "cache" (body745 { (req745 [P745.System "s"; P745.User "u"]) with P745.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p745 "cache" (body745 { (req745 [P745.System "s"; P745.User "u"]) with P745.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.max_tokens=Some 745 });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.temperature=Some 0.745 });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.top_p=Some 0.745; frequency_penalty=Some 0.745; presence_penalty=Some (-0.745) });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.seed=Some 745; stop=Some ["b745"] });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.reasoning_effort=Some "low745" });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.store=Some true });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.parallel_tool_calls=Some false });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.metadata=Some [("k745","v745")]; safety_identifier=Some "s745"; prompt_cache_key=Some "k745"; service_tier=Some "default745"; verbosity=Some "low745" });
+  p745 "body opts" (body745 { (req745 [P745.User "u"]) with P745.stream_usage=true });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tools=[tool745 "f745"] });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tools=[tool745 "f745"; tool745 "g745"]; tool_choice=Some P745.Auto });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tools=[tool745 "f745"; tool745 "g745"]; tool_choice=Some P745.Required });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tools=[tool745 "f745"]; tool_choice=Some P745.None_choice });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tools=[tool745 "f745"]; tool_choice=Some (P745.Function "g745") });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tool_choice=Some P745.Auto });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tool_choice=Some P745.None_choice });
+  p745 "body tools" (body745 { (req745 [P745.User "u"]) with P745.tools=[P745.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p745 "body tools" (body745 { (req745 ~provider745:"groq" [P745.User "u"]) with P745.groq=true; tools=[tool745 "f745"] });
+  p745 "body msgs" (body745 (req745 [P745.System "s745"; P745.User "u745"; asst745 ~text745:"a745" (); P745.User "v745"]));
+  p745 "body msgs" (body745 (req745 [P745.User "u"; P745.System_update "x745"; P745.User "v745"]));
+  p745 "body msgs" (body745 (req745 [P745.System "s745"; P745.System_update "x745"; P745.User "u"]));
+  p745 "body msgs" (body745 (req745 [P745.System ""; P745.System "s745"; P745.User "u"]));
+  p745 "body msgs" (body745 { (req745 [P745.User "u"]) with P745.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u745" });
+  p745 "body msgs" (body745 { (req745 ~model745:"gpt-oss-745b" [P745.User "u"]) with P745.groq=true });
+  p745 "body msgs" (body745 { (req745 [asst745 ~text745:"t745" ~reasoning745:"r745" ()]) with P745.groq=true });
+  p745 "body msgs" (body745 (req745 [P745.Tool_result {id="1"; content="r745"}; P745.User "u745"]));
+  p745 "classify" (err745 (P745.classify ~message:"m745" ()));
+  p745 "classify" (err745 (P745.classify ~message:"" ~status:745 ()));
+  p745 "classify" (err745 (P745.classify ~message:"Rate limit exceeded745" ()));
+  p745 "classify" (err745 (P745.classify ~message:"insufficient quota745" ~status:402 ()));
+  p745 "classify" (err745 (P745.classify ~message:"m" ~status:745 ~code:"invalid api key745" ()));
+  p745 "classify" (err745 (P745.classify ~message:"m" ~status:745 ~code:"model not found745" ()));
+  p745 "classify" (err745 (P745.classify ~message:"m" ~status:745 ~retry_after_ms:745 ()));
+  p745 "classify" (err745 (P745.classify ~message:"m" ~status:745 ~headers:[("retry-after","745")] ~url:"https://api.openai.com/v745" ()));
+  p745 "classify" (err745 (P745.classify ~message:"Context length exceeded745" ~status:745 ()));
+  p745 "http ci" (err745 (P745.with_http (P745.classify ~message:"m745" ()) ~url:"https://c745" ~status:745 ~headers:[]));
+  p745 "http ci" (err745 (P745.with_http (P745.classify ~message:"m745b" ~status:745 ()) ~url:"https://d745" ~status:(-745) ~headers:[("Z745","w")]));
+  p745 "http ci" (b745 (P745.contains_ci "World745" "ORL"));
+  p745 "http ci" (b745 (P745.contains_ci "World745" "orld745 "));
+  p745 "http ci" (b745 (P745.contains_ci "" "a"));
+  p745 "http ci" (b745 (P745.contains_ci "xyz745" ""));
+  p745 "finish stop" (fr745 "STOP");
+  p745 "finish length" (fr745 "Length");
+  p745 "finish tool_calls" (fr745 "tool-calls");
+  p745 "finish content_filter" (fr745 "content-filter");
+  p745 "finish function_call" (fr745 "function-call");
+  p745 "finish eos" (fr745 "EOS");
+  p745 "finish end_turn" (fr745 "end-turn");
+  p745 "finish max_tokens" (fr745 "max-tokens");
+  p745 "finish refusal" (fr745 "Refusal");
+  p745 "usage" (fo745 (P745.sum_tokens [Some 745.; Some 7.45]));
+  p745 "usage" (fo745 (P745.sum_tokens [Some (-745.); Some 745.]));
+  p745 "usage" (usage745 (P745.map_usage None));
+  p745 "usage" (usage745 (P745.map_usage (Some (obj745 []))));
+  p745 "usage" (usage745 (P745.map_usage (Some (obj745 [("prompt_tokens",Message.Int 745);("completion_tokens",Message.Int 745);("total_tokens",Message.Int 1490)]))));
+  p745 "usage" (usage745 (P745.map_usage (Some (obj745 [("prompt_tokens",Message.Int 745);("prompt_tokens_details",obj745 [("cached_tokens",Message.Int 745)])]))));
+  p745 "usage" (usage745 (P745.map_usage (Some (obj745 [("completion_tokens",Message.Int 745);("completion_tokens_details",obj745 [("reasoning_tokens",Message.Int 745)])]))));
+  p745 "usage" (usage745 (P745.map_usage (Some (obj745 [("prompt_tokens",Message.Float 745.9);("completion_tokens",str745 "745")]))));
+  p745 "usage" (usage745 (P745.map_usage (Some (obj745 [("cost",Message.Float 0.745)]))));
+  p745 "reasoning" ((match P745.reasoning_delta (obj745 [("reasoning_content",str745 "r745")]) with None->"None"|Some (k745,t745)->k745^"="^t745));
+  p745 "reasoning" ((match P745.reasoning_delta (obj745 [("reasoning",str745 "r745")]) with None->"None"|Some (k745,t745)->k745^"="^t745));
+  p745 "reasoning" ((match P745.reasoning_delta (obj745 [("reasoning_text",str745 "r745b");("reasoning",str745 "r745")]) with None->"None"|Some (k745,t745)->k745^"="^t745));
+  p745 "reasoning" ((match P745.reasoning_delta (obj745 []) with None->"None"|Some (k745,t745)->k745^"="^t745));
+  p745 "reasoning" (so745 (P745.reasoning_detail_text (obj745 [("reasoning_details",Message.Array [obj745 [("type",str745 "reasoning.text");("text",str745 "T745")]])]) ~hide_summary:false));
+  p745 "reasoning" (so745 (P745.reasoning_detail_text (obj745 [("reasoning_details",Message.Array [obj745 [("type",str745 "summary");("summary",str745 "S745")]])]) ~hide_summary:true));
+  p745 "reasoning" (so745 (P745.reasoning_detail_text (obj745 [("reasoning_details",str745 "x745")]) ~hide_summary:false));
+  p745 "reasoning" (so745 (P745.reasoning_detail_text (obj745 [("reasoning_details",Message.Array [obj745 [("type",str745 "other745")]])]) ~hide_summary:false));
+  p745 "step" (seq745 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e745\",\"function\":{\"name\":\"g745\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p745 "step" (seq745 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p745 "step" (seq745 ["{\"choices\":[{\"delta\":{\"refusal\":\"no745\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p745 "step" (seq745 ["{\"error\":{\"message\":\"boom745\",\"code\":\"c745\"}}"]);
+  p745 "step" (seq745 ["garbage745"; "{\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p745 "step" (seq745 ["{\"choices\":[{\"delta\":{\"content\":745},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p745 "step" (seq745 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p745 "step" (seq745 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p745 "step" (seq745 ["{\"choices\":[{\"delta\":{\"content\":\"a745\",\"reasoning_content\":\"r745\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p745 "step usage" (seq745 ["{\"usage\":{\"prompt_tokens\":745,\"prompt_tokens_details\":{\"cached_tokens\":745}}}"; "[DONE]"]);
+  p745 "step usage" (seq745 ["{\"choices\":[{\"delta\":{\"content\":\"a745\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1490}}"; "[DONE]"]);
+  p745 "step usage" (seq745 ~raw745:true ["{\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p745 "step usage" (seq745 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r745\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p745 "step usage" (seq745 ["{\"choices\":[{\"delta\":{\"content\":\"x745\"},\"finish_reason\":\"eos745\"}]}"; "[DONE]"]);
+  p745 "step usage" (seq745 ["{\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":7.45}}"; "[DONE]"]);
+  p745 "step tools" (seq745 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d745\",\"function\":{\"name\":\"g745\",\"arguments\":\"{\\\"y\\\":745}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p745 "step tools" (seq745 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c745\",\"function\":{\"name\":\"f745\",\"arguments\":\"{\\\"x745\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"745\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p745 "step tools" (seq745 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c745\",\"function\":{\"name\":\"f745\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c745\",\"function\":{\"name\":\"f745\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p745 "step tools" (seq745 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c745\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p745 "step tools" (seq745 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":745,\"function\":{\"name\":\"f745\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p745 "step tools" (seq745 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c745\",\"function\":{\"name\":\"f745\",\"arguments\":\"not json745\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p745 "sse" (sse745 "id: 745\ndata: {\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p745 "sse" (sse745 "retry: 745\ndata: {\"choices\":[{\"delta\":{\"content\":\"b745\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p745 "sse" (sse745 "data: [DONE] \n\n");
+  p745 "sse" (sse745 "");
+  p745 "sse" (sse745 ~require745:false "data: {\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"length\"}]}\n\n");
+  p745 "sse" (sse745 "event: error745\ndata: {\"error\":{\"message\":\"boom745\"}}\n\n");
+  p745 "sse" (sse745 "data: {\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p745 "sse" (sse745 "data: {\"choices\":[{\"delta\":{\"content\":\"a745\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p745 "custom" (String.concat "," (List.map fst (P745.custom_tools [ff745 "f745"] ["text"; "grammar745"])));
+  p745 "custom" (String.concat "," (List.map fst (P745.custom_tools [ff745 "f745"; ff745 "g745"] ["text"])));
+  p745 "custom" (String.concat "," (List.map fst (P745.custom_tools [ff745 "f745"] [])));
+  p745 "custom" (body745 { (req745 [P745.User "u"]) with P745.tools=[ff745 "f745"]; freeform_formats=["grammar745"; "text"] });
+  p745 "custom" (body745 { (req745 [P745.User "u"]) with P745.tools=[tool745 "g745"; ff745 "f745"]; freeform_formats=["text"] });
+  p745 "custom" (body745 { (req745 [P745.User "u"; asst745 ~calls745:[call745 "c1" "f745" (obj745 [("input",str745 "hi745")])] ()]) with P745.tools=[ff745 "f745"]; freeform_formats=["text"] });
+  p745 "tail" (body745 (req745 ~provider745:"openrouter" ~base_url745:"https://example.org/v745" ~model745:"org745/m745" [P745.User "u"]));
+  p745 "tail" (js745 (Message.Array [Message.Array [Message.Int 745]; Message.Null; str745 "y745"]));
+  p745 "tail" (seq745 ["{\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late745\"}}"]);
+  p745 "tail" (usage745 (P745.map_usage (Some (obj745 [("cost",Message.Float 0.745);("prompt_tokens",Message.Int 1490)]))));
+  p745 "tail" (fr745 "length745");
+  p745 "tail" (P745.audio_format "audio/ogg; codecs=opus745");
+  p745 "tail" (try745 (fun () -> P745.lower_message (P745.User_content [med745 (url745 "image/png" "http://i"); text745 "cap745"])));
+  p745 "tail" (body745 { (req745 [P745.User "u"]) with P745.tools=[tool745 "f745"]; parallel_tool_calls=Some false; tool_choice=Some P745.None_choice })
+   );
+   let all745 = List.rev !collected745 in
+   let slice745 a745 b745 =
+     List.filteri (fun i745 _ -> i745 >= a745 && i745 < b745) all745
+   in
+   check "D745 1 consts rev"
+     (slice745 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"745@Model:745;z=1490\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "745.375";
+        "-0.745";
+        "745000000000.0";
+        "-149000000000000.0";
+        "745.149";
+        "1.97626e-323" ])
+   ;
+   check "D745 2 js float 6"
+     (slice745 8 16 =
+      [
+        "7.45e-308";
+        "2.22507e-308";
+        "74500";
+        "745.5";
+        "745000.0";
+        "745000745";
+        "74500.0";
+        "-0.745" ])
+   ;
+   check "D745 3 mj '2e'"
+     (slice745 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "745";
+        "0";
+        "-745000";
+        "7.45e-07";
+        "2.71828" ])
+   ;
+   check "D745 4 jom 5.491234745890123"
+     (slice745 24 32 =
+      [
+        "nan";
+        "-inf";
+        "745.745";
+        "-7.45746e+17";
+        "{\"bb745\":745,\"aa745\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D745 5 native header"
+     (slice745 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep745\"";
+        "opus745";
+        "opus745" ])
+   ;
+   check "D745 6 audio audio/xx-aac745"
+     (slice745 40 48 =
+      [
+        "vnd.opus745";
+        "Opus745";
+        "opus";
+        "opus";
+        "ogg; codecs=745";
+        "audio745";
+        "";
+        " " ])
+   ;
+   check "D745 7 media"
+     (slice745 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl745;base64,eno3NDU=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp745;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v745\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov745;base64,eno3NDU=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv745";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D745 8 media"
+     (slice745 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3NDU=\",\"format\":\"aac745\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus745\"}}";
+        "\"a745b745\"";
+        "[{\"type\":\"text\",\"text\":\"m745\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after745\"}]" ])
+   ;
+   check "D745 9 luc"
+     (slice745 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x745\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b745\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"745\"}}]";
+        "<system-update>\010&amp;745;\010</system-update>";
+        "<system-update>\010\"745\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;745&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r745\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u745 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D745 10 wrap lower"
+     (slice745 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx745\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h745i745\"}";
+        "{\"role\":\"user\",\"content\":\"u745\"}";
+        "{\"role\":\"assistant\",\"content\":\"a745\",\"reasoning_content\":\"r745\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r745\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"745\",\"type\":\"function\",\"function\":{\"name\":\"f745\",\"arguments\":\"[745]\"}}]}" ])
+   ;
+   check "D745 11 assistant"
+     (slice745 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n745\\\":\\\"v745\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"7.45\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi745\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t745\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x745\",\"content\":\"r745\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D745 12 toolcontent"
+     (slice745 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap745 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only745\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s745\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c745\"}" ])
+   ;
+   check "D745 13 cached"
+     (slice745 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u745\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a745\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b745\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t745\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r745\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r745\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u745\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a745\\nb745\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx745\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D745 14 has tool"
+     (slice745 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D745 15 contains"
+     (slice745 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D745 16 detect"
+     (slice745 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D745 17 explicit"
+     (slice745 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a745@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D745 18 abstract"
+     (slice745 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D745 19 cache"
+     (slice745 144 152 =
+      [
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":745,\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.745,\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.745,\"frequency_penalty\":0.745,\"presence_penalty\":-0.745,\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":745,\"stop\":[\"b745\"],\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low745\",\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D745 20 body opts"
+     (slice745 152 160 =
+      [
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k745\",\"verbosity\":\"low745\",\"service_tier\":\"default745\",\"metadata\":{\"k745\":\"v745\"},\"safety_identifier\":\"s745\"}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g745\", which is not one of the request's tools" ])
+   ;
+   check "D745 21 body tools"
+     (slice745 160 168 =
+      [
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"system\",\"content\":\"s745\"},{\"role\":\"user\",\"content\":\"u745\"},{\"role\":\"assistant\",\"content\":\"a745\"},{\"role\":\"user\",\"content\":\"v745\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx745\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v745\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"system\",\"content\":\"s745\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx745\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s745\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D745 22 body msgs"
+     (slice745 168 176 =
+      [
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u745\"}";
+        "{\"model\":\"gpt-oss-745b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t745\",\"reasoning\":\"r745\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r745\"},{\"role\":\"user\",\"content\":\"u745\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m745 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 745 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded745 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota745 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D745 23 classify"
+     (slice745 176 184 =
+      [
+        "problem=internal msg=m status=Some 745 code=Some invalid api key745 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 745 code=Some model not found745 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 745 code=None body=None http=None retry=Some 745 cause=None";
+        "problem=internal msg=m status=Some 745 code=None body=None http=https://api.openai.com/v745/745/retry-after=745 retry=None cause=None";
+        "problem=internal msg=Context length exceeded745 status=Some 745 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m745 status=Some 745 code=None body=None http=https://c745/745/ retry=None cause=None";
+        "problem=internal msg=m745b status=Some 745 code=None body=None http=https://d745/-745/z745=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D745 24 http ci"
+     (slice745 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D745 25 finish eos"
+     (slice745 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 752.45";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D745 26 usage"
+     (slice745 200 208 =
+      [
+        "in=Some 745. out=Some 745. nonc=Some 745. cr=None cw=None rs=None tot=Some 1490. cost=None src=-";
+        "in=Some 745. out=None nonc=Some 0. cr=Some 745. cw=None rs=None tot=Some 745. cost=None src=-";
+        "in=None out=Some 745. nonc=None cr=None cw=None rs=Some 745. tot=Some 745. cost=None src=-";
+        "in=Some 745.9 out=None nonc=Some 745.9 cr=None cw=None rs=None tot=Some 745.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.745 src=provider";
+        "reasoning_content=r745";
+        "reasoning=r745";
+        "reasoning=r745" ])
+   ;
+   check "D745 27 reasoning"
+     (slice745 208 216 =
+      [
+        "None";
+        "Some T745";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e745 g745 | Tool_input_delta e745 g745 {} ;; Ok[3] Tool_input_end e745 g745 | Tool_call e745 g745 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no745 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D745 28 step"
+     (slice745 216 224 =
+      [
+        "Error problem=unknown msg=boom745 status=None code=Some c745 body=Some {\"error\":{\"message\":\"boom745\",\"code\":\"c745\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a745 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r745 | Text_start text-0 | Text_delta text-0 a745 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a745 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1490. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1490. cost=None src=-" ])
+   ;
+   check "D745 29 step usage"
+     (slice745 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a745\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a745 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r745 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x745 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos745 usage=None ;; finish: Ok[1] Finish unknown raw=eos745 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a745 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.45 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 7.45 src=provider";
+        "Ok[2] Tool_input_start d745 g745 | Tool_input_delta d745 g745 {\"y\":745} ;; Ok[3] Tool_input_end d745 g745 | Tool_call d745 g745 {\"y\":745} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c745 f745 | Tool_input_delta c745 f745 {} | Tool_input_delta c745 f745 {} ;; Ok[3] Tool_input_end c745 f745 | Tool_input_error c745 f745 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D745 30 step tools"
+     (slice745 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c745 f745 | Tool_input_delta c745 f745 not json745 ;; Ok[3] Tool_input_end c745 f745 | Tool_input_error c745 f745 raw=not json745 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a745 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b745 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a745 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom745 status=None code=None body=Some {\"error\":{\"message\":\"boom745\"}} http=None retry=None cause=None" ])
+   ;
+   check "D745 31 sse"
+     (slice745 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a745 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a745 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f745";
+        "f745,g745";
+        "";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f745\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f745\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f745\",\"input\":\"hi745\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f745\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D745 32 tail"
+     (slice745 248 256 =
+      [
+        "{\"model\":\"org745/m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[745],null,\"y745\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a745 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late745 status=None code=None body=Some {\"error\":{\"message\":\"late745\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1490. out=None nonc=Some 1490. cr=None cw=None rs=None tot=Some 1490. cost=Some 0.745 src=provider";
+        "unknown";
+        "ogg; codecs=opus745";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap745\"}]}";
+        "{\"model\":\"m745\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f745\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
