@@ -366,13 +366,13 @@ let sign_in_label (identity : oidc) credential =
 
 (* --- discovery (McpOAuth.discoverMetadata over the issuer) --- *)
 
-type metadata = Lite_stub.server_metadata
+type metadata = Mcp_remote.server_metadata
 
 (* Candidates are tried in order until one answers with usable
    metadata. A document that names another issuer is not skipped
    for the next candidate: discoverMetadata throws the SDK's
    IssuerMismatchError (forgiving only a trailing slash, see
-   Lite_stub.validate_metadata_issuer), so a code or refresh
+   Mcp_remote.validate_metadata_issuer), so a code or refresh
    token is never sent to an endpoint a different issuer
    advertised. 推定: a candidate that answers without usable
    metadata (non-2xx, unparseable, missing endpoints) is passed
@@ -382,7 +382,7 @@ type metadata = Lite_stub.server_metadata
    "No OpenID configuration" failure oidc.ts reports when
    discovery returns nothing. *)
 let discover env (identity : oidc) =
-  let urls = Lite_stub.authorization_server_metadata_urls identity.issuer in
+  let urls = Mcp_remote.authorization_server_metadata_urls identity.issuer in
   let rec loop = function
     | [] ->
         Error
@@ -402,12 +402,12 @@ let discover env (identity : oidc) =
                            && response.Oauth_exec.status < 300 -> (
             match Json.parse response.Oauth_exec.body with
             | Ok json -> (
-                match Lite_stub.decode_server_metadata json with
+                match Mcp_remote.decode_server_metadata json with
                 | Some metadata
-                  when metadata.Lite_stub.authorization_endpoint <> None
-                       && metadata.Lite_stub.token_endpoint <> None -> (
+                  when metadata.Mcp_remote.authorization_endpoint <> None
+                       && metadata.Mcp_remote.token_endpoint <> None -> (
                     match
-                      Lite_stub.validate_metadata_issuer
+                      Mcp_remote.validate_metadata_issuer
                         ~expected:identity.issuer metadata
                     with
                     | Ok () -> Ok metadata
@@ -522,7 +522,7 @@ let refresh_error_message = function
 
 (* RefreshRejected classification (oidc.ts rejections): an
    OAuthError whose code is invalid_grant, invalid_client or
-   unauthorized_client; Lite_stub.refresh_rejected is the same
+   unauthorized_client; Mcp_remote.refresh_rejected is the same
    set mcp/oauth.ts uses. Any other error -- including the
    server_error an unparseable body parses to -- is a transient
    Refresh_failed. *)
@@ -530,15 +530,15 @@ let rejections = [ "invalid_grant"; "invalid_client"; "unauthorized_client" ]
 
 (* One token request, exchange or refresh: the grant fields plus
    client authentication negotiated from the discovered metadata
-   (Lite_stub.token_client_auth). The identity client is static
+   (Mcp_remote.token_client_auth). The identity client is static
    (oidc.ts client(): client_id and the configured secret, no
    registered method), so with a secret basic wins when the
    server advertises it, and without one the request is "none"
    with client_id only. *)
 let post_token env ~url ~metadata (identity : oidc) fields =
   let auth_headers, auth_fields =
-    Lite_stub.token_client_auth
-      ~supported:metadata.Lite_stub.token_endpoint_auth_methods_supported
+    Mcp_remote.token_client_auth
+      ~supported:metadata.Mcp_remote.token_endpoint_auth_methods_supported
       ~registered_method:None ~client_id:identity.client_id
       ~client_secret:identity.client_secret
   in
@@ -550,7 +550,7 @@ let post_token env ~url ~metadata (identity : oidc) fields =
         [ ("Content-Type", "application/x-www-form-urlencoded");
           ("Accept", "application/json") ]
         @ auth_headers;
-      body = Lite_stub.form_encode (fields @ auth_fields);
+      body = Mcp_remote.form_encode (fields @ auth_fields);
     }
 
 let refresh env (identity : oidc) current =
@@ -571,7 +571,7 @@ let refresh env (identity : oidc) current =
            | Ok metadata -> (
                let url =
                  Option.value ~default:""
-                   metadata.Lite_stub.token_endpoint
+                   metadata.Mcp_remote.token_endpoint
                in
                let fields =
                  [ ("grant_type", "refresh_token");
@@ -605,11 +605,11 @@ let refresh env (identity : oidc) current =
                        else Ok renewed)
                | Ok response ->
                    let error =
-                     Lite_stub.parse_oauth_error response.Oauth_exec.body
+                     Mcp_remote.parse_oauth_error response.Oauth_exec.body
                    in
-                   if List.mem error.Lite_stub.code rejections then
-                     Error (Refresh_rejected error.Lite_stub.message)
-                   else Error (Refresh_failed error.Lite_stub.message)))
+                   if List.mem error.Mcp_remote.code rejections then
+                     Error (Refresh_rejected error.Mcp_remote.message)
+                   else Error (Refresh_failed error.Mcp_remote.message)))
     | _ -> Error (Refresh_rejected "no refresh token")
 
 (* --- authorize (oidc.ts authorize) --- *)
@@ -625,21 +625,21 @@ let loopback_redirect (identity : oidc) =
           (Printf.sprintf "Invalid redirect_uri for %s: %s %s" identity.name
              redirect_uri reason)
       in
-      (match Lite_stub.parse_url redirect_uri with
+      (match Mcp_remote.parse_url redirect_uri with
        | None -> invalid "isn't an http:// URL"
        | Some parts ->
-           if parts.Lite_stub.scheme <> "http" then
+           if parts.Mcp_remote.scheme <> "http" then
              invalid "isn't an http:// URL"
            else
              let host, port =
-               match String.rindex_opt parts.Lite_stub.authority ':' with
+               match String.rindex_opt parts.Mcp_remote.authority ':' with
                | Some i ->
-                   ( String.sub parts.Lite_stub.authority 0 i,
+                   ( String.sub parts.Mcp_remote.authority 0 i,
                      int_of_string_opt
-                       (String.sub parts.Lite_stub.authority (i + 1)
-                          (String.length parts.Lite_stub.authority - i - 1))
+                       (String.sub parts.Mcp_remote.authority (i + 1)
+                          (String.length parts.Mcp_remote.authority - i - 1))
                    )
-               | None -> (parts.Lite_stub.authority, None)
+               | None -> (parts.Mcp_remote.authority, None)
              in
              if host <> "127.0.0.1" && host <> "localhost" then
                invalid "isn't on 127.0.0.1 or localhost"
@@ -659,8 +659,8 @@ let loopback_redirect (identity : oidc) =
                        (Some
                           ( host,
                             port,
-                            if parts.Lite_stub.path = "" then "/"
-                            else parts.Lite_stub.path )))
+                            if parts.Mcp_remote.path = "" then "/"
+                            else parts.Mcp_remote.path )))
 
 let authorize env ~id ~(identity : oidc) =
   let name = identity.name in
@@ -673,8 +673,8 @@ let authorize env ~id ~(identity : oidc) =
           let path =
             match redirect with Some (_, _, path) -> path | None -> "/callback"
           in
-          let state = Lite_stub.new_state () in
-          let verifier = Lite_stub.new_code_verifier () in
+          let state = Mcp_remote.new_state () in
+          let verifier = Mcp_remote.new_code_verifier () in
           let listen_port =
             match identity.callback_port with
             | Some port -> port
@@ -709,10 +709,10 @@ let authorize env ~id ~(identity : oidc) =
                    in
                    let endpoint =
                      Option.value ~default:""
-                       metadata.Lite_stub.authorization_endpoint
+                       metadata.Mcp_remote.authorization_endpoint
                    in
                    let url =
-                     Lite_stub.authorization_url ~endpoint
+                     Mcp_remote.authorization_url ~endpoint
                        ~client_id:identity.client_id ~redirect_uri
                        ~scope:
                          (Some
@@ -723,7 +723,7 @@ let authorize env ~id ~(identity : oidc) =
                    (* Google issues a refresh token only with access_type. *)
                    let url =
                      match
-                       Lite_stub.prepare_authorization_url
+                       Mcp_remote.prepare_authorization_url
                          ~server_url:identity.issuer url
                      with
                      | Ok url -> url
@@ -799,7 +799,7 @@ let authorize env ~id ~(identity : oidc) =
                            strip_trailing_slashes iss
                            = strip_trailing_slashes
                                (Option.value ~default:identity.issuer
-                                  metadata.Lite_stub.issuer)
+                                  metadata.Mcp_remote.issuer)
                        | None -> true
                      in
                      if not issuer_ok then
@@ -807,7 +807,7 @@ let authorize env ~id ~(identity : oidc) =
                      else
                        let url =
                          Option.value ~default:""
-                           metadata.Lite_stub.token_endpoint
+                           metadata.Mcp_remote.token_endpoint
                        in
                        let fields =
                          [ ("grant_type", "authorization_code");
@@ -830,9 +830,9 @@ let authorize env ~id ~(identity : oidc) =
                                       ~identity ~tokens ~previous:None ))
                         | Ok response ->
                             Error
-                              (Lite_stub.parse_oauth_error
+                              (Mcp_remote.parse_oauth_error
                                  response.Oauth_exec.body)
-                                .Lite_stub.message)
+                                .Mcp_remote.message)
                    in
                    let poll () =
                      let rec drain () =
