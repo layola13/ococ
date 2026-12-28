@@ -301437,5 +301437,806 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D685 Provider_openai fifty-eighth deep boundary
+     remainder (self-select): rotation D682 openai
+     fifty-seventh/D683 gemini fifty-seventh/D684 ai_core
+     fifty-eighth, next openai fifty-eighth;
+     explore measured Provider_openai 2004 lines
+     with fifty-seven prior faces still has a full
+     remainder (160/256 values differ from D682
+     after rotation numeric normalization,
+     generic-numeric 137/256), so Provider_openai
+     fifty-eighth is taken. Pins flipped
+     spellings/shapes with 685/1370 values
+     (255/255 gen573 shapes flipped forward a->b,
+     opposite D682 direction, same as D679): consts order and
+     model body, json float, message_of_json,
+     json_of_message, opt/int field, native header,
+     audio, media, lower_user_content, wrap,
+     assistant, tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body685.inc /
+     labels685.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P685 = Provider_openai in
+  let js685 = P685.json_to_string in
+  let obj685 f685 = Message.Object f685 in
+  let str685 s685 = Message.String s685 in
+  let so685 = function None -> "None" | Some s685 -> "Some " ^ s685 in
+  let fo685 = function
+    | None -> "None" | Some f685 -> "Some " ^ string_of_float f685 in
+  let io685 = function
+    | None -> "None" | Some i685 -> "Some " ^ string_of_int i685 in
+  let b685 = string_of_bool in
+  let req685 ?(provider685 = "openai") ?(base_url685 = "")
+      ?(model685 = "m685") msgs685 =
+    { (P685.default_request ~provider:provider685 ~model:model685 msgs685)
+      with P685.base_url = base_url685 } in
+  let err685 (e685 : P685.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e685.problem e685.message (io685 e685.status) (so685 e685.code)
+      (so685 e685.body)
+      (match e685.http with
+       | None -> "None"
+       | Some h685 ->
+           h685.Provider_error.url ^ "/" ^ string_of_int h685.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k685, v685) -> k685 ^ "=" ^ v685) h685.headers))
+      (io685 e685.retry_after_ms) (so685 e685.cause) in
+  let usage685 = function
+    | None -> "None"
+    | Some (u685 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo685 u685.inputTokens) (fo685 u685.outputTokens)
+          (fo685 u685.nonCachedInputTokens) (fo685 u685.cacheReadInputTokens)
+          (fo685 u685.cacheWriteInputTokens) (fo685 u685.reasoningTokens)
+          (fo685 u685.totalTokens) (fo685 u685.cost_usd)
+          (match u685.cost_source with None -> "-" | Some s685 -> s685) in
+  let ev685 = function
+    | Turn.Text_start t685 -> "Text_start " ^ t685.id
+    | Turn.Text_delta t685 -> "Text_delta " ^ t685.id ^ " " ^ t685.text
+    | Turn.Text_end t685 -> "Text_end " ^ t685.id
+    | Turn.Reasoning_start t685 -> "Reasoning_start " ^ t685.id
+    | Turn.Reasoning_delta t685 ->
+        "Reasoning_delta " ^ t685.id ^ " " ^ t685.text
+    | Turn.Reasoning_end t685 -> "Reasoning_end " ^ t685.id
+    | Turn.Tool_input_start t685 -> "Tool_input_start " ^ t685.id ^ " " ^ t685.name
+    | Turn.Tool_input_delta t685 ->
+        "Tool_input_delta " ^ t685.id ^ " " ^ t685.name ^ " " ^ t685.text
+    | Turn.Tool_input_end t685 -> "Tool_input_end " ^ t685.id ^ " " ^ t685.name
+    | Turn.Tool_input_error t685 ->
+        "Tool_input_error " ^ t685.id ^ " " ^ t685.name ^ " raw=" ^ t685.raw
+    | Turn.Tool_call t685 ->
+        "Tool_call " ^ t685.id ^ " " ^ t685.name ^ " " ^ js685 t685.input
+        ^ " pe=" ^ (match t685.providerExecuted with
+                    | None -> "-" | Some x685 -> b685 x685)
+        ^ " nat=" ^ (match t685.native with
+                     | None -> "-" | Some ns685 -> js685 (obj685 ns685))
+    | Turn.Finish t685 ->
+        "Finish " ^ Turn.finish_reason_to_string t685.finish.Turn.reason
+        ^ " raw=" ^ Option.value t685.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage685 t685.usage
+    | Turn.Raw r685 -> "Raw " ^ js685 r685
+    | _ -> "Other" in
+  let evs685 = function
+    | Ok es685 ->
+        "Ok[" ^ string_of_int (List.length es685) ^ "] "
+        ^ String.concat " | " (List.map ev685 es685)
+    | Error e685 -> "Error " ^ err685 e685 in
+  let seq685 ?(require685 = true) ?(raw685 = false) payloads685 =
+    let parser685 =
+      P685.create_parser ~require_finish_reason:require685
+        ~include_raw:raw685 () in
+    let steps685 =
+      List.map (fun p685 -> evs685 (P685.step parser685 p685)) payloads685 in
+    String.concat " ;; " steps685
+    ^ " ;; finish: " ^ evs685 (P685.finish_events parser685) in
+  let sse685 ?(require685 = true) ?(raw685 = false) body685 =
+    evs685
+      (P685.parse_sse ~require_finish_reason:require685 ~include_raw:raw685
+         body685) in
+  let expl685 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t685 ->
+        "targets[" ^ String.concat "," t685.targets ^ "]cap="
+        ^ io685 t685.max_breakpoints in
+  let asset685 source685 mt685 : Ai_core.Media.asset =
+    { source = source685; media_type = mt685 } in
+  let bytes685 mt685 data685 =
+    asset685 (Ai_core.Media.Bytes { data = data685; media_type = mt685 }) mt685 in
+  let b64_685 mt685 data685 =
+    asset685 (Ai_core.Media.Base64 { data = data685; media_type = mt685 }) mt685 in
+  let url685 mt685 u685 =
+    asset685
+      (Ai_core.Media.Url { url = u685; media_type = Some mt685; expires_at = None })
+      mt685 in
+  let ref685 mt685 =
+    asset685
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt685 })
+      mt685 in
+  let try685 f685 = try js685 (f685 ()) with Failure m685 -> "Failure:" ^ m685 in
+  let text685 t685 = Ai_core.Content_part.Text t685 in
+  let med685 ?filename685 a685 =
+    Ai_core.Content_part.Media { asset = a685; filename = filename685; native = None } in
+  let marker685 = Some (obj685 [ ("type", str685 "ephemeral") ]) in
+  let asst685 ?(text685 = "") ?reasoning685 ?(parts685 = []) ?(calls685 = []) () =
+    P685.Assistant
+      { text = text685; reasoning = reasoning685; reasoning_parts = parts685;
+        tool_calls = calls685 } in
+  let call685 id685 name685 input685 : P685.tool_call =
+    { id = id685; name = name685; input = input685; native = None } in
+  let tool685 name685 =
+    P685.make_tool ~name:name685 ~description:"d" ~input_schema:(obj685 []) () in
+  let body685 r685 = try685 (fun () -> P685.body r685) in
+  let schema685 =
+    obj685
+      [ ("type", str685 "object");
+        ("properties", obj685 [ ("input", obj685 [ ("type", str685 "string") ]) ]);
+        ("required", Message.Array [ str685 "input" ]) ] in
+  let ff685 name685 =
+    P685.make_tool ~name:name685 ~description:"d" ~input_schema:schema685
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl685 r685 = expl685 (P685.explicit_of_request r685) in
+  let fr685 r685 =
+    match P685.map_finish_reason r685 with
+    | Ok f685 -> Turn.finish_reason_to_string f685
+    | Error e685 -> "Error:" ^ e685.problem ^ ":" ^ e685.message in
+   let collected685 = ref [] in
+   let p685 _label685 value685 = collected685 := value685 :: !collected685 in
+  (
+  p685 "consts rev" (P685.path ^ "|" ^ P685.default_base_url ^ "|" ^ P685.adapter);
+  p685 "body empty model slash" (body685 (req685 ~model685:"685@Model:685;z=1370" []));
+  p685 "js float 0" (js685 (Message.Float (685.375)));
+  p685 "js float 1" (js685 (Message.Float (-0.685)));
+  p685 "js float 2" (js685 (Message.Float (6.85e11)));
+  p685 "js float 3" (js685 (Message.Float (-1.370e14)));
+  p685 "js float 4" (js685 (Message.Float (685.1370)));
+  p685 "js float 5" (js685 (Message.Float (2e-323)));
+  p685 "js float 6" (js685 (Message.Float (6.85e-308)));
+  p685 "js float 7" (js685 (Message.Float (2.2250738585072014e-308)));
+  p685 "mj '00'" (js685 (P685.message_of_json (Json.Number "68500")));
+  p685 "mj '-00'" (js685 (P685.message_of_json (Json.Number "+685.5")));
+  p685 "mj '+2'" (js685 (P685.message_of_json (Json.Number "685E3")));
+  p685 "mj '007'" (js685 (P685.message_of_json (Json.Number "685_000_685")));
+  p685 "mj '2.'" (js685 (P685.message_of_json (Json.Number "685.e2")));
+  p685 "mj '.25'" (js685 (P685.message_of_json (Json.Number "-.685")));
+  p685 "mj '2e'" (js685 (P685.message_of_json (Json.Number "685e")));
+  p685 "mj '2e-'" (js685 (P685.message_of_json (Json.Number "685e+")));
+  p685 "mj '0x1f'" (js685 (P685.message_of_json (Json.Number "0b101")));
+  p685 "mj '2_000'" (js685 (P685.message_of_json (Json.Number "685_")));
+  p685 "jom 0.2" (Json.to_string (P685.json_of_message (Message.Float (0.))));
+  p685 "jom 2e6" (Json.to_string (P685.json_of_message (Message.Float (-6.85e5))));
+  p685 "jom 2e7" (Json.to_string (P685.json_of_message (Message.Float (6.85e-7))));
+  p685 "jom -2e-7" (Json.to_string (P685.json_of_message (Message.Float (2.718281828459045))));
+  p685 "jom 5.491234685890123" (Json.to_string (P685.json_of_message (Message.Float (nan))));
+  p685 "jom nan" (Json.to_string (P685.json_of_message (Message.Float (neg_infinity))));
+  p685 "jom infinity" (Json.to_string (P685.json_of_message (Message.Float (685.685))));
+  p685 "jom neg_infinity" (Json.to_string (P685.json_of_message (Message.Float (-685685685685685685.))));
+  p685 "field shape" (js685 (obj685 (P685.opt_field "aa685" (Some Message.Null) [("bb685", Message.Int 685)])));
+  p685 "field shape" (io685 (P685.int_field "nn685" (obj685 [("nn685", Message.Bool false)])));
+  p685 "native header" ((match P685.native_header (Some [("a", obj685 [("header", Message.Array [])])]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "native header" ((match P685.native_header (Some [("a", str685 "header")]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "native header" ((match P685.native_header (Some [("a", obj685 [("header", Message.Int 1370)]); ("b", obj685 [("header", Message.Array [str685 "h685"])])]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "native header" ((match P685.native_header (Some [("a", obj685 [("Header", str685 "cap685")])]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "native header" ((match P685.native_header (Some [("a", obj685 [("header", obj685 [("z685", str685 "nested685")])])]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "native header" ((match P685.native_header (Some [("k685", obj685 [("header", obj685 [])])]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "native header" ((match P685.native_header (Some [("a", obj685 [("header", Message.Null); ("header", str685 "second685")])]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "native header" ((match P685.native_header (Some [("header", obj685 [("header", str685 "deep685")])]) with None -> "None" | Some j685 -> Json.to_string j685));
+  p685 "audio audio/aac685" (P685.audio_format "audio/opus685");
+  p685 "audio audio/x-aac685" (P685.audio_format "audio/x-opus685");
+  p685 "audio audio/xx-aac685" (P685.audio_format "audio/vnd.opus685");
+  p685 "audio audio/X-AAC685" (P685.audio_format "Audio/Opus685");
+  p685 "audio aac" (P685.audio_format "opus");
+  p685 "audio x-flac" (P685.audio_format "x-opus");
+  p685 "audio audio/vnd.wave;codecs=685" (P685.audio_format "audio/ogg; codecs=685");
+  p685 "audio audio/" (P685.audio_format "audio685");
+  p685 "audio /" (P685.audio_format "685/");
+  p685 "audio " (P685.audio_format " ");
+  p685 "media" (try685 (fun () -> P685.lower_media_part (bytes685 "image/jxl685" "zz685") None));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (b64_685 "image/bmp685" "Qk0=") (Some "x685.bmp")));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (url685 "video/webm685" "http://v685") None));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (bytes685 "video/mov685" "zz685") None));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (ref685 "audio/mpeg685") None));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (ref685 "image/gif685") (Some "n685.gif")));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (bytes685 "text/csv685" "a,685") None));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (url685 "audio/mpeg" "http://j685") None));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (bytes685 "audio/aac685" "zz685") (Some "a685.aac")));
+  p685 "media" (try685 (fun () -> P685.lower_media_part (b64_685 "audio/opus685" "T2dn") None));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content None [text685 "a685"; text685 "b685"]));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content marker685 [text685 "m685"; med685 (bytes685 "image/png" "zz")]));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content None [med685 (url685 "image/png" "http://i"); med685 (url685 "image/jpeg" "http://j")]));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content marker685 []));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content None [text685 ""]));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content None [med685 (url685 "image/png" "http://i"); text685 "after685"]));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content marker685 [text685 "x685"]));
+  p685 "luc" (try685 (fun () -> P685.lower_user_content (Some (obj685 [("type", str685 "ephemeral"); ("ttl", str685 "685")])) [text685 "b685"]));
+  p685 "wrap lower" (P685.wrap_system_update "&685;");
+  p685 "wrap lower" (P685.wrap_system_update "\"685\" & 'x'");
+  p685 "wrap lower" (P685.wrap_system_update "&quot;685&quot;");
+  p685 "wrap lower" (try685 (fun () -> P685.lower_message (P685.System "\r685")));
+  p685 "wrap lower" (try685 (fun () -> P685.lower_message (P685.User "\t u685 \n")));
+  p685 "wrap lower" (try685 (fun () -> P685.lower_message (P685.System_update "  ")));
+  p685 "wrap lower" (try685 (fun () -> P685.lower_message ~groq:true (P685.System_update "x685")));
+  p685 "wrap lower" (try685 (fun () -> P685.lower_message (P685.User_content [])));
+  p685 "wrap lower" (try685 (fun () -> P685.lower_message (P685.User_content [text685 "h685"; text685 "i685"])));
+  p685 "wrap lower" (try685 (fun () -> P685.lower_message ~custom:(P685.custom_tools [ff685 "f685"] ["grammar685"]) (P685.User "u685")));
+  p685 "assistant" (try685 (fun () -> P685.lower_message (asst685 ~text685:"a685" ~reasoning685:"r685" ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message (asst685 ~reasoning685:"" ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message ~groq:true (asst685 ~reasoning685:"r685" ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message (asst685 ~calls685:[call685 "685" "f685" (Message.Array [Message.Int 685])] ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message (asst685 ~text685:"t" ~calls685:[call685 "1" "f" (obj685 [("n685", str685 "v685")])] ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message (asst685 ~calls685:[call685 "1" "f" (Message.Float 6.85); call685 "22" "g" (Message.Bool false)] ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message ~custom:(P685.custom_tools [ff685 "f685"] ["text"]) (asst685 ~calls685:[call685 "1" "f" (obj685 [("input", str685 "hi685")])] ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message ~custom:(P685.custom_tools [ff685 "f685"] ["text"]) (asst685 ~calls685:[call685 "1" "f" (obj685 [("input", Message.Null)])] ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message ~custom:(P685.custom_tools [ff685 "f685"] ["text"]) (asst685 ~calls685:[call685 "1" "g" (obj685 [("input", obj685 [])])] ())));
+  p685 "assistant" (try685 (fun () -> P685.lower_message (asst685 ~parts685:[("p685", None); ("q685", Some [("openai", obj685 [("k685", str685 "v685")])])] ~text685:"t685" ())));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Tool_result {id="x685"; content="r685"})));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Tool_result {id=" "; content=" "})));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Tool_result_content {id="1"; content=[med685 (url685 "image/png" "http://i"); text685 "cap685 tail"]})));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Tool_result_content {id="1"; content=[text685 "only685"]})));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Assistant_content [])));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Assistant_content [text685 "a685"; med685 (url685 "image/png" "http://i")])));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Assistant_compaction {provider="r685"; id=None; encrypted=Some "e685"; text=None})));
+  p685 "toolcontent" (try685 (fun () -> P685.lower_message (P685.Effort_update (Some "low685"))));
+  p685 "cached" (try685 (fun () -> P685.lower_message_cached marker685 (P685.System "s685")));
+  p685 "cached" (try685 (fun () -> P685.lower_message_cached None (P685.User_content [text685 "c685"])));
+  p685 "cached" (try685 (fun () -> P685.lower_message_cached marker685 (P685.User "u685")));
+  p685 "cached" (try685 (fun () -> P685.lower_message_cached marker685 (P685.User_content [text685 "a685"; text685 "b685"])));
+  p685 "cached" (try685 (fun () -> P685.lower_message_cached marker685 (asst685 ~text685:"t685" ~reasoning685:"r685" ())));
+  p685 "cached" (try685 (fun () -> P685.lower_message_cached marker685 (P685.Tool_result {id="1"; content="r685"})));
+  p685 "cached" (js685 (Message.Array (P685.lower_messages_cached marker685 (P685.User "u685"))));
+  p685 "cached" (js685 (Message.Array (P685.lower_messages_cached None (P685.Tool_result_content {id="1"; content=[text685 "a685"; text685 "b685"]}))));
+  p685 "cached" (js685 (Message.Array (P685.lower_messages_cached None (P685.User_content [med685 (url685 "image/png" "http://i")]))));
+  p685 "cached" (try685 (fun () -> P685.lower_message_cached marker685 (P685.System_update "x685")));
+  p685 "has tool" (b685 (P685.has_tool_history [P685.Tool_result {id="1"; content="r685"}]));
+  p685 "has tool" (b685 (P685.has_tool_history [asst685 ~calls685:[call685 "1" "f685" (obj685 [])] ()]));
+  p685 "has tool" (b685 (P685.has_tool_history [P685.System_update "x685"]));
+  p685 "has tool" (b685 (P685.has_tool_history [P685.Assistant_content [med685 (url685 "image/png" "http://i")]]));
+  p685 "has tool" (b685 (P685.has_tool_history [asst685 ~parts685:[("p685", None)] ()]));
+  p685 "has tool" (b685 (P685.has_tool_history [P685.User "u685"; P685.Tool_result_content {id="1"; content=[text685 "r685"]}]));
+  p685 "contains" (b685 (P685.contains_sub "6855" "55"));
+  p685 "contains" (b685 (P685.contains_sub "abc" "c685"));
+  p685 "contains" (b685 (P685.contains_sub "" "685"));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"groq685" ~base_url685:"" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"groq685" ~base_url685:"" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"groq685" ~base_url685:"" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"openrouter685" ~base_url685:"" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"openrouter685" ~base_url685:"" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"openrouter685" ~base_url685:"" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"together685" ~base_url685:"" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"together685" ~base_url685:"" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"together685" ~base_url685:"" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"fireworks685" ~base_url685:"" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"fireworks685" ~base_url685:"" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"fireworks685" ~base_url685:"" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"cerebras685" ~base_url685:"" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"cerebras685" ~base_url685:"" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"cerebras685" ~base_url685:"" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"xai685" ~base_url685:"" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"xai685" ~base_url685:"" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"xai685" ~base_url685:"" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"perplexity685" ~base_url685:"" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"perplexity685" ~base_url685:"" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"perplexity685" ~base_url685:"" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"x" ~base_url685:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"x" ~base_url685:"https://api.deepseek.com/v1" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"x" ~base_url685:"https://api.deepseek.com/v1" [])));
+  p685 "detect" (P685.max_tokens_field (req685 ~provider685:"x" ~base_url685:"https://api.moonshot.cn/v1" []) ^ "/" ^ b685 (P685.supports_store (req685 ~provider685:"x" ~base_url685:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b685 (P685.supports_strict_mode (req685 ~provider685:"x" ~base_url685:"https://api.z.ai/api/paas/v4" [])));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"openai" ~base_url685:"" ~model685:"gpt-685" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"digitalocean" ~base_url685:"" ~model685:"m685" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"openrouter" ~base_url685:"" ~model685:"anthropic/claude-685" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"openrouter" ~base_url685:"" ~model685:"openai/gpt-685-mini" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"alibaba" ~base_url685:"" ~model685:"qwen3-685-max" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"alibaba" ~base_url685:"" ~model685:"qwq-685" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"alibaba" ~base_url685:"" ~model685:"glm-685" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"x" ~base_url685:"https://openrouter.ai/api/v1" ~model685:"google/gemini-685" []));
+  p685 "explicit" (show_expl685 (req685 ~provider685:"x" ~base_url685:"https://inference.do-ai.run/v1" ~model685:"claude685" []));
+  p685 "split" ((let (s685,o685,r685)=P685.split_system [P685.System "a685"] in String.concat "+" s685 ^ "@" ^ string_of_int o685 ^ "/" ^ string_of_int (List.length r685)));
+  p685 "split" ((let (s685,o685,r685)=P685.split_system [P685.System_update "x685"; P685.System "a685"; P685.User "u"] in String.concat "+" s685 ^ "@" ^ string_of_int o685 ^ "/" ^ string_of_int (List.length r685)));
+  p685 "split" ((let (s685,o685,r685)=P685.split_system [P685.User "u"; P685.System_update "x685"] in String.concat "+" s685 ^ "@" ^ string_of_int o685 ^ "/" ^ string_of_int (List.length r685)));
+  p685 "split" ((let (s685,o685,r685)=P685.split_system [P685.System ""; P685.User "u"; P685.System "d685"] in String.concat "+" s685 ^ "@" ^ string_of_int o685 ^ "/" ^ string_of_int (List.length r685)));
+  p685 "abstract" ((let a685=P685.abstract_message (P685.System "s685") in a685.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt685 -> pt685.Ai_core.Cache_policy.kind) a685.content)));
+  p685 "abstract" ((let a685=P685.abstract_message (P685.User "u685") in a685.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt685 -> pt685.Ai_core.Cache_policy.kind) a685.content)));
+  p685 "abstract" ((let a685=P685.abstract_message (P685.Tool_result {id="1"; content="r685"}) in a685.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt685 -> pt685.Ai_core.Cache_policy.kind) a685.content)));
+  p685 "abstract" ((let a685=P685.abstract_message (P685.Assistant_content [text685 "a685"]) in a685.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt685 -> pt685.Ai_core.Cache_policy.kind) a685.content)));
+  p685 "abstract" ((let a685=P685.abstract_message (P685.Effort_update None) in a685.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt685 -> pt685.Ai_core.Cache_policy.kind) a685.content)));
+  p685 "cache" ((let (mm685,tm685)=P685.cache_markers (req685 [P685.User "u685"]) in string_of_int (List.length mm685) ^ "/" ^ string_of_int (List.length tm685)));
+  p685 "cache" ((let (mm685,tm685)=P685.cache_markers { (req685 ~provider685:"openrouter" [P685.System "s"; P685.User "u"]) with P685.tools=[tool685 "f685"] } in String.concat "," (List.map (fun (i685,m685)->string_of_int i685 ^ "=" ^ (match m685 with None->"-"|Some v685->js685 v685)) mm685) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v685->js685 v685) tm685)));
+  p685 "cache" ((let p685=P685.cache_placement { (req685 ~provider685:"digitalocean" [P685.System "s"; P685.User "u"]) with P685.tools=[tool685 "f685"; tool685 "g685"] } in string_of_int (List.length p685.system_hints) ^ "/" ^ string_of_int (List.length p685.message_hints) ^ "/" ^ string_of_int (List.length p685.tool_hints)));
+  p685 "cache" (body685 { (req685 ~provider685:"openrouter" [P685.System "s"; P685.User "u"]) with P685.tools=[tool685 "f685"] });
+  p685 "cache" (body685 { (req685 [P685.System "s"; P685.User "u"]) with P685.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p685 "cache" (body685 { (req685 [P685.System "s"; P685.User "u"]) with P685.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.max_tokens=Some 685 });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.temperature=Some 0.685 });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.top_p=Some 0.685; frequency_penalty=Some 0.685; presence_penalty=Some (-0.685) });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.seed=Some 685; stop=Some ["b685"] });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.reasoning_effort=Some "low685" });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.store=Some true });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.parallel_tool_calls=Some false });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.metadata=Some [("k685","v685")]; safety_identifier=Some "s685"; prompt_cache_key=Some "k685"; service_tier=Some "default685"; verbosity=Some "low685" });
+  p685 "body opts" (body685 { (req685 [P685.User "u"]) with P685.stream_usage=true });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tools=[tool685 "f685"] });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tools=[tool685 "f685"; tool685 "g685"]; tool_choice=Some P685.Auto });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tools=[tool685 "f685"; tool685 "g685"]; tool_choice=Some P685.Required });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tools=[tool685 "f685"]; tool_choice=Some P685.None_choice });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tools=[tool685 "f685"]; tool_choice=Some (P685.Function "g685") });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tool_choice=Some P685.Auto });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tool_choice=Some P685.None_choice });
+  p685 "body tools" (body685 { (req685 [P685.User "u"]) with P685.tools=[P685.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p685 "body tools" (body685 { (req685 ~provider685:"groq" [P685.User "u"]) with P685.groq=true; tools=[tool685 "f685"] });
+  p685 "body msgs" (body685 (req685 [P685.System "s685"; P685.User "u685"; asst685 ~text685:"a685" (); P685.User "v685"]));
+  p685 "body msgs" (body685 (req685 [P685.User "u"; P685.System_update "x685"; P685.User "v685"]));
+  p685 "body msgs" (body685 (req685 [P685.System "s685"; P685.System_update "x685"; P685.User "u"]));
+  p685 "body msgs" (body685 (req685 [P685.System ""; P685.System "s685"; P685.User "u"]));
+  p685 "body msgs" (body685 { (req685 [P685.User "u"]) with P685.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u685" });
+  p685 "body msgs" (body685 { (req685 ~model685:"gpt-oss-685b" [P685.User "u"]) with P685.groq=true });
+  p685 "body msgs" (body685 { (req685 [asst685 ~text685:"t685" ~reasoning685:"r685" ()]) with P685.groq=true });
+  p685 "body msgs" (body685 (req685 [P685.Tool_result {id="1"; content="r685"}; P685.User "u685"]));
+  p685 "classify" (err685 (P685.classify ~message:"m685" ()));
+  p685 "classify" (err685 (P685.classify ~message:"" ~status:685 ()));
+  p685 "classify" (err685 (P685.classify ~message:"Rate limit exceeded685" ()));
+  p685 "classify" (err685 (P685.classify ~message:"insufficient quota685" ~status:402 ()));
+  p685 "classify" (err685 (P685.classify ~message:"m" ~status:685 ~code:"invalid api key685" ()));
+  p685 "classify" (err685 (P685.classify ~message:"m" ~status:685 ~code:"model not found685" ()));
+  p685 "classify" (err685 (P685.classify ~message:"m" ~status:685 ~retry_after_ms:685 ()));
+  p685 "classify" (err685 (P685.classify ~message:"m" ~status:685 ~headers:[("retry-after","685")] ~url:"https://api.openai.com/v685" ()));
+  p685 "classify" (err685 (P685.classify ~message:"Context length exceeded685" ~status:685 ()));
+  p685 "http ci" (err685 (P685.with_http (P685.classify ~message:"m685" ()) ~url:"https://c685" ~status:685 ~headers:[]));
+  p685 "http ci" (err685 (P685.with_http (P685.classify ~message:"m685b" ~status:685 ()) ~url:"https://d685" ~status:(-685) ~headers:[("Z685","w")]));
+  p685 "http ci" (b685 (P685.contains_ci "World685" "ORL"));
+  p685 "http ci" (b685 (P685.contains_ci "World685" "orld685 "));
+  p685 "http ci" (b685 (P685.contains_ci "" "a"));
+  p685 "http ci" (b685 (P685.contains_ci "xyz685" ""));
+  p685 "finish stop" (fr685 "STOP");
+  p685 "finish length" (fr685 "Length");
+  p685 "finish tool_calls" (fr685 "tool-calls");
+  p685 "finish content_filter" (fr685 "content-filter");
+  p685 "finish function_call" (fr685 "function-call");
+  p685 "finish eos" (fr685 "EOS");
+  p685 "finish end_turn" (fr685 "end-turn");
+  p685 "finish max_tokens" (fr685 "max-tokens");
+  p685 "finish refusal" (fr685 "Refusal");
+  p685 "usage" (fo685 (P685.sum_tokens [Some 685.; Some 6.85]));
+  p685 "usage" (fo685 (P685.sum_tokens [Some (-685.); Some 685.]));
+  p685 "usage" (usage685 (P685.map_usage None));
+  p685 "usage" (usage685 (P685.map_usage (Some (obj685 []))));
+  p685 "usage" (usage685 (P685.map_usage (Some (obj685 [("prompt_tokens",Message.Int 685);("completion_tokens",Message.Int 685);("total_tokens",Message.Int 1370)]))));
+  p685 "usage" (usage685 (P685.map_usage (Some (obj685 [("prompt_tokens",Message.Int 685);("prompt_tokens_details",obj685 [("cached_tokens",Message.Int 685)])]))));
+  p685 "usage" (usage685 (P685.map_usage (Some (obj685 [("completion_tokens",Message.Int 685);("completion_tokens_details",obj685 [("reasoning_tokens",Message.Int 685)])]))));
+  p685 "usage" (usage685 (P685.map_usage (Some (obj685 [("prompt_tokens",Message.Float 685.9);("completion_tokens",str685 "685")]))));
+  p685 "usage" (usage685 (P685.map_usage (Some (obj685 [("cost",Message.Float 0.685)]))));
+  p685 "reasoning" ((match P685.reasoning_delta (obj685 [("reasoning_content",str685 "r685")]) with None->"None"|Some (k685,t685)->k685^"="^t685));
+  p685 "reasoning" ((match P685.reasoning_delta (obj685 [("reasoning",str685 "r685")]) with None->"None"|Some (k685,t685)->k685^"="^t685));
+  p685 "reasoning" ((match P685.reasoning_delta (obj685 [("reasoning_text",str685 "r685b");("reasoning",str685 "r685")]) with None->"None"|Some (k685,t685)->k685^"="^t685));
+  p685 "reasoning" ((match P685.reasoning_delta (obj685 []) with None->"None"|Some (k685,t685)->k685^"="^t685));
+  p685 "reasoning" (so685 (P685.reasoning_detail_text (obj685 [("reasoning_details",Message.Array [obj685 [("type",str685 "reasoning.text");("text",str685 "T685")]])]) ~hide_summary:false));
+  p685 "reasoning" (so685 (P685.reasoning_detail_text (obj685 [("reasoning_details",Message.Array [obj685 [("type",str685 "summary");("summary",str685 "S685")]])]) ~hide_summary:true));
+  p685 "reasoning" (so685 (P685.reasoning_detail_text (obj685 [("reasoning_details",str685 "x685")]) ~hide_summary:false));
+  p685 "reasoning" (so685 (P685.reasoning_detail_text (obj685 [("reasoning_details",Message.Array [obj685 [("type",str685 "other685")]])]) ~hide_summary:false));
+  p685 "step" (seq685 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e685\",\"function\":{\"name\":\"g685\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p685 "step" (seq685 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p685 "step" (seq685 ["{\"choices\":[{\"delta\":{\"refusal\":\"no685\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p685 "step" (seq685 ["{\"error\":{\"message\":\"boom685\",\"code\":\"c685\"}}"]);
+  p685 "step" (seq685 ["garbage685"; "{\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p685 "step" (seq685 ["{\"choices\":[{\"delta\":{\"content\":685},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p685 "step" (seq685 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p685 "step" (seq685 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p685 "step" (seq685 ["{\"choices\":[{\"delta\":{\"content\":\"a685\",\"reasoning_content\":\"r685\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p685 "step usage" (seq685 ["{\"usage\":{\"prompt_tokens\":685,\"prompt_tokens_details\":{\"cached_tokens\":685}}}"; "[DONE]"]);
+  p685 "step usage" (seq685 ["{\"choices\":[{\"delta\":{\"content\":\"a685\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1370}}"; "[DONE]"]);
+  p685 "step usage" (seq685 ~raw685:true ["{\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p685 "step usage" (seq685 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r685\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p685 "step usage" (seq685 ["{\"choices\":[{\"delta\":{\"content\":\"x685\"},\"finish_reason\":\"eos685\"}]}"; "[DONE]"]);
+  p685 "step usage" (seq685 ["{\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":6.85}}"; "[DONE]"]);
+  p685 "step tools" (seq685 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d685\",\"function\":{\"name\":\"g685\",\"arguments\":\"{\\\"y\\\":685}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p685 "step tools" (seq685 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c685\",\"function\":{\"name\":\"f685\",\"arguments\":\"{\\\"x685\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"685\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p685 "step tools" (seq685 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c685\",\"function\":{\"name\":\"f685\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c685\",\"function\":{\"name\":\"f685\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p685 "step tools" (seq685 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c685\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p685 "step tools" (seq685 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":685,\"function\":{\"name\":\"f685\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p685 "step tools" (seq685 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c685\",\"function\":{\"name\":\"f685\",\"arguments\":\"not json685\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p685 "sse" (sse685 "id: 685\ndata: {\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p685 "sse" (sse685 "retry: 685\ndata: {\"choices\":[{\"delta\":{\"content\":\"b685\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p685 "sse" (sse685 "data: [DONE] \n\n");
+  p685 "sse" (sse685 "");
+  p685 "sse" (sse685 ~require685:false "data: {\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"length\"}]}\n\n");
+  p685 "sse" (sse685 "event: error685\ndata: {\"error\":{\"message\":\"boom685\"}}\n\n");
+  p685 "sse" (sse685 "data: {\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p685 "sse" (sse685 "data: {\"choices\":[{\"delta\":{\"content\":\"a685\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p685 "custom" (String.concat "," (List.map fst (P685.custom_tools [ff685 "f685"] ["text"; "grammar685"])));
+  p685 "custom" (String.concat "," (List.map fst (P685.custom_tools [ff685 "f685"; ff685 "g685"] ["text"])));
+  p685 "custom" (String.concat "," (List.map fst (P685.custom_tools [ff685 "f685"] [])));
+  p685 "custom" (body685 { (req685 [P685.User "u"]) with P685.tools=[ff685 "f685"]; freeform_formats=["grammar685"; "text"] });
+  p685 "custom" (body685 { (req685 [P685.User "u"]) with P685.tools=[tool685 "g685"; ff685 "f685"]; freeform_formats=["text"] });
+  p685 "custom" (body685 { (req685 [P685.User "u"; asst685 ~calls685:[call685 "c1" "f685" (obj685 [("input",str685 "hi685")])] ()]) with P685.tools=[ff685 "f685"]; freeform_formats=["text"] });
+  p685 "tail" (body685 (req685 ~provider685:"openrouter" ~base_url685:"https://example.org/v685" ~model685:"org685/m685" [P685.User "u"]));
+  p685 "tail" (js685 (Message.Array [Message.Array [Message.Int 685]; Message.Null; str685 "y685"]));
+  p685 "tail" (seq685 ["{\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late685\"}}"]);
+  p685 "tail" (usage685 (P685.map_usage (Some (obj685 [("cost",Message.Float 0.685);("prompt_tokens",Message.Int 1370)]))));
+  p685 "tail" (fr685 "length685");
+  p685 "tail" (P685.audio_format "audio/ogg; codecs=opus685");
+  p685 "tail" (try685 (fun () -> P685.lower_message (P685.User_content [med685 (url685 "image/png" "http://i"); text685 "cap685"])));
+  p685 "tail" (body685 { (req685 [P685.User "u"]) with P685.tools=[tool685 "f685"]; parallel_tool_calls=Some false; tool_choice=Some P685.None_choice })
+   );
+   let all685 = List.rev !collected685 in
+   let slice685 a685 b685 =
+     List.filteri (fun i685 _ -> i685 >= a685 && i685 < b685) all685
+   in
+   check "D685 1 consts rev"
+     (slice685 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"685@Model:685;z=1370\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "685.375";
+        "-0.685";
+        "685000000000.0";
+        "-137000000000000.0";
+        "685.137";
+        "1.97626e-323" ])
+   ;
+   check "D685 2 js float 6"
+     (slice685 8 16 =
+      [
+        "6.85e-308";
+        "2.22507e-308";
+        "68500";
+        "685.5";
+        "685000.0";
+        "685000685";
+        "68500.0";
+        "-0.685" ])
+   ;
+   check "D685 3 mj '2e'"
+     (slice685 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "685";
+        "0";
+        "-685000";
+        "6.85e-07";
+        "2.71828" ])
+   ;
+   check "D685 4 jom 5.491234685890123"
+     (slice685 24 32 =
+      [
+        "nan";
+        "-inf";
+        "685.685";
+        "-6.85686e+17";
+        "{\"bb685\":685,\"aa685\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D685 5 native header"
+     (slice685 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep685\"";
+        "opus685";
+        "opus685" ])
+   ;
+   check "D685 6 audio audio/xx-aac685"
+     (slice685 40 48 =
+      [
+        "vnd.opus685";
+        "Opus685";
+        "opus";
+        "opus";
+        "ogg; codecs=685";
+        "audio685";
+        "";
+        " " ])
+   ;
+   check "D685 7 media"
+     (slice685 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl685;base64,eno2ODU=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp685;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v685\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov685;base64,eno2ODU=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv685";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D685 8 media"
+     (slice685 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno2ODU=\",\"format\":\"aac685\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus685\"}}";
+        "\"a685b685\"";
+        "[{\"type\":\"text\",\"text\":\"m685\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after685\"}]" ])
+   ;
+   check "D685 9 luc"
+     (slice685 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x685\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b685\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"685\"}}]";
+        "<system-update>\010&amp;685;\010</system-update>";
+        "<system-update>\010\"685\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;685&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r685\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u685 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D685 10 wrap lower"
+     (slice685 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx685\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h685i685\"}";
+        "{\"role\":\"user\",\"content\":\"u685\"}";
+        "{\"role\":\"assistant\",\"content\":\"a685\",\"reasoning_content\":\"r685\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r685\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"685\",\"type\":\"function\",\"function\":{\"name\":\"f685\",\"arguments\":\"[685]\"}}]}" ])
+   ;
+   check "D685 11 assistant"
+     (slice685 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n685\\\":\\\"v685\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"6.85\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi685\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t685\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x685\",\"content\":\"r685\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D685 12 toolcontent"
+     (slice685 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap685 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only685\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s685\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c685\"}" ])
+   ;
+   check "D685 13 cached"
+     (slice685 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u685\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a685\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b685\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t685\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r685\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r685\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u685\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a685\\nb685\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx685\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D685 14 has tool"
+     (slice685 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D685 15 contains"
+     (slice685 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D685 16 detect"
+     (slice685 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D685 17 explicit"
+     (slice685 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a685@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D685 18 abstract"
+     (slice685 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D685 19 cache"
+     (slice685 144 152 =
+      [
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":685,\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.685,\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.685,\"frequency_penalty\":0.685,\"presence_penalty\":-0.685,\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":685,\"stop\":[\"b685\"],\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low685\",\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D685 20 body opts"
+     (slice685 152 160 =
+      [
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k685\",\"verbosity\":\"low685\",\"service_tier\":\"default685\",\"metadata\":{\"k685\":\"v685\"},\"safety_identifier\":\"s685\"}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g685\", which is not one of the request's tools" ])
+   ;
+   check "D685 21 body tools"
+     (slice685 160 168 =
+      [
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f685\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"system\",\"content\":\"s685\"},{\"role\":\"user\",\"content\":\"u685\"},{\"role\":\"assistant\",\"content\":\"a685\"},{\"role\":\"user\",\"content\":\"v685\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx685\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v685\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"system\",\"content\":\"s685\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx685\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s685\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D685 22 body msgs"
+     (slice685 168 176 =
+      [
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u685\"}";
+        "{\"model\":\"gpt-oss-685b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t685\",\"reasoning\":\"r685\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r685\"},{\"role\":\"user\",\"content\":\"u685\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m685 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 685 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded685 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota685 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D685 23 classify"
+     (slice685 176 184 =
+      [
+        "problem=internal msg=m status=Some 685 code=Some invalid api key685 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 685 code=Some model not found685 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 685 code=None body=None http=None retry=Some 685 cause=None";
+        "problem=internal msg=m status=Some 685 code=None body=None http=https://api.openai.com/v685/685/retry-after=685 retry=None cause=None";
+        "problem=internal msg=Context length exceeded685 status=Some 685 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m685 status=Some 685 code=None body=None http=https://c685/685/ retry=None cause=None";
+        "problem=internal msg=m685b status=Some 685 code=None body=None http=https://d685/-685/z685=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D685 24 http ci"
+     (slice685 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D685 25 finish eos"
+     (slice685 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 691.85";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D685 26 usage"
+     (slice685 200 208 =
+      [
+        "in=Some 685. out=Some 685. nonc=Some 685. cr=None cw=None rs=None tot=Some 1370. cost=None src=-";
+        "in=Some 685. out=None nonc=Some 0. cr=Some 685. cw=None rs=None tot=Some 685. cost=None src=-";
+        "in=None out=Some 685. nonc=None cr=None cw=None rs=Some 685. tot=Some 685. cost=None src=-";
+        "in=Some 685.9 out=None nonc=Some 685.9 cr=None cw=None rs=None tot=Some 685.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.685 src=provider";
+        "reasoning_content=r685";
+        "reasoning=r685";
+        "reasoning=r685" ])
+   ;
+   check "D685 27 reasoning"
+     (slice685 208 216 =
+      [
+        "None";
+        "Some T685";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e685 g685 | Tool_input_delta e685 g685 {} ;; Ok[3] Tool_input_end e685 g685 | Tool_call e685 g685 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no685 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D685 28 step"
+     (slice685 216 224 =
+      [
+        "Error problem=unknown msg=boom685 status=None code=Some c685 body=Some {\"error\":{\"message\":\"boom685\",\"code\":\"c685\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a685 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r685 | Text_start text-0 | Text_delta text-0 a685 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a685 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1370. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1370. cost=None src=-" ])
+   ;
+   check "D685 29 step usage"
+     (slice685 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a685\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a685 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r685 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x685 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos685 usage=None ;; finish: Ok[1] Finish unknown raw=eos685 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a685 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 6.85 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 6.85 src=provider";
+        "Ok[2] Tool_input_start d685 g685 | Tool_input_delta d685 g685 {\"y\":685} ;; Ok[3] Tool_input_end d685 g685 | Tool_call d685 g685 {\"y\":685} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c685 f685 | Tool_input_delta c685 f685 {} | Tool_input_delta c685 f685 {} ;; Ok[3] Tool_input_end c685 f685 | Tool_input_error c685 f685 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D685 30 step tools"
+     (slice685 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c685 f685 | Tool_input_delta c685 f685 not json685 ;; Ok[3] Tool_input_end c685 f685 | Tool_input_error c685 f685 raw=not json685 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a685 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b685 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a685 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom685 status=None code=None body=Some {\"error\":{\"message\":\"boom685\"}} http=None retry=None cause=None" ])
+   ;
+   check "D685 31 sse"
+     (slice685 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a685 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a685 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f685";
+        "f685,g685";
+        "";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f685\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f685\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f685\",\"input\":\"hi685\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f685\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D685 32 tail"
+     (slice685 248 256 =
+      [
+        "{\"model\":\"org685/m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[685],null,\"y685\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a685 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late685 status=None code=None body=Some {\"error\":{\"message\":\"late685\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1370. out=None nonc=Some 1370. cr=None cw=None rs=None tot=Some 1370. cost=Some 0.685 src=provider";
+        "unknown";
+        "ogg; codecs=opus685";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap685\"}]}";
+        "{\"model\":\"m685\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f685\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
