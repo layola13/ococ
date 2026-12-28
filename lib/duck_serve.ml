@@ -566,6 +566,37 @@ type server = {
      successful commit; rollback/reload clears
      the list. *)
   mutable fts_built_inprocess : string list;
+  (* Phase 277: [fts_create] inside a transaction /
+     batch / idem frame no longer builds the index
+     in-process (daemon VmHWM 26-29MiB on the 20k
+     shape, phase 276).  The registry row is
+     created in-frame exactly as before (source
+     table/columns/tokenizer validated there), the
+     refresh is recorded in [fts_pending_refresh]
+     and delegated to the FTS helper at the ack
+     point ([commit_gen] success, after the
+     fsync), when the registry is acked file state
+     the helper can load.  An in-frame search on a
+     pending index builds in-process as before
+     (read-your-writes on unacked rows) and moves
+     the name to [fts_built_inprocess]; rollback /
+     reload / batch failure clear or restore the
+     list, and the flush re-checks the registry
+     so a savepoint-rolled-back create is skipped.
+     [fts_defer_refresh] is set only while the
+     write lock is held by a transaction session
+     or a batch/idem frame, so no other session's
+     apply can observe it.  Refresh at the ack
+     point is best-effort cache building: the
+     registry is already durable, a failed build
+     (e.g. source dropped later in the same
+     frame) surfaces on first search exactly as a
+     stale sidecar does, and must not misreport
+     the durable write as failed.
+     OPENCODE_DUCK_FTS_DEFER=off restores the
+     in-process build (A/B / rollback). *)
+  mutable fts_pending_refresh : string list;
+  mutable fts_defer_refresh : bool;
 }
 
 let daemon_idle_timeout_s () =
@@ -632,6 +663,7 @@ let reload_core srv =
    recreated as an empty database. *)
 let reload_with srv core =
   srv.fts_built_inprocess <- [];
+  srv.fts_pending_refresh <- [];
   let mounts = D.attached_databases srv.db in
   (* phase 212: the old db value is discarded below;
      drop its mounts first so sealed mounts' private
@@ -704,6 +736,54 @@ let checkpoint_threshold_bytes () =
       | _ -> 256 * 1024)
   | None -> 256 * 1024
 
+(* Phase 256: delegation body lives in Duck_cli
+   (cold text pages in the daemon; idle VmHWM
+   budget) and registers here at module init.
+   [None] hook = in-process path.  Phase 277
+   moved the ref above [commit_gen] so the ack
+   point can flush deferred [fts_create]
+   refreshes through the helper. *)
+let fts_helper_hook :
+    (server ->
+     string ->
+     string list ->
+     (string list, D.classified_error) result option)
+    ref =
+  ref (fun _srv _op _args -> None)
+
+(* Phase 277: flush deferred [fts_create]
+   refreshes at an ack point (registry durable,
+   [dirty] false, write lock held by the caller).
+   Delegated to the helper; helper refusal /
+   failure falls back to the in-process refresh
+   + demote, and any build error is ignored --
+   the index is a cache over the durable
+   registry and first search re-syncs or
+   surfaces the same error (see the server
+   field comment).  Names whose registry row
+   did not survive (savepoint rollback, drop in
+   the same frame) are skipped. *)
+let flush_fts_pending srv =
+  match srv.fts_pending_refresh with
+  | [] -> ()
+  | names ->
+      srv.fts_pending_refresh <- [];
+      let live =
+        match Duck_fts.defs srv.db with
+        | Ok defs -> List.map (fun (n, _, _) -> n) defs
+        | Error _ -> []
+      in
+      List.iter
+        (fun name ->
+          if List.mem name live then
+            match !fts_helper_hook srv "fts_refresh" [ name ] with
+            | Some (Ok _) -> ()
+            | Some (Error _) | None ->
+                ignore (Duck_fts.refresh srv.fts srv.db name);
+                if Duck_fts.demote_materialized srv.fts then
+                  srv.compact_pending <- true)
+        names
+
 (* Save-before-ack for writes; on save failure reload the
    last acked state so memory never diverges from disk.
    Phase 210: mounted writable schemas save first,
@@ -769,6 +849,14 @@ let commit_gen srv ~defer_checkpoint =
         | Error _ as e -> e
         | Ok () -> Duck_sealed.commit_work session srv.db_path)
   in
+  (* Phase 277: prewarm the helper while the
+     commit fsync runs, so the deferred refresh
+     flush below does not pay exec+bind serially
+     (same overlap as the plain fts_create path;
+     the build itself still starts post-commit,
+     from acked state). *)
+  if srv.fts_pending_refresh <> [] then
+    ignore (!fts_helper_hook srv "fts_prewarm" []);
   let saved =
     D.save_all_classified srv.db ~main_path:srv.db_path
       ~main_opaque:(srv.sealed <> None) ~main_flush
@@ -905,6 +993,10 @@ let commit_gen srv ~defer_checkpoint =
               where the index is unreachable. *)
            if Duck_fts.demote_materialized srv.fts then
              srv.compact_pending <- true);
+      (* Phase 277: deferred txn/batch/idem
+         fts_create refreshes delegate now that
+         the registry is acked file state. *)
+      flush_fts_pending srv;
       (Ok (), !checkpoint_due)
   | Error _ as e ->
       ignore (reload srv);
@@ -1869,9 +1961,9 @@ let maybe_bump_fts_gc op =
    point) and then delegate the refresh build
    to the FTS helper instead of building a large
    index in the daemon.  [~refresh:false] returns
-   [(changed, name)]; the in-process arm below
-   keeps the old create+refresh shape for
-   transaction/batch/idem frames. *)
+   [(changed, name)]; phase 277 reuses it for
+   transaction/batch/idem frames, whose refresh
+   defers to the ack point. *)
 let fts_create_apply srv db args ~refresh =
   let created =
     match args with
@@ -1896,6 +1988,25 @@ let fts_create_apply srv db args ~refresh =
           (fun () -> (changed, name))
           (Duck_fts.refresh srv.fts db name)
 
+(* Phase 277: an in-frame search-class op on a
+   pending (deferred-refresh) index builds it
+   in-process via the ordinary ensure path --
+   read-your-writes on unacked rows cannot
+   delegate -- so move the name to the
+   built-in-process list (post-commit trust
+   re-persist) and off the pending list.  Only
+   the live db value carries pending names;
+   snapshot generations never see them. *)
+let note_fts_use srv db name =
+  if db == srv.db && List.mem name srv.fts_pending_refresh
+  then begin
+    srv.fts_pending_refresh <-
+      List.filter (fun n -> n <> name) srv.fts_pending_refresh;
+    if not (List.mem name srv.fts_built_inprocess) then
+      srv.fts_built_inprocess <-
+        name :: srv.fts_built_inprocess
+  end
+
 (* Phase 254: [db] is explicit so snapshot-generation
    reads (see [dispatch]) can run the same op code
    against a cached lazy load of the acked file state
@@ -1905,6 +2016,12 @@ let fts_create_apply srv db args ~refresh =
    is never touched through a snapshot. *)
 let apply_op_db srv db op args =
   maybe_bump_fts_gc op;
+  (match (op, args) with
+   | ( "fts_search" | "fts_bm25" | "fts_snippet"
+     | "fts_highlight" | "fts_stats" ),
+     name :: _ ->
+       note_fts_use srv db name
+   | _ -> ());
   match (op, args) with
   | "ping", [] -> Ok [ "pong" ]
   | "commit_stats", [] ->
@@ -2172,10 +2289,26 @@ let apply_op_db srv db op args =
                      | Some o -> D.Text o
                      | None -> D.Null) ])
           (D.event_sequence_get_classified db aggregate)
+  | "fts_create", ([ _; _; _ ] | [ _; _; _; _ ])
+    when srv.fts_defer_refresh && db == srv.db
+         && Sys.getenv_opt "OPENCODE_DUCK_FTS_DEFER"
+            <> Some "off" ->
+      (* Phase 277: transaction / batch / idem
+         frame -- registry only in-frame, refresh
+         deferred to the ack point and delegated
+         (see [flush_fts_pending]). *)
+      (match fts_create_apply srv db args ~refresh:false with
+       | Ok (_, name) ->
+           if not (List.mem name srv.fts_pending_refresh)
+           then
+             srv.fts_pending_refresh <-
+               name :: srv.fts_pending_refresh;
+           Ok []
+       | Error _ as e -> e)
   | "fts_create", ([ _; _; _ ] | [ _; _; _; _ ]) ->
-      (* in-process create+refresh (transaction /
-         batch / idem frames; the plain write path
-         delegates the refresh, see [dispatch]) *)
+      (* in-process create+refresh (deferral off;
+         the plain write path delegates the
+         refresh, see [dispatch]) *)
       (match fts_create_apply srv db args ~refresh:true with
        | Ok _ ->
            (match args with
@@ -2196,6 +2329,11 @@ let apply_op_db srv db op args =
       | Error _ as e -> e
       | Ok n ->
           if n > 0 then srv.dirty <- true;
+          if db == srv.db then
+            srv.fts_pending_refresh <-
+              List.filter
+                (fun pending -> pending <> name)
+                srv.fts_pending_refresh;
           Duck_fts.forget srv.fts name;
           Ok [ string_of_int n ])
   | "fts_list", [] ->
@@ -2492,6 +2630,13 @@ let batch_parse_int s =
    body shape and save-before-ack.  [run] executes the
    sub-ops and returns their payloads in order. *)
 let finish_batch srv ~in_txn ~save n run =
+  (* Phase 277: pending deferred refreshes from
+     before this batch survive a failed batch
+     (in-transaction guard rollback); ones the
+     batch itself added do not.  Outside a
+     transaction the error path reloads, which
+     clears the list outright. *)
+  let pending_before = srv.fts_pending_refresh in
   let guard =
     if in_txn then begin
       let name = fresh_internal_name srv "batch" in
@@ -2506,7 +2651,8 @@ let finish_batch srv ~in_txn ~save n run =
        | Some (name, dirty_before) ->
            ignore (D.rollback_to_classified srv.db name);
            ignore (D.release_classified srv.db name);
-           srv.dirty <- dirty_before
+           srv.dirty <- dirty_before;
+           srv.fts_pending_refresh <- pending_before
        | None -> ignore (reload srv));
       e
   | Ok payloads ->
@@ -2521,7 +2667,17 @@ let finish_batch srv ~in_txn ~save n run =
              payloads
       in
       if save && srv.dirty then write_op srv (Ok body)
-      else Ok body
+      else begin
+        (* Phase 277: a batch whose only fts_create
+           was an unchanged re-create is not dirty
+           and never reaches [commit_gen]; flush
+           its deferred refresh here (the registry
+           is already acked state).  In-transaction
+           batches ([save] false) keep pending
+           until the transaction commits. *)
+        if save then flush_fts_pending srv;
+        Ok body
+      end
 
 let apply_batch srv ~in_txn ~save args =
   let parse_int = batch_parse_int in
@@ -3163,6 +3319,7 @@ let txn_begin srv session mode =
         match D.savepoint_classified srv.db name with
         | Ok () ->
             session.txn <- Some name;
+            srv.fts_defer_refresh <- true;
             Ok []
         | Error _ as e ->
             rw_unlock_write srv.rw;
@@ -3172,6 +3329,12 @@ let txn_begin srv session mode =
 
 let txn_end srv session =
   session.txn <- None;
+  (* Phase 277: commit flushed pending refreshes
+     and rollback cleared them; anything left is
+     stale (failed commit reloads) and must not
+     leak into the next frame. *)
+  srv.fts_defer_refresh <- false;
+  srv.fts_pending_refresh <- [];
   rw_unlock_write srv.rw
 
 let txn_commit srv session =
@@ -3185,7 +3348,13 @@ let txn_commit srv session =
           | Error _ as e -> e
           | Ok () ->
               if srv.dirty then commit srv |> Result.map (fun () -> [])
-              else Ok [])
+              else begin
+                (* Phase 277: unchanged re-create
+                   only -- registry already acked,
+                   flush its deferred refresh. *)
+                flush_fts_pending srv;
+                Ok []
+              end)
 
 let txn_rollback srv session =
   match session.txn with
@@ -3198,6 +3367,7 @@ let txn_rollback srv session =
           ignore (D.release_classified srv.db name);
           srv.dirty <- false;
           srv.fts_built_inprocess <- [];
+          srv.fts_pending_refresh <- [];
           Ok [])
 
 let session_cleanup srv session =
@@ -4342,9 +4512,12 @@ let snapshot_read srv op args =
    refresh error after a changed create rolls
    the registry row back with a second commit,
    preserving the old all-or-nothing ack.
-   Transaction/batch/idem [fts_create] still
-   builds in-process (the registry row is not
-   acked file state mid-frame). *)
+   Transaction/batch/idem [fts_create] built
+   in-process until phase 277, which defers
+   the refresh to the ack point and delegates
+   it like the plain path (in-frame searches
+   still build in-process for
+   read-your-writes). *)
 
 let is_fts_helper_op = function
   | "fts_search" | "fts_bm25" | "fts_snippet"
@@ -4352,17 +4525,7 @@ let is_fts_helper_op = function
       true
   | _ -> false
 
-(* Phase 256: delegation body lives in Duck_cli
-   (cold text pages in the daemon; idle VmHWM
-   budget) and registers here at module init.
-   [None] hook = in-process path. *)
-let fts_helper_hook :
-    (server ->
-     string ->
-     string list ->
-     (string list, D.classified_error) result option)
-    ref =
-  ref (fun _srv _op _args -> None)
+(* [fts_helper_hook] is defined above [commit_gen] (phase 277). *)
 
 
 let dispatch srv session op args =
@@ -4388,6 +4551,7 @@ let dispatch srv session op args =
         match D.savepoint_classified srv.db name with
         | Ok () ->
             session.txn <- Some name;
+            srv.fts_defer_refresh <- true;
             Ok []
         | Error _ as e ->
             rw_unlock_write srv.rw;
@@ -4414,7 +4578,10 @@ let dispatch srv session op args =
                  (fun () ->
                    if srv.dirty then
                      commit srv |> Result.map (fun () -> [])
-                   else Ok []))
+                   else begin
+                     flush_fts_pending srv;
+                     Ok []
+                   end))
   | ("attach" | "detach"), _ when session.txn <> None ->
       (* write lock already held by this session;
          phase-209 semantics inside the transaction *)
@@ -4443,20 +4610,30 @@ let dispatch srv session op args =
       else apply_op srv op args
   | "batch", _ ->
       with_write srv.rw (fun () ->
-          try apply_batch srv ~in_txn:false ~save:true args
-          with exn ->
-            ignore (reload srv);
-            raise exn)
+          srv.fts_defer_refresh <- true;
+          Fun.protect
+            ~finally:(fun () -> srv.fts_defer_refresh <- false)
+            (fun () ->
+              try apply_batch srv ~in_txn:false ~save:true args
+              with exn ->
+                ignore (reload srv);
+                raise exn))
   | "idem", key :: inner :: inner_args ->
       with_write srv.rw (fun () ->
-          try
-            let result =
-              apply_idem srv ~in_txn:false key inner inner_args
-            in
-            if srv.dirty then write_op srv result else result
-          with exn ->
-            ignore (reload srv);
-            raise exn)
+          srv.fts_defer_refresh <- true;
+          Fun.protect
+            ~finally:(fun () -> srv.fts_defer_refresh <- false)
+            (fun () ->
+              try
+                let result =
+                  apply_idem srv ~in_txn:false key inner
+                    inner_args
+                in
+                if srv.dirty then write_op srv result
+                else result
+              with exn ->
+                ignore (reload srv);
+                raise exn))
   | "fts_create", _ when session.txn = None ->
       (* phase 257: registry save, then delegated
          refresh (see the phase-256 comment above) *)
@@ -4615,6 +4792,15 @@ let try_acquire db_path =
         Mutex.unlock registry_mutex;
         None
     | fd -> (
+        (* Phase 277: the FTS helper is spawned from
+           the daemon and inherited this fd, so after
+           a kill-9 the lock stayed held by the
+           helper until its idle exit and a restarted
+           daemon queued on busy-timeout (measured:
+           sealed restart connect reset past 5s).
+           Close-on-exec keeps the lock the daemon's
+           alone; listen/accept fds below likewise. *)
+        Unix.set_close_on_exec fd;
         match Unix.lockf fd Unix.F_TLOCK 0 with
         | () -> Some fd
         | exception Unix.Unix_error _ ->
@@ -4931,12 +5117,17 @@ let handle_client srv fd =
           args_pos
       else
         with_write srv.rw (fun () ->
-            try
-              apply_batch_raw srv ~in_txn:false ~save:true
-                src args_pos
-            with exn ->
-              ignore (reload srv);
-              raise exn)
+            srv.fts_defer_refresh <- true;
+            Fun.protect
+              ~finally:(fun () ->
+                srv.fts_defer_refresh <- false)
+              (fun () ->
+                try
+                  apply_batch_raw srv ~in_txn:false
+                    ~save:true src args_pos
+                with exn ->
+                  ignore (reload srv);
+                  raise exn))
     in
     (match reply with
      | Ok payload -> write_frame fd (id :: "ok" :: payload)
@@ -5387,7 +5578,9 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               fts_helper_fd = None; fts_helper_next_id = 1;
               fts_helper_prewarm_until = 0.0;
               fts_build_pending = None;
-              fts_built_inprocess = [] }
+              fts_built_inprocess = [];
+              fts_pending_refresh = [];
+              fts_defer_refresh = false }
           in
           srv.fts.Duck_fts.drop_doc_rows <- true;
           match reload srv with
@@ -5405,6 +5598,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               let listen_fd =
                 Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0
               in
+              Unix.set_close_on_exec listen_fd;
               Fun.protect
                 ~finally:(fun () ->
                   Unix.close listen_fd;
@@ -5505,6 +5699,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                           Unix.Unix_error (Unix.EINTR, _, _) ->
                           accept_loop ()
                       | client_fd, _ ->
+                          Unix.set_close_on_exec client_fd;
                           Mutex.lock m;
                           incr accepted;
                           incr active;

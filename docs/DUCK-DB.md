@@ -30434,3 +30434,191 @@ sealed reopen 与 phase275 embedded barrier
 各一处负载下竞态、隔离顺序复跑均过，未靠
 复跑改判全量读数、记为已知 flaky。TMPDIR
 钉 .tmp276 并清理。
+
+## 第二百七十七阶段（2026-12-28，挂着项继续清：txn/batch/idem 内 fts_create 延期委托清进程内峰；其余挂着项量清+预算门；FTS 多语言语料与 sealed 维度补；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥（sealed 用合成 machine
+id 与运行时生成口令），主库 ack 前 fsync
+语义未改。合成 20000 行 phase251-276 形，
+预热 2 + 测 5 中位，loadavg 约 0.5-0.6。
+
+一、txn/batch/idem 内 fts_create：清掉。
+
+此前三形在帧内进程内 build（registry 未
+ack、helper 读不到），daemon VmHWM 中位
+26-29MiB（phase276）。本阶段改为：帧内只
+建 registry 行（源表/列/tokenizer 校验仍在
+帧内、错误形状不变），refresh 记 pending，
+在 ack 点（commit 成功、fsync 之后，registry
+已是 acked 文件态）委托 FTS helper 构建，
+与 plain fts_create 同路；commit 前 prewarm
+helper 与 fsync 重叠。帧内对 pending 索引的
+搜索仍进程内 build（未 ack 行的
+read-your-writes 不能委托），并转入
+built-in-process 名单走 post-commit trust
+re-persist；rollback/reload 清 pending，
+batch 失败恢复帧前 pending，
+savepoint 回滚掉的 create 在 flush 时按
+registry 实存跳过，帧内 drop 同样跳过。
+ack 点 refresh 是 best-effort 缓存构建：
+registry 已耐久，构建失败（如同帧后段
+drop 源表）不在 ack 上误报写失败，首搜
+重同步或报同一错误。未变更 re-create
+（commit 不 dirty）也在 commit/batch 尾
+flush。OPENCODE_DUCK_FTS_DEFER=off 恢复
+进程内 build（A/B/回滚开关）。
+
+A/B 亲测（同二进制 defer off/on，中位）：
+- txn：create+commit 171.6 -> 137.0ms，
+  daemon VmHWM 25932 -> 5408KiB，
+  daemon Pss 约 3100KiB，首搜约 21 -> 5.6ms。
+- batch：create 157.3 -> 167.5ms（本轮
+  helper 拉起波动、两轮互有高低，不报延迟
+  反超），VmHWM 28132 -> 5336KiB，
+  Pss 约 3081KiB，首搜约 18-31 -> 5.6ms。
+- idem：create 181.0 -> 148.5ms，
+  VmHWM 28192 -> 5432KiB，Pss 约 3170KiB，
+  首搜约 18 -> 5.4ms。
+daemon 进程内峰清掉（约 5.3MiB = 空闲量级，
+预算门 <12MiB 入 test_duck_phase277）；
+总延迟同量级（build 仍在 ack 前完成、
+只是换进程），不声称延迟反超 sqlite
+事务内 rebuild（phase276 约 75.8ms 口径
+仍落后）。正确性矩阵亲测：txn 内搜索
+ryw + 帧内插入可见、rollback 无 registry、
+savepoint 回滚 create 跳过、batch 内
+create+search、batch 失败无 registry 且
+重试 exact、batch create+drop、idem 重放
+与 key 复用拒绝、未变更 re-create、
+helper-off 回退、defer-off、kill-9 后
+重启搜索 exact、sealed batch create +
+重启 exact。
+
+附带真 bug 修复：FTS helper 由 daemon
+spawn 时继承了 serve lock fd（及 listen/
+accept fd），daemon kill-9 后锁被 helper
+持有到其空闲退出（默认 10s），重启 daemon
+排 busy-timeout、连接被 reset（本阶段
+sealed 重启亲测复现）。三处 fd 加
+close-on-exec，锁只归 daemon。
+
+二、其余挂着项量清守成（预算门）。
+
+- 热态树峰：plain 委托 create 中位
+  129.7ms（一轮 1012ms 尖峰如实列）、
+  首搜约 5.3-5.9ms，树 Pss 热态中位
+  24883KiB（约 24.3MiB），空闲约 0.30s
+  落 settled 约 8.6-8.9MiB。幅度仍高于
+  sqlite 进程口径（phase273 约 18.4MiB
+  Pss），未清、守成（门：热树中位
+  <32MiB、3s 内落 <16MiB）。
+- checkpoint 尾界 16x：阈值钉 16KiB，
+  8 writer x50 五轮：p50 中位约 27.9ms、
+  p95 中位 35.5ms、max 中位 68.5ms
+  （五轮 max 35.7-89.2ms），每轮
+  checkpoints=1、commits 54-55/400。
+  尾界 16x 本身未改（收紧到 8x 换更频
+  snapshot 重写、尾拷贝减半，净收益未
+  亲测证明，不冒充已清），量清有界 +
+  门（max 中位 <3000ms）。
+- qualified stream 慢 reader：send
+  timeout 300ms，五轮 writer 中位
+  958.0ms（phase276 单轮 968ms 同带）。
+  慢推进 reader 仍持读锁至 stream 结束
+  （快照化 stream 须解 fold 按路径偏移
+  读与 checkpoint rename 的竞态，本阶段
+  未攻），死 reader 有界、门 <3000ms。
+- sealed reader 排锁：事务持有 400ms
+  下 reader 五轮全排队、总计中位
+  435.7ms 后读 exact。sealed 主库无
+  snapshot 旁路（work file 快照化未攻），
+  约束如实保留、门入测试。
+
+三、正确性维度补。
+
+FTS 多语言合成语料（19 文档：英/德
+ß+umlaut/法/西/俄/阿/希/中/日/韩/空/
+纯标点/4001 词长文/重复词/数字/emoji
+分隔/中英混排/连字符）：命中集逐项
+exact（phrase/prefix/NOT/缺词空集），
+bm25 重复词文档排首、分数升序。与
+python sqlite3 3.45.1 FTS5
+（unicode61 remove_diacritics 1）oracle
+对照：zebra/café/cafe/über/uber/straße/
+база/rocket/well/needleterm/phrase 十一
+查询 bm25 序完全一致。偏离如实列：
+日文查询 duck 命中、sqlite 空集（CJK
+超集偏离）；中文/韩文两边同集同序；
+中英混排文档使 database 查询序翻转
+（duck 0,17 / sqlite 17,0：duck 把 CJK
+串切多 token、长度归一不同，两分数
+近 tie），集合同、序偏离，归 CJK
+分词偏离家族，不冒充同序。
+
+sealed 维度：四模式（none/machine/
+user-key/machine+user-key）roundtrip
+exact + info 模式核对；错口令/缺口令、
+错 machine/缺因子统一拒绝且消息逐字
+相同；header/middle/tail 翻字节、截断
+1/2、-1、仅 magic 全拒绝；双重 seal
+拒绝；非 sealed 输入 unseal 为文档化
+明文直通（钉死防静默变义）。daemon
+写后 journal 尾截断 3B 与尾翻字节：
+重启均统一拒绝（refused-connect），
+从不答错行。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（本体差分脚本待裁定运行、
+CI 草案待裁定触发）；守成新增
+txn/batch/idem fts_create 延期委托
+（daemon 峰约 5.3MiB、门 <12MiB）与
+serve lock close-on-exec；挂着清单中
+「事务/batch/idem 内 fts_create 进程内
+build」一项清掉移除，qualified stream/
+sealed 排锁、checkpoint 16x、热态峰
+幅度量清守成、界本身未清；其余挂着项
+（resolve miss 双 hash、encode estimate、
+persist write、daemon 单独 RSS、churn
+reload、混合 p95、build 口径、geopoly
+无 oracle、真断电、多机、same-size
+替换不检出）状态不变。
+
+仍落后项（不掩盖）：三形 create 总延迟
+约 137-168ms 仍高于 sqlite 事务内
+rebuild 约 75.8ms；热态树 Pss 约
+24.3MiB 幅度未清；stream 慢推进与
+sealed 读仍排锁；checkpoint 尾界 16x
+不变；CJK 分词/bm25 序偏离在；其余
+挂着项同 phase275 清单。真阻塞仍在，
+先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称
+lion 合并门槛满足，不声称全面超越
+sqlite。
+
+验证：新增 test_duck_phase277（88 项：
+docs/PIE、三形 defer A/B 中位峰门、
+延期正确性矩阵、热峰/checkpoint/
+stream/sealed 排锁中位门、FTS 语料 +
+oracle、sealed 四模式/拒绝/损坏/
+journal 尾）。全量 test_duck_* 260 文件
+亲跑（OPENCODE_DUCK_DAEMON=off，四并行，
+不冒充单次顺序全量）：256 pass，4 fail
+逐个隔离——phase192 respawn、phase254
+idle VmHWM、phase268 writer max 计时
+三处顺序复跑均过；phase253 idle VmHWM
+预算门（5248KiB）并行中位 5252KiB、
+顺序三跑中位 5248/5252/5240KiB 跨门
+两侧，为 phase275/276 已记的余量 <2%
+驻留方差 flaky，未靠复跑改判全量读数。
+TMPDIR 钉 .tmp277 并清理。
