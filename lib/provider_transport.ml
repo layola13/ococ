@@ -1269,10 +1269,7 @@ type phase =
 (* POST [request.body] as JSON; on a <400 status, stream body
    chunks to [on_chunk] as they arrive. A >=400 body is collected
    and returned as a classified error, matching statusError. *)
-let simulation_enabled () =
-  match Sys.getenv_opt "OPENCODE_SIMULATE" with
-  | Some value -> value = "1" || String.lowercase_ascii value = "true"
-  | None -> false
+let simulation_enabled () = false (* lite: simulation backend cut *)
 
 (* Response state machine shared by both spawn engines
    (sqrequest one-shot and curl). [poll wait] yields the next
@@ -1823,41 +1820,6 @@ let prepare_request (request : request) =
 
 let send_stream_once ?on_info (request : request) ~on_chunk =
   Debug_log.ensure ();
-  if simulation_enabled () then
-    (* backend/index.ts route table: the driver-answered OpenAI
-       endpoint first, the empty models catalog, everything else
-       denied. Without OPENCODE_DRIVE there is no provider route. *)
-    let origin_path =
-      match String.index_opt request.url '?' with
-      | Some i -> String.sub request.url 0 i
-      | None -> request.url
-    in
-    if
-      request.method_ = "POST"
-      && origin_path = Simulated_provider.openai_url
-      && Sys.getenv_opt "OPENCODE_DRIVE" <> None
-    then
-      match
-        Simulated_provider.stream_openai
-          (Simulated_provider.ensure_started ())
-          ~url:request.url ~body_text:request.body ~on_chunk
-      with
-      | Ok () ->
-          Ok { status = 200; headers = [ ("content-type", "text/event-stream") ] }
-      | Error message ->
-          Error
-            (make_error ~message ~problem:"network" ~retryable:true
-               ~operation:"request" ())
-    else
-      Error
-        (make_error
-           ~message:
-             (Printf.sprintf
-                "Simulation denied unregistered network destination: %s %s"
-                request.method_ request.url)
-           ~problem:"network" ~retryable:true ~delivery:"rejected"
-           ~operation:"request" ())
-  else
     match prepare_request request with
     | Error e -> Error e
     | Ok (request, headers) ->
