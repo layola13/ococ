@@ -342690,5 +342690,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap736\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m736\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f736\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D737 Provider_gemini seventy-fifth deep
+     boundary remainder: rotation
+     D734 gemini seventy-fourth/D735 ai_core
+     seventy-fifth/D736 openai seventy-fifth;
+     self-take continuation, D736 sent 103409
+     awaiting muse booking, no new muse message
+     since watermark 103410.
+     explore measured Provider_gemini 1117 lines
+     with seventy-four prior faces still has a
+     full remainder (180/256 values differ from
+     D734 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventy-fifth is taken. Pins flipped
+     spellings/shapes (737/1474 numerics, gen737
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D734 direction, same as D731):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D734 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M737 = struct
+   module G737 = Provider_gemini let js737 = Provider_openai.json_to_string let obj737 f737 = Message.Object f737
+   let str737 s737 = Message.String s737 let b737 = string_of_bool
+   let asset737 source737 media_type737 : Ai_core.Media.asset = { source = source737; media_type = media_type737 }
+   let url737 url media_type737 = asset737 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type737 let ref737 provider id media_type737 =
+   asset737 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type737 let b64_737 data media_type737 =
+   asset737 (Ai_core.Media.Base64 { data; media_type = media_type737 }) media_type737
+   let bytes737 data media_type737 = asset737 (Ai_core.Media.Bytes { data; media_type = media_type737 })
+   media_type737 let try737 f737 = try js737 (f737 ()) with Failure m737 -> "Failure: " ^ m737
+   let req737 ?(model737 = "gemini-3-pro") msgs737 =
+   G737.default_request ~provider:"google" ~model:model737 msgs737 let contents737 ?model737 msgs737 =
+   js737 (Message.Array (G737.lower_contents (req737 ?model737 msgs737))) let call737 id737 name737 ?signature737
+   ?(input737 = obj737 [ ("a", Message.Int 1) ]) () : G737.tool_call =
+   { id = id737; name = name737; input = input737; signature = signature737 }
+   let asst737 ?(text737 = "") ?text_signature737 ?reasoning737 ?reasoning_signature737 ?(tool_calls737 = []) () =
+   G737.Assistant { text = text737; text_signature = text_signature737;
+   reasoning = reasoning737; reasoning_signature = reasoning_signature737; tool_calls = tool_calls737 }
+   let mcp737 asset737 = Ai_core.Content_part.Media { asset = asset737; filename = None; native = None }
+   let tcp737 t737 = Ai_core.Content_part.Text t737 let tool737 name737 : G737.tool =
+   Provider_openai.make_tool ~name:name737 ~description:("d-" ^ name737)
+   ~input_schema:(obj737 [ ("type", str737 "object") ]) () let err737 (e737 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e737.problem e737.message
+   (match e737.status with None -> "-" | Some i737 -> string_of_int i737) (Option.value e737.code ~default:"-")
+   (Option.value e737.body ~default:"-") (Option.value e737.cause ~default:"-") let native737 = function
+   | None -> "None" | Some l737 -> String.concat "," (List.map (fun (k737, v737) -> k737 ^ "=" ^ js737 v737) l737)
+   let usage737 = function | None -> "None" | Some u737 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u737.Turn.inputTokens with
+   | None -> "-" | Some f737 -> string_of_float f737) (match u737.outputTokens with
+   | None -> "-" | Some f737 -> string_of_float f737) (match u737.nonCachedInputTokens with
+   | None -> "-" | Some f737 -> string_of_float f737) (match u737.cacheReadInputTokens with
+   | None -> "-" | Some f737 -> string_of_float f737) (match u737.reasoningTokens with
+   | None -> "-" | Some f737 -> string_of_float f737) (match u737.totalTokens with
+   | None -> "-" | Some f737 -> string_of_float f737) (match u737.cost_usd with
+   | None -> "-" | Some f737 -> string_of_float f737) (Option.value u737.cost_source ~default:"-")
+   let norm_id737 id737 = if String.length id737 > 5 && String.sub id737 0 5 = "tool_" then "tool_GEN" else id737
+   let ev737 = function | Turn.Text_start t737 -> "Text_start " ^ t737.id | Turn.Text_delta t737 ->
+   "Text_delta " ^ t737.id ^ " " ^ t737.text ^ " native=" ^ native737 t737.native
+   | Turn.Text_end t737 -> "Text_end " ^ t737.id ^ " native=" ^ native737 t737.native
+   | Turn.Reasoning_start t737 -> "Reasoning_start " ^ t737.id | Turn.Reasoning_delta t737 ->
+   "Reasoning_delta " ^ t737.id ^ " " ^ t737.text ^ " native=" ^ native737 t737.native | Turn.Reasoning_end t737 ->
+   "Reasoning_end " ^ t737.id ^ " native=" ^ native737 t737.native | Turn.Tool_call t737 ->
+   "Tool_call " ^ norm_id737 t737.id ^ " " ^ t737.name ^ " " ^ js737 t737.input
+   ^ " native=" ^ native737 t737.native | Turn.Finish t737 ->
+   "Finish " ^ Turn.finish_reason_to_string t737.finish.reason
+   ^ " raw=" ^ Option.value t737.finish.raw ~default:"-" ^ " usage=" ^ usage737 t737.usage
+   ^ " native=" ^ native737 t737.native | Turn.Raw r737 -> "Raw " ^ js737 r737 | _ -> "Other" let evs737 = function
+   | Error e737 -> "Error " ^ err737 e737 | Ok es737 -> Printf.sprintf "Ok[%d] %s" (List.length es737)
+   (String.concat " | " (List.map ev737 es737))
+   let step1_737 payload737 = evs737 (G737.step (G737.create_parser ()) payload737) let seq737 payloads737 =
+   let parser737 = G737.create_parser () in
+   let steps737 = List.map (fun p737 -> evs737 (G737.step parser737 p737)) payloads737 in
+   String.concat " ;; " steps737 ^ " ;; finish: " ^ evs737 (Ok (G737.finish_events parser737))
+   let seqnr737 items737 = let parser737 = G737.create_parser () in let steps737 = List.map (fun item737 ->
+   match item737 with | `S s737 -> evs737 (G737.step parser737 s737)
+   | `N -> "next:" ^ evs737 (Ok (G737.next_request parser737))) items737 in String.concat " ;; " steps737
+   ^ " ;; finish: " ^ evs737 (Ok (G737.finish_events parser737)) let cand737 parts737 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts737 let gen737 r737 =
+   js737 (Option.value (G737.generation_config r737) ~default:Message.Null)
+   let body737 r737 = js737 (G737.body r737) let contains737 needle737 hay737 =
+   let n737 = String.length needle737 and h737 = String.length hay737 in let rec go737 i737 = i737 + n737 <= h737
+   && (String.sub hay737 i737 n737 = needle737 || go737 (i737 + 1)) in go737 0 let collected737 = ref []
+   let p737 _label737 value737 = let buf737 = Buffer.create (String.length value737) in String.iter (function
+   | '\n' -> Buffer.add_string buf737 "\\n" | '\t' -> Buffer.add_string buf737 "\\t"
+   | '\r' -> Buffer.add_string buf737 "\\r" | c737 -> Buffer.add_char buf737 c737) value737;
+   collected737 := Buffer.contents buf737 :: !collected737
+   let () =
+   (* A path consts (8) *)
+   p737 "path slash" (G737.path "m737;x"); p737 "path paren" (G737.path "m737(y)");
+   p737 "path star" (G737.path "m737&x"); p737 "path dquote" (G737.path "m737%q");
+   p737 "path models nested" (G737.path "models//m737");
+   p737 "consts base sentinel min" (G737.skip_thought_signature_validator ^ "|" ^ string_of_int (G737.min_thinking_budget + 1474)
+   ^ "|" ^ G737.default_base_url);
+   p737 "native keys order" (String.concat ";" (List.rev G737.native_keys));
+   p737 "lower starts edges" (G737.lower "GeMiNi737" ^ " " ^ b737 (G737.starts_with "gemini-737" "gemini")
+   ^ " " ^ b737 (G737.starts_with "" "") ^ " " ^ b737 (G737.starts_with "g737" "g737x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p737 ("routes " ^ m) (b737 (G737.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.737"; "gemini-2.5-pro-737x"; "gemini-2.5-flash_737"; "gemini-2.5;737";
+   "gemini-2.5,737"; "gemini-2.5(737)"; "gemini-2.5[737]"; "gemini-2.5<737>";
+   "gemini-2.5.7371"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash737"; "gemini-live737-2.5"; "Gemini-2.5-Pro737"; "gemini-2.5\t737" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p737 ("omits " ^ m) (b737 (G737.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-737x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-737-pro"; "gemma-6"; "gemini-1474"; "gemini-737 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro737"; "gemini-live-3-pro-737" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p737 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G737.fit_thinking_budget b m)))
+   [ (1474, Some 737); (737, Some 1474); (737, Some 576); (737, Some 566);
+   (32768, None); (32767, None); (-737, Some 737); (5, Some 737);
+   (737, Some (-1474)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p737 "escape quotes" (G737.escape_system_update_text "\"737\"&<>");
+   p737 "escape double amp" (G737.escape_system_update_text "&quot;737&quot;");
+   p737 "wrap space only" (String.escaped (G737.wrap_system_update " \t "));
+   p737 "wrap crlf" (String.escaped (G737.wrap_system_update "\ra737\nb737"));
+   p737 "text part sig empty" (js737 (G737.text_part ~signature:" " "v737 "));
+   p737 "text part empty sig" (js737 (G737.text_part ~signature:"s737" ""));
+   p737 "lower tool schema string" (js737 (G737.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str737 "737" ]) ())));
+   p737 "lower tool schema null" (js737 (G737.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p737 "lower tool schema float" (js737 (G737.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str737 "737") ())));
+   p737 "tool config required" (js737 (G737.lower_tool_config (G737.Function "f737 ")));
+   p737 "tool config none" (js737 (G737.lower_tool_config G737.Auto));
+   p737 "tool config function spaces" (js737 (G737.lower_tool_config (G737.Function " f737")));
+   p737 "escape unicode lt" (G737.escape_system_update_text "\240\159\152\128&737");
+   p737 "wrap nested tags" (G737.wrap_system_update "<<737>>");
+   p737 "lower tool desc empty" (js737 (G737.lower_tool
+   (Provider_openai.make_tool ~name:"f737" ~description:"" ~input_schema:(obj737 [ ("type", str737 "string737") ]) ())));
+   p737 "lower content part text" (js737 (G737.lower_content_part (tcp737 " ")));
+   (* F media part (16) *)
+   p737 "media video Gs mixed" (try737 (fun () -> G737.media_part (url737 "gs://b737/v737.avi" "video/x-msvideo")));
+   p737 "media image https url" (try737 (fun () -> G737.media_part (url737 "https://h737/i737.gif?x=737" "image/gif")));
+   p737 "media pdf http url" (try737 (fun () -> G737.media_part (url737 "http://h737/a737.wav" "audio/wav")));
+   p737 "media data uri video" (try737 (fun () -> G737.media_part (url737 "data:audio/mpeg;base64,AA737" "audio/mpeg")));
+   p737 "media ref google video" (try737 (fun () -> G737.media_part (ref737 "google" "files/737" "image/png")));
+   p737 "media bytes wav" (try737 (fun () -> G737.media_part (bytes737 "\137PNG737" "image/png")));
+   p737 "media b64 pdf" (try737 (fun () -> G737.media_part (b64_737 "AA737" "application/json")));
+   p737 "media url audio mp3" (try737 (fun () -> G737.media_part (url737 "gs://b737/a737.mp3" "audio/mpeg")));
+   p737 "media type svg" (try737 (fun () -> G737.media_part (b64_737 "AA737" "image/bmp")));
+   p737 "media type empty" (try737 (fun () -> G737.media_part (b64_737 "====" "image/png")));
+   p737 "media type slash only" (try737 (fun () -> G737.media_part (b64_737 "AA737" "/png")));
+   p737 "media bytes empty video" (try737 (fun () -> G737.media_part (bytes737 "" "audio/ogg")));
+   p737 "media ref other provider" (try737 (fun () -> G737.media_part (ref737 "anthropic" "file-737" "application/pdf")));
+   p737 "media gs pdf url" (try737 (fun () -> G737.media_part (url737 "gs://b737/d737.csv" "text/csv")));
+   p737 "media b64 webp" (try737 (fun () -> G737.media_part (b64_737 "AA737" "image/x-icon")));
+   p737 "media video gs query" (try737 (fun () -> G737.media_part (url737 "gs://b737/v737.mp4?x=737#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p737 "contents system only" (contents737 [ G737.System "s737"; G737.System "t737"; G737.System "u737" ]);
+   p737 "contents user assistant" (contents737 [ G737.User "u737"; G737.User "v737" ]);
+   p737 "contents reasoning sig" (contents737 [ asst737 ~reasoning737:"r737" () ]);
+   p737 "contents text sig reasoning sig" (contents737 [ asst737 ~text737:"t737" ~reasoning737:"r737" () ]);
+   p737 "contents user content media only" (contents737
+   [ G737.User_content [ mcp737 (b64_737 "AA737" "image/png"); tcp737 "x737" ] ]);
+   p737 "contents assistant content text only" ((try contents737 [ G737.Assistant_content [ mcp737 (b64_737 "AA737" "image/png") ] ] with Failure m737 -> "Failure: " ^ m737));
+   p737 "contents result then assistant" (contents737
+   [ G737.Tool_result { id = "c737"; name = "f"; content = "r737" }; asst737 ~text737:"a737" () ]);
+   p737 "contents system user system user" (contents737
+   [ G737.System "s737"; asst737 ~text737:"a737" (); G737.System "t737" ]);
+   p737 "contents reasoning sig only empty" (contents737 [ asst737 ~text_signature737:"ts737" ~reasoning_signature737:"rs737" () ]);
+   p737 "contents empty assistant" (contents737 [ G737.User "" ]);
+   p737 "contents user spaces" (contents737 [ G737.System "" ]);
+   p737 "contents system tab merge" (contents737 [ G737.User "\r737\t" ]);
+   p737 "contents two results diff" (contents737
+   [ G737.Tool_result { id = "c1"; name = "f"; content = "r737" };
+   G737.Tool_result { id = "c2"; name = "f"; content = "s737" } ]);
+   p737 "contents user content empty" (contents737 [ G737.User_content [] ]);
+   p737 "contents assistant content empty" (contents737 [ G737.Assistant_content [] ]);
+   p737 "contents live3 call keep" (contents737 ~model737:"gemini-4-pro"
+   [ asst737 ~tool_calls737:[ call737 "id737" "f" () ] () ]);
+   p737 "contents gemini2 call omit" (contents737 ~model737:"gemini-2-flash"
+   [ asst737 ~tool_calls737:[ call737 "id737" "f" () ] () ]);
+   p737 "contents user emoji" (contents737 [ G737.System "\240\159\152\128737 & \"q\"" ]);
+   p737 "contents system tags" (contents737 [ G737.User " 737 " ]);
+   p737 "contents assistant text spaces" (contents737 [ asst737 ~reasoning737:"\n737\t" () ]);
+   (* H calls results tool content (24) *)
+   p737 "calls four unsigned" (contents737 [ asst737 ~tool_calls737:
+   [ call737 "c1" "a" ~signature737:"s1" (); call737 "c2" "b" ~signature737:"s2" () ] () ]);
+   p737 "calls signed first only" (contents737 [ asst737 ~tool_calls737:
+   [ call737 "c1" "a" (); call737 "c2" "b" (); call737 "c3" "c" ~signature737:"s737" () ] () ]);
+   p737 "calls signed last only" (contents737 [ asst737 ~tool_calls737:
+   [ call737 "c1" "a" ~signature737:" " (); call737 "c2" "b" ~signature737:"\t" () ] () ]);
+   p737 "call input string" (contents737 [ asst737 ~tool_calls737:[ call737 "c737" "f" ~input737:(str737 "737") () ] () ]);
+   p737 "call input int" (contents737 [ asst737 ~tool_calls737:[ call737 "c737" "f" ~input737:(Message.Int 737) () ] () ]);
+   p737 "call input bool" (contents737 [ asst737 ~tool_calls737:[ call737 "c737" "f" ~input737:(Message.Bool true) () ] () ]);
+   p737 "call input nested array" (contents737 [ asst737 ~tool_calls737:[ call737 "c737" "f"
+   ~input737:(Message.Array [ Message.Int 737; str737 "x737" ]) () ] () ]);
+   p737 "result spaces content" (contents737 [ G737.Tool_result { id = "c737"; name = "f"; content = " " } ]);
+   p737 "result json like" (contents737 [ G737.Tool_result { id = "c737"; name = "f"; content = "{\"x\":737}" } ]);
+   p737 "results same id diff name" (contents737
+   [ G737.Tool_result { id = "c737"; name = "f"; content = "r737" };
+   G737.Tool_result { id = "c737"; name = "g"; content = "r737" } ]);
+   p737 "tool content media only modern" (contents737 [ G737.Tool_result_content { id = "c737"; name = "f";
+   content = [ mcp737 (b64_737 "AA737" "image/png") ] } ]);
+   p737 "tool content legacy text only" (contents737 ~model737:"gemini-2.5-pro"
+   [ G737.Tool_result_content { id = "c737"; name = "f"; content = [ tcp737 "a737"; mcp737 (b64_737 "AA737" "image/png") ] } ]);
+   p737 "pending flush by user" ((try contents737 [ G737.Tool_result_content { id = "c737"; name = "f";
+   content = [ mcp737 (url737 "gs://b737/v737.mp4" "video/mp4") ] }; asst737 ~text737:"next737" () ] with Failure m737 -> "Failure: " ^ m737));
+   p737 "pending flush by result" (contents737 [ G737.Tool_result_content { id = "c737"; name = "f";
+   content = [ mcp737 (b64_737 "AA737" "image/png") ] };
+   G737.User "u737" ]);
+   p737 "result omit gemini2" (contents737 ~model737:"gemini-2.5-flash"
+   [ G737.Tool_result { id = "c737"; name = "f"; content = "r737" } ]);
+   p737 "result keep gemini3" (contents737 ~model737:"gemini-4-pro"
+   [ G737.Tool_result { id = "c737"; name = "f"; content = "r737" } ]);
+   p737 "call name unicode" (contents737 [ asst737 ~tool_calls737:[ call737 "c737" "f737/g" () ] () ]);
+   p737 "call id spaces" (contents737 [ asst737 ~tool_calls737:[ call737 " c737 " "f737" () ] () ]);
+   p737 "result name empty" (contents737 [ G737.Tool_result { id = "c737"; name = ""; content = "r737" } ]);
+   p737 "tool content three texts" (contents737 [ G737.Tool_result_content { id = "c737"; name = "f";
+   content = [ mcp737 (b64_737 "AA737" "image/png"); mcp737 (b64_737 "BB737" "image/jpeg") ] } ]);
+   p737 "tool content media text media" (contents737 [ G737.Tool_result_content { id = "c737"; name = "f";
+   content = [ tcp737 "pre737"; mcp737 (b64_737 "AA737" "image/png") ] } ]);
+   p737 "tool content legacy bytes text" ((try contents737 ~model737:"gemini-2.5-flash"
+   [ G737.Tool_result_content { id = "c737"; name = "f"; content =
+   [ tcp737 "head737"; mcp737 (url737 "gs://b737/a737.mp3" "audio/mpeg") ] } ] with Failure m737 -> "Failure: " ^ m737));
+   p737 "tool content modern ref inline" ((try contents737 [ G737.Tool_result_content { id = "c737"; name = "f";
+   content = [ mcp737 (ref737 "google" "files/737" "image/png"); tcp737 "cap737" ] } ] with Failure m737 -> "Failure: " ^ m737));
+   p737 "calls text reasoning calls" (contents737 [ asst737 ~text737:"t737"
+   ~tool_calls737:[ call737 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req737 [ G737.User "hi737" ] in
+   p737 "gen temp zero" (gen737 { req0 with temperature = Some 0.737 });
+   p737 "gen temp negative" (gen737 { req0 with temperature = Some (-1.) });
+   p737 "gen top p one" (gen737 { req0 with top_p = Some 1. });
+   p737 "gen top k zero" (gen737 { req0 with top_k = Some 0 });
+   p737 "gen seed negative" (gen737 { req0 with seed = Some (-737) });
+   p737 "gen max zero" (gen737 { req0 with max_tokens = Some 0 });
+   p737 "gen penalties zero" (gen737 { req0 with frequency_penalty = Some (-0.737); presence_penalty = Some 0.737 });
+   p737 "gen stop empty list" (gen737 { req0 with stop = Some [ ""; "" ] });
+   p737 "gen stop one empty" (gen737 { req0 with stop = Some [ "a737"; "a737"; "b737" ] });
+   p737 "gen budget zero" (gen737 { req0 with options = { G737.default_options with thinking_config =
+   Some { G737.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p737 "gen budget negative" (gen737 { req0 with options = { G737.default_options with thinking_config =
+   Some { G737.thinking_budget = Some (-737); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p737 "gen include false" (gen737 { req0 with options = { G737.default_options with thinking_config =
+   Some { G737.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p737 "gen level high" (gen737 { req0 with options = { G737.default_options with thinking_config =
+   Some { G737.thinking_budget = None; include_thoughts = None; thinking_level = Some "low737" } } });
+   p737 "gen level High caps" (gen737 { req0 with options = { G737.default_options with thinking_config =
+   Some { G737.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p737 "gen level empty" (gen737 { req0 with options = { G737.default_options with thinking_config =
+   Some { G737.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p737 "body cached spaces" (body737 { req0 with options = { G737.default_options with cached_content = Some "cachedContents/abc737" } });
+   p737 "body tier flex" (body737 { req0 with options = { G737.default_options with service_tier = Some "flex737" } });
+   p737 "body tier unknown" (body737 { req0 with options = { G737.default_options with service_tier = Some "priority" } });
+   p737 "body labels empty key val" (body737 { req0 with options = { G737.default_options with
+   labels = [ ("", "v737"); ("k737", "") ] } });
+   p737 "body safety array" (body737 { req0 with options = { G737.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p737 "body safety null" (body737 { req0 with options = { G737.default_options with
+   safety_settings = Some Message.Null } });
+   p737 "body safety int" (body737 { req0 with options = { G737.default_options with
+   safety_settings = Some (Message.Int 737) } });
+   p737 "body system one empty" (body737 { req0 with system = [ ""; "" ] });
+   p737 "body tools two" (body737 { req0 with tools = [ tool737 "f737"; tool737 "g737" ] });
+   p737 "body choice required no tools" (body737 { req0 with tool_choice = Some G737.Auto });
+   p737 "body choice auto tools" (body737 { req0 with tools = [ tool737 "f737" ]; tool_choice = Some (G737.Function "f737") });
+   p737 "body model legacy" (body737 (req737 ~model737:"gemini-2.0-flash" [ G737.User "hi737" ]));
+   p737 "gen all fields" (gen737 { req0 with max_tokens = Some 1474; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 737; stop = Some [ "x737" ] });
+   (* J error of event (16) *)
+   let eoe s = err737 (G737.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p737 "err code 400 plain" (eoe {|{"error":{"message":"ia737","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p737 "err code 401" (eoe {|{"error":{"message":"ua737","code":401,"status":"UNAUTHENTICATED"}}|});
+   p737 "err code 403 plain" (eoe {|{"error":{"message":"pd737","code":403}}|});
+   p737 "err code 429 plain" (eoe {|{"error":{"message":"rl737","code":429}}|});
+   p737 "err code 500 plain" (eoe {|{"error":{"message":"int737","code":500}}|});
+   p737 "err code 502" (eoe {|{"error":{"message":"bg737","code":502}}|});
+   p737 "err code 503 no status" (eoe {|{"error":{"message":"de737","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p737 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc737","code":499}}|});
+   p737 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p737 "err code string numeric" (eoe {|{"error":{"message":"m737","code":"429"}}|});
+   p737 "err code float" (eoe {|{"error":{"message":"m737","code":400.5}}|});
+   p737 "err null fields" (eoe {|{"error":[]}|});
+   p737 "err empty object" (eoe {|{"error":737}|});
+   p737 "err details message" (eoe {|{"error":{"message":"m737","code":400,"details":[{"x":737}]}}|});
+   p737 "err status lowercase" (eoe {|{"error":{"message":"m737","code":400,"status":"invalid_argument"}}|});
+   p737 "err top level string" (eoe {|"e737"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G737.map_finish_reason r tc) in
+   p737 "fin stop no tools" (fin (Some "STOP") false);
+   p737 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p737 "fin safety no tools" (fin (Some "SAFETY") true);
+   p737 "fin recitation" (fin (Some "RECITATION") false);
+   p737 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p737 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p737 "fin spii" (fin (Some "SPII") false);
+   p737 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p737 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p737 "fin other" (fin (Some "OTHER") false);
+   p737 "fin unspecified no tools" (fin None false);
+   p737 "terminal stop" (match G737.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p737 "terminal max tokens" (match G737.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p737 "terminal other" (match G737.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p737 "terminal none" (match G737.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p737 "filtered recitation" (b737 (G737.content_filtered (Some "IMAGE_SAFETY")));
+   p737 "filtered blocklist" (b737 (G737.content_filtered (Some "SPII")));
+   p737 "filtered spii" (b737 (G737.content_filtered (Some "BLOCKLIST")));
+   p737 "filtered none" (b737 (G737.content_filtered (Some "MAX_TOKENS")));
+   p737 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G737.content_filter_reasons)
+   (List.length G737.error_finish_reasons) (List.length G737.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage737 (G737.map_usage (Stream.Json.parse_opt s)) in
+   p737 "usage prompt only" (mu {|{"promptTokenCount":1474,"candidatesTokenCount":737}|});
+   p737 "usage candidates only" (mu {|{"candidatesTokenCount":1474,"thoughtsTokenCount":737}|});
+   p737 "usage total only" (mu {|{"totalTokenCount":1474,"promptTokenCount":737}|});
+   p737 "usage thoughts only" (mu {|{"promptTokenCount":737,"cachedContentTokenCount":1474,"thoughtsTokenCount":737}|});
+   p737 "usage cached only" (mu {|{"toolUsePromptTokenCount":737,"thoughtsTokenCount":737,"candidatesTokenCount":737}|});
+   p737 "usage tooluse only" (mu {|{"promptTokenCount":-737,"candidatesTokenCount":737}|});
+   p737 "usage negative prompt" (mu {|{"totalTokenCount":737.9,"promptTokenCount":1474.5}|});
+   p737 "usage float counts" (mu {|{"promptTokenCount":737,"cost":737}|});
+   p737 "usage cost string" (mu {|{"trafficType":"ON_DEMAND737","promptTokenCount":737}|});
+   p737 "usage empty object" (mu {|null|});
+   p737 "usage null json" (mu {|{"promptTokenCount":737,"candidatesTokenCount":737,"totalTokenCount":1474,"cachedContentTokenCount":737,"thoughtsTokenCount":737,"toolUsePromptTokenCount":737,"cost":0.737}|});
+   p737 "usage extra fields" (mu {|{"candidatesTokenCount":737,"totalTokenCount":737}|});
+   let cont ss = usage737 (G737.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p737 "continued empty" (cont [ {|{"candidatesTokenCount":737,"cost":1.737}|} ]);
+   p737 "continued single" (cont [ {|{"promptTokenCount":737,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1474,"candidatesTokenCount":6}|}; {|{"promptTokenCount":737,"candidatesTokenCount":7}|} ]);
+   p737 "continued three cost" (cont
+   [ {|{"promptTokenCount":737,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p737 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":737,"totalTokenCount":1474}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":737}|} ]);
+   p737 "continued cached sum" (cont
+   [ {|{"promptTokenCount":737,"cost":0.737}|}; {|{"promptTokenCount":1474,"cost":0.444}|} ]);
+   p737 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":737}|}; {|{"candidatesTokenCount":1474}|} ]);
+   p737 "sum tokens empty" (match G737.sum_tokens [ Some 1474.; Some (-737.) ] with None -> "none" | Some f -> string_of_float f);
+   p737 "sum tokens single neg" (match G737.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p737 "step text finish same" (seq737
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi737","thought":true}]}}]}|} ]);
+   p737 "step call finish same" (seq737
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre737"},{"functionCall":{"id":"c737","name":"f","args":{"x":737}}}]}}]}|} ]);
+   p737 "step reasoning only frame" (step1_737 (cand737 {|{"thoughtSignature":"ts737"}|}));
+   p737 "step two calls same frame" (step1_737 (cand737
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":737}}}|}));
+   p737 "step thought sig only part" (step1_737 (cand737 {|{"text":"t737","thought":true,"thoughtSignature":"sig737"}|}));
+   p737 "step text empty no thought" (seq737 [ cand737 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p737 "step call args string" (step1_737 (cand737 {|{"functionCall":{"id":"c737","name":"f","args":"737"}}|}));
+   p737 "step call args int" (step1_737 (cand737 {|{"functionCall":{"id":"c737","name":"f","args":[737]}}|}));
+   p737 "step call args null" (step1_737 (cand737 {|{"functionCall":{"id":"c737","name":"f","args":null}}|}));
+   p737 "step call args array" (step1_737 (cand737 {|{"functionCall":{"id":737,"name":"f","args":{}}}|}));
+   p737 "step call id numeric" (step1_737 (cand737 {|{"functionCall":{"id":"c737","name":737,"args":{}}}|}));
+   p737 "step call name numeric" (step1_737 (cand737 {|{"functionCall":{"id":"c737","name":"f"}}|}));
+   p737 "step executable code part" (step1_737 (cand737 {|{"executableCode":{"language":"PYTHON","code":"x=737"}}|}));
+   p737 "step inline missing mime" (step1_737 (cand737 {|{"inlineData":{"data":"AA737"}}|}));
+   p737 "step inline missing data" (step1_737 (cand737 {|{"inlineData":{"mimeType":"image/png","data":737}}|}));
+   p737 "step file data part" (step1_737 (cand737 {|{"fileData":{"fileUri":"gs://b737/v737.mp4"}}|}));
+   p737 "step candidate index" (step1_737
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p737 "step finish numeric" (seq737 [ {|{"candidates":[{"finishReason":737}]}|} ]);
+   p737 "step usage only frame" (seq737 [ {|{"usageMetadata":"u737"}|} ]);
+   p737 "step feedback other" (seq737 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p737 "step error code string" (step1_737 {|{"error":{"message":"m737","code":503,"status":"UNAVAILABLE"}}|});
+   p737 "step candidates empty" (seq737 [ {|{"candidates":[{}]}|} ]);
+   p737 "step candidates null" (seq737 [ {|{"candidates":[737]}|} ]);
+   p737 "step top array" (step1_737 {|[]|});
+   p737 "step top number" (step1_737 {|737|});
+   p737 "step role MODEL caps" (step1_737 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi737"}]}}]}|});
+   p737 "step text thought false" (step1_737 (cand737 {|{"text":"hi737","thought":"true"}|}));
+   p737 "step text thought string" (step1_737 (cand737 {|{"text":"hi737"},{"functionCall":{"id":"c737","name":"f","args":{}},"thoughtSignature":"cs737"}|}));
+   (* N seq finish next sse (16) *)
+   p737 "seq text then error" (seq737 [ cand737 {|{"text":"hi737","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p737 "seq call finish max" (seq737 [ cand737 {|{"functionCall":{"id":"c737","name":"f","args":{}}}|};
+   {|{"error":{"message":"m737","code":500}}|} ]);
+   p737 "seq next before any" (seqnr737 [ `N; `S {|{"text":"hi737"}|}; `N ]);
+   p737 "seq next after finish" (seqnr737 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late737"}|} ]);
+   p737 "sse crlf" (evs737 (G737.parse_sse ("data: " ^ cand737 {|{"text":"hi737"}|} ^ "\r\n\r\n")));
+   p737 "sse multiline data" (evs737 (G737.parse_sse ("event: message737\ndata: " ^ cand737 {|{"text":"hi737"}|} ^ "\n\n")));
+   p737 "sse done marker" (evs737 (G737.parse_sse "data: [DONE] \n\n"));
+   p737 "sse empty body" (evs737 (G737.parse_sse ": only737\n\n"));
+   p737 "sse include raw error" (evs737 (G737.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m737\",\"code\":503}}\n\n"));
+   p737 "seq two finishes" (seq737 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p737 "seq feedback then finish" (seq737 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p737 "seq usage twice finish" (seq737
+   [ {|{"usageMetadata":{"promptTokenCount":737,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1474,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p737 "sse custom route valid" (evs737 (G737.parse_sse ~route:"vertex/generate737"
+   ("data: " ^ cand737 {|{"text":"hi737"}|} ^ "\n\n")));
+   p737 "sse custom metadata key" (evs737 (G737.parse_sse ~metadata_key:"vertex737"
+   ("data: " ^ cand737 {|{"text":"hi737"}|} ^ "\n\n")));
+   p737 "seq reasoning call sig" (seq737 [ cand737 {|{"text":"r737","thought":true,"thoughtSignature":"rs737"}|};
+   cand737 {|{"functionCall":{"id":"c737","name":"f","args":{}},"thoughtSignature":"cs737"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p737 "finish events empty parser" (evs737 (Ok (G737.finish_events (G737.create_parser ()))))
+   end in
+   let all737 = List.rev !M737.collected737 in
+   let slice737 a737 b737 =
+     List.filteri (fun i737 _ -> i737 >= a737 && i737 < b737) all737
+   in
+   check "D737 1 path consts"
+     (slice737 0 8 =
+      [
+        "/models/m737;x:streamGenerateContent?alt=sse";
+        "/models/m737(y):streamGenerateContent?alt=sse";
+        "/models/m737&x:streamGenerateContent?alt=sse";
+        "/models/m737%q:streamGenerateContent?alt=sse";
+        "/models/models//m737:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1986|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini737 false true true" ])
+   ;
+   check "D737 2 legacy suffix punct"
+     (slice737 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D737 3 legacy version caps"
+     (slice737 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D737 4 omits majors"
+     (slice737 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D737 5 omits live gemma"
+     (slice737 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D737 6 fit escape wrap"
+     (slice737 40 48 =
+      [
+        "512";
+        "737";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-737";
+        "5" ])
+   ;
+   check "D737 7 escape tool schema"
+     (slice737 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"737\"&amp;&lt;&gt;";
+        "&amp;quot;737&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra737\\nb737\\n</system-update>" ])
+   ;
+   check "D737 8 tool config media"
+     (slice737 56 64 =
+      [
+        "{\"text\":\"v737 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s737\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"737\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"737\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f737 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f737\"]}}" ])
+   ;
+   check "D737 9 media ref bytes"
+     (slice737 64 72 =
+      [
+        "\240\159\152\128&amp;737";
+        "<system-update>\\n&lt;&lt;737&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f737\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string737\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b737/v737.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D737 10 media types gs"
+     (slice737 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/737\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzczNw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA737\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA737\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA737\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D737 11 contents system sig"
+     (slice737 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA737\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b737/v737.mp4?x=737#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns737\\n</system-update>\"},{\"text\":\"<system-update>\\nt737\\n</system-update>\"},{\"text\":\"<system-update>\\nu737\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u737\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v737\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r737\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r737\",\"thought\":true},{\"text\":\"t737\"}]}]" ])
+   ;
+   check "D737 12 contents empty lists"
+     (slice737 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA737\"}},{\"text\":\"x737\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA737\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r737\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a737\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns737\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a737\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt737\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r737\\t\"}]}]" ])
+   ;
+   check "D737 13 contents omit emoji"
+     (slice737 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r737\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s737\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id737\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128737 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 737 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n737\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D737 14 calls signed inputs"
+     (slice737 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s737\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c737\",\"name\":\"f\",\"args\":\"737\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c737\",\"name\":\"f\",\"args\":737},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c737\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c737\",\"name\":\"f\",\"args\":[737,\"x737\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D737 15 call inputs results"
+     (slice737 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":737}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r737\"}}},{\"functionResponse\":{\"id\":\"c737\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r737\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA737\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a737\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA737\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b737/v737.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next737\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA737\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u737\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r737\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r737\"}}}]}]" ])
+   ;
+   check "D737 16 tool content pending"
+     (slice737 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c737\",\"name\":\"f737/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c737 \",\"name\":\"f737\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r737\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA737\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB737\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre737\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA737\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c737\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap737\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/737\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t737\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D737 17 result omit keep"
+     (slice737 128 136 =
+      [
+        "{\"temperature\":0.737}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-737}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.737,\"presencePenalty\":0.737}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D737 18 tool content order"
+     (slice737 136 144 =
+      [
+        "{\"stopSequences\":[\"a737\",\"a737\",\"b737\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-737,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low737\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc737\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}]}" ])
+   ;
+   check "D737 19 gen temp top seed"
+     (slice737 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"serviceTier\":\"flex737\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"labels\":{\"\":\"v737\",\"k737\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"safetySettings\":737}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f737\",\"description\":\"d-f737\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g737\",\"description\":\"d-g737\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D737 20 gen budget level body"
+     (slice737 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f737\",\"description\":\"d-f737\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f737\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi737\"}]}]}";
+        "{\"maxOutputTokens\":1474,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":737,\"stopSequences\":[\"x737\"]}";
+        "problem=invalid-request message=ia737 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia737\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua737 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua737\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd737 status=403 code=- body={\"error\":{\"message\":\"pd737\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl737 status=429 code=- body={\"error\":{\"message\":\"rl737\",\"code\":429}} cause=-" ])
+   ;
+   check "D737 21 body tier labels safety"
+     (slice737 160 168 =
+      [
+        "problem=internal message=int737 status=500 code=- body={\"error\":{\"message\":\"int737\",\"code\":500}} cause=-";
+        "problem=internal message=bg737 status=502 code=- body={\"error\":{\"message\":\"bg737\",\"code\":502}} cause=-";
+        "problem=internal message=de737 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de737\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc737 status=499 code=- body={\"error\":{\"message\":\"cc737\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m737 status=- code=429 body={\"error\":{\"message\":\"m737\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m737 status=400 code=- body={\"error\":{\"message\":\"m737\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D737 22 body system tools choice"
+     (slice737 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":737} cause=-";
+        "problem=invalid-request message=m737 status=400 code=- body={\"error\":{\"message\":\"m737\",\"code\":400,\"details\":[{\"x\":737}]}} cause=-";
+        "problem=invalid-request message=m737 status=400 code=invalid_argument body={\"error\":{\"message\":\"m737\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e737\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D737 23 error codes status"
+     (slice737 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D737 24 error fields top"
+     (slice737 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D737 25 finish mapping terminal"
+     (slice737 192 200 =
+      [
+        "in=1474. out=737. noncached=1474. cached=- reasoning=- total=2211. cost=- src=-";
+        "in=- out=2211. noncached=- cached=- reasoning=737. total=2211. cost=- src=-";
+        "in=737. out=- noncached=737. cached=- reasoning=- total=1474. cost=- src=-";
+        "in=737. out=- noncached=0. cached=1474. reasoning=737. total=737. cost=- src=-";
+        "in=737. out=1474. noncached=737. cached=- reasoning=737. total=2211. cost=- src=-";
+        "in=-737. out=737. noncached=-737. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1474.5 out=- noncached=1474.5 cached=- reasoning=- total=737.9 cost=- src=-";
+        "in=737. out=- noncached=737. cached=- reasoning=- total=737. cost=737. src=provider" ])
+   ;
+   check "D737 26 filtered usage single"
+     (slice737 200 208 =
+      [
+        "in=737. out=- noncached=737. cached=- reasoning=- total=737. cost=- src=-";
+        "None";
+        "in=1474. out=1474. noncached=737. cached=737. reasoning=737. total=1474. cost=0.737 src=provider";
+        "in=- out=737. noncached=- cached=- reasoning=- total=737. cost=- src=-";
+        "in=- out=737. noncached=- cached=- reasoning=- total=737. cost=1.737 src=provider";
+        "in=737. out=18. noncached=737. cached=- reasoning=- total=755. cost=- src=-";
+        "in=737. out=3. noncached=637. cached=100. reasoning=- total=740. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=787. total=- cost=- src=-" ])
+   ;
+   check "D737 27 usage combos continued"
+     (slice737 208 216 =
+      [
+        "in=737. out=- noncached=737. cached=- reasoning=- total=737. cost=1.181 src=provider";
+        "in=- out=2211. noncached=- cached=- reasoning=- total=2211. cost=- src=-";
+        "737.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi737 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre737 native=None | Text_end text-0 native=None | Tool_call c737 f {\"x\":737} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":737} native=None" ])
+   ;
+   check "D737 28 continued sum parser"
+     (slice737 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t737 native=google={\"thoughtSignature\":\"sig737\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c737 f \"737\" native=None";
+        "Ok[1] Tool_call c737 f [737] native=None";
+        "Ok[1] Tool_call c737 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c737 f {} native=None" ])
+   ;
+   check "D737 29 parser calls args"
+     (slice737 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA737\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":737}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D737 30 parser parts candidates"
+     (slice737 232 240 =
+      [
+        "Error problem=internal message=m737 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m737\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi737 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi737 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi737 native=None | Text_end text-0 native=None | Tool_call c737 f {} native=google={\"thoughtSignature\":\"cs737\"}" ])
+   ;
+   check "D737 31 seq next sse"
+     (slice737 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi737 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c737 f {} native=None ;; Error problem=internal message=m737 status=500 code=- body={\"error\":{\"message\":\"m737\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi737 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi737 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D737 32 sse seq text finish"
+     (slice737 248 256 =
+      [
+        "Error problem=internal message=m737 status=503 code=- body={\"error\":{\"message\":\"m737\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1474. out=2. noncached=1474. cached=- reasoning=- total=1476. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi737 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi737 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r737 native=google={\"thoughtSignature\":\"rs737\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs737\"} | Tool_call c737 f {} native=google={\"thoughtSignature\":\"cs737\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
