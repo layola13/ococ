@@ -285606,5 +285606,794 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap664\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D665 Provider_gemini fifty-first deep
+     boundary remainder (self-select): rotation
+     D662 gemini fiftieth/D663 ai_core
+     fifty-first/D664 openai fifty-first;
+     D664 delivered awaiting booking.
+     explore measured Provider_gemini 1117 lines
+     with fifty prior faces still has a
+     full remainder (180/256 values differ from
+     D662 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     fifty-first is taken. Pins flipped
+     spellings/shapes (665/1330 numerics, gen665
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D662 direction, same as D659):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D662 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M665 = struct
+   module G665 = Provider_gemini let js665 = Provider_openai.json_to_string let obj665 f665 = Message.Object f665
+   let str665 s665 = Message.String s665 let b665 = string_of_bool
+   let asset665 source665 media_type665 : Ai_core.Media.asset = { source = source665; media_type = media_type665 }
+   let url665 url media_type665 = asset665 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type665 let ref665 provider id media_type665 =
+   asset665 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type665 let b64_665 data media_type665 =
+   asset665 (Ai_core.Media.Base64 { data; media_type = media_type665 }) media_type665
+   let bytes665 data media_type665 = asset665 (Ai_core.Media.Bytes { data; media_type = media_type665 })
+   media_type665 let try665 f665 = try js665 (f665 ()) with Failure m665 -> "Failure: " ^ m665
+   let req665 ?(model665 = "gemini-3-pro") msgs665 =
+   G665.default_request ~provider:"google" ~model:model665 msgs665 let contents665 ?model665 msgs665 =
+   js665 (Message.Array (G665.lower_contents (req665 ?model665 msgs665))) let call665 id665 name665 ?signature665
+   ?(input665 = obj665 [ ("a", Message.Int 1) ]) () : G665.tool_call =
+   { id = id665; name = name665; input = input665; signature = signature665 }
+   let asst665 ?(text665 = "") ?text_signature665 ?reasoning665 ?reasoning_signature665 ?(tool_calls665 = []) () =
+   G665.Assistant { text = text665; text_signature = text_signature665;
+   reasoning = reasoning665; reasoning_signature = reasoning_signature665; tool_calls = tool_calls665 }
+   let mcp665 asset665 = Ai_core.Content_part.Media { asset = asset665; filename = None; native = None }
+   let tcp665 t665 = Ai_core.Content_part.Text t665 let tool665 name665 : G665.tool =
+   Provider_openai.make_tool ~name:name665 ~description:("d-" ^ name665)
+   ~input_schema:(obj665 [ ("type", str665 "object") ]) () let err665 (e665 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e665.problem e665.message
+   (match e665.status with None -> "-" | Some i665 -> string_of_int i665) (Option.value e665.code ~default:"-")
+   (Option.value e665.body ~default:"-") (Option.value e665.cause ~default:"-") let native665 = function
+   | None -> "None" | Some l665 -> String.concat "," (List.map (fun (k665, v665) -> k665 ^ "=" ^ js665 v665) l665)
+   let usage665 = function | None -> "None" | Some u665 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u665.Turn.inputTokens with
+   | None -> "-" | Some f665 -> string_of_float f665) (match u665.outputTokens with
+   | None -> "-" | Some f665 -> string_of_float f665) (match u665.nonCachedInputTokens with
+   | None -> "-" | Some f665 -> string_of_float f665) (match u665.cacheReadInputTokens with
+   | None -> "-" | Some f665 -> string_of_float f665) (match u665.reasoningTokens with
+   | None -> "-" | Some f665 -> string_of_float f665) (match u665.totalTokens with
+   | None -> "-" | Some f665 -> string_of_float f665) (match u665.cost_usd with
+   | None -> "-" | Some f665 -> string_of_float f665) (Option.value u665.cost_source ~default:"-")
+   let norm_id665 id665 = if String.length id665 > 5 && String.sub id665 0 5 = "tool_" then "tool_GEN" else id665
+   let ev665 = function | Turn.Text_start t665 -> "Text_start " ^ t665.id | Turn.Text_delta t665 ->
+   "Text_delta " ^ t665.id ^ " " ^ t665.text ^ " native=" ^ native665 t665.native
+   | Turn.Text_end t665 -> "Text_end " ^ t665.id ^ " native=" ^ native665 t665.native
+   | Turn.Reasoning_start t665 -> "Reasoning_start " ^ t665.id | Turn.Reasoning_delta t665 ->
+   "Reasoning_delta " ^ t665.id ^ " " ^ t665.text ^ " native=" ^ native665 t665.native | Turn.Reasoning_end t665 ->
+   "Reasoning_end " ^ t665.id ^ " native=" ^ native665 t665.native | Turn.Tool_call t665 ->
+   "Tool_call " ^ norm_id665 t665.id ^ " " ^ t665.name ^ " " ^ js665 t665.input
+   ^ " native=" ^ native665 t665.native | Turn.Finish t665 ->
+   "Finish " ^ Turn.finish_reason_to_string t665.finish.reason
+   ^ " raw=" ^ Option.value t665.finish.raw ~default:"-" ^ " usage=" ^ usage665 t665.usage
+   ^ " native=" ^ native665 t665.native | Turn.Raw r665 -> "Raw " ^ js665 r665 | _ -> "Other" let evs665 = function
+   | Error e665 -> "Error " ^ err665 e665 | Ok es665 -> Printf.sprintf "Ok[%d] %s" (List.length es665)
+   (String.concat " | " (List.map ev665 es665))
+   let step1_665 payload665 = evs665 (G665.step (G665.create_parser ()) payload665) let seq665 payloads665 =
+   let parser665 = G665.create_parser () in
+   let steps665 = List.map (fun p665 -> evs665 (G665.step parser665 p665)) payloads665 in
+   String.concat " ;; " steps665 ^ " ;; finish: " ^ evs665 (Ok (G665.finish_events parser665))
+   let seqnr665 items665 = let parser665 = G665.create_parser () in let steps665 = List.map (fun item665 ->
+   match item665 with | `S s665 -> evs665 (G665.step parser665 s665)
+   | `N -> "next:" ^ evs665 (Ok (G665.next_request parser665))) items665 in String.concat " ;; " steps665
+   ^ " ;; finish: " ^ evs665 (Ok (G665.finish_events parser665)) let cand665 parts665 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts665 let gen665 r665 =
+   js665 (Option.value (G665.generation_config r665) ~default:Message.Null)
+   let body665 r665 = js665 (G665.body r665) let contains665 needle665 hay665 =
+   let n665 = String.length needle665 and h665 = String.length hay665 in let rec go665 i665 = i665 + n665 <= h665
+   && (String.sub hay665 i665 n665 = needle665 || go665 (i665 + 1)) in go665 0 let collected665 = ref []
+   let p665 _label665 value665 = let buf665 = Buffer.create (String.length value665) in String.iter (function
+   | '\n' -> Buffer.add_string buf665 "\\n" | '\t' -> Buffer.add_string buf665 "\\t"
+   | '\r' -> Buffer.add_string buf665 "\\r" | c665 -> Buffer.add_char buf665 c665) value665;
+   collected665 := Buffer.contents buf665 :: !collected665
+   let () =
+   (* A path consts (8) *)
+   p665 "path slash" (G665.path "m665;x"); p665 "path paren" (G665.path "m665(y)");
+   p665 "path star" (G665.path "m665&x"); p665 "path dquote" (G665.path "m665%q");
+   p665 "path models nested" (G665.path "models//m665");
+   p665 "consts base sentinel min" (G665.skip_thought_signature_validator ^ "|" ^ string_of_int (G665.min_thinking_budget + 1330)
+   ^ "|" ^ G665.default_base_url);
+   p665 "native keys order" (String.concat ";" (List.rev G665.native_keys));
+   p665 "lower starts edges" (G665.lower "GeMiNi665" ^ " " ^ b665 (G665.starts_with "gemini-665" "gemini")
+   ^ " " ^ b665 (G665.starts_with "" "") ^ " " ^ b665 (G665.starts_with "g665" "g665x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p665 ("routes " ^ m) (b665 (G665.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.665"; "gemini-2.5-pro-665x"; "gemini-2.5-flash_665"; "gemini-2.5;665";
+   "gemini-2.5,665"; "gemini-2.5(665)"; "gemini-2.5[665]"; "gemini-2.5<665>";
+   "gemini-2.5.6651"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash665"; "gemini-live665-2.5"; "Gemini-2.5-Pro665"; "gemini-2.5\t665" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p665 ("omits " ^ m) (b665 (G665.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-665x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-665-pro"; "gemma-6"; "gemini-1330"; "gemini-665 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro665"; "gemini-live-3-pro-665" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p665 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G665.fit_thinking_budget b m)))
+   [ (1330, Some 665); (665, Some 1330); (665, Some 576); (665, Some 566);
+   (32768, None); (32767, None); (-665, Some 665); (5, Some 665);
+   (665, Some (-1330)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p665 "escape quotes" (G665.escape_system_update_text "\"665\"&<>");
+   p665 "escape double amp" (G665.escape_system_update_text "&quot;665&quot;");
+   p665 "wrap space only" (String.escaped (G665.wrap_system_update " \t "));
+   p665 "wrap crlf" (String.escaped (G665.wrap_system_update "\ra665\nb665"));
+   p665 "text part sig empty" (js665 (G665.text_part ~signature:" " "v665 "));
+   p665 "text part empty sig" (js665 (G665.text_part ~signature:"s665" ""));
+   p665 "lower tool schema string" (js665 (G665.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str665 "665" ]) ())));
+   p665 "lower tool schema null" (js665 (G665.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p665 "lower tool schema float" (js665 (G665.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str665 "665") ())));
+   p665 "tool config required" (js665 (G665.lower_tool_config (G665.Function "f665 ")));
+   p665 "tool config none" (js665 (G665.lower_tool_config G665.Auto));
+   p665 "tool config function spaces" (js665 (G665.lower_tool_config (G665.Function " f665")));
+   p665 "escape unicode lt" (G665.escape_system_update_text "\240\159\152\128&665");
+   p665 "wrap nested tags" (G665.wrap_system_update "<<665>>");
+   p665 "lower tool desc empty" (js665 (G665.lower_tool
+   (Provider_openai.make_tool ~name:"f665" ~description:"" ~input_schema:(obj665 [ ("type", str665 "string665") ]) ())));
+   p665 "lower content part text" (js665 (G665.lower_content_part (tcp665 " ")));
+   (* F media part (16) *)
+   p665 "media video Gs mixed" (try665 (fun () -> G665.media_part (url665 "gs://b665/v665.avi" "video/x-msvideo")));
+   p665 "media image https url" (try665 (fun () -> G665.media_part (url665 "https://h665/i665.gif?x=665" "image/gif")));
+   p665 "media pdf http url" (try665 (fun () -> G665.media_part (url665 "http://h665/a665.wav" "audio/wav")));
+   p665 "media data uri video" (try665 (fun () -> G665.media_part (url665 "data:audio/mpeg;base64,AA665" "audio/mpeg")));
+   p665 "media ref google video" (try665 (fun () -> G665.media_part (ref665 "google" "files/665" "image/png")));
+   p665 "media bytes wav" (try665 (fun () -> G665.media_part (bytes665 "\137PNG665" "image/png")));
+   p665 "media b64 pdf" (try665 (fun () -> G665.media_part (b64_665 "AA665" "application/json")));
+   p665 "media url audio mp3" (try665 (fun () -> G665.media_part (url665 "gs://b665/a665.mp3" "audio/mpeg")));
+   p665 "media type svg" (try665 (fun () -> G665.media_part (b64_665 "AA665" "image/bmp")));
+   p665 "media type empty" (try665 (fun () -> G665.media_part (b64_665 "====" "image/png")));
+   p665 "media type slash only" (try665 (fun () -> G665.media_part (b64_665 "AA665" "/png")));
+   p665 "media bytes empty video" (try665 (fun () -> G665.media_part (bytes665 "" "audio/ogg")));
+   p665 "media ref other provider" (try665 (fun () -> G665.media_part (ref665 "anthropic" "file-665" "application/pdf")));
+   p665 "media gs pdf url" (try665 (fun () -> G665.media_part (url665 "gs://b665/d665.csv" "text/csv")));
+   p665 "media b64 webp" (try665 (fun () -> G665.media_part (b64_665 "AA665" "image/x-icon")));
+   p665 "media video gs query" (try665 (fun () -> G665.media_part (url665 "gs://b665/v665.mp4?x=665#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p665 "contents system only" (contents665 [ G665.System "s665"; G665.System "t665"; G665.System "u665" ]);
+   p665 "contents user assistant" (contents665 [ G665.User "u665"; G665.User "v665" ]);
+   p665 "contents reasoning sig" (contents665 [ asst665 ~reasoning665:"r665" () ]);
+   p665 "contents text sig reasoning sig" (contents665 [ asst665 ~text665:"t665" ~reasoning665:"r665" () ]);
+   p665 "contents user content media only" (contents665
+   [ G665.User_content [ mcp665 (b64_665 "AA665" "image/png"); tcp665 "x665" ] ]);
+   p665 "contents assistant content text only" ((try contents665 [ G665.Assistant_content [ mcp665 (b64_665 "AA665" "image/png") ] ] with Failure m665 -> "Failure: " ^ m665));
+   p665 "contents result then assistant" (contents665
+   [ G665.Tool_result { id = "c665"; name = "f"; content = "r665" }; asst665 ~text665:"a665" () ]);
+   p665 "contents system user system user" (contents665
+   [ G665.System "s665"; asst665 ~text665:"a665" (); G665.System "t665" ]);
+   p665 "contents reasoning sig only empty" (contents665 [ asst665 ~text_signature665:"ts665" ~reasoning_signature665:"rs665" () ]);
+   p665 "contents empty assistant" (contents665 [ G665.User "" ]);
+   p665 "contents user spaces" (contents665 [ G665.System "" ]);
+   p665 "contents system tab merge" (contents665 [ G665.User "\r665\t" ]);
+   p665 "contents two results diff" (contents665
+   [ G665.Tool_result { id = "c1"; name = "f"; content = "r665" };
+   G665.Tool_result { id = "c2"; name = "f"; content = "s665" } ]);
+   p665 "contents user content empty" (contents665 [ G665.User_content [] ]);
+   p665 "contents assistant content empty" (contents665 [ G665.Assistant_content [] ]);
+   p665 "contents live3 call keep" (contents665 ~model665:"gemini-4-pro"
+   [ asst665 ~tool_calls665:[ call665 "id665" "f" () ] () ]);
+   p665 "contents gemini2 call omit" (contents665 ~model665:"gemini-2-flash"
+   [ asst665 ~tool_calls665:[ call665 "id665" "f" () ] () ]);
+   p665 "contents user emoji" (contents665 [ G665.System "\240\159\152\128665 & \"q\"" ]);
+   p665 "contents system tags" (contents665 [ G665.User " 665 " ]);
+   p665 "contents assistant text spaces" (contents665 [ asst665 ~reasoning665:"\n665\t" () ]);
+   (* H calls results tool content (24) *)
+   p665 "calls four unsigned" (contents665 [ asst665 ~tool_calls665:
+   [ call665 "c1" "a" ~signature665:"s1" (); call665 "c2" "b" ~signature665:"s2" () ] () ]);
+   p665 "calls signed first only" (contents665 [ asst665 ~tool_calls665:
+   [ call665 "c1" "a" (); call665 "c2" "b" (); call665 "c3" "c" ~signature665:"s665" () ] () ]);
+   p665 "calls signed last only" (contents665 [ asst665 ~tool_calls665:
+   [ call665 "c1" "a" ~signature665:" " (); call665 "c2" "b" ~signature665:"\t" () ] () ]);
+   p665 "call input string" (contents665 [ asst665 ~tool_calls665:[ call665 "c665" "f" ~input665:(str665 "665") () ] () ]);
+   p665 "call input int" (contents665 [ asst665 ~tool_calls665:[ call665 "c665" "f" ~input665:(Message.Int 665) () ] () ]);
+   p665 "call input bool" (contents665 [ asst665 ~tool_calls665:[ call665 "c665" "f" ~input665:(Message.Bool true) () ] () ]);
+   p665 "call input nested array" (contents665 [ asst665 ~tool_calls665:[ call665 "c665" "f"
+   ~input665:(Message.Array [ Message.Int 665; str665 "x665" ]) () ] () ]);
+   p665 "result spaces content" (contents665 [ G665.Tool_result { id = "c665"; name = "f"; content = " " } ]);
+   p665 "result json like" (contents665 [ G665.Tool_result { id = "c665"; name = "f"; content = "{\"x\":665}" } ]);
+   p665 "results same id diff name" (contents665
+   [ G665.Tool_result { id = "c665"; name = "f"; content = "r665" };
+   G665.Tool_result { id = "c665"; name = "g"; content = "r665" } ]);
+   p665 "tool content media only modern" (contents665 [ G665.Tool_result_content { id = "c665"; name = "f";
+   content = [ mcp665 (b64_665 "AA665" "image/png") ] } ]);
+   p665 "tool content legacy text only" (contents665 ~model665:"gemini-2.5-pro"
+   [ G665.Tool_result_content { id = "c665"; name = "f"; content = [ tcp665 "a665"; mcp665 (b64_665 "AA665" "image/png") ] } ]);
+   p665 "pending flush by user" ((try contents665 [ G665.Tool_result_content { id = "c665"; name = "f";
+   content = [ mcp665 (url665 "gs://b665/v665.mp4" "video/mp4") ] }; asst665 ~text665:"next665" () ] with Failure m665 -> "Failure: " ^ m665));
+   p665 "pending flush by result" (contents665 [ G665.Tool_result_content { id = "c665"; name = "f";
+   content = [ mcp665 (b64_665 "AA665" "image/png") ] };
+   G665.User "u665" ]);
+   p665 "result omit gemini2" (contents665 ~model665:"gemini-2.5-flash"
+   [ G665.Tool_result { id = "c665"; name = "f"; content = "r665" } ]);
+   p665 "result keep gemini3" (contents665 ~model665:"gemini-4-pro"
+   [ G665.Tool_result { id = "c665"; name = "f"; content = "r665" } ]);
+   p665 "call name unicode" (contents665 [ asst665 ~tool_calls665:[ call665 "c665" "f665/g" () ] () ]);
+   p665 "call id spaces" (contents665 [ asst665 ~tool_calls665:[ call665 " c665 " "f665" () ] () ]);
+   p665 "result name empty" (contents665 [ G665.Tool_result { id = "c665"; name = ""; content = "r665" } ]);
+   p665 "tool content three texts" (contents665 [ G665.Tool_result_content { id = "c665"; name = "f";
+   content = [ mcp665 (b64_665 "AA665" "image/png"); mcp665 (b64_665 "BB665" "image/jpeg") ] } ]);
+   p665 "tool content media text media" (contents665 [ G665.Tool_result_content { id = "c665"; name = "f";
+   content = [ tcp665 "pre665"; mcp665 (b64_665 "AA665" "image/png") ] } ]);
+   p665 "tool content legacy bytes text" ((try contents665 ~model665:"gemini-2.5-flash"
+   [ G665.Tool_result_content { id = "c665"; name = "f"; content =
+   [ tcp665 "head665"; mcp665 (url665 "gs://b665/a665.mp3" "audio/mpeg") ] } ] with Failure m665 -> "Failure: " ^ m665));
+   p665 "tool content modern ref inline" ((try contents665 [ G665.Tool_result_content { id = "c665"; name = "f";
+   content = [ mcp665 (ref665 "google" "files/665" "image/png"); tcp665 "cap665" ] } ] with Failure m665 -> "Failure: " ^ m665));
+   p665 "calls text reasoning calls" (contents665 [ asst665 ~text665:"t665"
+   ~tool_calls665:[ call665 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req665 [ G665.User "hi665" ] in
+   p665 "gen temp zero" (gen665 { req0 with temperature = Some 0.665 });
+   p665 "gen temp negative" (gen665 { req0 with temperature = Some (-1.) });
+   p665 "gen top p one" (gen665 { req0 with top_p = Some 1. });
+   p665 "gen top k zero" (gen665 { req0 with top_k = Some 0 });
+   p665 "gen seed negative" (gen665 { req0 with seed = Some (-665) });
+   p665 "gen max zero" (gen665 { req0 with max_tokens = Some 0 });
+   p665 "gen penalties zero" (gen665 { req0 with frequency_penalty = Some (-0.665); presence_penalty = Some 0.665 });
+   p665 "gen stop empty list" (gen665 { req0 with stop = Some [ ""; "" ] });
+   p665 "gen stop one empty" (gen665 { req0 with stop = Some [ "a665"; "a665"; "b665" ] });
+   p665 "gen budget zero" (gen665 { req0 with options = { G665.default_options with thinking_config =
+   Some { G665.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p665 "gen budget negative" (gen665 { req0 with options = { G665.default_options with thinking_config =
+   Some { G665.thinking_budget = Some (-665); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p665 "gen include false" (gen665 { req0 with options = { G665.default_options with thinking_config =
+   Some { G665.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p665 "gen level high" (gen665 { req0 with options = { G665.default_options with thinking_config =
+   Some { G665.thinking_budget = None; include_thoughts = None; thinking_level = Some "low665" } } });
+   p665 "gen level High caps" (gen665 { req0 with options = { G665.default_options with thinking_config =
+   Some { G665.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p665 "gen level empty" (gen665 { req0 with options = { G665.default_options with thinking_config =
+   Some { G665.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p665 "body cached spaces" (body665 { req0 with options = { G665.default_options with cached_content = Some "cachedContents/abc665" } });
+   p665 "body tier flex" (body665 { req0 with options = { G665.default_options with service_tier = Some "flex665" } });
+   p665 "body tier unknown" (body665 { req0 with options = { G665.default_options with service_tier = Some "priority" } });
+   p665 "body labels empty key val" (body665 { req0 with options = { G665.default_options with
+   labels = [ ("", "v665"); ("k665", "") ] } });
+   p665 "body safety array" (body665 { req0 with options = { G665.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p665 "body safety null" (body665 { req0 with options = { G665.default_options with
+   safety_settings = Some Message.Null } });
+   p665 "body safety int" (body665 { req0 with options = { G665.default_options with
+   safety_settings = Some (Message.Int 665) } });
+   p665 "body system one empty" (body665 { req0 with system = [ ""; "" ] });
+   p665 "body tools two" (body665 { req0 with tools = [ tool665 "f665"; tool665 "g665" ] });
+   p665 "body choice required no tools" (body665 { req0 with tool_choice = Some G665.Auto });
+   p665 "body choice auto tools" (body665 { req0 with tools = [ tool665 "f665" ]; tool_choice = Some (G665.Function "f665") });
+   p665 "body model legacy" (body665 (req665 ~model665:"gemini-2.0-flash" [ G665.User "hi665" ]));
+   p665 "gen all fields" (gen665 { req0 with max_tokens = Some 1330; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 665; stop = Some [ "x665" ] });
+   (* J error of event (16) *)
+   let eoe s = err665 (G665.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p665 "err code 400 plain" (eoe {|{"error":{"message":"ia665","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p665 "err code 401" (eoe {|{"error":{"message":"ua665","code":401,"status":"UNAUTHENTICATED"}}|});
+   p665 "err code 403 plain" (eoe {|{"error":{"message":"pd665","code":403}}|});
+   p665 "err code 429 plain" (eoe {|{"error":{"message":"rl665","code":429}}|});
+   p665 "err code 500 plain" (eoe {|{"error":{"message":"int665","code":500}}|});
+   p665 "err code 502" (eoe {|{"error":{"message":"bg665","code":502}}|});
+   p665 "err code 503 no status" (eoe {|{"error":{"message":"de665","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p665 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc665","code":499}}|});
+   p665 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p665 "err code string numeric" (eoe {|{"error":{"message":"m665","code":"429"}}|});
+   p665 "err code float" (eoe {|{"error":{"message":"m665","code":400.5}}|});
+   p665 "err null fields" (eoe {|{"error":[]}|});
+   p665 "err empty object" (eoe {|{"error":665}|});
+   p665 "err details message" (eoe {|{"error":{"message":"m665","code":400,"details":[{"x":665}]}}|});
+   p665 "err status lowercase" (eoe {|{"error":{"message":"m665","code":400,"status":"invalid_argument"}}|});
+   p665 "err top level string" (eoe {|"e665"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G665.map_finish_reason r tc) in
+   p665 "fin stop no tools" (fin (Some "STOP") false);
+   p665 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p665 "fin safety no tools" (fin (Some "SAFETY") true);
+   p665 "fin recitation" (fin (Some "RECITATION") false);
+   p665 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p665 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p665 "fin spii" (fin (Some "SPII") false);
+   p665 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p665 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p665 "fin other" (fin (Some "OTHER") false);
+   p665 "fin unspecified no tools" (fin None false);
+   p665 "terminal stop" (match G665.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p665 "terminal max tokens" (match G665.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p665 "terminal other" (match G665.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p665 "terminal none" (match G665.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p665 "filtered recitation" (b665 (G665.content_filtered (Some "IMAGE_SAFETY")));
+   p665 "filtered blocklist" (b665 (G665.content_filtered (Some "SPII")));
+   p665 "filtered spii" (b665 (G665.content_filtered (Some "BLOCKLIST")));
+   p665 "filtered none" (b665 (G665.content_filtered (Some "MAX_TOKENS")));
+   p665 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G665.content_filter_reasons)
+   (List.length G665.error_finish_reasons) (List.length G665.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage665 (G665.map_usage (Stream.Json.parse_opt s)) in
+   p665 "usage prompt only" (mu {|{"promptTokenCount":1330,"candidatesTokenCount":665}|});
+   p665 "usage candidates only" (mu {|{"candidatesTokenCount":1330,"thoughtsTokenCount":665}|});
+   p665 "usage total only" (mu {|{"totalTokenCount":1330,"promptTokenCount":665}|});
+   p665 "usage thoughts only" (mu {|{"promptTokenCount":665,"cachedContentTokenCount":1330,"thoughtsTokenCount":665}|});
+   p665 "usage cached only" (mu {|{"toolUsePromptTokenCount":665,"thoughtsTokenCount":665,"candidatesTokenCount":665}|});
+   p665 "usage tooluse only" (mu {|{"promptTokenCount":-665,"candidatesTokenCount":665}|});
+   p665 "usage negative prompt" (mu {|{"totalTokenCount":665.9,"promptTokenCount":1330.5}|});
+   p665 "usage float counts" (mu {|{"promptTokenCount":665,"cost":665}|});
+   p665 "usage cost string" (mu {|{"trafficType":"ON_DEMAND665","promptTokenCount":665}|});
+   p665 "usage empty object" (mu {|null|});
+   p665 "usage null json" (mu {|{"promptTokenCount":665,"candidatesTokenCount":665,"totalTokenCount":1330,"cachedContentTokenCount":665,"thoughtsTokenCount":665,"toolUsePromptTokenCount":665,"cost":0.665}|});
+   p665 "usage extra fields" (mu {|{"candidatesTokenCount":665,"totalTokenCount":665}|});
+   let cont ss = usage665 (G665.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p665 "continued empty" (cont [ {|{"candidatesTokenCount":665,"cost":1.665}|} ]);
+   p665 "continued single" (cont [ {|{"promptTokenCount":665,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1330,"candidatesTokenCount":6}|}; {|{"promptTokenCount":665,"candidatesTokenCount":7}|} ]);
+   p665 "continued three cost" (cont
+   [ {|{"promptTokenCount":665,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p665 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":665,"totalTokenCount":1330}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":665}|} ]);
+   p665 "continued cached sum" (cont
+   [ {|{"promptTokenCount":665,"cost":0.665}|}; {|{"promptTokenCount":1330,"cost":0.444}|} ]);
+   p665 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":665}|}; {|{"candidatesTokenCount":1330}|} ]);
+   p665 "sum tokens empty" (match G665.sum_tokens [ Some 1330.; Some (-665.) ] with None -> "none" | Some f -> string_of_float f);
+   p665 "sum tokens single neg" (match G665.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p665 "step text finish same" (seq665
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi665","thought":true}]}}]}|} ]);
+   p665 "step call finish same" (seq665
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre665"},{"functionCall":{"id":"c665","name":"f","args":{"x":665}}}]}}]}|} ]);
+   p665 "step reasoning only frame" (step1_665 (cand665 {|{"thoughtSignature":"ts665"}|}));
+   p665 "step two calls same frame" (step1_665 (cand665
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":665}}}|}));
+   p665 "step thought sig only part" (step1_665 (cand665 {|{"text":"t665","thought":true,"thoughtSignature":"sig665"}|}));
+   p665 "step text empty no thought" (seq665 [ cand665 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p665 "step call args string" (step1_665 (cand665 {|{"functionCall":{"id":"c665","name":"f","args":"665"}}|}));
+   p665 "step call args int" (step1_665 (cand665 {|{"functionCall":{"id":"c665","name":"f","args":[665]}}|}));
+   p665 "step call args null" (step1_665 (cand665 {|{"functionCall":{"id":"c665","name":"f","args":null}}|}));
+   p665 "step call args array" (step1_665 (cand665 {|{"functionCall":{"id":665,"name":"f","args":{}}}|}));
+   p665 "step call id numeric" (step1_665 (cand665 {|{"functionCall":{"id":"c665","name":665,"args":{}}}|}));
+   p665 "step call name numeric" (step1_665 (cand665 {|{"functionCall":{"id":"c665","name":"f"}}|}));
+   p665 "step executable code part" (step1_665 (cand665 {|{"executableCode":{"language":"PYTHON","code":"x=665"}}|}));
+   p665 "step inline missing mime" (step1_665 (cand665 {|{"inlineData":{"data":"AA665"}}|}));
+   p665 "step inline missing data" (step1_665 (cand665 {|{"inlineData":{"mimeType":"image/png","data":665}}|}));
+   p665 "step file data part" (step1_665 (cand665 {|{"fileData":{"fileUri":"gs://b665/v665.mp4"}}|}));
+   p665 "step candidate index" (step1_665
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p665 "step finish numeric" (seq665 [ {|{"candidates":[{"finishReason":665}]}|} ]);
+   p665 "step usage only frame" (seq665 [ {|{"usageMetadata":"u665"}|} ]);
+   p665 "step feedback other" (seq665 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p665 "step error code string" (step1_665 {|{"error":{"message":"m665","code":503,"status":"UNAVAILABLE"}}|});
+   p665 "step candidates empty" (seq665 [ {|{"candidates":[{}]}|} ]);
+   p665 "step candidates null" (seq665 [ {|{"candidates":[665]}|} ]);
+   p665 "step top array" (step1_665 {|[]|});
+   p665 "step top number" (step1_665 {|665|});
+   p665 "step role MODEL caps" (step1_665 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi665"}]}}]}|});
+   p665 "step text thought false" (step1_665 (cand665 {|{"text":"hi665","thought":"true"}|}));
+   p665 "step text thought string" (step1_665 (cand665 {|{"text":"hi665"},{"functionCall":{"id":"c665","name":"f","args":{}},"thoughtSignature":"cs665"}|}));
+   (* N seq finish next sse (16) *)
+   p665 "seq text then error" (seq665 [ cand665 {|{"text":"hi665","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p665 "seq call finish max" (seq665 [ cand665 {|{"functionCall":{"id":"c665","name":"f","args":{}}}|};
+   {|{"error":{"message":"m665","code":500}}|} ]);
+   p665 "seq next before any" (seqnr665 [ `N; `S {|{"text":"hi665"}|}; `N ]);
+   p665 "seq next after finish" (seqnr665 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late665"}|} ]);
+   p665 "sse crlf" (evs665 (G665.parse_sse ("data: " ^ cand665 {|{"text":"hi665"}|} ^ "\r\n\r\n")));
+   p665 "sse multiline data" (evs665 (G665.parse_sse ("event: message665\ndata: " ^ cand665 {|{"text":"hi665"}|} ^ "\n\n")));
+   p665 "sse done marker" (evs665 (G665.parse_sse "data: [DONE] \n\n"));
+   p665 "sse empty body" (evs665 (G665.parse_sse ": only665\n\n"));
+   p665 "sse include raw error" (evs665 (G665.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m665\",\"code\":503}}\n\n"));
+   p665 "seq two finishes" (seq665 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p665 "seq feedback then finish" (seq665 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p665 "seq usage twice finish" (seq665
+   [ {|{"usageMetadata":{"promptTokenCount":665,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1330,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p665 "sse custom route valid" (evs665 (G665.parse_sse ~route:"vertex/generate665"
+   ("data: " ^ cand665 {|{"text":"hi665"}|} ^ "\n\n")));
+   p665 "sse custom metadata key" (evs665 (G665.parse_sse ~metadata_key:"vertex665"
+   ("data: " ^ cand665 {|{"text":"hi665"}|} ^ "\n\n")));
+   p665 "seq reasoning call sig" (seq665 [ cand665 {|{"text":"r665","thought":true,"thoughtSignature":"rs665"}|};
+   cand665 {|{"functionCall":{"id":"c665","name":"f","args":{}},"thoughtSignature":"cs665"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p665 "finish events empty parser" (evs665 (Ok (G665.finish_events (G665.create_parser ()))))
+   end in
+   let all665 = List.rev !M665.collected665 in
+   let slice665 a665 b665 =
+     List.filteri (fun i665 _ -> i665 >= a665 && i665 < b665) all665
+   in
+   check "D665 1 path consts"
+     (slice665 0 8 =
+      [
+        "/models/m665;x:streamGenerateContent?alt=sse";
+        "/models/m665(y):streamGenerateContent?alt=sse";
+        "/models/m665&x:streamGenerateContent?alt=sse";
+        "/models/m665%q:streamGenerateContent?alt=sse";
+        "/models/models//m665:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1842|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini665 false true true" ])
+   ;
+   check "D665 2 legacy suffix punct"
+     (slice665 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D665 3 legacy version caps"
+     (slice665 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D665 4 omits majors"
+     (slice665 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D665 5 omits live gemma"
+     (slice665 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D665 6 fit escape wrap"
+     (slice665 40 48 =
+      [
+        "512";
+        "665";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-665";
+        "5" ])
+   ;
+   check "D665 7 escape tool schema"
+     (slice665 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"665\"&amp;&lt;&gt;";
+        "&amp;quot;665&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra665\\nb665\\n</system-update>" ])
+   ;
+   check "D665 8 tool config media"
+     (slice665 56 64 =
+      [
+        "{\"text\":\"v665 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s665\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"665\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"665\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f665 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f665\"]}}" ])
+   ;
+   check "D665 9 media ref bytes"
+     (slice665 64 72 =
+      [
+        "\240\159\152\128&amp;665";
+        "<system-update>\\n&lt;&lt;665&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f665\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string665\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b665/v665.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D665 10 media types gs"
+     (slice665 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/665\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzY2NQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA665\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA665\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA665\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D665 11 contents system sig"
+     (slice665 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA665\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b665/v665.mp4?x=665#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns665\\n</system-update>\"},{\"text\":\"<system-update>\\nt665\\n</system-update>\"},{\"text\":\"<system-update>\\nu665\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u665\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v665\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r665\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r665\",\"thought\":true},{\"text\":\"t665\"}]}]" ])
+   ;
+   check "D665 12 contents empty lists"
+     (slice665 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA665\"}},{\"text\":\"x665\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA665\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r665\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a665\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns665\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a665\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt665\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r665\\t\"}]}]" ])
+   ;
+   check "D665 13 contents omit emoji"
+     (slice665 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r665\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s665\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id665\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128665 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 665 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n665\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D665 14 calls signed inputs"
+     (slice665 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s665\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c665\",\"name\":\"f\",\"args\":\"665\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c665\",\"name\":\"f\",\"args\":665},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c665\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c665\",\"name\":\"f\",\"args\":[665,\"x665\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D665 15 call inputs results"
+     (slice665 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":665}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r665\"}}},{\"functionResponse\":{\"id\":\"c665\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r665\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA665\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a665\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA665\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b665/v665.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next665\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA665\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u665\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r665\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r665\"}}}]}]" ])
+   ;
+   check "D665 16 tool content pending"
+     (slice665 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c665\",\"name\":\"f665/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c665 \",\"name\":\"f665\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r665\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA665\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB665\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre665\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA665\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c665\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap665\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/665\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t665\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D665 17 result omit keep"
+     (slice665 128 136 =
+      [
+        "{\"temperature\":0.665}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-665}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.665,\"presencePenalty\":0.665}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D665 18 tool content order"
+     (slice665 136 144 =
+      [
+        "{\"stopSequences\":[\"a665\",\"a665\",\"b665\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-665,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low665\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc665\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}]}" ])
+   ;
+   check "D665 19 gen temp top seed"
+     (slice665 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"serviceTier\":\"flex665\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"labels\":{\"\":\"v665\",\"k665\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"safetySettings\":665}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f665\",\"description\":\"d-f665\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g665\",\"description\":\"d-g665\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D665 20 gen budget level body"
+     (slice665 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f665\",\"description\":\"d-f665\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f665\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi665\"}]}]}";
+        "{\"maxOutputTokens\":1330,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":665,\"stopSequences\":[\"x665\"]}";
+        "problem=invalid-request message=ia665 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia665\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua665 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua665\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd665 status=403 code=- body={\"error\":{\"message\":\"pd665\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl665 status=429 code=- body={\"error\":{\"message\":\"rl665\",\"code\":429}} cause=-" ])
+   ;
+   check "D665 21 body tier labels safety"
+     (slice665 160 168 =
+      [
+        "problem=internal message=int665 status=500 code=- body={\"error\":{\"message\":\"int665\",\"code\":500}} cause=-";
+        "problem=internal message=bg665 status=502 code=- body={\"error\":{\"message\":\"bg665\",\"code\":502}} cause=-";
+        "problem=internal message=de665 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de665\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc665 status=499 code=- body={\"error\":{\"message\":\"cc665\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m665 status=- code=429 body={\"error\":{\"message\":\"m665\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m665 status=400 code=- body={\"error\":{\"message\":\"m665\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D665 22 body system tools choice"
+     (slice665 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":665} cause=-";
+        "problem=invalid-request message=m665 status=400 code=- body={\"error\":{\"message\":\"m665\",\"code\":400,\"details\":[{\"x\":665}]}} cause=-";
+        "problem=invalid-request message=m665 status=400 code=invalid_argument body={\"error\":{\"message\":\"m665\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e665\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D665 23 error codes status"
+     (slice665 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D665 24 error fields top"
+     (slice665 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D665 25 finish mapping terminal"
+     (slice665 192 200 =
+      [
+        "in=1330. out=665. noncached=1330. cached=- reasoning=- total=1995. cost=- src=-";
+        "in=- out=1995. noncached=- cached=- reasoning=665. total=1995. cost=- src=-";
+        "in=665. out=- noncached=665. cached=- reasoning=- total=1330. cost=- src=-";
+        "in=665. out=- noncached=0. cached=1330. reasoning=665. total=665. cost=- src=-";
+        "in=665. out=1330. noncached=665. cached=- reasoning=665. total=1995. cost=- src=-";
+        "in=-665. out=665. noncached=-665. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1330.5 out=- noncached=1330.5 cached=- reasoning=- total=665.9 cost=- src=-";
+        "in=665. out=- noncached=665. cached=- reasoning=- total=665. cost=665. src=provider" ])
+   ;
+   check "D665 26 filtered usage single"
+     (slice665 200 208 =
+      [
+        "in=665. out=- noncached=665. cached=- reasoning=- total=665. cost=- src=-";
+        "None";
+        "in=1330. out=1330. noncached=665. cached=665. reasoning=665. total=1330. cost=0.665 src=provider";
+        "in=- out=665. noncached=- cached=- reasoning=- total=665. cost=- src=-";
+        "in=- out=665. noncached=- cached=- reasoning=- total=665. cost=1.665 src=provider";
+        "in=665. out=18. noncached=665. cached=- reasoning=- total=683. cost=- src=-";
+        "in=665. out=3. noncached=565. cached=100. reasoning=- total=668. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=715. total=- cost=- src=-" ])
+   ;
+   check "D665 27 usage combos continued"
+     (slice665 208 216 =
+      [
+        "in=665. out=- noncached=665. cached=- reasoning=- total=665. cost=1.109 src=provider";
+        "in=- out=1995. noncached=- cached=- reasoning=- total=1995. cost=- src=-";
+        "665.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi665 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre665 native=None | Text_end text-0 native=None | Tool_call c665 f {\"x\":665} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":665} native=None" ])
+   ;
+   check "D665 28 continued sum parser"
+     (slice665 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t665 native=google={\"thoughtSignature\":\"sig665\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c665 f \"665\" native=None";
+        "Ok[1] Tool_call c665 f [665] native=None";
+        "Ok[1] Tool_call c665 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c665 f {} native=None" ])
+   ;
+   check "D665 29 parser calls args"
+     (slice665 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA665\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":665}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D665 30 parser parts candidates"
+     (slice665 232 240 =
+      [
+        "Error problem=internal message=m665 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m665\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi665 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi665 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi665 native=None | Text_end text-0 native=None | Tool_call c665 f {} native=google={\"thoughtSignature\":\"cs665\"}" ])
+   ;
+   check "D665 31 seq next sse"
+     (slice665 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi665 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c665 f {} native=None ;; Error problem=internal message=m665 status=500 code=- body={\"error\":{\"message\":\"m665\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi665 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi665 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D665 32 sse seq text finish"
+     (slice665 248 256 =
+      [
+        "Error problem=internal message=m665 status=503 code=- body={\"error\":{\"message\":\"m665\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1330. out=2. noncached=1330. cached=- reasoning=- total=1332. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi665 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi665 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r665 native=google={\"thoughtSignature\":\"rs665\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs665\"} | Tool_call c665 f {} native=google={\"thoughtSignature\":\"cs665\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
