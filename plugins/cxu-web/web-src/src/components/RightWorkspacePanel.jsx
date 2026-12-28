@@ -512,17 +512,23 @@ function TerminalTab({ t }) {
     if (ws && ws.readyState === WebSocket.OPEN) { ws.send(data); return true; }
     return false;
   };
-  // Mouse reporting (DECSET 1000/1002/1003 + 1006): only
-  // while the program enabled tracking; otherwise every
-  // handler below is inert and click-to-focus, text
-  // selection, paste, drop and scrolling behave exactly
-  // as before. Shift held bypasses reporting entirely
-  // (xterm convention: Shift+drag selects text, Shift+
+  // Mouse reporting (DECSET 1000/1002/1003 tracking,
+  // encodings 1005/1006/1015/1016): only while the
+  // program enabled tracking; otherwise every handler
+  // below is inert and click-to-focus, text selection,
+  // paste, drop and scrolling behave exactly as before.
+  // Shift held bypasses reporting entirely (xterm
+  // convention: Shift+drag selects text, Shift+
   // right-click gets the browser menu); touch pointers
   // never report (scroll/selection stay native). Reports
   // ride the same PTY websocket as keyboard input, via
   // the pure gate in lib/terminal.js (motion deduped per
-  // cell/button/modifiers so pointermove cannot flood).
+  // cell, per pixel under 1016, so pointermove cannot
+  // flood). Cell and pixel coordinates share one origin
+  // (border + padding subtracted); pixels are 1-based
+  // and clamped to the grid's pixel extent, cells to
+  // the grid, so captured drags outside still report
+  // the edge.
   const mouseGateRef = React.useRef(null);
   if (!mouseGateRef.current) mouseGateRef.current = createMouseGate();
   const altScrollGateRef = React.useRef(null);
@@ -543,11 +549,15 @@ function TerminalTab({ t }) {
     const padL = parseFloat(cs.paddingLeft) || 0;
     const padT = parseFloat(cs.paddingTop) || 0;
     const cols = active.term.cols, rows = active.term.screenRows;
+    const offX = clientX - rect.left - el.clientLeft - padL;
+    const offY = clientY - rect.top - el.clientTop - padT;
     return {
-      x: Math.max(1, Math.min(cols,
-        Math.floor((clientX - rect.left - el.clientLeft - padL) / charPx) + 1)),
-      y: Math.max(1, Math.min(rows,
-        Math.floor((clientY - rect.top - el.clientTop - padT) / linePx) + 1)),
+      x: Math.max(1, Math.min(cols, Math.floor(offX / charPx) + 1)),
+      y: Math.max(1, Math.min(rows, Math.floor(offY / linePx) + 1)),
+      px: Math.max(1, Math.min(Math.round(cols * charPx),
+        Math.floor(offX) + 1)),
+      py: Math.max(1, Math.min(Math.round(rows * linePx),
+        Math.floor(offY) + 1)),
     };
   };
   const mouseReport = (el, e, type, button, extra) => {
@@ -610,13 +620,20 @@ function TerminalTab({ t }) {
       const rect = el.getBoundingClientRect();
       const cs = getComputedStyle(el);
       const { charPx, linePx } = measureTermPx(el);
+      const offX = e.clientX - rect.left - el.clientLeft
+        - (parseFloat(cs.paddingLeft) || 0);
+      const offY = e.clientY - rect.top - el.clientTop
+        - (parseFloat(cs.paddingTop) || 0);
       const cell = {
-        x: Math.max(1, Math.min(tab.term.cols, Math.floor(
-          (e.clientX - rect.left - el.clientLeft
-            - (parseFloat(cs.paddingLeft) || 0)) / charPx) + 1)),
-        y: Math.max(1, Math.min(tab.term.screenRows, Math.floor(
-          (e.clientY - rect.top - el.clientTop
-            - (parseFloat(cs.paddingTop) || 0)) / linePx) + 1)),
+        x: Math.max(1, Math.min(tab.term.cols,
+          Math.floor(offX / charPx) + 1)),
+        y: Math.max(1, Math.min(tab.term.screenRows,
+          Math.floor(offY / linePx) + 1)),
+        px: Math.max(1, Math.min(Math.round(tab.term.cols * charPx),
+          Math.floor(offX) + 1)),
+        py: Math.max(1, Math.min(
+          Math.round(tab.term.screenRows * linePx),
+          Math.floor(offY) + 1)),
       };
       const gate = mouseGateRef.current;
       let sent = false;

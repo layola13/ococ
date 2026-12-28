@@ -577,6 +577,46 @@ status 200、PTY create running、DELETE 204。残留：
 键盘/OSC 52 查询仍未答、浏览器真机滚轮（触控板
 deltaMode/linePx 实测手感、Shift/Ctrl 旁路）未验
 （§8）。
+终端鼠标编码 ?1005/?1015/?1016 真模拟已补
+（2026-12-29，红探针先行：三模式设置被吞、DECRQM
+恒答 4、编码回退 X10）：xterm ctlseqs「Extended
+coordinates」语义，在既有 encodeMouse/
+createMouseGate 上扩展。?1005 UTF-8：CSI M 后
+Cb/Cx/Cy 各 +32 以 UTF-8 码点编码（Cb 亦然），
+release 按钮码 3，坐标钳制 1..2015（2015+32=
+2047 两字节上限，<95 与 X10 字节相同）；?1015
+urxvt：CSI Cb;Cx;Cy M 十进制、Cb 含 +32（release
+35）、final 恒 M、坐标钳制 ≥1 无上限；?1016 SGR
+像素：同 ?1006 形态 CSI < Cb;Px;Py M/m、release
+m 保留按钮码，Px/Py 为与 cell 同原点（border+
+padding 已减）的 1-based 像素（xterm 像素从 1
+数），钳制 ≥1 且组件侧钳到网格像素范围，缺 px
+时回退 cell 原点像素（cellPx）再回退 cell 坐标。
+三编码与 ?1006 同口径：终端全局（alt 进出保留）、
+DECSC 不存、DECSTR/RIS 复位、DECSET/DECRST 单个
+与组合、跨 chunk 切分、XTSAVE/XTRESTORE 往返；
+DECRQM ?1005/1015/1016 如实答 1/2（此前恒答
+4）；编码单独置位无跟踪不报告（同 ?1006），
+?1007 交互不回归（跟踪优先，编码单独不接管
+滚轮）。多编码同置优先级 1016>1006>1015>1005>
+X10：ctlseqs 明言 protocol encoding 互斥、xterm
+单槽 last-set-wins；此处标志沿既有跟踪并集口径
+独立（DECRQM/XTSAVE 逐标志如实），编码时按
+优先级选一——1006>1015>1005 与独立标志终端
+（Konsole/VTE）一致，1016 为 ?1006 像素超集置
+其上（程序同开 1006+1016 期望像素）。motion
+去重随编码：cell 编码按格、?1016 按像素（同格
+新像素仍报、同像素丢弃），gate 以编码串去重
+天然如此，pointermove 不刷 PTY。组件接线：
+mouseCell 与 wheel 监听同传 px/py。web-src 测试
+824 项（+65），bundle 319,962B 重建两次字节一致
+（sha256 1b6acf74…），serve 真起（127.0.0.1:4251、
+隔离 HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204。
+残留：kitty 键盘/OSC 52 查询仍未答、浏览器真机
+鼠标（像素坐标手感、拖动/滚轮/选区旁路）未验
+（§8）。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -777,10 +817,11 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   已做见 §7；查询绝不答、绝不读剪贴板回传 PTY——
   浏览器 API 异步权限门控且回传即泄漏面）、kitty
   键盘协议 CSI ?u；鼠标模式已做（见 §7：?1000/
-  1002/1003 跟踪 + ?1006 SGR + X10 兜底编码、
-  wheel 64–67、Shift 选区旁路、touch 不报），残留
-  ?1005/1015/1016 编码未实现（DECRQM 答 4）、浏览器
-  真机鼠标未验；?1007 alternate scroll 已做（见 §7：
+  1002/1003 跟踪 + 编码 ?1005 UTF-8/?1006 SGR/
+  ?1015 urxvt/?1016 SGR 像素 + X10 兜底、优先级
+  1016>1006>1015>1005、wheel 64–67、Shift 选区
+  旁路、touch 不报），残留浏览器真机鼠标未验；
+  ?1007 alternate scroll 已做（见 §7：
   alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
   delta 累积），浏览器真机滚轮未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中

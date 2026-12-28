@@ -242,19 +242,25 @@ export function createTerm(cols, screenRows) {
     // bracketed paste; 5 reverse video; ANSI 4 insert,
     // 20 newline mode. 1048 flag = cursor saved via
     // DECSET 1048/1049 and not yet restored via DECRST.
-    // Mouse tracking 1000/1002/1003 + SGR encoding 1006
-    // and alternate scroll 1007 are terminal-global (not
-    // per buffer: alt switches keep them), DECSC does
-    // not save them, and DECSTR / RIS reset them (1007
-    // default off, the xterm alternateScroll resource
-    // default). The tracking flags are independent and
-    // reporting gates on their union (1003 motion implies
-    // the 1002 drag and 1000 press/release sets); 1006
-    // alone, with no tracking mode, reports nothing.
+    // Mouse tracking 1000/1002/1003, encodings 1005
+    // (UTF-8) / 1006 (SGR) / 1015 (urxvt) / 1016 (SGR
+    // pixel) and alternate scroll 1007 are
+    // terminal-global (not per buffer: alt switches keep
+    // them), DECSC does not save them, and DECSTR / RIS
+    // reset them (1007 default off, the xterm
+    // alternateScroll resource default). The tracking
+    // flags are independent and reporting gates on their
+    // union (1003 motion implies the 1002 drag and 1000
+    // press/release sets); the encoding flags are
+    // independent too and encodeMouse picks one by
+    // priority (see there); an encoding alone, with no
+    // tracking mode, reports nothing.
     modes: { appCursor: false, cursorVisible: true, appKeypad: false,
       backarrowBS: false, focus: false, bracketedPaste: false,
       savedCursor: false, mouse1000: false, mouse1002: false,
-      mouse1003: false, mouseSgr: false, alternateScroll: false },
+      mouse1003: false, mouseUtf8: false, mouseSgr: false,
+      mouseUrxvt: false, mouseSgrPixel: false,
+      alternateScroll: false },
     reverseVideo: false, insertMode: false, newlineMode: false,
     title: "", iconLabel: "", fg: TERM_FG, bg: TERM_BG,
     cursorColor: null, cursorStyle: 0, palette: {}, cellPx: null,
@@ -1175,13 +1181,15 @@ function applyDecMode(term, params, set) {
     else if (p === 1002) term.modes.mouse1002 = set; // button-event tracking
     else if (p === 1003) term.modes.mouse1003 = set; // any-event tracking
     else if (p === 1004) term.modes.focus = set; // focus events
+    else if (p === 1005) term.modes.mouseUtf8 = set; // UTF-8 mouse encoding
     else if (p === 1006) term.modes.mouseSgr = set; // SGR mouse encoding
     else if (p === 1007) term.modes.alternateScroll = set; // alternate scroll
+    else if (p === 1015) term.modes.mouseUrxvt = set; // urxvt mouse encoding
+    else if (p === 1016) term.modes.mouseSgrPixel = set; // SGR pixel encoding
     else if (p === 2004) term.modes.bracketedPaste = set;
-    // Other mouse encodings (1005 UTF-8, 1015 urxvt, 1016
-    // SGR-pixel), 132-column, Tektronix etc. are not
-    // implemented: setting them is a no-op and DECRQM
-    // reports them permanently reset (see below).
+    // 132-column, Tektronix etc. are not implemented:
+    // setting them is a no-op and DECRQM reports them
+    // permanently reset (see below).
   }
 }
 function applyAnsiMode(term, params, set) {
@@ -1200,8 +1208,8 @@ function applyAnsiMode(term, params, set) {
 // recognized (0). Nothing is reported set that is not.
 const DEC_PERM_RESET = new Set([
   3, 4, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
-  80, 95, 1001, 1005, 1010, 1011,
-  1015, 1016, 1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
+  80, 95, 1001, 1010, 1011,
+  1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
   1045, 1050, 1051, 1052, 1053, 1060, 1061, 2026, 2027, 2031, 2048,
 ]);
 const ANSI_PERM_RESET = new Set([
@@ -1232,8 +1240,11 @@ function modeValue(term, priv, ps) {
     case 1002: return on(term.modes.mouse1002);
     case 1003: return on(term.modes.mouse1003);
     case 1004: return on(term.modes.focus);
+    case 1005: return on(term.modes.mouseUtf8);
     case 1006: return on(term.modes.mouseSgr);
     case 1007: return on(term.modes.alternateScroll);
+    case 1015: return on(term.modes.mouseUrxvt);
+    case 1016: return on(term.modes.mouseSgrPixel);
     case 1039: return 3; // Alt sends ESC (keyToPty)
     case 1046: return 3; // alt-screen switching allowed
     case 1048: return on(term.modes.savedCursor);
@@ -1361,7 +1372,9 @@ function applyCsi(term, params, prefix, inter, final) {
       term.modes.appCursor = false; term.modes.cursorVisible = true;
       term.modes.bracketedPaste = false; term.reverseVideo = false;
       term.modes.mouse1000 = false; term.modes.mouse1002 = false;
-      term.modes.mouse1003 = false; term.modes.mouseSgr = false;
+      term.modes.mouse1003 = false; term.modes.mouseUtf8 = false;
+      term.modes.mouseSgr = false; term.modes.mouseUrxvt = false;
+      term.modes.mouseSgrPixel = false;
       term.modes.alternateScroll = false;
     }
     return; // other intermediates (rect ops, protection...) unimplemented
@@ -2103,28 +2116,60 @@ export function focusEvent(term, focused) {
   return focused ? "\x1b[I" : "\x1b[O";
 }
 
-// --- Mouse reporting (DECSET 1000/1002/1003 + 1006) ---
+// --- Mouse reporting (DECSET 1000/1002/1003 tracking,
+// --- encodings 1005 UTF-8 / 1006 SGR / 1015 urxvt /
+// --- 1016 SGR-pixel) ---
 // xterm ctlseqs semantics. Tracking gates which events
 // report at all: 1000 press/release only, 1002 adds
 // motion while a button is held, 1003 adds all motion
 // (no-button motion button code 3); wheel reports under
-// any tracking mode. 1006 alone reports nothing. The
-// component owns the browser-side policy (Shift bypass
-// for text selection, touch never reported); this pure
-// helper owns gating + encoding so both are unit-tested.
+// any tracking mode. An encoding alone reports nothing.
+// The component owns the browser-side policy (Shift
+// bypass for text selection, touch never reported);
+// this pure helper owns gating + encoding so both are
+// unit-tested.
 // Event: { type: "press"|"release"|"motion"|"wheel",
 //   button: 0|1|2 (left/middle/right; null = no button,
 //   motion only), x, y: 1-based cell coordinates,
+//   px, py: 1-based pixel coordinates from the same
+//   grid origin (1016 only; missing px/py falls back
+//   to the cell's origin pixel via term.cellPx, else
+//   to the cell coordinates),
 //   shift/meta/ctrl: modifier booleans (meta = Alt),
 //   deltaX/deltaY: wheel deltas, sign only }.
 // Button code Cb: button + 32 for motion, wheel 64 up /
 // 65 down / 66 left / 67 right, modifiers shift +4,
-// meta +8, ctrl +16. SGR (1006): CSI < Cb;Cx;Cy M, with
-// final m for release and the button code retained.
-// Without 1006 the X10/normal form: CSI M plus three
-// bytes each value+32, release button code 3 (which
-// button is not said), coordinates clamped to 1..223 so
-// the byte stays <= 255. SGR coordinates clamp to >= 1.
+// meta +8, ctrl +16.
+// Encodings (ctlseqs "Extended coordinates"):
+// - SGR-pixel (1016): same shape as SGR, CSI < Cb;Px;Py
+//   M with final m for release and the button code
+//   retained, but Px/Py are pixels (xterm counts pixels
+//   from 1 like cells), clamped >= 1, uncapped.
+// - SGR (1006): CSI < Cb;Cx;Cy M/m as above with cell
+//   coordinates clamped >= 1, uncapped.
+// - urxvt (1015): CSI Cb;Cx;Cy M decimal, Cb keeps the
+//   X10 +32 (release code 3+32), final always M,
+//   coordinates clamped >= 1, uncapped.
+// - UTF-8 (1005): CSI M plus Cb/Cx/Cy each value+32
+//   encoded as a UTF-8 codepoint (Cb included, per
+//   ctlseqs), release button code 3, coordinates
+//   clamped to 1..2015 (2015+32 = 2047, the largest
+//   two-byte UTF-8 value; below 95 the bytes are
+//   identical to X10).
+// - X10/normal (no encoding): CSI M plus three bytes
+//   each value+32, release button code 3 (which button
+//   is not said), coordinates clamped to 1..223 so the
+//   byte stays <= 255.
+// Several encodings set at once: ctlseqs calls the
+// protocol encodings mutually exclusive (xterm keeps a
+// single encoding slot, last DECSET wins). Here the
+// flags stay independent like the tracking union above
+// (DECRQM/XTSAVE answer per flag), and the effective
+// encoding is picked by priority 1016 > 1006 > 1015 >
+// 1005 > X10: 1006 > 1015 > 1005 is the order
+// independent-flag terminals use (Konsole/VTE), and
+// 1016 sits above 1006 as its pixel superset, so a
+// program enabling both 1006 and 1016 gets pixels.
 export const mouseTracking = (term) => !!(term && term.modes
   && (term.modes.mouse1000 || term.modes.mouse1002 || term.modes.mouse1003));
 export function encodeMouse(term, ev) {
@@ -2152,15 +2197,32 @@ export function encodeMouse(term, ev) {
   } else return null;
   const x = Math.max(1, Math.floor(ev.x) || 1);
   const y = Math.max(1, Math.floor(ev.y) || 1);
+  if (modes.mouseSgrPixel) {
+    const cell = term.cellPx;
+    const px = Math.max(1, Number.isFinite(ev.px) ? Math.floor(ev.px)
+      : cell ? (x - 1) * cell.w + 1 : x);
+    const py = Math.max(1, Number.isFinite(ev.py) ? Math.floor(ev.py)
+      : cell ? (y - 1) * cell.h + 1 : y);
+    return `\x1b[<${cb};${px};${py}${release ? "m" : "M"}`;
+  }
   if (modes.mouseSgr) return `\x1b[<${cb};${x};${y}${release ? "m" : "M"}`;
+  if (modes.mouseUrxvt)
+    return `\x1b[${(release ? 3 + mods : cb) + 32};${x};${y}M`;
+  if (modes.mouseUtf8) {
+    const ch = (v) => String.fromCodePoint(Math.min(2015, v) + 32);
+    return "\x1b[M" + ch(release ? 3 + mods : cb) + ch(x) + ch(y);
+  }
   const byte = (v) => String.fromCharCode(Math.min(223, v) + 32);
   return "\x1b[M" + byte(release ? 3 + mods : cb) + byte(x) + byte(y);
 }
 // Bounded motion stream for the component: a motion
-// report identical to the last reported event (same
-// cell, button and modifiers) is dropped, so pointermove
-// spam inside one cell cannot flood the PTY. Press /
-// release / wheel always report and re-arm the gate.
+// report identical to the last reported event is
+// dropped, so pointermove spam cannot flood the PTY.
+// Dedup follows the encoding for free: cell encodings
+// dedupe per cell/button/modifiers, 1016 dedupes per
+// pixel (a new pixel in the same cell still reports,
+// an identical pixel does not). Press / release /
+// wheel always report and re-arm the gate.
 export function createMouseGate() {
   let last = null;
   return {
@@ -2183,7 +2245,8 @@ export function createMouseGate() {
 // scrollback. Mouse tracking (1000/1002/1003) takes
 // precedence: with any tracking mode on, the wheel is
 // a mouse report (encodeMouse) and never cursor keys;
-// 1006 encoding alone does not take the wheel. On the
+// an encoding alone (1005/1006/1015/1016) does not
+// take the wheel. On the
 // main buffer, or with 1007 reset, the wheel is the
 // native scroll it always was. The synthesized keys
 // follow DECCKM exactly like real arrow keys (keyToPty):

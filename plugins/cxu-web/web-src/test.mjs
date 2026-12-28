@@ -329,7 +329,7 @@ ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;2$y\x1b
 feedTerm(qm, "\x1b[?2004h\x1b[?1h\x1b[?1004h\x1b[?7l");
 ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;1$y\x1b[?1;1$y\x1b[?1004;1$y\x1b[?7;2$y", "DECRQM after DECSET");
 ok(ask(qm, "\x1b[?9999$p") === "\x1b[?9999;0$y", "DECRQM unknown mode not recognized");
-ok(ask(qm, "\x1b[?1005$p\x1b[?2026$p") === "\x1b[?1005;4$y\x1b[?2026;4$y", "DECRQM unimplemented known modes permanently reset");
+ok(ask(qm, "\x1b[?1005$p\x1b[?2026$p") === "\x1b[?1005;2$y\x1b[?2026;4$y", "DECRQM 1005 tracked reset, unimplemented 2026 permanently reset");
 ok(ask(qm, "\x1b[?2$p\x1b[?8$p") === "\x1b[?2;3$y\x1b[?8;3$y", "DECRQM permanently set modes");
 ok(ask(qm, "\x1b[4$p\x1b[20$p\x1b[2$p\x1b[12$p\x1b[999$p") === "\x1b[4;2$y\x1b[20;2$y\x1b[2;4$y\x1b[12;3$y\x1b[999;0$y", "DECRQM ANSI modes");
 ok(ask(qm, "\x1b[$p\x1b[>25$p") === "", "DECRQM malformed not answered");
@@ -1738,10 +1738,13 @@ const m0 = mouseTerm();
 ok(!mouseTracking(m0) && encodeMouse(m0, press(0)) === null, "mouse: off by default, no report");
 for (const mode of [1000, 1002, 1003, 1006])
   ok(decrqm(m0, mode) === `\x1b[?${mode};2$y`, `mouse: DECRQM ?${mode} reset by default`);
-// unimplemented encodings stay permanently reset, even if set
+// encoding modes 1005/1015/1016: tracked like 1006,
+// DECRQM reset (2) by default, set (1) once enabled
+for (const mode of [1005, 1015, 1016])
+  ok(decrqm(m0, mode) === `\x1b[?${mode};2$y`, `mouse: DECRQM ?${mode} reset by default`);
 feedTerm(m0, "\x1b[?1005;1015;1016h");
 for (const mode of [1005, 1015, 1016])
-  ok(decrqm(m0, mode) === `\x1b[?${mode};4$y`, `mouse: DECRQM ?${mode} permanently reset (unimplemented)`);
+  ok(decrqm(m0, mode) === `\x1b[?${mode};1$y`, `mouse: DECRQM ?${mode} set after DECSET`);
 
 // set/reset single + combined, DECRQM truthful per mode
 const m1 = mouseTerm("\x1b[?1000h");
@@ -1891,6 +1894,217 @@ ok(gateOff.report(mouseTerm(), motion(null)) === null,
   "mouse gate: tracking off reports nothing");
 
 
+// --- Mouse encodings 1005 UTF-8 / 1015 urxvt / 1016 SGR-pixel ---
+// Mode flags: independent like 1006, terminal-global,
+// DECSC does not save, DECSTR/RIS reset, XTSAVE/XTRESTORE
+// round-trip; an encoding alone (no tracking) reports
+// nothing, exactly like 1006 alone.
+const e1005 = mouseTerm("\x1b[?1005h");
+ok(e1005.modes.mouseUtf8 && !e1005.modes.mouseUrxvt && !e1005.modes.mouseSgrPixel
+  && decrqm(e1005, 1005) === "\x1b[?1005;1$y", "mouse enc: ?1005 set alone");
+const eComb = mouseTerm("\x1b[?1015;1016h");
+ok(eComb.modes.mouseUrxvt && eComb.modes.mouseSgrPixel && !eComb.modes.mouseUtf8,
+  "mouse enc: combined DECSET 1015;1016");
+feedTerm(eComb, "\x1b[?1005h\x1b[?1015l");
+ok(eComb.modes.mouseUtf8 && !eComb.modes.mouseUrxvt && eComb.modes.mouseSgrPixel,
+  "mouse enc: resetting one encoding leaves the others");
+for (const cut of [1, 3, 5, 8, 11]) {
+  const ec = mouseTerm();
+  const seq = "\x1b[?1003;1016h";
+  feedTerm(ec, seq.slice(0, cut)); feedTerm(ec, seq.slice(cut));
+  ok(ec.modes.mouse1003 && ec.modes.mouseSgrPixel,
+    `mouse enc: DECSET split across chunks at ${cut}`);
+}
+for (const mode of [1005, 1015, 1016]) {
+  const only = mouseTerm(`\x1b[?${mode}h`);
+  ok(!mouseTracking(only) && encodeMouse(only, press(0, 5, 3, { px: 37, py: 41 })) === null
+    && encodeMouse(only, wheel(100, 0, { px: 37, py: 41 })) === null,
+    `mouse enc: ?${mode} alone reports nothing`);
+}
+const eAlt = mouseTerm("\x1b[?1005;1015;1016;1049h");
+ok(eAlt.alt && eAlt.modes.mouseUtf8 && eAlt.modes.mouseUrxvt && eAlt.modes.mouseSgrPixel,
+  "mouse enc: encodings survive alt enter");
+feedTerm(eAlt, "\x1b[?1049l");
+ok(!eAlt.alt && eAlt.modes.mouseUtf8 && eAlt.modes.mouseSgrPixel,
+  "mouse enc: encodings survive alt exit (global, not per-buffer)");
+const eSave = mouseTerm("\x1b[?1005;1016h\x1b7\x1b[?1005;1016l\x1b8");
+ok(!eSave.modes.mouseUtf8 && !eSave.modes.mouseSgrPixel,
+  "mouse enc: DECSC/DECRC does not save/restore encodings");
+const eSoft = mouseTerm("\x1b[?1003;1005;1015;1016h\x1b[!p");
+ok(!eSoft.modes.mouseUtf8 && !eSoft.modes.mouseUrxvt && !eSoft.modes.mouseSgrPixel
+  && decrqm(eSoft, 1016) === "\x1b[?1016;2$y", "mouse enc: DECSTR resets all encodings");
+const eRis = mouseTerm("\x1b[?1003;1005;1015;1016h\x1bc");
+ok(!eRis.modes.mouseUtf8 && !eRis.modes.mouseUrxvt && !eRis.modes.mouseSgrPixel,
+  "mouse enc: RIS resets all encodings");
+const eXt = mouseTerm("\x1b[?1005;1016h\x1b[?1005;1016s\x1b[?1005;1016l");
+ok(!eXt.modes.mouseUtf8 && !eXt.modes.mouseSgrPixel, "mouse enc: cleared after XTSAVE");
+feedTerm(eXt, "\x1b[?1005;1016r");
+ok(eXt.modes.mouseUtf8 && eXt.modes.mouseSgrPixel,
+  "mouse enc: XTRESTORE restores saved encodings");
+const eXtOff = mouseTerm("\x1b[?1015s\x1b[?1015h\x1b[?1015r");
+ok(!eXtOff.modes.mouseUrxvt, "mouse enc: XTRESTORE of saved reset clears encoding");
+
+// 1005 UTF-8: CSI M + Cb/Cx/Cy each +32 as a UTF-8
+// codepoint (ctlseqs: max position 2015, below 95 the
+// bytes are identical to X10, Cb UTF-8 encoded too);
+// release button code 3 like X10.
+const u8 = mouseTerm("\x1b[?1003;1005h");
+ok(encodeMouse(u8, press(0)) === "\x1b[M\x20\x25\x23",
+  "mouse 1005: small coords identical to X10 bytes");
+ok(encodeMouse(u8, press(2)) === "\x1b[M\x22\x25\x23"
+  && encodeMouse(u8, release(0)) === "\x1b[M\x23\x25\x23"
+  && encodeMouse(u8, release(2)) === "\x1b[M\x23\x25\x23",
+  "mouse 1005: right press code 2, release code 3 for any button");
+ok(encodeMouse(u8, motion(0)) === "\x1b[M\x40\x26\x23"
+  && encodeMouse(u8, motion(null)) === "\x1b[M\x43\x26\x23",
+  "mouse 1005: drag 32 / free 35 motion codes");
+ok(encodeMouse(u8, wheel(-1)) === "\x1b[M\x60\x25\x23"
+  && encodeMouse(u8, wheel(1)) === "\x1b[M\x61\x25\x23"
+  && encodeMouse(u8, wheel(0, -1)) === "\x1b[M\x62\x25\x23"
+  && encodeMouse(u8, wheel(0, 1)) === "\x1b[M\x63\x25\x23",
+  "mouse 1005: wheel 64/65/66/67");
+ok(encodeMouse(u8, press(0, 5, 3, { shift: true, ctrl: true })) === "\x1b[M\x34\x25\x23"
+  && encodeMouse(u8, release(0, 5, 3, { meta: true })) === "\x1b[M\x2b\x25\x23",
+  "mouse 1005: modifiers add, incl. on release code 3");
+ok(encodeMouse(u8, press(0, 94, 94)) === "\x1b[M\x20\x7e\x7e"
+  && encodeMouse(u8, press(0, 95, 95)) === "\x1b[M\x20\x7f\x7f"
+  && encodeMouse(u8, press(0, 96, 96)) === "\x1b[M\x20\u0080\u0080",
+  "mouse 1005: 94/95 single byte, 96 crosses to two-byte UTF-8");
+ok(encodeMouse(u8, press(0, 200, 3)) === "\x1b[M\x20\u00e8\x23"
+  && encodeMouse(u8, press(0, 2015, 2015)) === "\x1b[M\x20\u07ff\u07ff",
+  "mouse 1005: coords past 223 encode, 2015 is the max (2047)");
+ok(encodeMouse(u8, press(0, 2016, 99999)) === "\x1b[M\x20\u07ff\u07ff"
+  && encodeMouse(u8, press(0, 0, 0)) === "\x1b[M\x20\x21\x21",
+  "mouse 1005: coords clamped 1..2015");
+ok(new TextEncoder().encode(encodeMouse(u8, press(0, 200, 3))).length === 7
+  && new TextEncoder().encode(encodeMouse(u8, press(0, 2015, 2015))).length === 8,
+  "mouse 1005: wire bytes are UTF-8 (2-byte coords)");
+const u8g = mouseTerm("\x1b[?1000;1005h");
+ok(encodeMouse(u8g, press(0)) !== null && encodeMouse(u8g, motion(0)) === null,
+  "mouse 1005: tracking gate still applies (1000 no motion)");
+
+// 1015 urxvt: CSI Cb;Cx;Cy M decimal, Cb keeps the X10
+// +32 (release code 3+32=35), final always M, decimal
+// coords uncapped.
+const urx = mouseTerm("\x1b[?1003;1015h");
+ok(encodeMouse(urx, press(0)) === "\x1b[32;5;3M"
+  && encodeMouse(urx, press(1)) === "\x1b[33;5;3M"
+  && encodeMouse(urx, press(2)) === "\x1b[34;5;3M",
+  "mouse 1015: press Cb = button+32 decimal");
+ok(encodeMouse(urx, release(0)) === "\x1b[35;5;3M"
+  && encodeMouse(urx, release(2)) === "\x1b[35;5;3M",
+  "mouse 1015: release Cb 35, final M (no m form)");
+ok(encodeMouse(urx, motion(0)) === "\x1b[64;6;3M"
+  && encodeMouse(urx, motion(null)) === "\x1b[67;6;3M",
+  "mouse 1015: drag 32+32 / free 35+32 motion codes");
+ok(encodeMouse(urx, wheel(-1)) === "\x1b[96;5;3M"
+  && encodeMouse(urx, wheel(1)) === "\x1b[97;5;3M"
+  && encodeMouse(urx, wheel(0, -1)) === "\x1b[98;5;3M"
+  && encodeMouse(urx, wheel(0, 1)) === "\x1b[99;5;3M",
+  "mouse 1015: wheel 64..67 +32");
+ok(encodeMouse(urx, press(0, 5, 3, { shift: true, ctrl: true })) === "\x1b[52;5;3M"
+  && encodeMouse(urx, release(0, 5, 3, { meta: true })) === "\x1b[43;5;3M",
+  "mouse 1015: modifiers add to Cb+32, incl. release");
+ok(encodeMouse(urx, press(0, 500, 300)) === "\x1b[32;500;300M"
+  && encodeMouse(urx, press(0, 0, -4)) === "\x1b[32;1;1M",
+  "mouse 1015: decimal coords uncapped, clamped >=1");
+const urxg = mouseTerm("\x1b[?1002;1015h");
+ok(encodeMouse(urxg, motion(0)) !== null && encodeMouse(urxg, motion(null)) === null,
+  "mouse 1015: tracking gate still applies (1002 no free motion)");
+
+// 1016 SGR-pixel: same shape as 1006 (CSI < Cb;Px;Py
+// M/m, Cb without +32, release m retains the button)
+// but Px/Py are 1-based pixels from the grid origin.
+const pix = mouseTerm("\x1b[?1003;1016h");
+const ppress = (b, px = 37, py = 41, extra = {}) => press(b, 5, 3, { px, py, ...extra });
+ok(encodeMouse(pix, ppress(0)) === "\x1b[<0;37;41M"
+  && encodeMouse(pix, ppress(2)) === "\x1b[<2;37;41M",
+  "mouse 1016: press reports pixel coords, not cells");
+ok(encodeMouse(pix, release(0, 5, 3, { px: 37, py: 41 })) === "\x1b[<0;37;41m"
+  && encodeMouse(pix, release(2, 5, 3, { px: 37, py: 41 })) === "\x1b[<2;37;41m",
+  "mouse 1016: release final m, button code retained");
+ok(encodeMouse(pix, motion(0, 6, 3, { px: 44, py: 41 })) === "\x1b[<32;44;41M"
+  && encodeMouse(pix, motion(null, 6, 3, { px: 44, py: 41 })) === "\x1b[<35;44;41M",
+  "mouse 1016: drag/free motion codes with pixels");
+ok(encodeMouse(pix, wheel(-1, 0, { px: 37, py: 41 })) === "\x1b[<64;37;41M"
+  && encodeMouse(pix, wheel(1, 0, { px: 37, py: 41 })) === "\x1b[<65;37;41M"
+  && encodeMouse(pix, wheel(0, -1, { px: 37, py: 41 })) === "\x1b[<66;37;41M"
+  && encodeMouse(pix, wheel(0, 1, { px: 37, py: 41 })) === "\x1b[<67;37;41M",
+  "mouse 1016: wheel 64/65/66/67 with pixels");
+ok(encodeMouse(pix, ppress(0, 37, 41, { shift: true })) === "\x1b[<4;37;41M"
+  && encodeMouse(pix, ppress(2, 37, 41, { shift: true, meta: true, ctrl: true }))
+    === "\x1b[<30;37;41M",
+  "mouse 1016: modifiers shift+4 meta+8 ctrl+16");
+ok(encodeMouse(pix, ppress(0, 1, 1)) === "\x1b[<0;1;1M"
+  && encodeMouse(pix, ppress(0, 0, -5)) === "\x1b[<0;1;1M"
+  && encodeMouse(pix, ppress(0, 10000, 8000)) === "\x1b[<0;10000;8000M",
+  "mouse 1016: 1-based pixel origin, clamped >=1, no cap");
+const pixCell = mouseTerm("\x1b[?1003;1016h");
+setTermCellSize(pixCell, 8, 20);
+ok(encodeMouse(pixCell, press(0)) === "\x1b[<0;33;41M",
+  "mouse 1016: missing px falls back to cell origin pixel");
+ok(encodeMouse(pix, press(0)) === "\x1b[<0;5;3M",
+  "mouse 1016: no px and no cell size falls back to cell coords");
+const pixg = mouseTerm("\x1b[?1000;1016h");
+ok(encodeMouse(pixg, ppress(0)) !== null
+  && encodeMouse(pixg, motion(0, 6, 3, { px: 44, py: 41 })) === null,
+  "mouse 1016: tracking gate still applies (1000 no motion)");
+
+// Priority when several encodings are set at once:
+// 1016 > 1006 > 1015 > 1005 > X10 (see terminal.js:
+// ctlseqs encodings are mutually exclusive in xterm;
+// flags stay independent here like the tracking union,
+// 1006>1015>1005 matches independent-flag terminals,
+// 1016 sits above 1006 as its pixel superset).
+const pri = mouseTerm("\x1b[?1003;1005;1006;1015;1016h");
+ok(encodeMouse(pri, ppress(0)) === "\x1b[<0;37;41M",
+  "mouse enc priority: all set -> 1016 pixels win");
+feedTerm(pri, "\x1b[?1016l");
+ok(encodeMouse(pri, ppress(0)) === "\x1b[<0;5;3M",
+  "mouse enc priority: 1016 reset -> 1006 SGR cells");
+feedTerm(pri, "\x1b[?1006l");
+ok(encodeMouse(pri, ppress(0)) === "\x1b[32;5;3M",
+  "mouse enc priority: 1006 reset -> 1015 urxvt");
+feedTerm(pri, "\x1b[?1015l");
+ok(encodeMouse(pri, press(0, 200, 3)) === "\x1b[M\x20\u00e8\x23",
+  "mouse enc priority: 1015 reset -> 1005 UTF-8");
+feedTerm(pri, "\x1b[?1005l");
+ok(encodeMouse(pri, press(0)) === "\x1b[M\x20\x25\x23",
+  "mouse enc priority: all reset -> X10 fallback");
+const priRev = mouseTerm("\x1b[?1003;1016h\x1b[?1006h\x1b[?1015h\x1b[?1005h");
+ok(encodeMouse(priRev, ppress(0)) === "\x1b[<0;37;41M",
+  "mouse enc priority: set order does not change 1016 win");
+const priMid = mouseTerm("\x1b[?1003;1005;1015h");
+ok(encodeMouse(priMid, press(0)) === "\x1b[32;5;3M",
+  "mouse enc priority: 1015 beats 1005");
+feedTerm(priMid, "\x1b[?1006h");
+ok(encodeMouse(priMid, press(0)) === "\x1b[<0;5;3M",
+  "mouse enc priority: 1006 beats 1015/1005");
+
+// Motion gate dedup follows the encoding: cell encodings
+// dedupe per cell, 1016 dedupes per pixel (same cell,
+// new pixel still reports; identical pixel dropped), so
+// pointermove cannot flood the PTY in any encoding.
+const gatePix = createMouseGate();
+const gp = mouseTerm("\x1b[?1003;1016h");
+ok(gatePix.report(gp, motion(0, 5, 3, { px: 37, py: 41 })) === "\x1b[<32;37;41M",
+  "mouse gate 1016: first motion reports");
+ok(gatePix.report(gp, motion(0, 5, 3, { px: 37, py: 41 })) === null,
+  "mouse gate 1016: repeat motion same pixel dropped");
+ok(gatePix.report(gp, motion(0, 5, 3, { px: 38, py: 41 })) === "\x1b[<32;38;41M"
+  && gatePix.report(gp, motion(0, 5, 3, { px: 37, py: 41 })) === "\x1b[<32;37;41M",
+  "mouse gate 1016: new pixel in same cell reports, back reports");
+ok(gatePix.report(gp, release(0, 5, 3, { px: 37, py: 41 })) === "\x1b[<0;37;41m"
+  && gatePix.report(gp, wheel(100, 0, { px: 37, py: 41 })) === "\x1b[<65;37;41M"
+  && gatePix.report(gp, wheel(100, 0, { px: 37, py: 41 })) === "\x1b[<65;37;41M",
+  "mouse gate 1016: release/wheel never deduped");
+const gateCell = createMouseGate();
+ok(gateCell.report(urx, motion(0, 6, 3)) === "\x1b[64;6;3M"
+  && gateCell.report(urx, motion(0, 6, 3)) === null
+  && gateCell.report(u8, motion(0, 6, 3)) === "\x1b[M\x40\x26\x23"
+  && gateCell.report(u8, motion(0, 6, 3)) === null,
+  "mouse gate 1015/1005: repeat motion same cell dropped");
+
 // --- Alternate scroll 1007 ---
 const altTerm = (seq) => mouseTerm(seq);
 const aWheel = (deltaY, extra = {}) => ({ deltaY, deltaMode: 0, linePx: 20, ...extra });
@@ -1903,14 +2117,14 @@ ok(!a0.modes.alternateScroll && !alternateScrollActive(a0),
 ok(decrqm(a0, 1007) === "\x1b[?1007;2$y",
   "altscroll: DECRQM ?1007 reset by default (not 4)");
 // set/reset single + combined, DECRQM truthful; the
-// unimplemented encodings beside it still answer 4
+// encoding modes beside it answer 1/2 as well
 const a1 = altTerm("\x1b[?1007h");
 ok(a1.modes.alternateScroll && decrqm(a1, 1007) === "\x1b[?1007;1$y",
   "altscroll: ?1007 set alone, DECRQM 1");
 feedTerm(a1, "\x1b[?1005;1015;1016h");
-ok([1005, 1015, 1016].every((m) => decrqm(a1, m) === `\x1b[?${m};4$y`)
+ok([1005, 1015, 1016].every((m) => decrqm(a1, m) === `\x1b[?${m};1$y`)
   && a1.modes.alternateScroll,
-  "altscroll: ?1005/1015/1016 still permanently reset beside ?1007");
+  "altscroll: ?1005/1015/1016 set beside ?1007, DECRQM 1");
 feedTerm(a1, "\x1b[?1006h\x1b[?1007l");
 ok(!a1.modes.alternateScroll && a1.modes.mouseSgr
   && decrqm(a1, 1007) === "\x1b[?1007;2$y",
@@ -1977,6 +2191,19 @@ feedTerm(aSgr, "\x1b[?1000h");
 ok(!alternateScrollActive(aSgr), "altscroll: tracking on blocks it");
 feedTerm(aSgr, "\x1b[?1000l");
 ok(alternateScrollActive(aSgr), "altscroll: tracking off restores it");
+// encoding modes alone (1005/1015/1016, like 1006) never
+// take the wheel from alternate scroll; with tracking on,
+// the wheel is a mouse report in the active encoding
+for (const mode of [1005, 1015, 1016]) {
+  const ae = altTerm(`\x1b[?1007;${mode};1049h`);
+  ok(alternateScrollActive(ae),
+    `altscroll: ?${mode} encoding alone does not block alternate scroll`);
+}
+const aPix = altTerm("\x1b[?1007;1000;1016;1049h");
+ok(!alternateScrollActive(aPix)
+  && createAlternateScrollGate().report(aPix, aWheel(100)) === null
+  && encodeMouse(aPix, wheel(100, 0, { px: 37, py: 41 })) === "\x1b[<65;37;41M",
+  "altscroll: tracking + 1016 wheel is a pixel mouse report, not cursor keys");
 
 // wheel -> cursor keys: pixel delta / linePx whole lines,
 // up is cursor-up, down is cursor-down, DECCKM picks
