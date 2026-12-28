@@ -287982,5 +287982,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap667\"}]}";
         "{\"model\":\"m667\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f667\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D668 Provider_gemini fifty-second deep
+     boundary remainder (self-select): rotation
+     D665 gemini fifty-first/D666 ai_core
+     fifty-second/D667 openai fifty-second;
+     D667 delivered awaiting booking.
+     explore measured Provider_gemini 1117 lines
+     with fifty-one prior faces still has a
+     full remainder (180/256 values differ from
+     D665 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     fifty-second is taken. Pins flipped
+     spellings/shapes (668/1336 numerics, gen668
+     flips 215/215 gen574 pairs reverse b->a,
+     opposite D665 direction, same as D662):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D665 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M668 = struct
+   module G668 = Provider_gemini let js668 = Provider_openai.json_to_string let obj668 f668 = Message.Object f668
+   let str668 s668 = Message.String s668 let b668 = string_of_bool
+   let asset668 source668 media_type668 : Ai_core.Media.asset = { source = source668; media_type = media_type668 }
+   let url668 url media_type668 = asset668 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type668 let ref668 provider id media_type668 =
+   asset668 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type668 let b64_668 data media_type668 =
+   asset668 (Ai_core.Media.Base64 { data; media_type = media_type668 }) media_type668
+   let bytes668 data media_type668 = asset668 (Ai_core.Media.Bytes { data; media_type = media_type668 })
+   media_type668 let try668 f668 = try js668 (f668 ()) with Failure m668 -> "Failure: " ^ m668
+   let req668 ?(model668 = "gemini-3-pro") msgs668 =
+   G668.default_request ~provider:"google" ~model:model668 msgs668 let contents668 ?model668 msgs668 =
+   js668 (Message.Array (G668.lower_contents (req668 ?model668 msgs668))) let call668 id668 name668 ?signature668
+   ?(input668 = obj668 [ ("a", Message.Int 1) ]) () : G668.tool_call =
+   { id = id668; name = name668; input = input668; signature = signature668 }
+   let asst668 ?(text668 = "") ?text_signature668 ?reasoning668 ?reasoning_signature668 ?(tool_calls668 = []) () =
+   G668.Assistant { text = text668; text_signature = text_signature668;
+   reasoning = reasoning668; reasoning_signature = reasoning_signature668; tool_calls = tool_calls668 }
+   let mcp668 asset668 = Ai_core.Content_part.Media { asset = asset668; filename = None; native = None }
+   let tcp668 t668 = Ai_core.Content_part.Text t668 let tool668 name668 : G668.tool =
+   Provider_openai.make_tool ~name:name668 ~description:("d-" ^ name668)
+   ~input_schema:(obj668 [ ("type", str668 "object") ]) () let err668 (e668 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e668.problem e668.message
+   (match e668.status with None -> "-" | Some i668 -> string_of_int i668) (Option.value e668.code ~default:"-")
+   (Option.value e668.body ~default:"-") (Option.value e668.cause ~default:"-") let native668 = function
+   | None -> "None" | Some l668 -> String.concat "," (List.map (fun (k668, v668) -> k668 ^ "=" ^ js668 v668) l668)
+   let usage668 = function | None -> "None" | Some u668 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u668.Turn.inputTokens with
+   | None -> "-" | Some f668 -> string_of_float f668) (match u668.outputTokens with
+   | None -> "-" | Some f668 -> string_of_float f668) (match u668.nonCachedInputTokens with
+   | None -> "-" | Some f668 -> string_of_float f668) (match u668.cacheReadInputTokens with
+   | None -> "-" | Some f668 -> string_of_float f668) (match u668.reasoningTokens with
+   | None -> "-" | Some f668 -> string_of_float f668) (match u668.totalTokens with
+   | None -> "-" | Some f668 -> string_of_float f668) (match u668.cost_usd with
+   | None -> "-" | Some f668 -> string_of_float f668) (Option.value u668.cost_source ~default:"-")
+   let norm_id668 id668 = if String.length id668 > 5 && String.sub id668 0 5 = "tool_" then "tool_GEN" else id668
+   let ev668 = function | Turn.Text_start t668 -> "Text_start " ^ t668.id | Turn.Text_delta t668 ->
+   "Text_delta " ^ t668.id ^ " " ^ t668.text ^ " native=" ^ native668 t668.native
+   | Turn.Text_end t668 -> "Text_end " ^ t668.id ^ " native=" ^ native668 t668.native
+   | Turn.Reasoning_start t668 -> "Reasoning_start " ^ t668.id | Turn.Reasoning_delta t668 ->
+   "Reasoning_delta " ^ t668.id ^ " " ^ t668.text ^ " native=" ^ native668 t668.native | Turn.Reasoning_end t668 ->
+   "Reasoning_end " ^ t668.id ^ " native=" ^ native668 t668.native | Turn.Tool_call t668 ->
+   "Tool_call " ^ norm_id668 t668.id ^ " " ^ t668.name ^ " " ^ js668 t668.input
+   ^ " native=" ^ native668 t668.native | Turn.Finish t668 ->
+   "Finish " ^ Turn.finish_reason_to_string t668.finish.reason
+   ^ " raw=" ^ Option.value t668.finish.raw ~default:"-" ^ " usage=" ^ usage668 t668.usage
+   ^ " native=" ^ native668 t668.native | Turn.Raw r668 -> "Raw " ^ js668 r668 | _ -> "Other" let evs668 = function
+   | Error e668 -> "Error " ^ err668 e668 | Ok es668 -> Printf.sprintf "Ok[%d] %s" (List.length es668)
+   (String.concat " | " (List.map ev668 es668))
+   let step1_668 payload668 = evs668 (G668.step (G668.create_parser ()) payload668) let seq668 payloads668 =
+   let parser668 = G668.create_parser () in
+   let steps668 = List.map (fun p668 -> evs668 (G668.step parser668 p668)) payloads668 in
+   String.concat " ;; " steps668 ^ " ;; finish: " ^ evs668 (Ok (G668.finish_events parser668))
+   let seqnr668 items668 = let parser668 = G668.create_parser () in let steps668 = List.map (fun item668 ->
+   match item668 with | `S s668 -> evs668 (G668.step parser668 s668)
+   | `N -> "next:" ^ evs668 (Ok (G668.next_request parser668))) items668 in String.concat " ;; " steps668
+   ^ " ;; finish: " ^ evs668 (Ok (G668.finish_events parser668)) let cand668 parts668 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts668 let gen668 r668 =
+   js668 (Option.value (G668.generation_config r668) ~default:Message.Null)
+   let body668 r668 = js668 (G668.body r668) let contains668 needle668 hay668 =
+   let n668 = String.length needle668 and h668 = String.length hay668 in let rec go668 i668 = i668 + n668 <= h668
+   && (String.sub hay668 i668 n668 = needle668 || go668 (i668 + 1)) in go668 0 let collected668 = ref []
+   let p668 _label668 value668 = let buf668 = Buffer.create (String.length value668) in String.iter (function
+   | '\n' -> Buffer.add_string buf668 "\\n" | '\t' -> Buffer.add_string buf668 "\\t"
+   | '\r' -> Buffer.add_string buf668 "\\r" | c668 -> Buffer.add_char buf668 c668) value668;
+   collected668 := Buffer.contents buf668 :: !collected668
+   let () =
+   (* A path consts (8) *)
+   p668 "path slash" (G668.path "m668:x"); p668 "path paren" (G668.path "m668{y}");
+   p668 "path star" (G668.path "m668@x"); p668 "path dquote" (G668.path "m668~q");
+   p668 "path models nested" (G668.path "models/m668/");
+   p668 "consts base sentinel min" (G668.default_base_url ^ "@" ^ string_of_int (G668.min_thinking_budget - 668)
+   ^ "@" ^ G668.skip_thought_signature_validator);
+   p668 "native keys order" (String.concat "|" G668.native_keys);
+   p668 "lower starts edges" (G668.lower "668GeMiNi" ^ " " ^ b668 (G668.starts_with "gemini" "gemini-668")
+   ^ " " ^ b668 (G668.starts_with "g" "") ^ " " ^ b668 (G668.starts_with "g" "g668"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p668 ("routes " ^ m) (b668 (G668.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-668x"; "gemini-2.5-pro668x"; "gemini-2.5_flash-668"; "gemini-2.5@668";
+   "gemini-2.5#668"; "gemini-2.5$668"; "gemini-2.5*668"; "gemini-2.5!668";
+   "gemini-2.5.6680"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash668"; "gemini-668-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r668" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p668 ("omits " ^ m) (b668 (G668.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-668-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-668-flash"; "gemma-5"; "gemini-1336-pro"; " gemini-668";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash668"; "gemini-live-3-flash-668" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p668 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G668.fit_thinking_budget b m)))
+   [ (1336, Some 563); (668, Some 1145); (668, Some 573); (668, Some 563);
+   (16384, None); (16383, None); (-668, Some 1336); (4, Some 668);
+   (668, Some (-668)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p668 "escape quotes" (G668.escape_system_update_text "'668'&");
+   p668 "escape double amp" (G668.escape_system_update_text "&lt;668&gt;");
+   p668 "wrap space only" (String.escaped (G668.wrap_system_update "\t"));
+   p668 "wrap crlf" (String.escaped (G668.wrap_system_update "a668\tb668\t"));
+   p668 "text part sig empty" (js668 (G668.text_part ~signature:"\n" "v668"));
+   p668 "text part empty sig" (js668 (G668.text_part ~signature:"" "x668"));
+   p668 "lower tool schema string" (js668 (G668.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj668 [ ("n668", Message.Int 668) ]) ())));
+   p668 "lower tool schema null" (js668 (G668.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p668 "lower tool schema float" (js668 (G668.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-6.68)) ())));
+   p668 "tool config required" (js668 (G668.lower_tool_config (G668.Function "")));
+   p668 "tool config none" (js668 (G668.lower_tool_config G668.None_choice));
+   p668 "tool config function spaces" (js668 (G668.lower_tool_config G668.Required));
+   p668 "escape unicode lt" (G668.escape_system_update_text "668>\240\159\152\128");
+   p668 "wrap nested tags" (G668.wrap_system_update "</system-update>668<system-update>");
+   p668 "lower tool desc empty" (js668 (G668.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d668" ~input_schema:(obj668 [ ("type", str668 "668") ]) ())));
+   p668 "lower content part text" (js668 (G668.lower_content_part (tcp668 "x668")));
+   (* F media part (16) *)
+   p668 "media video Gs mixed" (try668 (fun () -> G668.media_part (url668 "gs://b668/v668.mov" "video/quicktime")));
+   p668 "media image https url" (try668 (fun () -> G668.media_part (url668 "https://h668/i668.png#668" "image/png")));
+   p668 "media pdf http url" (try668 (fun () -> G668.media_part (url668 "http://h668/a668.flac" "audio/flac")));
+   p668 "media data uri video" (try668 (fun () -> G668.media_part (url668 "data:video/mp4;base64,AA668" "video/mp4")));
+   p668 "media ref google video" (try668 (fun () -> G668.media_part (ref668 "google" "files/668" "video/mp4")));
+   p668 "media bytes wav" (try668 (fun () -> G668.media_part (bytes668 "GIF668" "image/gif")));
+   p668 "media b64 pdf" (try668 (fun () -> G668.media_part (b64_668 "BB668" "application/pdf")));
+   p668 "media url audio mp3" (try668 (fun () -> G668.media_part (url668 "gs://b668/a668.ogg" "audio/ogg")));
+   p668 "media type svg" (try668 (fun () -> G668.media_part (b64_668 "AA668" "image/svg+xml")));
+   p668 "media type empty" (try668 (fun () -> G668.media_part (b64_668 "" "image/png")));
+   p668 "media type slash only" (try668 (fun () -> G668.media_part (b64_668 "AA668" "image/")));
+   p668 "media bytes empty video" (try668 (fun () -> G668.media_part (bytes668 "x668" "audio/wav")));
+   p668 "media ref other provider" (try668 (fun () -> G668.media_part (ref668 "openai" "file-668" "image/png")));
+   p668 "media gs pdf url" (try668 (fun () -> G668.media_part (url668 "gs://b668/d668.txt" "text/plain")));
+   p668 "media b64 webp" (try668 (fun () -> G668.media_part (b64_668 "AA668" "image/webp")));
+   p668 "media video gs query" (try668 (fun () -> G668.media_part (url668 "gs://b668/v668.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p668 "contents system only" (contents668 [ G668.System "s668"; G668.User "u668"; G668.System "t668" ]);
+   p668 "contents user assistant" (contents668 [ G668.User "u668"; asst668 ~text668:"a668" () ]);
+   p668 "contents reasoning sig" (contents668 [ asst668 ~reasoning668:"r668" ~reasoning_signature668:"rs668" () ]);
+   p668 "contents text sig reasoning sig" (contents668 [ asst668 ~text668:"t668" ~text_signature668:"ts668" () ]);
+   p668 "contents user content media only" (contents668
+   [ G668.User_content [ tcp668 "x668"; mcp668 (b64_668 "AA668" "image/png") ] ]);
+   p668 "contents assistant content text only" ((try contents668 [ G668.Assistant_content [ tcp668 "a668"; mcp668 (b64_668 "AA668" "image/png") ] ] with Failure m668 -> "Failure: " ^ m668));
+   p668 "contents result then assistant" (contents668
+   [ G668.User "u668"; G668.Tool_result { id = "c668"; name = "f"; content = "r668" } ]);
+   p668 "contents system user system user" (contents668
+   [ asst668 ~text668:"a668" (); G668.System "s668"; G668.User "u668" ]);
+   p668 "contents reasoning sig only empty" (contents668 [ asst668 ~text668:"" ~reasoning668:"" () ]);
+   p668 "contents empty assistant" (contents668 [ asst668 () ]);
+   p668 "contents user spaces" (contents668 [ G668.User "   " ]);
+   p668 "contents system tab merge" (contents668 [ G668.System "\t668\r" ]);
+   p668 "contents two results diff" (contents668
+   [ G668.Tool_result { id = "c1"; name = "f"; content = "r668" };
+   G668.Tool_result { id = "c2"; name = "g668"; content = "s668" } ]);
+   p668 "contents user content empty" (contents668 [ G668.User_content [ tcp668 "" ] ]);
+   p668 "contents assistant content empty" (contents668 [ G668.Assistant_content [ tcp668 "" ] ]);
+   p668 "contents live3 call keep" (contents668 ~model668:"gemini-3-flash"
+   [ asst668 ~tool_calls668:[ call668 "id668" "f" () ] () ]);
+   p668 "contents gemini2 call omit" (contents668 ~model668:"gemini-2.5-flash"
+   [ asst668 ~tool_calls668:[ call668 "id668" "f" () ] () ]);
+   p668 "contents user emoji" (contents668 [ G668.User "\240\159\152\128668 <x>" ]);
+   p668 "contents system tags" (contents668 [ G668.System " 668 " ]);
+   p668 "contents assistant text spaces" (contents668 [ asst668 ~text668:"\t668\n" () ]);
+   (* H calls results tool content (24) *)
+   p668 "calls four unsigned" (contents668 [ asst668 ~tool_calls668:
+   [ call668 "c1" "a" (); call668 "c2" "b" (); call668 "c3" "c" (); call668 "c4" "d" () ] () ]);
+   p668 "calls signed first only" (contents668 [ asst668 ~tool_calls668:
+   [ call668 "c1" "a" ~signature668:"s668" (); call668 "c2" "b" (); call668 "c3" "c" () ] () ]);
+   p668 "calls signed last only" (contents668 [ asst668 ~tool_calls668:
+   [ call668 "c1" "a" ~signature668:"" (); call668 "c2" "b" ~signature668:"s668" () ] () ]);
+   p668 "call input string" (contents668 [ asst668 ~tool_calls668:[ call668 "c668" "f" ~input668:(str668 "") () ] () ]);
+   p668 "call input int" (contents668 [ asst668 ~tool_calls668:[ call668 "c668" "f" ~input668:(Message.Float 6.68) () ] () ]);
+   p668 "call input bool" (contents668 [ asst668 ~tool_calls668:[ call668 "c668" "f" ~input668:(Message.Bool false) () ] () ]);
+   p668 "call input nested array" (contents668 [ asst668 ~tool_calls668:[ call668 "c668" "f"
+   ~input668:(obj668 [ ("x668", Message.Array [ Message.Int 1336 ]) ]) () ] () ]);
+   p668 "result spaces content" (contents668 [ G668.Tool_result { id = "c668"; name = "f"; content = "" } ]);
+   p668 "result json like" (contents668 [ G668.Tool_result { id = "c668"; name = "f"; content = "[668]" } ]);
+   p668 "results same id diff name" (contents668
+   [ G668.Tool_result { id = "c668"; name = "f"; content = "r668" };
+   G668.Tool_result { id = "c668"; name = "f"; content = "s668" } ]);
+   p668 "tool content media only modern" (contents668 [ G668.Tool_result_content { id = "c668"; name = "f";
+   content = [ tcp668 ""; mcp668 (b64_668 "AA668" "image/png") ] } ]);
+   p668 "tool content legacy text only" (contents668 ~model668:"gemini-2.5-pro"
+   [ G668.Tool_result_content { id = "c668"; name = "f"; content = [ mcp668 (b64_668 "AA668" "image/png"); tcp668 "a668" ] } ]);
+   p668 "pending flush by user" ((try contents668 [ G668.Tool_result_content { id = "c668"; name = "f";
+   content = [ mcp668 (url668 "gs://b668/v668.mov" "video/quicktime") ] }; G668.User "next668" ] with Failure m668 -> "Failure: " ^ m668));
+   p668 "pending flush by result" (contents668 [ G668.Tool_result_content { id = "c668"; name = "f";
+   content = [ mcp668 (b64_668 "AA668" "image/png") ] };
+   G668.Tool_result { id = "c2"; name = "g"; content = "r668" } ]);
+   p668 "result omit gemini2" (contents668 ~model668:"gemini-2-flash"
+   [ G668.Tool_result { id = "c668"; name = "f"; content = "r668" } ]);
+   p668 "result keep gemini3" (contents668 ~model668:"gemini-3-pro"
+   [ G668.Tool_result { id = "c668"; name = "f"; content = "r668" } ]);
+   p668 "call name unicode" (contents668 [ asst668 ~tool_calls668:[ call668 "c668" "f668.g" () ] () ]);
+   p668 "call id spaces" (contents668 [ asst668 ~tool_calls668:[ call668 "" "f668" () ] () ]);
+   p668 "result name empty" (contents668 [ G668.Tool_result { id = ""; name = "f668"; content = "r668" } ]);
+   p668 "tool content three texts" (contents668 [ G668.Tool_result_content { id = "c668"; name = "f";
+   content = [ tcp668 "a668"; tcp668 "b668"; tcp668 "c668" ] } ]);
+   p668 "tool content media text media" (contents668 [ G668.Tool_result_content { id = "c668"; name = "f";
+   content = [ mcp668 (b64_668 "AA668" "image/png"); tcp668 "post668"; mcp668 (b64_668 "BB668" "image/jpeg") ] } ]);
+   p668 "tool content legacy bytes text" ((try contents668 ~model668:"gemini-2.5-flash"
+   [ G668.Tool_result_content { id = "c668"; name = "f"; content =
+   [ mcp668 (bytes668 "x668" "audio/wav"); tcp668 "tail668" ] } ] with Failure m668 -> "Failure: " ^ m668));
+   p668 "tool content modern ref inline" ((try contents668 [ G668.Tool_result_content { id = "c668"; name = "f";
+   content = [ tcp668 "cap668"; mcp668 (ref668 "google" "files/668" "image/png") ] } ] with Failure m668 -> "Failure: " ^ m668));
+   p668 "calls text reasoning calls" (contents668 [ asst668 ~text668:"t668" ~reasoning668:"r668"
+   ~tool_calls668:[ call668 "c1" "a" ~signature668:"s668" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req668 [ G668.User "hi668" ] in
+   p668 "gen temp zero" (gen668 { req0 with temperature = Some 2.668 });
+   p668 "gen temp negative" (gen668 { req0 with temperature = Some 0. });
+   p668 "gen top p one" (gen668 { req0 with top_p = Some 0.668 });
+   p668 "gen top k zero" (gen668 { req0 with top_k = Some 668 });
+   p668 "gen seed negative" (gen668 { req0 with seed = Some 1336 });
+   p668 "gen max zero" (gen668 { req0 with max_tokens = Some (-668) });
+   p668 "gen penalties zero" (gen668 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p668 "gen stop empty list" (gen668 { req0 with stop = Some [] });
+   p668 "gen stop one empty" (gen668 { req0 with stop = Some [ "668" ] });
+   p668 "gen budget zero" (gen668 { req0 with options = { G668.default_options with thinking_config =
+   Some { G668.thinking_budget = Some 668; include_thoughts = Some true; thinking_level = None } } });
+   p668 "gen budget negative" (gen668 { req0 with options = { G668.default_options with thinking_config =
+   Some { G668.thinking_budget = Some 1336; include_thoughts = None; thinking_level = Some "high" } } });
+   p668 "gen include false" (gen668 { req0 with options = { G668.default_options with thinking_config =
+   Some { G668.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium668" } } });
+   p668 "gen level high" (gen668 { req0 with options = { G668.default_options with thinking_config =
+   Some { G668.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH668" } } });
+   p668 "gen level High caps" (gen668 { req0 with options = { G668.default_options with thinking_config =
+   Some { G668.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p668 "gen level empty" (gen668 { req0 with options = { G668.default_options with thinking_config =
+   Some { G668.thinking_budget = None; include_thoughts = None; thinking_level = Some "668" } } });
+   p668 "body cached spaces" (body668 { req0 with options = { G668.default_options with cached_content = Some "" } });
+   p668 "body tier flex" (body668 { req0 with options = { G668.default_options with service_tier = Some "standard668" } });
+   p668 "body tier unknown" (body668 { req0 with options = { G668.default_options with service_tier = Some "" } });
+   p668 "body labels empty key val" (body668 { req0 with options = { G668.default_options with
+   labels = [ ("k668", "v668"); ("k668", "w668") ] } });
+   p668 "body safety array" (body668 { req0 with options = { G668.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 668 ]) } });
+   p668 "body safety null" (body668 { req0 with options = { G668.default_options with
+   safety_settings = Some (str668 "668") } });
+   p668 "body safety int" (body668 { req0 with options = { G668.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p668 "body system one empty" (body668 { req0 with system = [ "s668" ] });
+   p668 "body tools two" (body668 { req0 with tools = [ tool668 "f668" ] });
+   p668 "body choice required no tools" (body668 { req0 with tool_choice = Some G668.Required });
+   p668 "body choice auto tools" (body668 { req0 with tools = [ tool668 "f668"; tool668 "g668" ]; tool_choice = Some G668.None_choice });
+   p668 "body model legacy" (body668 (req668 ~model668:"gemini-668" [ G668.User "hi668" ]));
+   p668 "gen all fields" (gen668 { req0 with max_tokens = Some 668; temperature = Some 6.68;
+   top_p = Some (-0.668); top_k = Some 1336; seed = Some (-1336); stop = Some [ ""; "x668" ] });
+   (* J error of event (16) *)
+   let eoe s = err668 (G668.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p668 "err code 400 plain" (eoe {|{"error":{"message":"ia668","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p668 "err code 401" (eoe {|{"error":{"message":"ua668","code":401,"status":"PERMISSION_DENIED"}}|});
+   p668 "err code 403 plain" (eoe {|{"error":{"message":"pd668","code":403,"status":"PERMISSION_DENIED668"}}|});
+   p668 "err code 429 plain" (eoe {|{"error":{"message":"rl668","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p668 "err code 500 plain" (eoe {|{"error":{"message":"int668","code":501}}|});
+   p668 "err code 502" (eoe {|{"error":{"message":"bg668","code":503}}|});
+   p668 "err code 503 no status" (eoe {|{"error":{"message":"de668","code":504,"status":"UNAVAILABLE"}}|});
+   p668 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc668","code":404}}|});
+   p668 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p668 "err code string numeric" (eoe {|{"error":{"message":"m668","code":"400"}}|});
+   p668 "err code float" (eoe {|{"error":{"message":"m668","code":429.9}}|});
+   p668 "err null fields" (eoe {|{"error":true}|});
+   p668 "err empty object" (eoe {|{"error":null}|});
+   p668 "err details message" (eoe {|{"error":{"message":"m668","code":400,"details":{"x":668}}}|});
+   p668 "err status lowercase" (eoe {|{"error":{"message":"m668","code":400,"status":""}}|});
+   p668 "err top level string" (eoe {|668|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G668.map_finish_reason r tc) in
+   p668 "fin stop no tools" (fin (Some "STOP") true);
+   p668 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p668 "fin safety no tools" (fin (Some "SAFETY") false);
+   p668 "fin recitation" (fin (Some "RECITATION668") false);
+   p668 "fin blocklist" (fin (Some "blocklist") true);
+   p668 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p668 "fin spii" (fin (Some "SPII668") true);
+   p668 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p668 "fin image other" (fin (Some "IMAGE_OTHER668") false);
+   p668 "fin other" (fin (Some "") false);
+   p668 "fin unspecified no tools" (fin None true);
+   p668 "terminal stop" (match G668.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p668 "terminal max tokens" (match G668.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p668 "terminal other" (match G668.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p668 "terminal none" (match G668.terminal_finish_reason (Some "668") with None -> "none" | Some s -> s);
+   p668 "filtered recitation" (b668 (G668.content_filtered (Some "RECITATION")));
+   p668 "filtered blocklist" (b668 (G668.content_filtered (Some "PROHIBITED_CONTENT")));
+   p668 "filtered spii" (b668 (G668.content_filtered (Some "STOP")));
+   p668 "filtered none" (b668 (G668.content_filtered None));
+   p668 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G668.error_finish_reasons)
+   (List.length G668.recoverable_finish_reasons) (List.length G668.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage668 (G668.map_usage (Stream.Json.parse_opt s)) in
+   p668 "usage prompt only" (mu {|{"promptTokenCount":668}|});
+   p668 "usage candidates only" (mu {|{"candidatesTokenCount":668}|});
+   p668 "usage total only" (mu {|{"totalTokenCount":668}|});
+   p668 "usage thoughts only" (mu {|{"thoughtsTokenCount":668}|});
+   p668 "usage cached only" (mu {|{"cachedContentTokenCount":668}|});
+   p668 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1336}|});
+   p668 "usage negative prompt" (mu {|{"promptTokenCount":-1336,"candidatesTokenCount":-668}|});
+   p668 "usage float counts" (mu {|{"promptTokenCount":668.5,"candidatesTokenCount":1336.5}|});
+   p668 "usage cost string" (mu {|{"cost":"668","promptTokenCount":668}|});
+   p668 "usage empty object" (mu {|{}|});
+   p668 "usage null json" (mu {|{"trafficType":"668","promptTokenCount":1336}|});
+   p668 "usage extra fields" (mu {|{"promptTokenCount":668,"candidatesTokenCount":668,"totalTokenCount":668,"cachedContentTokenCount":1336,"thoughtsTokenCount":1336,"toolUsePromptTokenCount":668,"cost":6.68}|});
+   let cont ss = usage668 (G668.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p668 "continued empty" (cont []);
+   p668 "continued single" (cont [ {|{"candidatesTokenCount":668,"cost":1.668}|} ]);
+   p668 "continued three cost" (cont
+   [ {|{"promptTokenCount":668,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1336,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":668,"candidatesTokenCount":7}|} ]);
+   p668 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1336,"cachedContentTokenCount":668,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":668,"candidatesTokenCount":2}|} ]);
+   p668 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1336,"totalTokenCount":668}|}; {|{"thoughtsTokenCount":668,"totalTokenCount":1336}|} ]);
+   p668 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":668,"cost":2.668}|}; {|{"promptTokenCount":1336,"cost":0.668}|} ]);
+   p668 "sum tokens empty" (match G668.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p668 "sum tokens single neg" (match G668.sum_tokens [ Some (-668.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p668 "step text finish same" (seq668
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi668"}]}}]}|} ]);
+   p668 "step call finish same" (seq668
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c668","name":"f","args":{"x":668}}},{"text":"post668"}]}}]}|} ]);
+   p668 "step reasoning only frame" (step1_668 (cand668 {|{"text":"t668","thoughtSignature":"ts668"}|}));
+   p668 "step two calls same frame" (step1_668 (cand668
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":668}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p668 "step thought sig only part" (step1_668 (cand668 {|{"text":"t668","thought":false,"thoughtSignature":"sig668"}|}));
+   p668 "step text empty no thought" (seq668 [ cand668 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p668 "step call args string" (step1_668 (cand668 {|{"functionCall":{"id":"c668","name":"f","args":668}}|}));
+   p668 "step call args int" (step1_668 (cand668 {|{"functionCall":{"id":"c668","name":"f","args":true}}|}));
+   p668 "step call args null" (step1_668 (cand668 {|{"functionCall":{"id":"c668","name":"f","args":"x668"}}|}));
+   p668 "step call args array" (step1_668 (cand668 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p668 "step call id numeric" (step1_668 (cand668 {|{"functionCall":{"id":"c668","args":{}}}|}));
+   p668 "step call name numeric" (step1_668 (cand668 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p668 "step executable code part" (step1_668 (cand668 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK668","output":"668"}}|}));
+   p668 "step inline missing mime" (step1_668 (cand668 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p668 "step inline missing data" (step1_668 (cand668 {|{"inlineData":{"mimeType":668,"data":"AA668"}}|}));
+   p668 "step file data part" (step1_668 (cand668 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b668/v668.mov"}}|}));
+   p668 "step candidate index" (step1_668
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p668 "step finish numeric" (seq668 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p668 "step usage only frame" (seq668 [ {|{"usageMetadata":{"promptTokenCount":668}}|} ]);
+   p668 "step feedback other" (seq668 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p668 "step error code string" (step1_668 {|{"error":{"message":"m668","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p668 "step candidates empty" (seq668 [ {|{"candidates":[]}|} ]);
+   p668 "step candidates null" (seq668 [ {|{"candidates":null}|} ]);
+   p668 "step top array" (step1_668 {|{}|});
+   p668 "step top number" (step1_668 {|"x668"|});
+   p668 "step role MODEL caps" (step1_668 {|{"candidates":[{"content":{"role":"MODEL668","parts":[{"text":"hi668"}]}}]}|});
+   p668 "step text thought false" (step1_668 (cand668 {|{"text":"hi668","thought":false}|}));
+   p668 "step text thought string" (step1_668 (cand668 {|{"functionCall":{"id":"c668","name":"f","args":{}},"thoughtSignature":"cs668"},{"text":"hi668"}|}));
+   (* N seq finish next sse (16) *)
+   p668 "seq text then error" (seq668 [ cand668 {|{"text":"hi668"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p668 "seq call finish max" (seq668 [ cand668 {|{"functionCall":{"id":"c668","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p668 "seq next before any" (seqnr668 [ `S {|{"text":"hi668"}|}; `N ]);
+   p668 "seq next after finish" (seqnr668 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p668 "sse crlf" (evs668 (G668.parse_sse ("data: " ^ cand668 {|{"text":"hi668"}|} ^ "\n")));
+   p668 "sse multiline data" (evs668 (G668.parse_sse ("id: 668\ndata: " ^ cand668 {|{"text":"hi668"}|} ^ "\n\n")));
+   p668 "sse done marker" (evs668 (G668.parse_sse "data: [DONE]\n\n"));
+   p668 "sse empty body" (evs668 (G668.parse_sse ""));
+   p668 "sse include raw error" (evs668 (G668.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m668\",\"code\":500}}\n\n"));
+   p668 "seq two finishes" (seq668 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p668 "seq feedback then finish" (seq668 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p668 "seq usage twice finish" (seq668
+   [ {|{"usageMetadata":{"promptTokenCount":1336,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":668,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p668 "sse custom route valid" (evs668 (G668.parse_sse ~route:"google/generate668"
+   ("data: " ^ cand668 {|{"text":"hi668"}|} ^ "\n\n")));
+   p668 "sse custom metadata key" (evs668 (G668.parse_sse ~metadata_key:"google668"
+   ("data: " ^ cand668 {|{"text":"hi668"}|} ^ "\n\n")));
+   p668 "seq reasoning call sig" (seq668 [ cand668 {|{"functionCall":{"id":"c668","name":"f","args":{}},"thoughtSignature":"cs668"}|};
+   cand668 {|{"text":"r668","thought":true,"thoughtSignature":"rs668"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p668 "finish events empty parser" (evs668 (Ok (G668.next_request (G668.create_parser ()))))
+   end in
+   let all668 = List.rev !M668.collected668 in
+   let slice668 a668 b668 =
+     List.filteri (fun i668 _ -> i668 >= a668 && i668 < b668) all668
+   in
+   check "D668 1 path consts"
+     (slice668 0 8 =
+      [
+        "/models/m668:x:streamGenerateContent?alt=sse";
+        "/models/m668{y}:streamGenerateContent?alt=sse";
+        "/models/m668@x:streamGenerateContent?alt=sse";
+        "/models/m668~q:streamGenerateContent?alt=sse";
+        "/models/models/m668/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-156@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "668gemini true false true" ])
+   ;
+   check "D668 2 legacy suffix punct"
+     (slice668 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D668 3 legacy version caps"
+     (slice668 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D668 4 omits majors"
+     (slice668 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D668 5 omits live gemma"
+     (slice668 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D668 6 fit escape wrap"
+     (slice668 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-668";
+        "4" ])
+   ;
+   check "D668 7 escape tool schema"
+     (slice668 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'668'&amp;";
+        "&amp;lt;668&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na668\\tb668\\t\\n</system-update>" ])
+   ;
+   check "D668 8 tool config media"
+     (slice668 56 64 =
+      [
+        "{\"text\":\"v668\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x668\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n668\":668}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-6.68}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D668 9 media ref bytes"
+     (slice668 64 72 =
+      [
+        "668&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;668&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d668\",\"parametersJsonSchema\":{\"type\":\"668\"}}";
+        "{\"text\":\"x668\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b668/v668.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D668 10 media types gs"
+     (slice668 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/668\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNjY4\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB668\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA668\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA668\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY2OA==\"}}" ])
+   ;
+   check "D668 11 contents system sig"
+     (slice668 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA668\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b668/v668.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns668\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u668\"},{\"text\":\"<system-update>\\nt668\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u668\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a668\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r668\",\"thought\":true,\"thoughtSignature\":\"rs668\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t668\",\"thoughtSignature\":\"ts668\"}]}]" ])
+   ;
+   check "D668 12 contents empty lists"
+     (slice668 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x668\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA668\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a668\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA668\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u668\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r668\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a668\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns668\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u668\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t668\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D668 13 contents omit emoji"
+     (slice668 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r668\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g668\",\"response\":{\"name\":\"g668\",\"content\":\"s668\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id668\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128668 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 668 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t668\\n\"}]}]" ])
+   ;
+   check "D668 14 calls signed inputs"
+     (slice668 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s668\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s668\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c668\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c668\",\"name\":\"f\",\"args\":6.68},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c668\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c668\",\"name\":\"f\",\"args\":{\"x668\":[1336]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D668 15 call inputs results"
+     (slice668 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[668]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r668\"}}},{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s668\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA668\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a668\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA668\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b668/v668.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next668\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA668\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r668\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r668\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r668\"}}}]}]" ])
+   ;
+   check "D668 16 tool content pending"
+     (slice668 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c668\",\"name\":\"f668.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f668\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f668\",\"response\":{\"name\":\"f668\",\"content\":\"r668\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a668\\nb668\\nc668\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post668\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA668\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB668\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail668\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY2OA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c668\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap668\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/668\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r668\",\"thought\":true},{\"text\":\"t668\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s668\"}]}]" ])
+   ;
+   check "D668 17 result omit keep"
+     (slice668 128 136 =
+      [
+        "{\"temperature\":2.668}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.668}";
+        "{\"topK\":668}";
+        "{\"seed\":1336}";
+        "{\"maxOutputTokens\":-668}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D668 18 tool content order"
+     (slice668 136 144 =
+      [
+        "{\"stopSequences\":[\"668\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":668,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1336,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium668\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH668\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"668\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}]}" ])
+   ;
+   check "D668 19 gen temp top seed"
+     (slice668 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"serviceTier\":\"standard668\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"labels\":{\"k668\":\"v668\",\"k668\":\"w668\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"safetySettings\":[668]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"safetySettings\":\"668\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s668\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f668\",\"description\":\"d-f668\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D668 20 gen budget level body"
+     (slice668 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f668\",\"description\":\"d-f668\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g668\",\"description\":\"d-g668\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi668\"}]}]}";
+        "{\"maxOutputTokens\":668,\"temperature\":6.68,\"topP\":-0.668,\"topK\":1336,\"seed\":-1336,\"stopSequences\":[\"\",\"x668\"]}";
+        "problem=invalid-request message=ia668 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia668\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua668 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua668\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd668 status=403 code=PERMISSION_DENIED668 body={\"error\":{\"message\":\"pd668\",\"code\":403,\"status\":\"PERMISSION_DENIED668\"}} cause=-";
+        "problem=rate-limit message=rl668 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl668\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D668 21 body tier labels safety"
+     (slice668 160 168 =
+      [
+        "problem=internal message=int668 status=501 code=- body={\"error\":{\"message\":\"int668\",\"code\":501}} cause=-";
+        "problem=internal message=bg668 status=503 code=- body={\"error\":{\"message\":\"bg668\",\"code\":503}} cause=-";
+        "problem=internal message=de668 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de668\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc668 status=404 code=- body={\"error\":{\"message\":\"cc668\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m668 status=- code=400 body={\"error\":{\"message\":\"m668\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m668 status=429 code=- body={\"error\":{\"message\":\"m668\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D668 22 body system tools choice"
+     (slice668 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m668 status=400 code=- body={\"error\":{\"message\":\"m668\",\"code\":400,\"details\":{\"x\":668}}} cause=-";
+        "problem=invalid-request message=m668 status=400 code= body={\"error\":{\"message\":\"m668\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=668 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D668 23 error codes status"
+     (slice668 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D668 24 error fields top"
+     (slice668 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "668";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D668 25 finish mapping terminal"
+     (slice668 192 200 =
+      [
+        "in=668. out=- noncached=668. cached=- reasoning=- total=668. cost=- src=-";
+        "in=- out=668. noncached=- cached=- reasoning=- total=668. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=668. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=668. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=668. reasoning=- total=- cost=- src=-";
+        "in=1336. out=- noncached=1336. cached=- reasoning=- total=1336. cost=- src=-";
+        "in=-1336. out=-668. noncached=-1336. cached=- reasoning=- total=-2004. cost=- src=-";
+        "in=668.5 out=1336.5 noncached=668.5 cached=- reasoning=- total=2005. cost=- src=-" ])
+   ;
+   check "D668 26 filtered usage single"
+     (slice668 200 208 =
+      [
+        "in=668. out=- noncached=668. cached=- reasoning=- total=668. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1336. out=- noncached=1336. cached=- reasoning=- total=1336. cost=- src=-";
+        "in=1336. out=2004. noncached=0. cached=1336. reasoning=1336. total=668. cost=6.68 src=provider";
+        "None";
+        "in=- out=668. noncached=- cached=- reasoning=- total=668. cost=1.668 src=provider";
+        "in=668. out=18. noncached=668. cached=- reasoning=- total=686. cost=- src=-";
+        "in=1336. out=3. noncached=668. cached=668. reasoning=- total=1339. cost=- src=-" ])
+   ;
+   check "D668 27 usage combos continued"
+     (slice668 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2004. total=- cost=- src=-";
+        "in=668. out=- noncached=668. cached=- reasoning=- total=668. cost=3.336 src=provider";
+        "none";
+        "-668.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi668 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c668 f {\"x\":668} native=None | Text_start text-0 | Text_delta text-0 post668 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t668 native=google={\"thoughtSignature\":\"ts668\"}";
+        "Ok[2] Tool_call c1 f {\"y\":668} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D668 28 continued sum parser"
+     (slice668 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t668 native=google={\"thoughtSignature\":\"sig668\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c668 f 668 native=None";
+        "Ok[1] Tool_call c668 f true native=None";
+        "Ok[1] Tool_call c668 f \"x668\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D668 29 parser calls args"
+     (slice668 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":668,\"data\":\"AA668\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=668. out=- noncached=668. cached=- reasoning=- total=668. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D668 30 parser parts candidates"
+     (slice668 232 240 =
+      [
+        "Error problem=rate-limit message=m668 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m668\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi668 native=None";
+        "Ok[3] Tool_call c668 f {} native=google={\"thoughtSignature\":\"cs668\"} | Text_start text-0 | Text_delta text-0 hi668 native=None" ])
+   ;
+   check "D668 31 seq next sse"
+     (slice668 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi668 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c668 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi668 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D668 32 sse seq text finish"
+     (slice668 248 256 =
+      [
+        "Error problem=internal message=m668 status=500 code=- body={\"error\":{\"message\":\"m668\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=668. out=1. noncached=668. cached=- reasoning=- total=669. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi668 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi668 native=None";
+        "Ok[1] Tool_call c668 f {} native=google={\"thoughtSignature\":\"cs668\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r668 native=google={\"thoughtSignature\":\"rs668\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs668\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
