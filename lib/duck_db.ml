@@ -4221,7 +4221,9 @@ let rebind_identical_base db path st =
    lookup_many_meta_by (their no-index scan paths;
    indexed paths already rebound via [base_fd]),
    delete_where (qualified delegates) and
-   map_rows_journal.  Each pays the same one stat;
+   map_rows_journal.  Phase 289 wires dump_db /
+   backup_db / reconcile_schema, which materialize
+   tables directly.  Each pays the same one stat;
    the hash runs only on an inode move. *)
 let maybe_rebind_base db =
   match db.base_path with
@@ -24139,6 +24141,9 @@ let column_default name =
   else Null
 
 let reconcile_schema db =
+  (* Phase 289: reconcile materializes existing schema
+     tables directly; offer the rebind first. *)
+  maybe_rebind_base db;
   let rec go = function
     | [] -> Ok ()
     | (name, columns) :: rest -> (
@@ -25765,6 +25770,9 @@ let dump_cell_sql = function
         ^ "'"
 
 let dump_db db =
+  (* Phase 289: dump materializes tables directly;
+     offer the identical-rename rebind first. *)
+  maybe_rebind_base db;
   try
     let buf = Buffer.create 4096 in
     Buffer.add_string buf "PRAGMA foreign_keys=OFF;\n";
@@ -26561,6 +26569,9 @@ let backup_same_file a b =
   with Unix.Unix_error _ -> a = b
 
 let backup_db db dst =
+  (* Phase 289: backup materializes tables directly;
+     offer the identical-rename rebind first. *)
+  maybe_rebind_base db;
   match validate_write_path ~headroom:40 dst with
   | Error _ as e -> e
   | Ok () ->
