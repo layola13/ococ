@@ -372140,5 +372140,795 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r773 native=google={\"thoughtSignature\":\"rs773\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs773\"} | Tool_call c773 f {} native=google={\"thoughtSignature\":\"cs773\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D774 Ai_core eighty-eighth deep boundary
+     remainder: rotation D771 Ai_core
+     eighty-seventh/D772 Provider_openai
+     eighty-seventh/D773 Provider_gemini
+     eighty-seventh, next Ai_core eighty-eighth;
+     self-take continuation, member msgs
+     record-only.
+     explore measured Ai_core 3060 lines with
+     eighty-seven prior faces still has a full
+     remainder (167/256 values differ from D771
+     after rotation numeric normalization,
+     generic-numeric 145/256), so no fallback.
+     Pins flipped spellings/shapes vs D771 with
+     774/1548 values (gen774 flips 190/190 gen572
+     pairs reverse b->a, same as D768 direction,
+     opposite D771; pair142 forward per D771
+     state, see gen774.py): token/visible
+     arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow
+     combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A774 = Ai_core in
+   let module M774 = Ai_core.Media in
+   let module C774 = Ai_core.Cache_policy in
+   let js774 = Json.to_string in
+   let parse774 s774 =
+     match Json.parse s774 with Ok j774 -> j774 | Error _ -> failwith s774
+   in
+   let b774 = string_of_bool in
+   let mjs774 =
+     let rec go774 = function
+       | Message.Null -> "null"
+       | Message.Bool x774 -> string_of_bool x774
+       | Message.Int i774 -> string_of_int i774
+       | Message.Float f774 -> string_of_float f774
+       | Message.String s774 -> "\"" ^ s774 ^ "\""
+       | Message.Array xs774 ->
+           "[" ^ String.concat "," (List.map go774 xs774) ^ "]"
+       | Message.Object fs774 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k774, v774) -> "\"" ^ k774 ^ "\":" ^ go774 v774) fs774)
+           ^ "}"
+     in
+     go774
+   in
+   let fo774 = function None -> "None" | Some f774 -> string_of_float f774 in
+   let hex774 s774 =
+     String.concat ""
+       (List.init (String.length s774)
+          (fun i774 -> Printf.sprintf "%02x" (Char.code s774.[i774])))
+   in
+   let collected774 = ref [] in
+   let p774 _label774 v774 = collected774 := v774 :: !collected774 in
+  (
+  (* token *)
+  p774 "sub zero neg" (fo774 (A774.subtract_tokens (Some (-774.)) (Some 774.)));
+  p774 "sub inf neginf" (fo774 (A774.subtract_tokens (Some infinity) (Some infinity)));
+  p774 "sub nan" (fo774 (A774.subtract_tokens (Some 774.) (Some nan)));
+  p774 "sub tiny" (fo774 (A774.subtract_tokens (Some 774.5) (Some 1548.)));
+  p774 "sum frac pair" (fo774 (A774.sum_tokens [Some 0.774; Some 0.431; Some (-1.)]));
+  p774 "sum big" (fo774 (A774.sum_tokens [Some 1e308; Some (-1e308)]));
+  p774 "sum two none" (fo774 (A774.sum_tokens [None; Some 774.; None]));
+  p774 "sum cancel" (fo774 (A774.sum_tokens [Some (-774.); Some 774.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p774 "visible neg o" (string_of_float (A774.visible_output_tokens (usage (Some 2322.) (Some 774.))));
+  p774 "visible r half" (string_of_float (A774.visible_output_tokens (usage (Some 0.) (Some (-774.)))));
+  p774 "visible neg pos r" (string_of_float (A774.visible_output_tokens (usage None (Some 774.))));
+  p774 "visible none r" (string_of_float (A774.visible_output_tokens (usage (Some (-1548.)) (Some (-774.)))));
+  (* tool result *)
+  p774 "trv text type" (js774 (A774.tool_result_value ~result_type:"json" (Json.Array [])));
+  p774 "trv default type" (js774 (A774.tool_result_value (Json.Object [("a774", Json.Bool true)])));
+  p774 "trv empty type" (js774 (A774.tool_result_value ~result_type:"content" (Json.String "x774")));
+  p774 "trv caps error" (js774 (A774.tool_result_value ~result_type:"Error" (Json.Number "774")));
+  List.iter (fun s -> p774 ("is_trv2 "^s) (b774 (A774.is_tool_result_value (parse774 s))))
+    [{|{"type":"error","value":774}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"774"}|}; {|{"type":"content","value":[{"type":"file","id":"f774"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":774}]}|};
+     {|{"type":774,"value":"x"}|};
+     {|[]|}; {|"x774"|}; {|{"value":774}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p774 ("san2 "^l) (hex774 (A774.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y774\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p774 "sanjson str top" (js774 (A774.sanitize_json (Json.String "\xed\xa0\x80b774")));
+  p774 "sanjson key surrogate" (js774 (A774.sanitize_json (Json.Object [("\xed\xb0\x80k774",Json.Number "1548")])));
+  p774 "sanjson nested arr" (js774 (A774.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b774",Json.Array [Json.Object [("c774",Json.String "774\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p774 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A774.Allow.all land lnot A774.Allow.atom) (A774.Allow.atom land A774.Allow.collection) (A774.Allow.special lor A774.Allow.bool) 774 (A774.Allow.neg_infinity lor A774.Allow.infinity) (A774.Allow.obj land A774.Allow.arr) (A774.Allow.str land A774.Allow.bool) (A774.Allow.num lor A774.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p774 ("repair2 "^String.escaped s) (String.escaped (A774.repair_json s)))
+    [{|{"j":[774,],}|}; "{'k':1548}"; {|"\ud800\udc00"|}; {|"\u774x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js774 (match allow with None -> A774.parse_partial s | Some a -> A774.parse_partial ~allow:a s)
+    with A774.Partial_json m -> "Partial:"^m | A774.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p774 ("pp2 "^String.escaped s) (pp s))
+    ["0b774"; "[774,1548}"; {|{"a":774]|}; "\"x774\"y"; "[774;1548]"; "nul774"; "tru774"; "fals774";
+     "[774.]"; "-.774"; "774e-"; "774."; "\"s774"; "[774,1548,]"; {|{a:774}|};
+     "[774e-999]"; "\n [ 774 ] \n"];
+  p774 "pp allow num str2" (pp ~allow:A774.Allow.num "\"s774\"");
+  p774 "pp allow str num2" (pp ~allow:A774.Allow.str "774");
+  p774 "pp allow arr obj2" (pp ~allow:A774.Allow.arr "true");
+  p774 "pp allow obj arr2" (pp ~allow:A774.Allow.obj "[774]");
+  p774 "pp allow inf neg2" (pp ~allow:A774.Allow.infinity "Infinity");
+  p774 "pp allow neginf pos2" (pp ~allow:A774.Allow.neg_infinity "-Infinity");
+  p774 "pp allow zero arr2" (pp ~allow:0 "774");
+  p774 "pp allow atom arr2" (pp ~allow:A774.Allow.atom "[774]");
+  (* merge *)
+  p774 "merge patch scalar over obj" (js774 (A774.merge_json (parse774 {|{"a":{"b":774,"c":1548}}|}) (parse774 {|{"a":1548}|})));
+  p774 "merge arr over arr" (js774 (A774.merge_json (parse774 {|{"a":[774,1548]}|}) (parse774 {|{"a":[1548]}|})));
+  p774 "merge empty obj patch" (js774 (A774.merge_json (parse774 {|{"a":774,"b":1548}|}) (parse774 {|{"c":2322}|})));
+  p774 "merge null base" (js774 (A774.merge_json (Json.Array [Json.Number "774"]) (parse774 {|{"a":774}|})));
+  p774 "merge deep keep sibling" (js774 (A774.merge_json (parse774 {|{"a":{"b":{"d":774},"c":1548}}|}) (parse774 {|{"a":{"b":{"d":1548}}}|})));
+  p774 "merge when in patch only" (js774 (A774.merge_json (parse774 {|{"a":774}|}) (parse774 {|{"when":{"x":774},"a":1548}|})));
+  p774 "merge num base obj patch" (js774 (A774.merge_json (Json.Number "774") (parse774 {|{"a":774}|})));
+  (* cost_matches *)
+  let cm w facts = match A774.cost_matches (parse774 w) facts with None -> "None" | Some v -> b774 v in
+  p774 "cm any empty2" (cm {|{"all":[]}|} []);
+  p774 "cm all both true" (cm {|{"all":[{"x":{"equals":774}},{"y":{"equals":1548}}]}|} [("x",A774.Fact_number 774.);("y",A774.Fact_number 1548.)]);
+  p774 "cm any missing fact" (cm {|{"any":[{"x":{"equals":774}},{"y":{"equals":1548}}]}|} [("x",A774.Fact_number 774.)]);
+  p774 "cm not missing" (cm {|{"not":{"x":{"equals":774}}}|} []);
+  p774 "cm not scalar" (cm {|{"not":774}|} []);
+  p774 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A774.Fact_number 774.)]);
+  p774 "cm equals num vs str" (cm {|{"x":{"equals":"s774"}}|} [("x",A774.Fact_number 774.)]);
+  p774 "cm in nums" (cm {|{"x":{"in":["a774","b774"]}}|} [("x",A774.Fact_string "c774")]);
+  p774 "cm lt str bound" (cm {|{"x":{"lt":"1548"}}|} [("x",A774.Fact_number 774.)]);
+  p774 "cm gte eq bound" (cm {|{"x":{"gte":1548}}|} [("x",A774.Fact_number 1548.)]);
+  p774 "cm lte over" (cm {|{"x":{"lte":774}}|} [("x",A774.Fact_number 1548.)]);
+  p774 "cm unknown key cond" (cm {|{"x":{"between":774}}|} [("x",A774.Fact_number 1548.)]);
+  (* override/factor *)
+  p774 "override overrides null" (js774 (A774.cost_override (parse774 {|{"price":774,"overrides":"x774"}|}) []));
+  p774 "override string item" (js774 (A774.cost_override (parse774 {|{"price":774,"overrides":[774]}|}) []));
+  p774 "override no when match" (js774 (A774.cost_override (parse774 {|{"price":774,"overrides":[{"price":1548},{"when":{},"price":2322}]}|}) []));
+  p774 "override when missing fact" (js774 (A774.cost_override (parse774 {|{"price":774,"overrides":[{"when":{"x":{"equals":774}},"price":1548},{"price":2322}]}|}) [("x",A774.Fact_number 774.)]));
+  let cf f path = string_of_float (A774.cost_factor_at (parse774 f) path) in
+  p774 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p774 "cf deep num" (cf {|{"a":{"b":1548}}|} ["a";"b";"c"]);
+  p774 "cf scalar mid path" (cf {|{"a":[774]}|} ["a";"b"]);
+  p774 "cf numeric string" (cf {|{"a":"774.5x"}|} ["a"]);
+  p774 "cf empty path obj" (cf {|{"a":774}|} []);
+  p774 "cf arr leaf" (cf {|{"a":[774,1548]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A774.estimate_cost (parse774 cost) u facts) in
+  let u = A774.empty_cost_usage in
+  p774 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1548.; cache_read_input_tokens=Some 774.} []);
+  p774 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-774.)} []);
+  p774 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1548.; reasoning_tokens=Some 774.} []);
+  p774 "est websearch zero" (est {|{"webSearch":{"price":774}}|} {u with web_searches=Some 0.} []);
+  p774 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":774}]}|}
+    {u with input_tokens=Some 774.} [("x",A774.Fact_number 2.)]);
+  p774 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":774}}}|} {u with media=[("audio","input",[("minutes",1548.)])]} []);
+  p774 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1548000.; input_tokens=Some 1548.} []);
+  p774 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A774.Fact_string s->s|A774.Fact_number n->string_of_float n|A774.Fact_bool x->b774 x))
+    (A774.cost_facts ~usage:usg ~body:(parse774 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p774 "facts tier string" (facts {|{"service_tier":"priority774","speed":"slow774"}|} Turn.empty_usage None);
+  p774 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "774h"));
+  p774 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1548.; cacheReadInputTokens=Some 774.} None);
+  p774 "trim no slash" (String.escaped (A774.trim_base_url "http://h774/api"));
+  p774 "trim empty" (String.escaped (A774.trim_base_url ""));
+  p774 "encode reserved" (A774.encode_uri_component "a/b?c#d");
+  p774 "encode tilde bang" (A774.encode_uri_component "~774._-");
+  p774 "encode space pct" (A774.encode_uri_component "x y%z774");
+  List.iter (fun s -> p774 ("valid2 "^s) (b774 (A774.valid_url s)))
+    ["https://h774:443/x"; "ws://h/x774"; "http://h/%zz"; "http://-h774";
+     "https://h/p?774"; "http://[::1]:774"; "http://h:774x"; "http://h..774"];
+  p774 "query append second" (A774.apply_query "http://h/p?x=774#frag" [("z",[""])]);
+  p774 "query empty val" (A774.apply_query "http://h/p" [("b",["v774"])]);
+  p774 "query dup keys list" (A774.apply_query "http://h/p?a=0&a=1" [("a",["774"]);("b",["1548"])]);
+  p774 "query multi vals2" (A774.apply_query "http://h/p" [("a",["774";"1548"]);("b",[])]);
+  p774 "render slash path" (match A774.endpoint_render ~base_url:"http://h/api" ~path:"/v774" () with Ok s->s|Error e->e);
+  p774 "render query list" (match A774.endpoint_render ~base_url:"http://h" ~path:"/v774/" ~query:[("a",["774";"1548"])] () with Ok s->s|Error e->e);
+  p774 "render no base path" (match A774.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A774.history_message = { role; content } in
+  let call id name ns pe = A774.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A774.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A774.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A774.History_text t -> "text:"^t | A774.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A774.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js774 r.result | A774.History_file j -> "file:"^js774 j) m.content)^"]") msgs) in
+  let txt v = parse774 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p774 "norm call result same msg" (show (A774.normalize_tool_history [msg "user" [A774.History_text "first774"]; msg "assistant" [call "c774" "f774" None false];
+    msg "tool" [res "c774" "f774" None false (txt "ok774")]]));
+  p774 "norm pe call only" (show (A774.normalize_tool_history [msg "assistant" [call "774" "h774" None true]; msg "tool" [res "774" "h774" None true (txt "ok774")]]));
+  p774 "norm dup result" (show (A774.normalize_tool_history [msg "assistant" [call "774" "f" None false; call "1548" "g" None false];
+    msg "tool" [res "774" "f" None false (txt "a774"); res "1548" "g" None false (txt "dup774")]]));
+  p774 "norm system only" (show (A774.normalize_tool_history [msg "developer" [A774.History_text "dev774"]]));
+  p774 "norm file part" (show (A774.normalize_tool_history [msg "user" [A774.History_file (parse774 {|{"uri":"u774.pdf","mime":"application/pdf"}|})]]));
+  p774 "norm ns mismatch" (show (A774.normalize_tool_history [msg "assistant" [call "774" "f" (Some "a774") false];
+    msg "tool" [res "774" "f" (Some "b774") false (txt "x774")]]));
+  p774 "norm assistant mid" (show (A774.normalize_tool_history [msg "user" [A774.History_text "mid774"]; msg "tool" [res "774" "f" None false (txt "x774")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A774.Fold_text t -> "T:"^t.text | A774.Fold_reasoning r -> "R:"^r.text
+    | A774.Fold_tool_call c -> "C:"^c.id^":"^c.name | A774.Fold_tool_result r -> "Res:"^r.id
+    | A774.Fold_compaction c -> "Comp:"^c.provider) (A774.fold_content st)) in
+  let fold evs = let st = A774.fold_empty () in List.iter (fun e -> ignore (A774.fold_reduce st e)) evs; st in
+  p774 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="774";text="a774";native=None};
+    Turn.Reasoning_delta{id="774";text="r774";native=None}; Turn.Text_delta{id="774";text="b774";native=None}]));
+  p774 "fold complete stop" (match A774.fold_complete (fold [Turn.Text_delta{id="1";text="yo774";native=None};
+    Turn.Text_delta{id="2";text="more774";native=None}]) with Some _ -> "some" | None -> "none");
+  p774 "fold partial reasoning" (match A774.partial_of_fold (fold [Turn.Text_delta{id="774";text="part774";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p774 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t774a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t774a";name="g774";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A774.fold_tool_call) -> c.id) (A774.fold_tool_calls st)));
+  p774 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost774";native=None}]));
+  p774 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin774";native=None}; Turn.Text_delta{id="1";text="b774";native=None}]));
+  p774 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r774";native=None}]));
+  (* secret/auth *)
+  let module Au774 = A774.Auth in
+  p774 "secret placeholder2" (b774 (A774.Secret.is_placeholder (A774.Secret.make "changeme774")) ^ b774 (A774.Secret.is_placeholder (A774.Secret.make "774"))
+    ^ A774.Secret.to_string (A774.Secret.make "sk-real") ^ js774 (A774.Secret.to_json (A774.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au774.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p774 "auth get header exact" (match Au774.get_header [("X-A","774");("x-a","1548")] "X-A" with Some v -> v | None -> "none");
+  p774 "auth set replace dup" (hdrs (Au774.set_header [("X-A","774");("x-a","1548")] "X-C" "2322"));
+  p774 "auth remove exact" (hdrs (Au774.remove_header [("X-A","774");("X-B","1548")] "X-A"));
+  p774 "auth bearer value" (apply (Au774.bearer " ") []);
+  p774 "auth header empty name" (apply (Au774.header "" "v774") []);
+  p774 "auth api_key env first" (apply (Au774.from_authentication ~env:(fun n -> if n="K1" then Some "v774" else None) (Au774.api_key ["K1";"K2"]) None) []);
+  p774 "auth api_key env none" (apply (Au774.from_authentication ~env:(fun _ -> Some "env774") (Au774.api_key ["K774"]) (Some None)) []);
+  p774 "auth api_key explicit none" (apply (Au774.from_authentication ~env:(fun _ -> Some "env774") (Au774.api_key ["K"]) (Some (Some ""))) []);
+  p774 "auth custom error" (apply (Au774.custom (fun _ -> Error (Au774.missing ""))) [("a774","b774")]);
+  p774 "auth and_then both ok" (apply (Au774.and_then (Au774.header "a" "774") (Au774.header "b" "1548")) []);
+  p774 "auth or_else second" (apply (Au774.or_else (Au774.header "b" "774") (Au774.header "c" "1548")) []);
+  p774 "auth to_ai_error named" (let (t,m) = Au774.to_ai_error (Au774.missing "") in t^":"^m);
+  p774 "auth config env set" (apply (Au774.credential_bearer (Au774.config ~env:(fun _ -> None) "K774")) []);
+  (* media *)
+  p774 "kind forms4" (String.concat "," (List.map M774.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p774 ("detect2 "^l) (match M774.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf774","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p774 ("ext2 "^s) (match M774.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p774 "filetype upper ext" (match M774.file_media_type "junk774" "photo774.JPG" with Some t -> t | None -> "none");
+  p774 "filetype dotfile" (match M774.file_media_type "junk774" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M774.media_type ^ "|" ^ (match a.M774.source with M774.Bytes r -> "bytes:"^hex774 r.data | M774.Base64 r -> "b64:"^r.data | M774.Url r -> "url:"^r.url | M774.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M774.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p774 ("dataurl4 "^s) (tryasset (fun () -> M774.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/774"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi774"];
+  p774 "parse data url b64" (match M774.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p774 ("isb64d "^String.escaped s) (b774 (M774.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p774 ("decodeheadd "^String.escaped s) (hex774 (M774.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p774 "b64 encode3" (String.concat "," (List.map M774.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "774"]));
+  p774 "make string url" (tryasset (fun () -> M774.make (M774.String_input "https://h/x774.png")));
+  p774 "make bytes png" (tryasset (fun () -> M774.make (M774.Bytes_input "\x89PNG774")));
+  p774 "image data url" (tryasset (fun () -> M774.image (M774.String_input "https://h/x774.gif")));
+  p774 "inline bytes2" (match M774.inline (M774.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p774 "inline url" (match M774.inline (M774.url ~media_type:"image/png" "https://h/i774.png") with Some _ -> "some" | None -> "none");
+  p774 "is_image forms2" (String.concat "," (List.map (fun mt -> b774 (M774.is_image_asset (M774.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p774 "source b64 json" (js774 (M774.source_to_json (M774.Bytes {data="";media_type="image/png"})));
+  p774 "source ref json" (js774 (M774.source_to_json (M774.Url {url="https://h/y774.png";media_type=None;expires_at=None})));
+  p774 "source of json ref" (match M774.source_of_json (parse774 {|{"type":"ref","provider":"google","id":"f774"}|}) with Some s -> js774 (M774.source_to_json s) | None -> "none");
+  p774 "asset json plain" (js774 (M774.asset_to_json (M774.url ~media_type:"image/png" "https://h/a774.png")));
+  p774 "local https ok" (match M774.local_file_rejection (M774.url "https://h/x774.png") with Some m -> m | None -> "none");
+  p774 "expires set" (fo774 (M774.expires_at (M774.url "https://h/x")));
+  p774 "from tool file https" (asset (M774.from_tool_file ~uri:"https://h/t774.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C774.No_explicit -> "none" | C774.Explicit_all -> "all" | C774.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p774 ("gateway4 "^s) (expl (C774.gateway_cache s)))
+    ["anthropic/claude-774"; "openai/gpt-774"; "google/gemini-774"; "mistral/x774"; "groq/x774"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C774.r_tools r.C774.r_system
+    (match r.C774.r_messages with None -> "none" | Some C774.Latest_user_message -> "user" | Some C774.Latest_assistant -> "asst" | Some (C774.Tail n) -> "tail"^string_of_int n) in
+  p774 "resolve object tail" (resolved (C774.resolve (Some (C774.Object {tools=Some true;system=Some true;messages=Some (Some (C774.Tail 3));ttl=Some "5m"}))));
+  p774 "resolve object none-msg" (resolved (C774.resolve (Some (C774.Object {tools=Some true;system=Some true;messages=Some (Some C774.Latest_user_message);ttl=Some "1h"}))));
+  p774 "resolve absent" (resolved (C774.resolve (Some (C774.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p774 "select no-explicit auto" (resolved (C774.select_policy C774.Explicit_all None));
+  p774 "select targets auto2" (resolved (C774.select_policy (C774.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C774.part = { kind; cache } in
+  let hint ttl : C774.hint = { ttl } in
+  let req tools system messages cache explicit : C774.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p774:C774.part) = p774.kind^(match p774.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C774.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C774.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C774.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C774.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C774.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C774.messages)^"]" in
+  let msgc role kinds : C774.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p774 "cache auto tools sys" (showreq (C774.apply (req [C774.Namespace{name="ns774";tools=[C774.Tool{name="a774";cache=None}]};C774.Tool{name="b774";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C774.Auto) C774.Explicit_all)));
+  p774 "cache manual tool hint2" (showreq (C774.with_manual (req [C774.Tool{name="t774";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C774.Explicit_all)
+    {C774.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p774 "cache manual mixed oob" (showreq (C774.with_manual (req [] [] [] None C774.Explicit_all)
+    {C774.tool_hints=[(774,hint None)];system_hints=[(-1,hint None)];message_hints=[((774,0),hint None)]}));
+  p774 "breakpoints cap0" (let bp = C774.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C774.max_breakpoints);
+  p774 "cache control hint5m" (let bp = C774.new_breakpoints () in
+    match C774.cache_control bp (Some (hint None)) with Some j -> mjs774 j | None -> "none");
+  p774 "cache control drain" (let bp = C774.new_breakpoints ~cap:1 () in
+    let first = C774.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C774.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p774 "places none policy" (b774 (C774.places_markers (req [] [] [] (Some C774.Auto) C774.Explicit_all)));
+  p774 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs774 v) (C774.openai_ttl_fields C774.Explicit_all (Some (C774.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p774 "manual of applied2" (let r = C774.apply (req [C774.Tool{name="t774";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C774.Auto) C774.Explicit_all) in
+    let m = C774.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p774 "partial to json2" (js774 (A774.partial_to_json {A774.text="hi774"}));
+  p774 "partial of json text" (match A774.partial_of_json (parse774 {|{"text":"","extra":774}|}) with Some x -> x.text | None -> "none");
+  p774 "partial of json scalar" (match A774.partial_of_json (parse774 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p774 "with partial set" (let e = {A774.reason_tag="Y774";message="m774";partial=None} in
+    match (A774.with_partial e (Some {A774.text="new774"})).partial with Some x -> x.text | None -> "none");
+  p774 "with partial keep" (let e = {A774.reason_tag="Y774";message="m774";partial=Some {A774.text="old774"}} in
+    match (A774.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E774 = A774.Extraction in
+  p774 "ext consts2" (E774.provider ^ "|" ^ E774.route_name ^ "|" ^ string_of_int (List.length E774.answer_types));
+  p774 "ext endpoint plain" (E774.endpoint_path "a/b/c774" ^ "|" ^ E774.endpoint_path "/");
+  p774 "ext body plain" (js774 (E774.body ~model_id:"m774" ~input:"input774" ~fields:[("h774", parse774 {|{"type":"text"}|});("i774", parse774 {|{"type":"list"}|})] ()));
+  p774 "ext validate bogus" (match E774.validate_fields [("f774", parse774 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p774 "ext is answer3" (String.concat "," (List.map (fun t -> b774 (E774.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E774.decode_answer t (parse774 s) with Ok j -> js774 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p774 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x774"}|}); ("number",{|{"value":774.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[774]}|});
+     ("estimate",{|{"value":774}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E774.decode_response ~fields (parse774 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js774 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo774 u.inputTokens^"/"^fo774 u.outputTokens^"/"^fo774 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p774 "ext resp two fields" (resp [("f",parse774 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b774"}},"usage":{"inputTokens":774,"outputTokens":1548,"totalTokens":2322}}}|});
+  p774 "ext resp extra answer" (resp [("f",parse774 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x774"}}}}|});
+  p774 "ext resp empty env" (resp [("f",parse774 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp774 = A774.Compaction in
+  p774 "comp part full" (match Cp774.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q774");("id",Message.String "i774");("encrypted",Message.String "enc774")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p774 "comp part summary only2" (match Cp774.part_of_json (Message.Object [("provider",Message.String "p774")]) with
+    Some c -> c.provider | None -> "none");
+  p774 "comp part null" (match Cp774.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p774 "comp resp with usage" (match Cp774.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1548)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b774 (u <> None) | None -> "none");
+  p774 "comp resp scalar" (match Cp774.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p774 "comp can forms2" (String.concat "," (List.map (fun m -> b774 (Cp774.can_compact ?mechanism:m Cp774.no_compact_api))
+    [Some "trigger"; Some "auto774"; None]));
+  p774 "comp unsupported trigger2" (match Cp774.unsupported_compaction ~provider:"p774" ~route:"r774" ~mechanism:"trigger774" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p774 "comp unsupported endpoint2" (match Cp774.unsupported_compaction ~provider:"p774" ~route:"r774" ~mechanism:"auto774" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re774 = A774.Request_encoding in
+  p774 "enc of valid2" (String.concat "," (List.map (fun s -> match Re774.of_string s with Some e -> Re774.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none774"]));
+  p774 "enc threshold2" (string_of_int (Re774.fast_gzip_threshold mod 774));
+  p774 "enc headers gzip" (let (hs, body) = Re774.headers ~encoding:Re774.Gzip "hi774" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p774 "enc compress small" (match Re774.compress "x774" (Some Re774.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p774 "enc compress none enc" (match Re774.compress "" (Some Re774.None_encoding) with Some _ -> "some" | None -> "none");
+  p774 "enc decompress plain" (match Re774.decompress Re774.Zstd "not-zstd774" with Some s -> s | None -> "none");
+  (* route *)
+  let module R774 = A774.Route_adapter in
+  let proto : (Json.t, string, int) R774.protocol = { id="p1548";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R774.http ~name:"n774" ~kind:"k774" ~protocol:proto ~path:"/v774/" in
+  let model = { R774.id="m774"; provider="prov774"; api } in
+  let reqh = R774.request ~model:{model with api=R774.with_base_url api "http://h"} ~prompt:"yo774" in
+  p774 "route compile slash" (match R774.compile reqh with Ok pr -> pr.url ^ " " ^ js774 pr.body | Error e -> e.message);
+  p774 "route terminal ok" (match R774.require_terminal ~route:"r774"
+      [Turn.Text_delta{id="1";text="only774";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p774 "route terminal no finish" (match R774.require_terminal ~route:"r774"
+      [Turn.Text_delta{id="1";text="hi774";native=None}; Turn.Text_delta{id="2";text="more774";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p774 "route stream empty" (match R774.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p774 "route generate finish2" (match R774.generate ~send:(fun ~url:_ ~body:_ -> "x774\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all774 = List.rev !collected774 in
+   let slice774 a774 b774 =
+     List.filteri (fun i774 _ -> i774 >= a774 && i774 < b774) all774
+   in
+   check "D774 1 token sub sum"
+     (slice774 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.205";
+        "0.";
+        "774.";
+        "0.5" ])
+   ;
+   check "D774 2 visible tool-result"
+     (slice774 8 16 =
+      [
+        "1548.";
+        "774.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a774\":true}}";
+        "{\"type\":\"content\",\"value\":\"x774\"}";
+        "{\"type\":\"Error\",\"value\":774}" ])
+   ;
+   check "D774 3 is-value sanitize"
+     (slice774 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D774 4 sanitize json allow repair"
+     (slice774 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D774 5 repair parse-partial"
+     (slice774 32 40 =
+      [
+        "79373734090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b774\"";
+        "{\"\239\191\189k774\":1548}";
+        "{\"a\":[{\"b774\":[{\"c774\":\"774\239\191\189\"}]}]}";
+        "12 0 496 774 384 0 0 10";
+        "{\\\"j\\\":[774,],}" ])
+   ;
+   check "D774 6 parse-partial shapes"
+     (slice774 40 48 =
+      [
+        "{'k':1548}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u774x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[774,1548]";
+        "{\"a\":774}" ])
+   ;
+   check "D774 7 parse-partial allow merge"
+     (slice774 48 56 =
+      [
+        "\"x774\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "774" ])
+   ;
+   check "D774 8 merge cost-matches"
+     (slice774 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s774\"";
+        "[774,1548]";
+        "{}";
+        "[774e-999]";
+        "[774]";
+        "\"s774\"";
+        "774" ])
+   ;
+   check "D774 9 cost-matches ops"
+     (slice774 64 72 =
+      [
+        "true";
+        "[774]";
+        "Infinity";
+        "-Infinity";
+        "774";
+        "[774]";
+        "{\"a\":1548}";
+        "{\"a\":[1548]}" ])
+   ;
+   check "D774 10 override factor"
+     (slice774 72 80 =
+      [
+        "{\"a\":774,\"b\":1548,\"c\":2322}";
+        "{\"a\":774}";
+        "{\"a\":{\"b\":{\"d\":1548},\"c\":1548}}";
+        "{\"a\":1548,\"when\":{\"x\":774}}";
+        "{\"a\":774}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D774 11 factor estimate"
+     (slice774 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D774 12 estimate facts trim encode"
+     (slice774 88 96 =
+      [
+        "false";
+        "{\"price\":774,\"overrides\":\"x774\"}";
+        "{\"price\":774,\"overrides\":[774]}";
+        "{\"price\":2322,\"overrides\":[{\"price\":1548},{\"when\":{},\"price\":2322}],\"when\":{}}";
+        "{\"price\":1548,\"overrides\":[{\"when\":{\"x\":{\"equals\":774}},\"price\":1548},{\"price\":2322}],\"when\":{\"x\":{\"equals\":774}}}";
+        "1.";
+        "1548.";
+        "1." ])
+   ;
+   check "D774 13 encode valid-url"
+     (slice774 96 104 =
+      [
+        "1.";
+        "774.";
+        "1.";
+        "774.";
+        "0.";
+        "1548.";
+        "0.";
+        "774." ])
+   ;
+   check "D774 14 valid-url query endpoint"
+     (slice774 104 112 =
+      [
+        "0.";
+        "1548.";
+        "nan";
+        "serviceTier=priority774,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=774h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1548.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h774/api";
+        "" ])
+   ;
+   check "D774 15 endpoint normalize"
+     (slice774 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~774._-";
+        "x%20y%25z774";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D774 16 normalize fold"
+     (slice774 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=774#frag&z=";
+        "http://h/p?b=v774";
+        "http://h/p?a=774&b=1548";
+        "http://h/p?a=774&a=1548";
+        "http://h/api/v774" ])
+   ;
+   check "D774 17 fold secret auth"
+     (slice774 128 136 =
+      [
+        "http://h/v774/?a=774&a=1548";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first774] | assistant:[call:c774/f774] | tool:[res:c774/f774={\"type\":\"text\",\"value\":\"ok774\"}]";
+        "assistant:[call:774/h774] | tool:[res:774/h774={\"type\":\"text\",\"value\":\"ok774\"}]";
+        "assistant:[call:774/f,call:1548/g] | tool:[res:774/f={\"type\":\"text\",\"value\":\"a774\"},res:1548/g={\"type\":\"text\",\"value\":\"dup774\"}]";
+        "developer:[text:dev774]";
+        "user:[file:{\"uri\":\"u774.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:774/f] | tool:[res:774/f={\"type\":\"text\",\"value\":\"x774\"}]" ])
+   ;
+   check "D774 18 auth headers api-key"
+     (slice774 136 144 =
+      [
+        "user:[text:mid774] | tool:[res:774/f={\"type\":\"text\",\"value\":\"x774\"}]";
+        "T:a774b774,R:r774";
+        "none";
+        "Some:part774";
+        "t774a,t774a";
+        "T:ghost774";
+        "T:fin774b774";
+        "R:r774" ])
+   ;
+   check "D774 19 auth custom media kind"
+     (slice774 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "774";
+        "X-A=774,x-a=1548,x-c=2322";
+        "X-B=1548";
+        "Ok authorization=Bearer  ";
+        "Ok =v774";
+        "Ok authorization=Bearer v774";
+        "Ok " ])
+   ;
+   check "D774 20 media detect extension"
+     (slice774 152 160 =
+      [
+        "Ok authorization=Bearer env774";
+        "Err :Missing auth credential: ";
+        "Ok a=774,b=1548";
+        "Ok b=774";
+        "Authentication:Missing auth credential: ";
+        "Err K774:K774 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D774 21 media data-url base64"
+     (slice774 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D774 22 base64 make inline"
+     (slice774 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/774";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D774 23 inline source asset"
+     (slice774 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D774 24 asset gateway resolve"
+     (slice774 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,Nzc0";
+        "application/octet-stream|url:https://h/x774.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x774.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D774 25 resolve select cache"
+     (slice774 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y774.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f774\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a774.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t774.png";
+        "all" ])
+   ;
+   check "D774 26 cache manual breakpoints"
+     (slice774 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D774 27 breakpoints places partial"
+     (slice774 208 216 =
+      [
+        "true false none";
+        "tools[ns774(1),b774*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t774*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D774 28 partial extraction"
+     (slice774 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi774\"}";
+        "";
+        "none";
+        "new774";
+        "old774";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D774 29 extraction decode response"
+     (slice774 224 232 =
+      [
+        "/a/b/c774|//";
+        "{\"model\":\"m774\",\"state\":\"input774\",\"fields\":{\"h774\":{\"type\":\"text\"},\"i774\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x774\"}";
+        "{\"value\":774.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[774]}" ])
+   ;
+   check "D774 30 compaction encoding"
+     (slice774 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b774\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q774/i774";
+        "none";
+        "none" ])
+   ;
+   check "D774 31 encoding route"
+     (slice774 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger774";
+        "Unknown compaction mechanism: auto774";
+        "gzip,zstd,none,none";
+        "386";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D774 32 route terminal stream"
+     (slice774 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v774/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
