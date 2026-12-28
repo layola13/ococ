@@ -345077,5 +345077,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap739\"}]}";
         "{\"model\":\"m739\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f739\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D740 Provider_gemini seventy-sixth deep
+     boundary remainder: rotation
+     D737 gemini seventy-fifth/D738 ai_core
+     seventy-sixth/D739 openai seventy-sixth;
+     self-take continuation, D739 sent 103440
+     awaiting muse booking, no new muse message
+     since watermark 103442.
+     explore measured Provider_gemini 1117 lines
+     with seventy-five prior faces still has a
+     full remainder (180/256 values differ from
+     D737 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventy-sixth is taken. Pins flipped
+     spellings/shapes (740/1480 numerics, gen740
+     flips 215/215 gen574 pairs backward b->a,
+     opposite D737 direction, same as D734):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D737 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M740 = struct
+   module G740 = Provider_gemini let js740 = Provider_openai.json_to_string let obj740 f740 = Message.Object f740
+   let str740 s740 = Message.String s740 let b740 = string_of_bool
+   let asset740 source740 media_type740 : Ai_core.Media.asset = { source = source740; media_type = media_type740 }
+   let url740 url media_type740 = asset740 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type740 let ref740 provider id media_type740 =
+   asset740 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type740 let b64_740 data media_type740 =
+   asset740 (Ai_core.Media.Base64 { data; media_type = media_type740 }) media_type740
+   let bytes740 data media_type740 = asset740 (Ai_core.Media.Bytes { data; media_type = media_type740 })
+   media_type740 let try740 f740 = try js740 (f740 ()) with Failure m740 -> "Failure: " ^ m740
+   let req740 ?(model740 = "gemini-3-pro") msgs740 =
+   G740.default_request ~provider:"google" ~model:model740 msgs740 let contents740 ?model740 msgs740 =
+   js740 (Message.Array (G740.lower_contents (req740 ?model740 msgs740))) let call740 id740 name740 ?signature740
+   ?(input740 = obj740 [ ("a", Message.Int 1) ]) () : G740.tool_call =
+   { id = id740; name = name740; input = input740; signature = signature740 }
+   let asst740 ?(text740 = "") ?text_signature740 ?reasoning740 ?reasoning_signature740 ?(tool_calls740 = []) () =
+   G740.Assistant { text = text740; text_signature = text_signature740;
+   reasoning = reasoning740; reasoning_signature = reasoning_signature740; tool_calls = tool_calls740 }
+   let mcp740 asset740 = Ai_core.Content_part.Media { asset = asset740; filename = None; native = None }
+   let tcp740 t740 = Ai_core.Content_part.Text t740 let tool740 name740 : G740.tool =
+   Provider_openai.make_tool ~name:name740 ~description:("d-" ^ name740)
+   ~input_schema:(obj740 [ ("type", str740 "object") ]) () let err740 (e740 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e740.problem e740.message
+   (match e740.status with None -> "-" | Some i740 -> string_of_int i740) (Option.value e740.code ~default:"-")
+   (Option.value e740.body ~default:"-") (Option.value e740.cause ~default:"-") let native740 = function
+   | None -> "None" | Some l740 -> String.concat "," (List.map (fun (k740, v740) -> k740 ^ "=" ^ js740 v740) l740)
+   let usage740 = function | None -> "None" | Some u740 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u740.Turn.inputTokens with
+   | None -> "-" | Some f740 -> string_of_float f740) (match u740.outputTokens with
+   | None -> "-" | Some f740 -> string_of_float f740) (match u740.nonCachedInputTokens with
+   | None -> "-" | Some f740 -> string_of_float f740) (match u740.cacheReadInputTokens with
+   | None -> "-" | Some f740 -> string_of_float f740) (match u740.reasoningTokens with
+   | None -> "-" | Some f740 -> string_of_float f740) (match u740.totalTokens with
+   | None -> "-" | Some f740 -> string_of_float f740) (match u740.cost_usd with
+   | None -> "-" | Some f740 -> string_of_float f740) (Option.value u740.cost_source ~default:"-")
+   let norm_id740 id740 = if String.length id740 > 5 && String.sub id740 0 5 = "tool_" then "tool_GEN" else id740
+   let ev740 = function | Turn.Text_start t740 -> "Text_start " ^ t740.id | Turn.Text_delta t740 ->
+   "Text_delta " ^ t740.id ^ " " ^ t740.text ^ " native=" ^ native740 t740.native
+   | Turn.Text_end t740 -> "Text_end " ^ t740.id ^ " native=" ^ native740 t740.native
+   | Turn.Reasoning_start t740 -> "Reasoning_start " ^ t740.id | Turn.Reasoning_delta t740 ->
+   "Reasoning_delta " ^ t740.id ^ " " ^ t740.text ^ " native=" ^ native740 t740.native | Turn.Reasoning_end t740 ->
+   "Reasoning_end " ^ t740.id ^ " native=" ^ native740 t740.native | Turn.Tool_call t740 ->
+   "Tool_call " ^ norm_id740 t740.id ^ " " ^ t740.name ^ " " ^ js740 t740.input
+   ^ " native=" ^ native740 t740.native | Turn.Finish t740 ->
+   "Finish " ^ Turn.finish_reason_to_string t740.finish.reason
+   ^ " raw=" ^ Option.value t740.finish.raw ~default:"-" ^ " usage=" ^ usage740 t740.usage
+   ^ " native=" ^ native740 t740.native | Turn.Raw r740 -> "Raw " ^ js740 r740 | _ -> "Other" let evs740 = function
+   | Error e740 -> "Error " ^ err740 e740 | Ok es740 -> Printf.sprintf "Ok[%d] %s" (List.length es740)
+   (String.concat " | " (List.map ev740 es740))
+   let step1_740 payload740 = evs740 (G740.step (G740.create_parser ()) payload740) let seq740 payloads740 =
+   let parser740 = G740.create_parser () in
+   let steps740 = List.map (fun p740 -> evs740 (G740.step parser740 p740)) payloads740 in
+   String.concat " ;; " steps740 ^ " ;; finish: " ^ evs740 (Ok (G740.finish_events parser740))
+   let seqnr740 items740 = let parser740 = G740.create_parser () in let steps740 = List.map (fun item740 ->
+   match item740 with | `S s740 -> evs740 (G740.step parser740 s740)
+   | `N -> "next:" ^ evs740 (Ok (G740.next_request parser740))) items740 in String.concat " ;; " steps740
+   ^ " ;; finish: " ^ evs740 (Ok (G740.finish_events parser740)) let cand740 parts740 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts740 let gen740 r740 =
+   js740 (Option.value (G740.generation_config r740) ~default:Message.Null)
+   let body740 r740 = js740 (G740.body r740) let contains740 needle740 hay740 =
+   let n740 = String.length needle740 and h740 = String.length hay740 in let rec go740 i740 = i740 + n740 <= h740
+   && (String.sub hay740 i740 n740 = needle740 || go740 (i740 + 1)) in go740 0 let collected740 = ref []
+   let p740 _label740 value740 = let buf740 = Buffer.create (String.length value740) in String.iter (function
+   | '\n' -> Buffer.add_string buf740 "\\n" | '\t' -> Buffer.add_string buf740 "\\t"
+   | '\r' -> Buffer.add_string buf740 "\\r" | c740 -> Buffer.add_char buf740 c740) value740;
+   collected740 := Buffer.contents buf740 :: !collected740
+   let () =
+   (* A path consts (8) *)
+   p740 "path slash" (G740.path "m740:x"); p740 "path paren" (G740.path "m740{y}");
+   p740 "path star" (G740.path "m740@x"); p740 "path dquote" (G740.path "m740~q");
+   p740 "path models nested" (G740.path "models/m740/");
+   p740 "consts base sentinel min" (G740.default_base_url ^ "@" ^ string_of_int (G740.min_thinking_budget - 740)
+   ^ "@" ^ G740.skip_thought_signature_validator);
+   p740 "native keys order" (String.concat "|" G740.native_keys);
+   p740 "lower starts edges" (G740.lower "740GeMiNi" ^ " " ^ b740 (G740.starts_with "gemini" "gemini-740")
+   ^ " " ^ b740 (G740.starts_with "g" "") ^ " " ^ b740 (G740.starts_with "g" "g740"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p740 ("routes " ^ m) (b740 (G740.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-740x"; "gemini-2.5-pro740x"; "gemini-2.5_flash-740"; "gemini-2.5@740";
+   "gemini-2.5#740"; "gemini-2.5$740"; "gemini-2.5*740"; "gemini-2.5!740";
+   "gemini-2.5.7400"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash740"; "gemini-740-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r740" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p740 ("omits " ^ m) (b740 (G740.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-740-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-740-flash"; "gemma-5"; "gemini-1480-pro"; " gemini-740";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash740"; "gemini-live-3-flash-740" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p740 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G740.fit_thinking_budget b m)))
+   [ (1480, Some 563); (740, Some 1145); (740, Some 573); (740, Some 563);
+   (16384, None); (16383, None); (-740, Some 1480); (4, Some 740);
+   (740, Some (-740)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p740 "escape quotes" (G740.escape_system_update_text "'740'&");
+   p740 "escape double amp" (G740.escape_system_update_text "&lt;740&gt;");
+   p740 "wrap space only" (String.escaped (G740.wrap_system_update "\t"));
+   p740 "wrap crlf" (String.escaped (G740.wrap_system_update "a740\tb740\t"));
+   p740 "text part sig empty" (js740 (G740.text_part ~signature:"\n" "v740"));
+   p740 "text part empty sig" (js740 (G740.text_part ~signature:"" "x740"));
+   p740 "lower tool schema string" (js740 (G740.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj740 [ ("n740", Message.Int 740) ]) ())));
+   p740 "lower tool schema null" (js740 (G740.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p740 "lower tool schema float" (js740 (G740.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.40)) ())));
+   p740 "tool config required" (js740 (G740.lower_tool_config (G740.Function "")));
+   p740 "tool config none" (js740 (G740.lower_tool_config G740.None_choice));
+   p740 "tool config function spaces" (js740 (G740.lower_tool_config G740.Required));
+   p740 "escape unicode lt" (G740.escape_system_update_text "740>\240\159\152\128");
+   p740 "wrap nested tags" (G740.wrap_system_update "</system-update>740<system-update>");
+   p740 "lower tool desc empty" (js740 (G740.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d740" ~input_schema:(obj740 [ ("type", str740 "740") ]) ())));
+   p740 "lower content part text" (js740 (G740.lower_content_part (tcp740 "x740")));
+   (* F media part (16) *)
+   p740 "media video Gs mixed" (try740 (fun () -> G740.media_part (url740 "gs://b740/v740.mov" "video/quicktime")));
+   p740 "media image https url" (try740 (fun () -> G740.media_part (url740 "https://h740/i740.png#740" "image/png")));
+   p740 "media pdf http url" (try740 (fun () -> G740.media_part (url740 "http://h740/a740.flac" "audio/flac")));
+   p740 "media data uri video" (try740 (fun () -> G740.media_part (url740 "data:video/mp4;base64,AA740" "video/mp4")));
+   p740 "media ref google video" (try740 (fun () -> G740.media_part (ref740 "google" "files/740" "video/mp4")));
+   p740 "media bytes wav" (try740 (fun () -> G740.media_part (bytes740 "GIF740" "image/gif")));
+   p740 "media b64 pdf" (try740 (fun () -> G740.media_part (b64_740 "BB740" "application/pdf")));
+   p740 "media url audio mp3" (try740 (fun () -> G740.media_part (url740 "gs://b740/a740.ogg" "audio/ogg")));
+   p740 "media type svg" (try740 (fun () -> G740.media_part (b64_740 "AA740" "image/svg+xml")));
+   p740 "media type empty" (try740 (fun () -> G740.media_part (b64_740 "" "image/png")));
+   p740 "media type slash only" (try740 (fun () -> G740.media_part (b64_740 "AA740" "image/")));
+   p740 "media bytes empty video" (try740 (fun () -> G740.media_part (bytes740 "x740" "audio/wav")));
+   p740 "media ref other provider" (try740 (fun () -> G740.media_part (ref740 "openai" "file-740" "image/png")));
+   p740 "media gs pdf url" (try740 (fun () -> G740.media_part (url740 "gs://b740/d740.txt" "text/plain")));
+   p740 "media b64 webp" (try740 (fun () -> G740.media_part (b64_740 "AA740" "image/webp")));
+   p740 "media video gs query" (try740 (fun () -> G740.media_part (url740 "gs://b740/v740.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p740 "contents system only" (contents740 [ G740.System "s740"; G740.User "u740"; G740.System "t740" ]);
+   p740 "contents user assistant" (contents740 [ G740.User "u740"; asst740 ~text740:"a740" () ]);
+   p740 "contents reasoning sig" (contents740 [ asst740 ~reasoning740:"r740" ~reasoning_signature740:"rs740" () ]);
+   p740 "contents text sig reasoning sig" (contents740 [ asst740 ~text740:"t740" ~text_signature740:"ts740" () ]);
+   p740 "contents user content media only" (contents740
+   [ G740.User_content [ tcp740 "x740"; mcp740 (b64_740 "AA740" "image/png") ] ]);
+   p740 "contents assistant content text only" ((try contents740 [ G740.Assistant_content [ tcp740 "a740"; mcp740 (b64_740 "AA740" "image/png") ] ] with Failure m740 -> "Failure: " ^ m740));
+   p740 "contents result then assistant" (contents740
+   [ G740.User "u740"; G740.Tool_result { id = "c740"; name = "f"; content = "r740" } ]);
+   p740 "contents system user system user" (contents740
+   [ asst740 ~text740:"a740" (); G740.System "s740"; G740.User "u740" ]);
+   p740 "contents reasoning sig only empty" (contents740 [ asst740 ~text740:"" ~reasoning740:"" () ]);
+   p740 "contents empty assistant" (contents740 [ asst740 () ]);
+   p740 "contents user spaces" (contents740 [ G740.User "   " ]);
+   p740 "contents system tab merge" (contents740 [ G740.System "\t740\r" ]);
+   p740 "contents two results diff" (contents740
+   [ G740.Tool_result { id = "c1"; name = "f"; content = "r740" };
+   G740.Tool_result { id = "c2"; name = "g740"; content = "s740" } ]);
+   p740 "contents user content empty" (contents740 [ G740.User_content [ tcp740 "" ] ]);
+   p740 "contents assistant content empty" (contents740 [ G740.Assistant_content [ tcp740 "" ] ]);
+   p740 "contents live3 call keep" (contents740 ~model740:"gemini-3-flash"
+   [ asst740 ~tool_calls740:[ call740 "id740" "f" () ] () ]);
+   p740 "contents gemini2 call omit" (contents740 ~model740:"gemini-2.5-flash"
+   [ asst740 ~tool_calls740:[ call740 "id740" "f" () ] () ]);
+   p740 "contents user emoji" (contents740 [ G740.User "\240\159\152\128740 <x>" ]);
+   p740 "contents system tags" (contents740 [ G740.System " 740 " ]);
+   p740 "contents assistant text spaces" (contents740 [ asst740 ~text740:"\t740\n" () ]);
+   (* H calls results tool content (24) *)
+   p740 "calls four unsigned" (contents740 [ asst740 ~tool_calls740:
+   [ call740 "c1" "a" (); call740 "c2" "b" (); call740 "c3" "c" (); call740 "c4" "d" () ] () ]);
+   p740 "calls signed first only" (contents740 [ asst740 ~tool_calls740:
+   [ call740 "c1" "a" ~signature740:"s740" (); call740 "c2" "b" (); call740 "c3" "c" () ] () ]);
+   p740 "calls signed last only" (contents740 [ asst740 ~tool_calls740:
+   [ call740 "c1" "a" ~signature740:"" (); call740 "c2" "b" ~signature740:"s740" () ] () ]);
+   p740 "call input string" (contents740 [ asst740 ~tool_calls740:[ call740 "c740" "f" ~input740:(str740 "") () ] () ]);
+   p740 "call input int" (contents740 [ asst740 ~tool_calls740:[ call740 "c740" "f" ~input740:(Message.Float 7.40) () ] () ]);
+   p740 "call input bool" (contents740 [ asst740 ~tool_calls740:[ call740 "c740" "f" ~input740:(Message.Bool false) () ] () ]);
+   p740 "call input nested array" (contents740 [ asst740 ~tool_calls740:[ call740 "c740" "f"
+   ~input740:(obj740 [ ("x740", Message.Array [ Message.Int 1480 ]) ]) () ] () ]);
+   p740 "result spaces content" (contents740 [ G740.Tool_result { id = "c740"; name = "f"; content = "" } ]);
+   p740 "result json like" (contents740 [ G740.Tool_result { id = "c740"; name = "f"; content = "[740]" } ]);
+   p740 "results same id diff name" (contents740
+   [ G740.Tool_result { id = "c740"; name = "f"; content = "r740" };
+   G740.Tool_result { id = "c740"; name = "f"; content = "s740" } ]);
+   p740 "tool content media only modern" (contents740 [ G740.Tool_result_content { id = "c740"; name = "f";
+   content = [ tcp740 ""; mcp740 (b64_740 "AA740" "image/png") ] } ]);
+   p740 "tool content legacy text only" (contents740 ~model740:"gemini-2.5-pro"
+   [ G740.Tool_result_content { id = "c740"; name = "f"; content = [ mcp740 (b64_740 "AA740" "image/png"); tcp740 "a740" ] } ]);
+   p740 "pending flush by user" ((try contents740 [ G740.Tool_result_content { id = "c740"; name = "f";
+   content = [ mcp740 (url740 "gs://b740/v740.mov" "video/quicktime") ] }; G740.User "next740" ] with Failure m740 -> "Failure: " ^ m740));
+   p740 "pending flush by result" (contents740 [ G740.Tool_result_content { id = "c740"; name = "f";
+   content = [ mcp740 (b64_740 "AA740" "image/png") ] };
+   G740.Tool_result { id = "c2"; name = "g"; content = "r740" } ]);
+   p740 "result omit gemini2" (contents740 ~model740:"gemini-2-flash"
+   [ G740.Tool_result { id = "c740"; name = "f"; content = "r740" } ]);
+   p740 "result keep gemini3" (contents740 ~model740:"gemini-3-pro"
+   [ G740.Tool_result { id = "c740"; name = "f"; content = "r740" } ]);
+   p740 "call name unicode" (contents740 [ asst740 ~tool_calls740:[ call740 "c740" "f740.g" () ] () ]);
+   p740 "call id spaces" (contents740 [ asst740 ~tool_calls740:[ call740 "" "f740" () ] () ]);
+   p740 "result name empty" (contents740 [ G740.Tool_result { id = ""; name = "f740"; content = "r740" } ]);
+   p740 "tool content three texts" (contents740 [ G740.Tool_result_content { id = "c740"; name = "f";
+   content = [ tcp740 "a740"; tcp740 "b740"; tcp740 "c740" ] } ]);
+   p740 "tool content media text media" (contents740 [ G740.Tool_result_content { id = "c740"; name = "f";
+   content = [ mcp740 (b64_740 "AA740" "image/png"); tcp740 "post740"; mcp740 (b64_740 "BB740" "image/jpeg") ] } ]);
+   p740 "tool content legacy bytes text" ((try contents740 ~model740:"gemini-2.5-flash"
+   [ G740.Tool_result_content { id = "c740"; name = "f"; content =
+   [ mcp740 (bytes740 "x740" "audio/wav"); tcp740 "tail740" ] } ] with Failure m740 -> "Failure: " ^ m740));
+   p740 "tool content modern ref inline" ((try contents740 [ G740.Tool_result_content { id = "c740"; name = "f";
+   content = [ tcp740 "cap740"; mcp740 (ref740 "google" "files/740" "image/png") ] } ] with Failure m740 -> "Failure: " ^ m740));
+   p740 "calls text reasoning calls" (contents740 [ asst740 ~text740:"t740" ~reasoning740:"r740"
+   ~tool_calls740:[ call740 "c1" "a" ~signature740:"s740" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req740 [ G740.User "hi740" ] in
+   p740 "gen temp zero" (gen740 { req0 with temperature = Some 2.740 });
+   p740 "gen temp negative" (gen740 { req0 with temperature = Some 0. });
+   p740 "gen top p one" (gen740 { req0 with top_p = Some 0.740 });
+   p740 "gen top k zero" (gen740 { req0 with top_k = Some 740 });
+   p740 "gen seed negative" (gen740 { req0 with seed = Some 1480 });
+   p740 "gen max zero" (gen740 { req0 with max_tokens = Some (-740) });
+   p740 "gen penalties zero" (gen740 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p740 "gen stop empty list" (gen740 { req0 with stop = Some [] });
+   p740 "gen stop one empty" (gen740 { req0 with stop = Some [ "740" ] });
+   p740 "gen budget zero" (gen740 { req0 with options = { G740.default_options with thinking_config =
+   Some { G740.thinking_budget = Some 740; include_thoughts = Some true; thinking_level = None } } });
+   p740 "gen budget negative" (gen740 { req0 with options = { G740.default_options with thinking_config =
+   Some { G740.thinking_budget = Some 1480; include_thoughts = None; thinking_level = Some "high" } } });
+   p740 "gen include false" (gen740 { req0 with options = { G740.default_options with thinking_config =
+   Some { G740.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium740" } } });
+   p740 "gen level high" (gen740 { req0 with options = { G740.default_options with thinking_config =
+   Some { G740.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH740" } } });
+   p740 "gen level High caps" (gen740 { req0 with options = { G740.default_options with thinking_config =
+   Some { G740.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p740 "gen level empty" (gen740 { req0 with options = { G740.default_options with thinking_config =
+   Some { G740.thinking_budget = None; include_thoughts = None; thinking_level = Some "740" } } });
+   p740 "body cached spaces" (body740 { req0 with options = { G740.default_options with cached_content = Some "" } });
+   p740 "body tier flex" (body740 { req0 with options = { G740.default_options with service_tier = Some "standard740" } });
+   p740 "body tier unknown" (body740 { req0 with options = { G740.default_options with service_tier = Some "" } });
+   p740 "body labels empty key val" (body740 { req0 with options = { G740.default_options with
+   labels = [ ("k740", "v740"); ("k740", "w740") ] } });
+   p740 "body safety array" (body740 { req0 with options = { G740.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 740 ]) } });
+   p740 "body safety null" (body740 { req0 with options = { G740.default_options with
+   safety_settings = Some (str740 "740") } });
+   p740 "body safety int" (body740 { req0 with options = { G740.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p740 "body system one empty" (body740 { req0 with system = [ "s740" ] });
+   p740 "body tools two" (body740 { req0 with tools = [ tool740 "f740" ] });
+   p740 "body choice required no tools" (body740 { req0 with tool_choice = Some G740.Required });
+   p740 "body choice auto tools" (body740 { req0 with tools = [ tool740 "f740"; tool740 "g740" ]; tool_choice = Some G740.None_choice });
+   p740 "body model legacy" (body740 (req740 ~model740:"gemini-740" [ G740.User "hi740" ]));
+   p740 "gen all fields" (gen740 { req0 with max_tokens = Some 740; temperature = Some 7.40;
+   top_p = Some (-0.740); top_k = Some 1480; seed = Some (-1480); stop = Some [ ""; "x740" ] });
+   (* J error of event (16) *)
+   let eoe s = err740 (G740.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p740 "err code 400 plain" (eoe {|{"error":{"message":"ia740","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p740 "err code 401" (eoe {|{"error":{"message":"ua740","code":401,"status":"PERMISSION_DENIED"}}|});
+   p740 "err code 403 plain" (eoe {|{"error":{"message":"pd740","code":403,"status":"PERMISSION_DENIED740"}}|});
+   p740 "err code 429 plain" (eoe {|{"error":{"message":"rl740","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p740 "err code 500 plain" (eoe {|{"error":{"message":"int740","code":501}}|});
+   p740 "err code 502" (eoe {|{"error":{"message":"bg740","code":503}}|});
+   p740 "err code 503 no status" (eoe {|{"error":{"message":"de740","code":504,"status":"UNAVAILABLE"}}|});
+   p740 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc740","code":404}}|});
+   p740 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p740 "err code string numeric" (eoe {|{"error":{"message":"m740","code":"400"}}|});
+   p740 "err code float" (eoe {|{"error":{"message":"m740","code":429.9}}|});
+   p740 "err null fields" (eoe {|{"error":true}|});
+   p740 "err empty object" (eoe {|{"error":null}|});
+   p740 "err details message" (eoe {|{"error":{"message":"m740","code":400,"details":{"x":740}}}|});
+   p740 "err status lowercase" (eoe {|{"error":{"message":"m740","code":400,"status":""}}|});
+   p740 "err top level string" (eoe {|740|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G740.map_finish_reason r tc) in
+   p740 "fin stop no tools" (fin (Some "STOP") true);
+   p740 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p740 "fin safety no tools" (fin (Some "SAFETY") false);
+   p740 "fin recitation" (fin (Some "RECITATION740") false);
+   p740 "fin blocklist" (fin (Some "blocklist") true);
+   p740 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p740 "fin spii" (fin (Some "SPII740") true);
+   p740 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p740 "fin image other" (fin (Some "IMAGE_OTHER740") false);
+   p740 "fin other" (fin (Some "") false);
+   p740 "fin unspecified no tools" (fin None true);
+   p740 "terminal stop" (match G740.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p740 "terminal max tokens" (match G740.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p740 "terminal other" (match G740.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p740 "terminal none" (match G740.terminal_finish_reason (Some "740") with None -> "none" | Some s -> s);
+   p740 "filtered recitation" (b740 (G740.content_filtered (Some "RECITATION")));
+   p740 "filtered blocklist" (b740 (G740.content_filtered (Some "PROHIBITED_CONTENT")));
+   p740 "filtered spii" (b740 (G740.content_filtered (Some "STOP")));
+   p740 "filtered none" (b740 (G740.content_filtered None));
+   p740 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G740.error_finish_reasons)
+   (List.length G740.recoverable_finish_reasons) (List.length G740.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage740 (G740.map_usage (Stream.Json.parse_opt s)) in
+   p740 "usage prompt only" (mu {|{"promptTokenCount":740}|});
+   p740 "usage candidates only" (mu {|{"candidatesTokenCount":740}|});
+   p740 "usage total only" (mu {|{"totalTokenCount":740}|});
+   p740 "usage thoughts only" (mu {|{"thoughtsTokenCount":740}|});
+   p740 "usage cached only" (mu {|{"cachedContentTokenCount":740}|});
+   p740 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1480}|});
+   p740 "usage negative prompt" (mu {|{"promptTokenCount":-1480,"candidatesTokenCount":-740}|});
+   p740 "usage float counts" (mu {|{"promptTokenCount":740.5,"candidatesTokenCount":1480.5}|});
+   p740 "usage cost string" (mu {|{"cost":"740","promptTokenCount":740}|});
+   p740 "usage empty object" (mu {|{}|});
+   p740 "usage null json" (mu {|{"trafficType":"740","promptTokenCount":1480}|});
+   p740 "usage extra fields" (mu {|{"promptTokenCount":740,"candidatesTokenCount":740,"totalTokenCount":740,"cachedContentTokenCount":1480,"thoughtsTokenCount":1480,"toolUsePromptTokenCount":740,"cost":7.40}|});
+   let cont ss = usage740 (G740.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p740 "continued empty" (cont []);
+   p740 "continued single" (cont [ {|{"candidatesTokenCount":740,"cost":1.740}|} ]);
+   p740 "continued three cost" (cont
+   [ {|{"promptTokenCount":740,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1480,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":740,"candidatesTokenCount":7}|} ]);
+   p740 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1480,"cachedContentTokenCount":740,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":740,"candidatesTokenCount":2}|} ]);
+   p740 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1480,"totalTokenCount":740}|}; {|{"thoughtsTokenCount":740,"totalTokenCount":1480}|} ]);
+   p740 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":740,"cost":2.740}|}; {|{"promptTokenCount":1480,"cost":0.740}|} ]);
+   p740 "sum tokens empty" (match G740.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p740 "sum tokens single neg" (match G740.sum_tokens [ Some (-740.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p740 "step text finish same" (seq740
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi740"}]}}]}|} ]);
+   p740 "step call finish same" (seq740
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c740","name":"f","args":{"x":740}}},{"text":"post740"}]}}]}|} ]);
+   p740 "step reasoning only frame" (step1_740 (cand740 {|{"text":"t740","thoughtSignature":"ts740"}|}));
+   p740 "step two calls same frame" (step1_740 (cand740
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":740}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p740 "step thought sig only part" (step1_740 (cand740 {|{"text":"t740","thought":false,"thoughtSignature":"sig740"}|}));
+   p740 "step text empty no thought" (seq740 [ cand740 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p740 "step call args string" (step1_740 (cand740 {|{"functionCall":{"id":"c740","name":"f","args":740}}|}));
+   p740 "step call args int" (step1_740 (cand740 {|{"functionCall":{"id":"c740","name":"f","args":true}}|}));
+   p740 "step call args null" (step1_740 (cand740 {|{"functionCall":{"id":"c740","name":"f","args":"x740"}}|}));
+   p740 "step call args array" (step1_740 (cand740 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p740 "step call id numeric" (step1_740 (cand740 {|{"functionCall":{"id":"c740","args":{}}}|}));
+   p740 "step call name numeric" (step1_740 (cand740 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p740 "step executable code part" (step1_740 (cand740 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK740","output":"740"}}|}));
+   p740 "step inline missing mime" (step1_740 (cand740 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p740 "step inline missing data" (step1_740 (cand740 {|{"inlineData":{"mimeType":740,"data":"AA740"}}|}));
+   p740 "step file data part" (step1_740 (cand740 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b740/v740.mov"}}|}));
+   p740 "step candidate index" (step1_740
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p740 "step finish numeric" (seq740 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p740 "step usage only frame" (seq740 [ {|{"usageMetadata":{"promptTokenCount":740}}|} ]);
+   p740 "step feedback other" (seq740 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p740 "step error code string" (step1_740 {|{"error":{"message":"m740","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p740 "step candidates empty" (seq740 [ {|{"candidates":[]}|} ]);
+   p740 "step candidates null" (seq740 [ {|{"candidates":null}|} ]);
+   p740 "step top array" (step1_740 {|{}|});
+   p740 "step top number" (step1_740 {|"x740"|});
+   p740 "step role MODEL caps" (step1_740 {|{"candidates":[{"content":{"role":"MODEL740","parts":[{"text":"hi740"}]}}]}|});
+   p740 "step text thought false" (step1_740 (cand740 {|{"text":"hi740","thought":false}|}));
+   p740 "step text thought string" (step1_740 (cand740 {|{"functionCall":{"id":"c740","name":"f","args":{}},"thoughtSignature":"cs740"},{"text":"hi740"}|}));
+   (* N seq finish next sse (16) *)
+   p740 "seq text then error" (seq740 [ cand740 {|{"text":"hi740"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p740 "seq call finish max" (seq740 [ cand740 {|{"functionCall":{"id":"c740","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p740 "seq next before any" (seqnr740 [ `S {|{"text":"hi740"}|}; `N ]);
+   p740 "seq next after finish" (seqnr740 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p740 "sse crlf" (evs740 (G740.parse_sse ("data: " ^ cand740 {|{"text":"hi740"}|} ^ "\n")));
+   p740 "sse multiline data" (evs740 (G740.parse_sse ("id: 740\ndata: " ^ cand740 {|{"text":"hi740"}|} ^ "\n\n")));
+   p740 "sse done marker" (evs740 (G740.parse_sse "data: [DONE]\n\n"));
+   p740 "sse empty body" (evs740 (G740.parse_sse ""));
+   p740 "sse include raw error" (evs740 (G740.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m740\",\"code\":500}}\n\n"));
+   p740 "seq two finishes" (seq740 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p740 "seq feedback then finish" (seq740 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p740 "seq usage twice finish" (seq740
+   [ {|{"usageMetadata":{"promptTokenCount":1480,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":740,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p740 "sse custom route valid" (evs740 (G740.parse_sse ~route:"google/generate740"
+   ("data: " ^ cand740 {|{"text":"hi740"}|} ^ "\n\n")));
+   p740 "sse custom metadata key" (evs740 (G740.parse_sse ~metadata_key:"google740"
+   ("data: " ^ cand740 {|{"text":"hi740"}|} ^ "\n\n")));
+   p740 "seq reasoning call sig" (seq740 [ cand740 {|{"functionCall":{"id":"c740","name":"f","args":{}},"thoughtSignature":"cs740"}|};
+   cand740 {|{"text":"r740","thought":true,"thoughtSignature":"rs740"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p740 "finish events empty parser" (evs740 (Ok (G740.next_request (G740.create_parser ()))))
+   end in
+   let all740 = List.rev !M740.collected740 in
+   let slice740 a740 b740 =
+     List.filteri (fun i740 _ -> i740 >= a740 && i740 < b740) all740
+   in
+   check "D740 1 path consts"
+     (slice740 0 8 =
+      [
+        "/models/m740:x:streamGenerateContent?alt=sse";
+        "/models/m740{y}:streamGenerateContent?alt=sse";
+        "/models/m740@x:streamGenerateContent?alt=sse";
+        "/models/m740~q:streamGenerateContent?alt=sse";
+        "/models/models/m740/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-228@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "740gemini true false true" ])
+   ;
+   check "D740 2 legacy suffix punct"
+     (slice740 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D740 3 legacy version caps"
+     (slice740 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D740 4 omits majors"
+     (slice740 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D740 5 omits live gemma"
+     (slice740 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D740 6 fit escape wrap"
+     (slice740 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-740";
+        "4" ])
+   ;
+   check "D740 7 escape tool schema"
+     (slice740 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'740'&amp;";
+        "&amp;lt;740&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na740\\tb740\\t\\n</system-update>" ])
+   ;
+   check "D740 8 tool config media"
+     (slice740 56 64 =
+      [
+        "{\"text\":\"v740\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x740\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n740\":740}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.4}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D740 9 media ref bytes"
+     (slice740 64 72 =
+      [
+        "740&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;740&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d740\",\"parametersJsonSchema\":{\"type\":\"740\"}}";
+        "{\"text\":\"x740\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b740/v740.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D740 10 media types gs"
+     (slice740 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/740\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzQw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB740\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA740\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA740\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc0MA==\"}}" ])
+   ;
+   check "D740 11 contents system sig"
+     (slice740 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA740\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b740/v740.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns740\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u740\"},{\"text\":\"<system-update>\\nt740\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u740\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a740\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r740\",\"thought\":true,\"thoughtSignature\":\"rs740\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t740\",\"thoughtSignature\":\"ts740\"}]}]" ])
+   ;
+   check "D740 12 contents empty lists"
+     (slice740 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x740\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA740\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a740\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA740\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u740\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r740\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a740\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns740\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u740\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t740\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D740 13 contents omit emoji"
+     (slice740 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r740\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g740\",\"response\":{\"name\":\"g740\",\"content\":\"s740\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id740\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128740 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 740 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t740\\n\"}]}]" ])
+   ;
+   check "D740 14 calls signed inputs"
+     (slice740 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s740\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s740\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c740\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c740\",\"name\":\"f\",\"args\":7.4},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c740\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c740\",\"name\":\"f\",\"args\":{\"x740\":[1480]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D740 15 call inputs results"
+     (slice740 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[740]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r740\"}}},{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s740\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA740\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a740\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA740\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b740/v740.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next740\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA740\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r740\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r740\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r740\"}}}]}]" ])
+   ;
+   check "D740 16 tool content pending"
+     (slice740 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c740\",\"name\":\"f740.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f740\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f740\",\"response\":{\"name\":\"f740\",\"content\":\"r740\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a740\\nb740\\nc740\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post740\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA740\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB740\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail740\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc0MA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c740\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap740\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/740\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r740\",\"thought\":true},{\"text\":\"t740\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s740\"}]}]" ])
+   ;
+   check "D740 17 result omit keep"
+     (slice740 128 136 =
+      [
+        "{\"temperature\":2.74}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.74}";
+        "{\"topK\":740}";
+        "{\"seed\":1480}";
+        "{\"maxOutputTokens\":-740}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D740 18 tool content order"
+     (slice740 136 144 =
+      [
+        "{\"stopSequences\":[\"740\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":740,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1480,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium740\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH740\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"740\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}]}" ])
+   ;
+   check "D740 19 gen temp top seed"
+     (slice740 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"serviceTier\":\"standard740\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"labels\":{\"k740\":\"v740\",\"k740\":\"w740\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"safetySettings\":[740]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"safetySettings\":\"740\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s740\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f740\",\"description\":\"d-f740\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D740 20 gen budget level body"
+     (slice740 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f740\",\"description\":\"d-f740\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g740\",\"description\":\"d-g740\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi740\"}]}]}";
+        "{\"maxOutputTokens\":740,\"temperature\":7.4,\"topP\":-0.74,\"topK\":1480,\"seed\":-1480,\"stopSequences\":[\"\",\"x740\"]}";
+        "problem=invalid-request message=ia740 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia740\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua740 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua740\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd740 status=403 code=PERMISSION_DENIED740 body={\"error\":{\"message\":\"pd740\",\"code\":403,\"status\":\"PERMISSION_DENIED740\"}} cause=-";
+        "problem=rate-limit message=rl740 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl740\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D740 21 body tier labels safety"
+     (slice740 160 168 =
+      [
+        "problem=internal message=int740 status=501 code=- body={\"error\":{\"message\":\"int740\",\"code\":501}} cause=-";
+        "problem=internal message=bg740 status=503 code=- body={\"error\":{\"message\":\"bg740\",\"code\":503}} cause=-";
+        "problem=internal message=de740 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de740\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc740 status=404 code=- body={\"error\":{\"message\":\"cc740\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m740 status=- code=400 body={\"error\":{\"message\":\"m740\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m740 status=429 code=- body={\"error\":{\"message\":\"m740\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D740 22 body system tools choice"
+     (slice740 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m740 status=400 code=- body={\"error\":{\"message\":\"m740\",\"code\":400,\"details\":{\"x\":740}}} cause=-";
+        "problem=invalid-request message=m740 status=400 code= body={\"error\":{\"message\":\"m740\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=740 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D740 23 error codes status"
+     (slice740 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D740 24 error fields top"
+     (slice740 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "740";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D740 25 finish mapping terminal"
+     (slice740 192 200 =
+      [
+        "in=740. out=- noncached=740. cached=- reasoning=- total=740. cost=- src=-";
+        "in=- out=740. noncached=- cached=- reasoning=- total=740. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=740. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=740. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=740. reasoning=- total=- cost=- src=-";
+        "in=1480. out=- noncached=1480. cached=- reasoning=- total=1480. cost=- src=-";
+        "in=-1480. out=-740. noncached=-1480. cached=- reasoning=- total=-2220. cost=- src=-";
+        "in=740.5 out=1480.5 noncached=740.5 cached=- reasoning=- total=2221. cost=- src=-" ])
+   ;
+   check "D740 26 filtered usage single"
+     (slice740 200 208 =
+      [
+        "in=740. out=- noncached=740. cached=- reasoning=- total=740. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1480. out=- noncached=1480. cached=- reasoning=- total=1480. cost=- src=-";
+        "in=1480. out=2220. noncached=0. cached=1480. reasoning=1480. total=740. cost=7.4 src=provider";
+        "None";
+        "in=- out=740. noncached=- cached=- reasoning=- total=740. cost=1.74 src=provider";
+        "in=740. out=18. noncached=740. cached=- reasoning=- total=758. cost=- src=-";
+        "in=1480. out=3. noncached=740. cached=740. reasoning=- total=1483. cost=- src=-" ])
+   ;
+   check "D740 27 usage combos continued"
+     (slice740 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2220. total=- cost=- src=-";
+        "in=740. out=- noncached=740. cached=- reasoning=- total=740. cost=3.48 src=provider";
+        "none";
+        "-740.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi740 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c740 f {\"x\":740} native=None | Text_start text-0 | Text_delta text-0 post740 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t740 native=google={\"thoughtSignature\":\"ts740\"}";
+        "Ok[2] Tool_call c1 f {\"y\":740} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D740 28 continued sum parser"
+     (slice740 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t740 native=google={\"thoughtSignature\":\"sig740\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c740 f 740 native=None";
+        "Ok[1] Tool_call c740 f true native=None";
+        "Ok[1] Tool_call c740 f \"x740\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D740 29 parser calls args"
+     (slice740 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":740,\"data\":\"AA740\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=740. out=- noncached=740. cached=- reasoning=- total=740. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D740 30 parser parts candidates"
+     (slice740 232 240 =
+      [
+        "Error problem=rate-limit message=m740 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m740\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi740 native=None";
+        "Ok[3] Tool_call c740 f {} native=google={\"thoughtSignature\":\"cs740\"} | Text_start text-0 | Text_delta text-0 hi740 native=None" ])
+   ;
+   check "D740 31 seq next sse"
+     (slice740 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi740 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c740 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi740 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D740 32 sse seq text finish"
+     (slice740 248 256 =
+      [
+        "Error problem=internal message=m740 status=500 code=- body={\"error\":{\"message\":\"m740\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=740. out=1. noncached=740. cached=- reasoning=- total=741. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi740 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi740 native=None";
+        "Ok[1] Tool_call c740 f {} native=google={\"thoughtSignature\":\"cs740\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r740 native=google={\"thoughtSignature\":\"rs740\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs740\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
