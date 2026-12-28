@@ -313322,5 +313322,806 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D700 Provider_openai sixty-third deep
+     boundary remainder: rotation D697 openai
+     sixty-second/D698 gemini sixty-second/D699 ai_core
+     sixty-third, next openai sixty-third;
+     explore measured Provider_openai 2004 lines
+     with sixty-two prior faces still has a full
+     remainder (160/256 values differ from D697
+     after rotation numeric normalization,
+     generic-numeric 138/256), so Provider_openai
+     sixty-third is taken. Pins flipped
+     spellings/shapes with 700/1400 values
+     (255/255 gen573 shapes flipped reverse b->a,
+     opposite D697 direction, same as D694): consts order and
+     model body, json float, message_of_json,
+     json_of_message, opt/int field, native header,
+     audio, media, lower_user_content, wrap,
+     assistant, tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body700.inc /
+     labels700.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P700 = Provider_openai in
+  let js700 = P700.json_to_string in
+  let obj700 f700 = Message.Object f700 in
+  let str700 s700 = Message.String s700 in
+  let so700 = function None -> "None" | Some s700 -> "Some " ^ s700 in
+  let fo700 = function
+    | None -> "None" | Some f700 -> "Some " ^ string_of_float f700 in
+  let io700 = function
+    | None -> "None" | Some i700 -> "Some " ^ string_of_int i700 in
+  let b700 = string_of_bool in
+  let req700 ?(provider700 = "openai") ?(base_url700 = "")
+      ?(model700 = "m700") msgs700 =
+    { (P700.default_request ~provider:provider700 ~model:model700 msgs700)
+      with P700.base_url = base_url700 } in
+  let err700 (e700 : P700.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e700.problem e700.message (io700 e700.status) (so700 e700.code)
+      (so700 e700.body)
+      (match e700.http with
+       | None -> "None"
+       | Some h700 ->
+           h700.Provider_error.url ^ "/" ^ string_of_int h700.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k700, v700) -> k700 ^ "=" ^ v700) h700.headers))
+      (io700 e700.retry_after_ms) (so700 e700.cause) in
+  let usage700 = function
+    | None -> "None"
+    | Some (u700 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo700 u700.inputTokens) (fo700 u700.outputTokens)
+          (fo700 u700.nonCachedInputTokens) (fo700 u700.cacheReadInputTokens)
+          (fo700 u700.cacheWriteInputTokens) (fo700 u700.reasoningTokens)
+          (fo700 u700.totalTokens) (fo700 u700.cost_usd)
+          (match u700.cost_source with None -> "-" | Some s700 -> s700) in
+  let ev700 = function
+    | Turn.Text_start t700 -> "Text_start " ^ t700.id
+    | Turn.Text_delta t700 -> "Text_delta " ^ t700.id ^ " " ^ t700.text
+    | Turn.Text_end t700 -> "Text_end " ^ t700.id
+    | Turn.Reasoning_start t700 -> "Reasoning_start " ^ t700.id
+    | Turn.Reasoning_delta t700 ->
+        "Reasoning_delta " ^ t700.id ^ " " ^ t700.text
+    | Turn.Reasoning_end t700 -> "Reasoning_end " ^ t700.id
+    | Turn.Tool_input_start t700 -> "Tool_input_start " ^ t700.id ^ " " ^ t700.name
+    | Turn.Tool_input_delta t700 ->
+        "Tool_input_delta " ^ t700.id ^ " " ^ t700.name ^ " " ^ t700.text
+    | Turn.Tool_input_end t700 -> "Tool_input_end " ^ t700.id ^ " " ^ t700.name
+    | Turn.Tool_input_error t700 ->
+        "Tool_input_error " ^ t700.id ^ " " ^ t700.name ^ " raw=" ^ t700.raw
+    | Turn.Tool_call t700 ->
+        "Tool_call " ^ t700.id ^ " " ^ t700.name ^ " " ^ js700 t700.input
+        ^ " pe=" ^ (match t700.providerExecuted with
+                    | None -> "-" | Some x700 -> b700 x700)
+        ^ " nat=" ^ (match t700.native with
+                     | None -> "-" | Some ns700 -> js700 (obj700 ns700))
+    | Turn.Finish t700 ->
+        "Finish " ^ Turn.finish_reason_to_string t700.finish.Turn.reason
+        ^ " raw=" ^ Option.value t700.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage700 t700.usage
+    | Turn.Raw r700 -> "Raw " ^ js700 r700
+    | _ -> "Other" in
+  let evs700 = function
+    | Ok es700 ->
+        "Ok[" ^ string_of_int (List.length es700) ^ "] "
+        ^ String.concat " | " (List.map ev700 es700)
+    | Error e700 -> "Error " ^ err700 e700 in
+  let seq700 ?(require700 = true) ?(raw700 = false) payloads700 =
+    let parser700 =
+      P700.create_parser ~require_finish_reason:require700
+        ~include_raw:raw700 () in
+    let steps700 =
+      List.map (fun p700 -> evs700 (P700.step parser700 p700)) payloads700 in
+    String.concat " ;; " steps700
+    ^ " ;; finish: " ^ evs700 (P700.finish_events parser700) in
+  let sse700 ?(require700 = true) ?(raw700 = false) body700 =
+    evs700
+      (P700.parse_sse ~require_finish_reason:require700 ~include_raw:raw700
+         body700) in
+  let expl700 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t700 ->
+        "targets[" ^ String.concat "," t700.targets ^ "]cap="
+        ^ io700 t700.max_breakpoints in
+  let asset700 source700 mt700 : Ai_core.Media.asset =
+    { source = source700; media_type = mt700 } in
+  let bytes700 mt700 data700 =
+    asset700 (Ai_core.Media.Bytes { data = data700; media_type = mt700 }) mt700 in
+  let b64_700 mt700 data700 =
+    asset700 (Ai_core.Media.Base64 { data = data700; media_type = mt700 }) mt700 in
+  let url700 mt700 u700 =
+    asset700
+      (Ai_core.Media.Url { url = u700; media_type = Some mt700; expires_at = None })
+      mt700 in
+  let ref700 mt700 =
+    asset700
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt700 })
+      mt700 in
+  let try700 f700 = try js700 (f700 ()) with Failure m700 -> "Failure:" ^ m700 in
+  let text700 t700 = Ai_core.Content_part.Text t700 in
+  let med700 ?filename700 a700 =
+    Ai_core.Content_part.Media { asset = a700; filename = filename700; native = None } in
+  let marker700 = Some (obj700 [ ("type", str700 "ephemeral") ]) in
+  let asst700 ?(text700 = "") ?reasoning700 ?(parts700 = []) ?(calls700 = []) () =
+    P700.Assistant
+      { text = text700; reasoning = reasoning700; reasoning_parts = parts700;
+        tool_calls = calls700 } in
+  let call700 id700 name700 input700 : P700.tool_call =
+    { id = id700; name = name700; input = input700; native = None } in
+  let tool700 name700 =
+    P700.make_tool ~name:name700 ~description:"d" ~input_schema:(obj700 []) () in
+  let body700 r700 = try700 (fun () -> P700.body r700) in
+  let schema700 =
+    obj700
+      [ ("type", str700 "object");
+        ("properties", obj700 [ ("input", obj700 [ ("type", str700 "string") ]) ]);
+        ("required", Message.Array [ str700 "input" ]) ] in
+  let ff700 name700 =
+    P700.make_tool ~name:name700 ~description:"d" ~input_schema:schema700
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl700 r700 = expl700 (P700.explicit_of_request r700) in
+  let fr700 r700 =
+    match P700.map_finish_reason r700 with
+    | Ok f700 -> Turn.finish_reason_to_string f700
+    | Error e700 -> "Error:" ^ e700.problem ^ ":" ^ e700.message in
+   let collected700 = ref [] in
+   let p700 _label700 value700 = collected700 := value700 :: !collected700 in
+  (
+  p700 "consts rev" (P700.adapter ^ "|" ^ P700.path ^ "|" ^ P700.default_base_url);
+  p700 "body empty model slash" (body700 (req700 ~model700:"700~Model?700&z=1400" []));
+  p700 "js float 0" (js700 (Message.Float (700.875)));
+  p700 "js float 1" (js700 (Message.Float (-700.700)));
+  p700 "js float 2" (js700 (Message.Float (-7.00e12)));
+  p700 "js float 3" (js700 (Message.Float (1.400e13)));
+  p700 "js float 4" (js700 (Message.Float (1400.700)));
+  p700 "js float 5" (js700 (Message.Float (3e-323)));
+  p700 "js float 6" (js700 (Message.Float (-7.00e-308)));
+  p700 "js float 7" (js700 (Message.Float (1.7976931348623157e308)));
+  p700 "mj '00'" (js700 (P700.message_of_json (Json.Number "00700")));
+  p700 "mj '-00'" (js700 (P700.message_of_json (Json.Number "-700.5")));
+  p700 "mj '+2'" (js700 (P700.message_of_json (Json.Number "700e-3")));
+  p700 "mj '007'" (js700 (P700.message_of_json (Json.Number "700__700")));
+  p700 "mj '2.'" (js700 (P700.message_of_json (Json.Number ".700e2")));
+  p700 "mj '.25'" (js700 (P700.message_of_json (Json.Number "+.700")));
+  p700 "mj '2e'" (js700 (P700.message_of_json (Json.Number "700E")));
+  p700 "mj '2e-'" (js700 (P700.message_of_json (Json.Number "700E-")));
+  p700 "mj '0x1f'" (js700 (P700.message_of_json (Json.Number "0o17")));
+  p700 "mj '2_000'" (js700 (P700.message_of_json (Json.Number "_700")));
+  p700 "jom 0.2" (Json.to_string (P700.json_of_message (Message.Float (-0.))));
+  p700 "jom 2e6" (Json.to_string (P700.json_of_message (Message.Float (7.00e6))));
+  p700 "jom 2e7" (Json.to_string (P700.json_of_message (Message.Float (-7.00e7))));
+  p700 "jom -2e-7" (Json.to_string (P700.json_of_message (Message.Float (3.141592653589793))));
+  p700 "jom 5.491234700890123" (Json.to_string (P700.json_of_message (Message.Float (-. nan))));
+  p700 "jom nan" (Json.to_string (P700.json_of_message (Message.Float (infinity))));
+  p700 "jom infinity" (Json.to_string (P700.json_of_message (Message.Float (700700.700))));
+  p700 "jom neg_infinity" (Json.to_string (P700.json_of_message (Message.Float (700700700700700700.))));
+  p700 "field shape" (js700 (obj700 (P700.opt_field "zz700" (Some (Message.Array [])) [("yy700", Message.Bool true)])));
+  p700 "field shape" (io700 (P700.int_field "mm700" (obj700 [("mm700", str700 "700")])));
+  p700 "native header" ((match P700.native_header (Some [("a", obj700 [("header", Message.Bool true)])]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "native header" ((match P700.native_header (Some [("a", Message.Int 700)]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "native header" ((match P700.native_header (Some [("a", obj700 [("header", Message.Float 7.00)]); ("b", obj700 [("header", Message.Array [str700 "h700"])])]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "native header" ((match P700.native_header (Some [("a", obj700 [("HEADER", str700 "cap700")])]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "native header" ((match P700.native_header (Some [("a", obj700 [("header", obj700 [("y700", Message.Int 1400)])])]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "native header" ((match P700.native_header (Some [("k700", obj700 [("header", obj700 [("header", str700 "1400")])])]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "native header" ((match P700.native_header (Some [("a", obj700 [("header", str700 "first700"); ("header", str700 "second700")])]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "native header" ((match P700.native_header (Some [("header", str700 "bare700")]) with None -> "None" | Some j700 -> Json.to_string j700));
+  p700 "audio audio/aac700" (P700.audio_format "audio/wav700");
+  p700 "audio audio/x-aac700" (P700.audio_format "audio/x-wav700");
+  p700 "audio audio/xx-aac700" (P700.audio_format "audio/vnd.wav700");
+  p700 "audio audio/X-AAC700" (P700.audio_format "Audio/Wav700");
+  p700 "audio aac" (P700.audio_format "wav");
+  p700 "audio x-flac" (P700.audio_format "x-wav");
+  p700 "audio audio/vnd.wave;codecs=700" (P700.audio_format "audio/webm;codecs=700");
+  p700 "audio audio/" (P700.audio_format "audio/700");
+  p700 "audio /" (P700.audio_format "/700");
+  p700 "audio " (P700.audio_format "");
+  p700 "media" (try700 (fun () -> P700.lower_media_part (bytes700 "image/avif700" "zz700") None));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (b64_700 "image/tiff700" "SUkq") (Some "x700.tiff")));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (url700 "video/mkv700" "http://v700") None));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (bytes700 "video/avi700" "zz700") None));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (ref700 "audio/wav700") None));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (ref700 "image/png700") (Some "n700.png")));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (bytes700 "text/md700" "#700") None));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (url700 "audio/wav" "http://j700") None));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (bytes700 "audio/flac700" "zz700") (Some "a700.flac")));
+  p700 "media" (try700 (fun () -> P700.lower_media_part (b64_700 "audio/aac700" "RklG") None));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content None [text700 "c700"; text700 "d700"; text700 "e700"]));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content marker700 [med700 (bytes700 "image/png" "zz"); text700 "m700"]));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content None [med700 (url700 "image/jpeg" "http://j"); med700 (url700 "image/png" "http://i")]));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content marker700 [med700 (url700 "image/gif" "http://g")]));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content None [text700 " "]));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content None [med700 (url700 "image/png" "http://i"); med700 (url700 "image/gif" "http://g"); text700 "after700"]));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content marker700 [text700 "y700"; text700 "z700"]));
+  p700 "luc" (try700 (fun () -> P700.lower_user_content (Some (obj700 [("type", str700 "ephemeral"); ("ttl", Message.Int 700)])) [text700 "b700"]));
+  p700 "wrap lower" (P700.wrap_system_update "&amp;700;");
+  p700 "wrap lower" (P700.wrap_system_update "'700' & \"x\"");
+  p700 "wrap lower" (P700.wrap_system_update "&lt;700&gt;");
+  p700 "wrap lower" (try700 (fun () -> P700.lower_message (P700.System "\n700")));
+  p700 "wrap lower" (try700 (fun () -> P700.lower_message (P700.User "  u700  ")));
+  p700 "wrap lower" (try700 (fun () -> P700.lower_message (P700.System_update "\t")));
+  p700 "wrap lower" (try700 (fun () -> P700.lower_message ~groq:true (P700.System_update "")));
+  p700 "wrap lower" (try700 (fun () -> P700.lower_message (P700.User_content [text700 ""])));
+  p700 "wrap lower" (try700 (fun () -> P700.lower_message (P700.User_content [text700 "h700"])));
+  p700 "wrap lower" (try700 (fun () -> P700.lower_message ~custom:(P700.custom_tools [ff700 "g700"] ["text"]) (P700.User "u700")));
+  p700 "assistant" (try700 (fun () -> P700.lower_message (asst700 ~reasoning700:"r700" ~text700:"" ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message (asst700 ~text700:"" ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message ~groq:true (asst700 ~text700:"t700" ~reasoning700:"r700" ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message (asst700 ~calls700:[call700 "700" "f700" (Message.Array [])] ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message (asst700 ~text700:"t" ~calls700:[call700 "1" "f" (str700 "raw700")] ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message (asst700 ~calls700:[call700 "1" "f" (Message.Bool true); call700 "22" "g" (Message.Float (-7.00))] ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message ~custom:(P700.custom_tools [ff700 "f700"] ["text"]) (asst700 ~calls700:[call700 "1" "f" (obj700 [("input", str700 "")])] ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message ~custom:(P700.custom_tools [ff700 "f700"] ["text"]) (asst700 ~calls700:[call700 "1" "f" (obj700 [("input", Message.Int 700)])] ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message ~custom:(P700.custom_tools [ff700 "f700"] ["text"]) (asst700 ~calls700:[call700 "1" "g" (obj700 [("input", Message.Array [])])] ())));
+  p700 "assistant" (try700 (fun () -> P700.lower_message (asst700 ~parts700:[("q700", Some [("openai", obj700 [("k700", str700 "v700")])]); ("p700", None)] ~text700:"t700" ())));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Tool_result {id="y700"; content="s700"})));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Tool_result {id=""; content=""})));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Tool_result_content {id="1"; content=[text700 "cap700 head"; med700 (url700 "image/png" "http://i")]})));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Tool_result_content {id="1"; content=[text700 "only700"; text700 "more700"]})));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Assistant_content [text700 ""])));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Assistant_content [med700 (url700 "image/png" "http://i"); text700 "a700"])));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Assistant_compaction {provider="r700"; id=Some "i700"; encrypted=None; text=Some "t700"})));
+  p700 "toolcontent" (try700 (fun () -> P700.lower_message (P700.Effort_update (Some "high700"))));
+  p700 "cached" (try700 (fun () -> P700.lower_message_cached None (P700.System "s700")));
+  p700 "cached" (try700 (fun () -> P700.lower_message_cached marker700 (P700.User_content [text700 "c700"])));
+  p700 "cached" (try700 (fun () -> P700.lower_message_cached None (P700.User "u700")));
+  p700 "cached" (try700 (fun () -> P700.lower_message_cached marker700 (P700.User_content [text700 "b700"; text700 "a700"])));
+  p700 "cached" (try700 (fun () -> P700.lower_message_cached None (asst700 ~text700:"t700" ~reasoning700:"r700" ())));
+  p700 "cached" (try700 (fun () -> P700.lower_message_cached None (P700.Tool_result {id="1"; content="r700"})));
+  p700 "cached" (js700 (Message.Array (P700.lower_messages_cached None (P700.User "u700"))));
+  p700 "cached" (js700 (Message.Array (P700.lower_messages_cached marker700 (P700.Tool_result_content {id="1"; content=[text700 "a700"; text700 "b700"]}))));
+  p700 "cached" (js700 (Message.Array (P700.lower_messages_cached marker700 (P700.User_content [med700 (url700 "image/png" "http://i")]))));
+  p700 "cached" (try700 (fun () -> P700.lower_message_cached None (P700.System_update "x700")));
+  p700 "has tool" (b700 (P700.has_tool_history [P700.User "u700"; P700.Tool_result {id="1"; content="r700"}]));
+  p700 "has tool" (b700 (P700.has_tool_history [asst700 ~text700:"t700" ()]));
+  p700 "has tool" (b700 (P700.has_tool_history [P700.System "s700"]));
+  p700 "has tool" (b700 (P700.has_tool_history [P700.Assistant_content [text700 "a700"]]));
+  p700 "has tool" (b700 (P700.has_tool_history [asst700 ~reasoning700:"r700" ()]));
+  p700 "has tool" (b700 (P700.has_tool_history [P700.Tool_result_content {id="1"; content=[text700 "r700"]}; P700.User "u700"]));
+  p700 "contains" (b700 (P700.contains_sub "7005" "05"));
+  p700 "contains" (b700 (P700.contains_sub "abc700" "c5"));
+  p700 "contains" (b700 (P700.contains_sub "700" ""));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"groq-700" ~base_url700:"" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"groq700" ~base_url700:"" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"groq700" ~base_url700:"" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"openrouter-700" ~base_url700:"" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"openrouter700" ~base_url700:"" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"openrouter700" ~base_url700:"" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"together-700" ~base_url700:"" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"together700" ~base_url700:"" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"together700" ~base_url700:"" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"fireworks-700" ~base_url700:"" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"fireworks700" ~base_url700:"" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"fireworks700" ~base_url700:"" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"cerebras-700" ~base_url700:"" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"cerebras700" ~base_url700:"" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"cerebras700" ~base_url700:"" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"xai-700" ~base_url700:"" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"xai700" ~base_url700:"" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"xai700" ~base_url700:"" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"perplexity-700" ~base_url700:"" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"perplexity700" ~base_url700:"" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"perplexity700" ~base_url700:"" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"x" ~base_url700:"https://api.deepseek.com/v1" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"x" ~base_url700:"https://api.deepseek.com/v1" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"x" ~base_url700:"https://api.deepseek.com/v1" [])));
+  p700 "detect" (P700.max_tokens_field (req700 ~provider700:"x" ~base_url700:"https://api.moonshot.ai/v1" []) ^ "/" ^ b700 (P700.supports_store (req700 ~provider700:"x" ~base_url700:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b700 (P700.supports_strict_mode (req700 ~provider700:"x" ~base_url700:"https://api.z.ai/api/paas/v4" [])));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"openai" ~base_url700:"" ~model700:"gpt-700-mini" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"digitalocean" ~base_url700:"" ~model700:"claude-700" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"openrouter" ~base_url700:"" ~model700:"anthropic/claude-700-sonnet" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"openrouter" ~base_url700:"" ~model700:"openai/gpt-700" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"alibaba" ~base_url700:"" ~model700:"qwen3-700" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"alibaba" ~base_url700:"" ~model700:"qwq-700-max" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"alibaba" ~base_url700:"" ~model700:"glm-700-air" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"x" ~base_url700:"https://openrouter.ai/api/v1" ~model700:"google/gemini-700-pro" []));
+  p700 "explicit" (show_expl700 (req700 ~provider700:"x" ~base_url700:"https://inference.do-ai.run/v1" ~model700:"m700" []));
+  p700 "split" ((let (s700,o700,r700)=P700.split_system [P700.System "a700"; P700.System "b700"] in String.concat "+" s700 ^ "@" ^ string_of_int o700 ^ "/" ^ string_of_int (List.length r700)));
+  p700 "split" ((let (s700,o700,r700)=P700.split_system [P700.User "u"; P700.System "a700"; P700.System_update "x700"] in String.concat "+" s700 ^ "@" ^ string_of_int o700 ^ "/" ^ string_of_int (List.length r700)));
+  p700 "split" ((let (s700,o700,r700)=P700.split_system [P700.System_update "x700"; P700.User "u"] in String.concat "+" s700 ^ "@" ^ string_of_int o700 ^ "/" ^ string_of_int (List.length r700)));
+  p700 "split" ((let (s700,o700,r700)=P700.split_system [P700.System "d700"; P700.User "u"; P700.System ""] in String.concat "+" s700 ^ "@" ^ string_of_int o700 ^ "/" ^ string_of_int (List.length r700)));
+  p700 "abstract" ((let a700=P700.abstract_message (P700.System_update "s700") in a700.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt700 -> pt700.Ai_core.Cache_policy.kind) a700.content)));
+  p700 "abstract" ((let a700=P700.abstract_message (P700.User_content [text700 "u700"]) in a700.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt700 -> pt700.Ai_core.Cache_policy.kind) a700.content)));
+  p700 "abstract" ((let a700=P700.abstract_message (P700.Tool_result_content {id="1"; content=[text700 "r700"]}) in a700.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt700 -> pt700.Ai_core.Cache_policy.kind) a700.content)));
+  p700 "abstract" ((let a700=P700.abstract_message (asst700 ~text700:"a700" ()) in a700.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt700 -> pt700.Ai_core.Cache_policy.kind) a700.content)));
+  p700 "abstract" ((let a700=P700.abstract_message (P700.Effort_update (Some "low700")) in a700.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt700 -> pt700.Ai_core.Cache_policy.kind) a700.content)));
+  p700 "cache" ((let (mm700,tm700)=P700.cache_markers (req700 [P700.System "s700"; P700.User "u700"]) in string_of_int (List.length mm700) ^ "/" ^ string_of_int (List.length tm700)));
+  p700 "cache" ((let (mm700,tm700)=P700.cache_markers { (req700 ~provider700:"openrouter" [P700.User "u"; P700.System "s"]) with P700.tools=[tool700 "f700"; tool700 "g700"] } in String.concat "," (List.map (fun (i700,m700)->string_of_int i700 ^ "=" ^ (match m700 with None->"-"|Some v700->js700 v700)) mm700) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v700->js700 v700) tm700)));
+  p700 "cache" ((let p700=P700.cache_placement { (req700 ~provider700:"digitalocean" [P700.User "u"]) with P700.tools=[tool700 "f700"] } in string_of_int (List.length p700.system_hints) ^ "/" ^ string_of_int (List.length p700.message_hints) ^ "/" ^ string_of_int (List.length p700.tool_hints)));
+  p700 "cache" (body700 { (req700 ~provider700:"openrouter" [P700.User "u"]) with P700.tools=[tool700 "f700"; tool700 "g700"] });
+  p700 "cache" (body700 { (req700 [P700.System "s"; P700.User "u"]) with P700.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p700 "cache" (body700 { (req700 [P700.System "s"; P700.User "u"]) with P700.cache=None; cache_marker_writer=Some true });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.max_tokens=Some 0 });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.temperature=Some 1.700 });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.top_p=Some 1.700; frequency_penalty=Some (-0.700); presence_penalty=Some 0.700 });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.seed=Some (-700); stop=Some ["b700"; "c700"] });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.reasoning_effort=Some "high700" });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.store=Some false });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.parallel_tool_calls=Some true });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex700"; verbosity=Some "high700" });
+  p700 "body opts" (body700 { (req700 [P700.User "u"]) with P700.stream_usage=false });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tools=[] });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tools=[tool700 "g700"; tool700 "f700"]; tool_choice=Some P700.Required });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tools=[tool700 "g700"]; tool_choice=Some P700.Auto });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tools=[tool700 "f700"; tool700 "g700"]; tool_choice=Some P700.None_choice });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tools=[tool700 "f700"]; tool_choice=Some (P700.Function "f700") });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tool_choice=Some P700.Required });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tool_choice=Some (P700.Function "z700") });
+  p700 "body tools" (body700 { (req700 [P700.User "u"]) with P700.tools=[P700.make_tool ~name:"n700" ~description:"d700" ~input_schema:(obj700 []) ()] });
+  p700 "body tools" (body700 { (req700 ~provider700:"groq" [P700.User "u"]) with P700.groq=false; tools=[tool700 "f700"] });
+  p700 "body msgs" (body700 (req700 [P700.User "u700"; asst700 ~text700:"a700" (); P700.System "s700"]));
+  p700 "body msgs" (body700 (req700 [P700.System_update "x700"; P700.User "u"]));
+  p700 "body msgs" (body700 (req700 [P700.System_update "x700"; P700.System "s700"; P700.User "u"]));
+  p700 "body msgs" (body700 (req700 [P700.System "s700"; P700.System ""; P700.User "u"]));
+  p700 "body msgs" (body700 { (req700 [P700.User "u"]) with P700.groq=true; reasoning_format=Some "parsed700"; include_reasoning=Some true; user=None });
+  p700 "body msgs" (body700 { (req700 ~model700:"gpt-oss-700" [P700.User "u"]) with P700.groq=true });
+  p700 "body msgs" (body700 { (req700 [asst700 ~reasoning700:"r700" ()]) with P700.groq=true });
+  p700 "body msgs" (body700 (req700 [P700.User "u700"; P700.Tool_result {id="1"; content="r700"}]));
+  p700 "classify" (err700 (P700.classify ~message:"" ()));
+  p700 "classify" (err700 (P700.classify ~message:"m700" ~status:0 ()));
+  p700 "classify" (err700 (P700.classify ~message:"rate_limit700" ~status:429 ()));
+  p700 "classify" (err700 (P700.classify ~message:"quota700" ~status:403 ()));
+  p700 "classify" (err700 (P700.classify ~message:"m" ~status:700 ~code:"invalid_api_key700" ()));
+  p700 "classify" (err700 (P700.classify ~message:"m" ~status:700 ~code:"model_not_found700" ()));
+  p700 "classify" (err700 (P700.classify ~message:"m" ~status:700 ~retry_after_ms:0 ()));
+  p700 "classify" (err700 (P700.classify ~message:"m" ~status:700 ~headers:[("Retry-After","700")] ~url:"https://api.openai.com/v700" ()));
+  p700 "classify" (err700 (P700.classify ~message:"context_length700" ~status:400 ()));
+  p700 "http ci" (err700 (P700.with_http (P700.classify ~message:"m700" ()) ~url:"https://c700/x" ~status:0 ~headers:[]));
+  p700 "http ci" (err700 (P700.with_http (P700.classify ~message:"m700b" ~status:700 ()) ~url:"https://d700" ~status:700 ~headers:[("Z700","w")]));
+  p700 "http ci" (b700 (P700.contains_ci "World700" "WOR"));
+  p700 "http ci" (b700 (P700.contains_ci "World700" "700x"));
+  p700 "http ci" (b700 (P700.contains_ci "a" "A"));
+  p700 "http ci" (b700 (P700.contains_ci "" ""));
+  p700 "finish stop" (fr700 "Stop");
+  p700 "finish length" (fr700 "LENGTH");
+  p700 "finish tool_calls" (fr700 "tool_calls700");
+  p700 "finish content_filter" (fr700 "content_filter700");
+  p700 "finish function_call" (fr700 "function_call700");
+  p700 "finish eos" (fr700 "eos");
+  p700 "finish end_turn" (fr700 "end_turn700");
+  p700 "finish max_tokens" (fr700 "max_tokens700");
+  p700 "finish refusal" (fr700 "refusal700");
+  p700 "usage" (fo700 (P700.sum_tokens [Some 7.00; Some 700.]));
+  p700 "usage" (fo700 (P700.sum_tokens [Some 700.; Some (-700.)]));
+  p700 "usage" (usage700 (P700.map_usage (Some (obj700 [("prompt_tokens",Message.Int 0)]))));
+  p700 "usage" (usage700 (P700.map_usage None));
+  p700 "usage" (usage700 (P700.map_usage (Some (obj700 [("prompt_tokens",Message.Int 1400);("completion_tokens",Message.Int 700);("total_tokens",Message.Int 700)]))));
+  p700 "usage" (usage700 (P700.map_usage (Some (obj700 [("prompt_tokens",Message.Int 700);("prompt_tokens_details",obj700 [("cached_tokens",Message.Int 1400)])]))));
+  p700 "usage" (usage700 (P700.map_usage (Some (obj700 [("completion_tokens",Message.Int 700);("completion_tokens_details",obj700 [("reasoning_tokens",Message.Int 0)])]))));
+  p700 "usage" (usage700 (P700.map_usage (Some (obj700 [("prompt_tokens",str700 "700");("completion_tokens",Message.Float 700.9)]))));
+  p700 "usage" (usage700 (P700.map_usage (Some (obj700 [("cost",Message.Float (-0.700))]))));
+  p700 "reasoning" ((match P700.reasoning_delta (obj700 [("reasoning_content",str700 "")]) with None->"None"|Some (k700,t700)->k700^"="^t700));
+  p700 "reasoning" ((match P700.reasoning_delta (obj700 [("reasoning_text",str700 "r700")]) with None->"None"|Some (k700,t700)->k700^"="^t700));
+  p700 "reasoning" ((match P700.reasoning_delta (obj700 [("reasoning",str700 "r700");("reasoning_text",str700 "r700b")]) with None->"None"|Some (k700,t700)->k700^"="^t700));
+  p700 "reasoning" ((match P700.reasoning_delta (obj700 [("reasoning",Message.Int 700)]) with None->"None"|Some (k700,t700)->k700^"="^t700));
+  p700 "reasoning" (so700 (P700.reasoning_detail_text (obj700 [("reasoning_details",Message.Array [obj700 [("type",str700 "reasoning.summary");("summary",str700 "S700")]])]) ~hide_summary:false));
+  p700 "reasoning" (so700 (P700.reasoning_detail_text (obj700 [("reasoning_details",Message.Array [obj700 [("type",str700 "reasoning.text");("text",str700 "T700")]])]) ~hide_summary:true));
+  p700 "reasoning" (so700 (P700.reasoning_detail_text (obj700 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p700 "reasoning" (so700 (P700.reasoning_detail_text (obj700 [("reasoning_details",Message.Array [obj700 [("type",str700 "reasoning.encrypted700")]])]) ~hide_summary:false));
+  p700 "step" (seq700 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c700\",\"function\":{\"name\":\"f700\",\"arguments\":\"{\\\"x\\\":700}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p700 "step" (seq700 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p700 "step" (seq700 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p700 "step" (seq700 ["{\"error\":{\"message\":\"boom700\",\"code\":700}}"]);
+  p700 "step" (seq700 ["700garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a700\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p700 "step" (seq700 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p700 "step" (seq700 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p700 "step" (seq700 ["{\"choices\":[{\"delta\":\"x700\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p700 "step" (seq700 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r700\",\"content\":\"a700\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p700 "step usage" (seq700 ["{\"usage\":{\"completion_tokens\":700,\"completion_tokens_details\":{\"reasoning_tokens\":700}}}"; "[DONE]"]);
+  p700 "step usage" (seq700 ["{\"choices\":[{\"delta\":{\"content\":\"a700\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":700}}"; "[DONE]"]);
+  p700 "step usage" (seq700 ~raw700:false ["{\"choices\":[{\"delta\":{\"content\":\"a700\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p700 "step usage" (seq700 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r700\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p700 "step usage" (seq700 ["{\"choices\":[{\"delta\":{\"content\":\"x700\"},\"finish_reason\":\"stop700\"}]}"; "[DONE]"]);
+  p700 "step usage" (seq700 ["{\"choices\":[{\"delta\":{\"content\":\"a700\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.700}}"; "[DONE]"]);
+  p700 "step tools" (seq700 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d700\",\"function\":{\"name\":\"g700\",\"arguments\":\"{\\\"y\\\":700}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p700 "step tools" (seq700 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c700\",\"function\":{\"name\":\"f700\",\"arguments\":\"[700\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"700\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p700 "step tools" (seq700 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c700\",\"function\":{\"name\":\"f700\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c700\",\"function\":{\"name\":\"f700\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p700 "step tools" (seq700 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c700\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p700 "step tools" (seq700 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f700\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p700 "step tools" (seq700 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c700\",\"function\":{\"name\":\"f700\",\"arguments\":\"[700\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p700 "sse" (sse700 "id:700\ndata: {\"choices\":[{\"delta\":{\"content\":\"a700\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p700 "sse" (sse700 "retry:700\ndata: {\"choices\":[{\"delta\":{\"content\":\"b700\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p700 "sse" (sse700 "data:[DONE]\n\n");
+  p700 "sse" (sse700 "\n\n");
+  p700 "sse" (sse700 ~require700:true "data: {\"choices\":[{\"delta\":{\"content\":\"a700\"},\"finish_reason\":\"length\"}]}\n\n");
+  p700 "sse" (sse700 "event:error700\ndata: {\"error\":{\"message\":\"boom700\"}}\n\n");
+  p700 "sse" (sse700 "data: {\"choices\":[{\"delta\":{\"content\":\"a700\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p700 "sse" (sse700 "data: {\"choices\":[{\"delta\":{\"content\":\"a700\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p700 "custom" (String.concat "," (List.map fst (P700.custom_tools [ff700 "f700"] ["grammar700"; "text"])));
+  p700 "custom" (String.concat "," (List.map fst (P700.custom_tools [ff700 "g700"] ["text"; "grammar700"])));
+  p700 "custom" (String.concat "," (List.map fst (P700.custom_tools [] ["text"])));
+  p700 "custom" (body700 { (req700 [P700.User "u"]) with P700.tools=[ff700 "f700"]; freeform_formats=["text"; "grammar700"] });
+  p700 "custom" (body700 { (req700 [P700.User "u"]) with P700.tools=[ff700 "f700"; tool700 "g700"]; freeform_formats=["grammar700"] });
+  p700 "custom" (body700 { (req700 [P700.User "u"; asst700 ~calls700:[call700 "c1" "f700" (obj700 [("input",str700 "bye700")])] ()]) with P700.tools=[ff700 "f700"]; freeform_formats=["text"] });
+  p700 "tail" (body700 (req700 ~provider700:"openrouter" ~base_url700:"https://example.org" ~model700:"m700" [P700.User "u"]));
+  p700 "tail" (js700 (Message.Array [Message.Object [("a700", Message.Int 1400)]; str700 "y700"]));
+  p700 "tail" (seq700 ["{\"choices\":[{\"delta\":{\"content\":\"a700\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1400\"}}"]);
+  p700 "tail" (usage700 (P700.map_usage (Some (obj700 [("cost",Message.Float 7.00);("completion_tokens",Message.Int 700)]))));
+  p700 "tail" (fr700 "stop700");
+  p700 "tail" (P700.audio_format "audio/ogg;codecs=opus");
+  p700 "tail" (try700 (fun () -> P700.lower_message (P700.User_content [text700 "cap700"; med700 (url700 "image/png" "http://i")])));
+  p700 "tail" (body700 { (req700 [P700.User "u"]) with P700.tools=[tool700 "f700"]; parallel_tool_calls=Some true; tool_choice=Some P700.Auto })
+   );
+   let all700 = List.rev !collected700 in
+   let slice700 a700 b700 =
+     List.filteri (fun i700 _ -> i700 >= a700 && i700 < b700) all700
+   in
+   check "D700 1 consts rev"
+     (slice700 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"700~Model?700&z=1400\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "700.875";
+        "-700.7";
+        "-7000000000000.0";
+        "14000000000000.0";
+        "1400.7";
+        "2.96439e-323" ])
+   ;
+   check "D700 2 js float 6"
+     (slice700 8 16 =
+      [
+        "-7e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "700";
+        "-700.5";
+        "0.7";
+        "700700";
+        "70.0";
+        "0.7" ])
+   ;
+   check "D700 3 mj '2e'"
+     (slice700 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "700.0";
+        "-0";
+        "7e+06";
+        "-7e+07";
+        "3.14159" ])
+   ;
+   check "D700 4 jom 5.491234700890123"
+     (slice700 24 32 =
+      [
+        "-nan";
+        "inf";
+        "700701";
+        "7.00701e+17";
+        "{\"yy700\":true,\"zz700\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D700 5 native header"
+     (slice700 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first700\"";
+        "None";
+        "wav700";
+        "wav700" ])
+   ;
+   check "D700 6 audio audio/xx-aac700"
+     (slice700 40 48 =
+      [
+        "vnd.wav700";
+        "Wav700";
+        "wav";
+        "wav";
+        "webm;codecs=700";
+        "700";
+        "700";
+        "" ])
+   ;
+   check "D700 7 media"
+     (slice700 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif700;base64,eno3MDA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff700;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v700\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi700;base64,eno3MDA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md700";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D700 8 media"
+     (slice700 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno3MDA=\",\"format\":\"flac700\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac700\"}}";
+        "\"c700d700e700\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m700\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after700\"}]" ])
+   ;
+   check "D700 9 luc"
+     (slice700 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y700\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z700\"}]";
+        "[{\"type\":\"text\",\"text\":\"b700\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":700}}]";
+        "<system-update>\010&amp;amp;700;\010</system-update>";
+        "<system-update>\010'700' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;700&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n700\"}";
+        "{\"role\":\"user\",\"content\":\"  u700  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D700 10 wrap lower"
+     (slice700 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h700\"}";
+        "{\"role\":\"user\",\"content\":\"u700\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r700\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t700\",\"reasoning\":\"r700\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"700\",\"type\":\"function\",\"function\":{\"name\":\"f700\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D700 11 assistant"
+     (slice700 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw700\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-7.0\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":700}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t700\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y700\",\"content\":\"s700\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D700 12 toolcontent"
+     (slice700 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap700 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only700\\nmore700\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s700\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c700\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D700 13 cached"
+     (slice700 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u700\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b700\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a700\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t700\",\"reasoning_content\":\"r700\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r700\"}";
+        "[{\"role\":\"user\",\"content\":\"u700\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a700\\nb700\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx700\\n</system-update>\"}" ])
+   ;
+   check "D700 14 has tool"
+     (slice700 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D700 15 contains"
+     (slice700 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D700 16 detect"
+     (slice700 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D700 17 explicit"
+     (slice700 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a700+b700@2/0";
+        "@0/3";
+        "@0/2";
+        "d700@1/2";
+        "user:text" ])
+   ;
+   check "D700 18 abstract"
+     (slice700 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D700 19 cache"
+     (slice700 144 152 =
+      [
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.7,\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.7,\"frequency_penalty\":-0.7,\"presence_penalty\":0.7,\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-700,\"stop\":[\"b700\",\"c700\"],\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high700\",\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D700 20 body opts"
+     (slice700 152 160 =
+      [
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high700\",\"service_tier\":\"flex700\",\"metadata\":{}}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f700\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D700 21 body tools"
+     (slice700 160 168 =
+      [
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z700\", which is not one of the request's tools";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n700\",\"description\":\"d700\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u700\"},{\"role\":\"assistant\",\"content\":\"a700\"},{\"role\":\"system\",\"content\":\"s700\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx700\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx700\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s700\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"system\",\"content\":\"s700\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D700 22 body msgs"
+     (slice700 168 176 =
+      [
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed700\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r700\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u700\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r700\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m700 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit700 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota700 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D700 23 classify"
+     (slice700 176 184 =
+      [
+        "problem=internal msg=m status=Some 700 code=Some invalid_api_key700 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 700 code=Some model_not_found700 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 700 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 700 code=None body=None http=https://api.openai.com/v700/700/retry-after=700 retry=None cause=None";
+        "problem=invalid-request msg=context_length700 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m700 status=Some 0 code=None body=None http=https://c700/x/0/ retry=None cause=None";
+        "problem=internal msg=m700b status=Some 700 code=None body=None http=https://d700/700/z700=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D700 24 http ci"
+     (slice700 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D700 25 finish eos"
+     (slice700 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 707.";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D700 26 usage"
+     (slice700 200 208 =
+      [
+        "in=Some 1400. out=Some 700. nonc=Some 1400. cr=None cw=None rs=None tot=Some 700. cost=None src=-";
+        "in=Some 700. out=None nonc=Some 0. cr=Some 1400. cw=None rs=None tot=Some 700. cost=None src=-";
+        "in=None out=Some 700. nonc=None cr=None cw=None rs=Some 0. tot=Some 700. cost=None src=-";
+        "in=None out=Some 700.9 nonc=None cr=None cw=None rs=None tot=Some 700.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r700";
+        "reasoning=r700" ])
+   ;
+   check "D700 27 reasoning"
+     (slice700 208 216 =
+      [
+        "None";
+        "Some S700";
+        "Some T700";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c700 f700 | Tool_input_delta c700 f700 {\"x\":700} ;; Ok[3] Tool_input_end c700 f700 | Tool_call c700 f700 {\"x\":700} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D700 28 step"
+     (slice700 216 224 =
+      [
+        "Error problem=internal msg=boom700 status=Some 700 code=None body=Some {\"error\":{\"message\":\"boom700\",\"code\":700}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a700 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r700 | Text_start text-0 | Text_delta text-0 a700 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a700 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 700. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 700. cost=None src=-" ])
+   ;
+   check "D700 29 step usage"
+     (slice700 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a700 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r700 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x700 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop700 usage=None ;; finish: Ok[1] Finish unknown raw=stop700 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a700 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.7 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.7 src=provider";
+        "Ok[2] Tool_input_start d700 g700 | Tool_input_delta d700 g700 {\"y\":700} ;; Ok[3] Tool_input_end d700 g700 | Tool_call d700 g700 {\"y\":700} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c700 f700 | Tool_input_delta c700 f700 {} | Tool_input_delta c700 f700 {} ;; Ok[3] Tool_input_end c700 f700 | Tool_input_error c700 f700 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D700 30 step tools"
+     (slice700 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c700 f700 | Tool_input_delta c700 f700 [700 ;; Ok[3] Tool_input_end c700 f700 | Tool_input_error c700 f700 raw=[700 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a700 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b700 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a700 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom700 status=None code=None body=Some {\"error\":{\"message\":\"boom700\"}} http=None retry=None cause=None" ])
+   ;
+   check "D700 31 sse"
+     (slice700 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a700 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a700 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f700";
+        "g700";
+        "";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f700\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f700\",\"input\":\"bye700\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f700\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D700 32 tail"
+     (slice700 248 256 =
+      [
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a700\":1400},\"y700\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a700 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1400 status=None code=None body=Some {\"error\":{\"message\":\"late1400\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 700. nonc=None cr=None cw=None rs=None tot=Some 700. cost=Some 7. src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap700\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m700\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f700\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
