@@ -409569,5 +409569,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap820\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m820\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f820\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D821 Provider_gemini hundred-third deep
+     boundary remainder: rotation
+     D818 gemini hundred-second/D819 ai_core
+     hundred-third/D820 openai hundred-third;
+     self-take continuation, D818-D820
+     delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred two prior faces still has a
+     full remainder (180/256 values differ from
+     D818 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-third is taken. Pins flipped
+     spellings/shapes (821/1642 numerics, gen821
+     flips 215/215 gen574 pairs forward a->b,
+     same as D815 direction, opposite D818):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D818 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M821 = struct
+   module G821 = Provider_gemini let js821 = Provider_openai.json_to_string let obj821 f821 = Message.Object f821
+   let str821 s821 = Message.String s821 let b821 = string_of_bool
+   let asset821 source821 media_type821 : Ai_core.Media.asset = { source = source821; media_type = media_type821 }
+   let url821 url media_type821 = asset821 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type821 let ref821 provider id media_type821 =
+   asset821 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type821 let b64_821 data media_type821 =
+   asset821 (Ai_core.Media.Base64 { data; media_type = media_type821 }) media_type821
+   let bytes821 data media_type821 = asset821 (Ai_core.Media.Bytes { data; media_type = media_type821 })
+   media_type821 let try821 f821 = try js821 (f821 ()) with Failure m821 -> "Failure: " ^ m821
+   let req821 ?(model821 = "gemini-3-pro") msgs821 =
+   G821.default_request ~provider:"google" ~model:model821 msgs821 let contents821 ?model821 msgs821 =
+   js821 (Message.Array (G821.lower_contents (req821 ?model821 msgs821))) let call821 id821 name821 ?signature821
+   ?(input821 = obj821 [ ("a", Message.Int 1) ]) () : G821.tool_call =
+   { id = id821; name = name821; input = input821; signature = signature821 }
+   let asst821 ?(text821 = "") ?text_signature821 ?reasoning821 ?reasoning_signature821 ?(tool_calls821 = []) () =
+   G821.Assistant { text = text821; text_signature = text_signature821;
+   reasoning = reasoning821; reasoning_signature = reasoning_signature821; tool_calls = tool_calls821 }
+   let mcp821 asset821 = Ai_core.Content_part.Media { asset = asset821; filename = None; native = None }
+   let tcp821 t821 = Ai_core.Content_part.Text t821 let tool821 name821 : G821.tool =
+   Provider_openai.make_tool ~name:name821 ~description:("d-" ^ name821)
+   ~input_schema:(obj821 [ ("type", str821 "object") ]) () let err821 (e821 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e821.problem e821.message
+   (match e821.status with None -> "-" | Some i821 -> string_of_int i821) (Option.value e821.code ~default:"-")
+   (Option.value e821.body ~default:"-") (Option.value e821.cause ~default:"-") let native821 = function
+   | None -> "None" | Some l821 -> String.concat "," (List.map (fun (k821, v821) -> k821 ^ "=" ^ js821 v821) l821)
+   let usage821 = function | None -> "None" | Some u821 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u821.Turn.inputTokens with
+   | None -> "-" | Some f821 -> string_of_float f821) (match u821.outputTokens with
+   | None -> "-" | Some f821 -> string_of_float f821) (match u821.nonCachedInputTokens with
+   | None -> "-" | Some f821 -> string_of_float f821) (match u821.cacheReadInputTokens with
+   | None -> "-" | Some f821 -> string_of_float f821) (match u821.reasoningTokens with
+   | None -> "-" | Some f821 -> string_of_float f821) (match u821.totalTokens with
+   | None -> "-" | Some f821 -> string_of_float f821) (match u821.cost_usd with
+   | None -> "-" | Some f821 -> string_of_float f821) (Option.value u821.cost_source ~default:"-")
+   let norm_id821 id821 = if String.length id821 > 5 && String.sub id821 0 5 = "tool_" then "tool_GEN" else id821
+   let ev821 = function | Turn.Text_start t821 -> "Text_start " ^ t821.id | Turn.Text_delta t821 ->
+   "Text_delta " ^ t821.id ^ " " ^ t821.text ^ " native=" ^ native821 t821.native
+   | Turn.Text_end t821 -> "Text_end " ^ t821.id ^ " native=" ^ native821 t821.native
+   | Turn.Reasoning_start t821 -> "Reasoning_start " ^ t821.id | Turn.Reasoning_delta t821 ->
+   "Reasoning_delta " ^ t821.id ^ " " ^ t821.text ^ " native=" ^ native821 t821.native | Turn.Reasoning_end t821 ->
+   "Reasoning_end " ^ t821.id ^ " native=" ^ native821 t821.native | Turn.Tool_call t821 ->
+   "Tool_call " ^ norm_id821 t821.id ^ " " ^ t821.name ^ " " ^ js821 t821.input
+   ^ " native=" ^ native821 t821.native | Turn.Finish t821 ->
+   "Finish " ^ Turn.finish_reason_to_string t821.finish.reason
+   ^ " raw=" ^ Option.value t821.finish.raw ~default:"-" ^ " usage=" ^ usage821 t821.usage
+   ^ " native=" ^ native821 t821.native | Turn.Raw r821 -> "Raw " ^ js821 r821 | _ -> "Other" let evs821 = function
+   | Error e821 -> "Error " ^ err821 e821 | Ok es821 -> Printf.sprintf "Ok[%d] %s" (List.length es821)
+   (String.concat " | " (List.map ev821 es821))
+   let step1_821 payload821 = evs821 (G821.step (G821.create_parser ()) payload821) let seq821 payloads821 =
+   let parser821 = G821.create_parser () in
+   let steps821 = List.map (fun p821 -> evs821 (G821.step parser821 p821)) payloads821 in
+   String.concat " ;; " steps821 ^ " ;; finish: " ^ evs821 (Ok (G821.finish_events parser821))
+   let seqnr821 items821 = let parser821 = G821.create_parser () in let steps821 = List.map (fun item821 ->
+   match item821 with | `S s821 -> evs821 (G821.step parser821 s821)
+   | `N -> "next:" ^ evs821 (Ok (G821.next_request parser821))) items821 in String.concat " ;; " steps821
+   ^ " ;; finish: " ^ evs821 (Ok (G821.finish_events parser821)) let cand821 parts821 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts821 let gen821 r821 =
+   js821 (Option.value (G821.generation_config r821) ~default:Message.Null)
+   let body821 r821 = js821 (G821.body r821) let contains821 needle821 hay821 =
+   let n821 = String.length needle821 and h821 = String.length hay821 in let rec go821 i821 = i821 + n821 <= h821
+   && (String.sub hay821 i821 n821 = needle821 || go821 (i821 + 1)) in go821 0 let collected821 = ref []
+   let p821 _label821 value821 = let buf821 = Buffer.create (String.length value821) in String.iter (function
+   | '\n' -> Buffer.add_string buf821 "\\n" | '\t' -> Buffer.add_string buf821 "\\t"
+   | '\r' -> Buffer.add_string buf821 "\\r" | c821 -> Buffer.add_char buf821 c821) value821;
+   collected821 := Buffer.contents buf821 :: !collected821
+   let () =
+   (* A path consts (8) *)
+   p821 "path slash" (G821.path "m821;x"); p821 "path paren" (G821.path "m821(y)");
+   p821 "path star" (G821.path "m821&x"); p821 "path dquote" (G821.path "m821%q");
+   p821 "path models nested" (G821.path "models//m821");
+   p821 "consts base sentinel min" (G821.skip_thought_signature_validator ^ "|" ^ string_of_int (G821.min_thinking_budget + 1642)
+   ^ "|" ^ G821.default_base_url);
+   p821 "native keys order" (String.concat ";" (List.rev G821.native_keys));
+   p821 "lower starts edges" (G821.lower "GeMiNi821" ^ " " ^ b821 (G821.starts_with "gemini-821" "gemini")
+   ^ " " ^ b821 (G821.starts_with "" "") ^ " " ^ b821 (G821.starts_with "g821" "g821x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p821 ("routes " ^ m) (b821 (G821.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.821"; "gemini-2.5-pro-821x"; "gemini-2.5-flash_821"; "gemini-2.5;821";
+   "gemini-2.5,821"; "gemini-2.5(821)"; "gemini-2.5[821]"; "gemini-2.5<821>";
+   "gemini-2.5.8211"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash821"; "gemini-live821-2.5"; "Gemini-2.5-Pro821"; "gemini-2.5\t821" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p821 ("omits " ^ m) (b821 (G821.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-821x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-821-pro"; "gemma-6"; "gemini-1642"; "gemini-821 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro821"; "gemini-live-3-pro-821" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p821 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G821.fit_thinking_budget b m)))
+   [ (1642, Some 821); (821, Some 1642); (821, Some 576); (821, Some 566);
+   (32768, None); (32767, None); (-821, Some 821); (5, Some 821);
+   (821, Some (-1642)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p821 "escape quotes" (G821.escape_system_update_text "\"821\"&<>");
+   p821 "escape double amp" (G821.escape_system_update_text "&quot;821&quot;");
+   p821 "wrap space only" (String.escaped (G821.wrap_system_update " \t "));
+   p821 "wrap crlf" (String.escaped (G821.wrap_system_update "\ra821\nb821"));
+   p821 "text part sig empty" (js821 (G821.text_part ~signature:" " "v821 "));
+   p821 "text part empty sig" (js821 (G821.text_part ~signature:"s821" ""));
+   p821 "lower tool schema string" (js821 (G821.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str821 "821" ]) ())));
+   p821 "lower tool schema null" (js821 (G821.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p821 "lower tool schema float" (js821 (G821.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str821 "821") ())));
+   p821 "tool config required" (js821 (G821.lower_tool_config (G821.Function "f821 ")));
+   p821 "tool config none" (js821 (G821.lower_tool_config G821.Auto));
+   p821 "tool config function spaces" (js821 (G821.lower_tool_config (G821.Function " f821")));
+   p821 "escape unicode lt" (G821.escape_system_update_text "\240\159\152\128&821");
+   p821 "wrap nested tags" (G821.wrap_system_update "<<821>>");
+   p821 "lower tool desc empty" (js821 (G821.lower_tool
+   (Provider_openai.make_tool ~name:"f821" ~description:"" ~input_schema:(obj821 [ ("type", str821 "string821") ]) ())));
+   p821 "lower content part text" (js821 (G821.lower_content_part (tcp821 " ")));
+   (* F media part (16) *)
+   p821 "media video Gs mixed" (try821 (fun () -> G821.media_part (url821 "gs://b821/v821.avi" "video/x-msvideo")));
+   p821 "media image https url" (try821 (fun () -> G821.media_part (url821 "https://h821/i821.gif?x=821" "image/gif")));
+   p821 "media pdf http url" (try821 (fun () -> G821.media_part (url821 "http://h821/a821.wav" "audio/wav")));
+   p821 "media data uri video" (try821 (fun () -> G821.media_part (url821 "data:audio/mpeg;base64,AA821" "audio/mpeg")));
+   p821 "media ref google video" (try821 (fun () -> G821.media_part (ref821 "google" "files/821" "image/png")));
+   p821 "media bytes wav" (try821 (fun () -> G821.media_part (bytes821 "\137PNG821" "image/png")));
+   p821 "media b64 pdf" (try821 (fun () -> G821.media_part (b64_821 "AA821" "application/json")));
+   p821 "media url audio mp3" (try821 (fun () -> G821.media_part (url821 "gs://b821/a821.mp3" "audio/mpeg")));
+   p821 "media type svg" (try821 (fun () -> G821.media_part (b64_821 "AA821" "image/bmp")));
+   p821 "media type empty" (try821 (fun () -> G821.media_part (b64_821 "====" "image/png")));
+   p821 "media type slash only" (try821 (fun () -> G821.media_part (b64_821 "AA821" "/png")));
+   p821 "media bytes empty video" (try821 (fun () -> G821.media_part (bytes821 "" "audio/ogg")));
+   p821 "media ref other provider" (try821 (fun () -> G821.media_part (ref821 "anthropic" "file-821" "application/pdf")));
+   p821 "media gs pdf url" (try821 (fun () -> G821.media_part (url821 "gs://b821/d821.csv" "text/csv")));
+   p821 "media b64 webp" (try821 (fun () -> G821.media_part (b64_821 "AA821" "image/x-icon")));
+   p821 "media video gs query" (try821 (fun () -> G821.media_part (url821 "gs://b821/v821.mp4?x=821#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p821 "contents system only" (contents821 [ G821.System "s821"; G821.System "t821"; G821.System "u821" ]);
+   p821 "contents user assistant" (contents821 [ G821.User "u821"; G821.User "v821" ]);
+   p821 "contents reasoning sig" (contents821 [ asst821 ~reasoning821:"r821" () ]);
+   p821 "contents text sig reasoning sig" (contents821 [ asst821 ~text821:"t821" ~reasoning821:"r821" () ]);
+   p821 "contents user content media only" (contents821
+   [ G821.User_content [ mcp821 (b64_821 "AA821" "image/png"); tcp821 "x821" ] ]);
+   p821 "contents assistant content text only" ((try contents821 [ G821.Assistant_content [ mcp821 (b64_821 "AA821" "image/png") ] ] with Failure m821 -> "Failure: " ^ m821));
+   p821 "contents result then assistant" (contents821
+   [ G821.Tool_result { id = "c821"; name = "f"; content = "r821" }; asst821 ~text821:"a821" () ]);
+   p821 "contents system user system user" (contents821
+   [ G821.System "s821"; asst821 ~text821:"a821" (); G821.System "t821" ]);
+   p821 "contents reasoning sig only empty" (contents821 [ asst821 ~text_signature821:"ts821" ~reasoning_signature821:"rs821" () ]);
+   p821 "contents empty assistant" (contents821 [ G821.User "" ]);
+   p821 "contents user spaces" (contents821 [ G821.System "" ]);
+   p821 "contents system tab merge" (contents821 [ G821.User "\r821\t" ]);
+   p821 "contents two results diff" (contents821
+   [ G821.Tool_result { id = "c1"; name = "f"; content = "r821" };
+   G821.Tool_result { id = "c2"; name = "f"; content = "s821" } ]);
+   p821 "contents user content empty" (contents821 [ G821.User_content [] ]);
+   p821 "contents assistant content empty" (contents821 [ G821.Assistant_content [] ]);
+   p821 "contents live3 call keep" (contents821 ~model821:"gemini-4-pro"
+   [ asst821 ~tool_calls821:[ call821 "id821" "f" () ] () ]);
+   p821 "contents gemini2 call omit" (contents821 ~model821:"gemini-2-flash"
+   [ asst821 ~tool_calls821:[ call821 "id821" "f" () ] () ]);
+   p821 "contents user emoji" (contents821 [ G821.System "\240\159\152\128821 & \"q\"" ]);
+   p821 "contents system tags" (contents821 [ G821.User " 821 " ]);
+   p821 "contents assistant text spaces" (contents821 [ asst821 ~reasoning821:"\n821\t" () ]);
+   (* H calls results tool content (24) *)
+   p821 "calls four unsigned" (contents821 [ asst821 ~tool_calls821:
+   [ call821 "c1" "a" ~signature821:"s1" (); call821 "c2" "b" ~signature821:"s2" () ] () ]);
+   p821 "calls signed first only" (contents821 [ asst821 ~tool_calls821:
+   [ call821 "c1" "a" (); call821 "c2" "b" (); call821 "c3" "c" ~signature821:"s821" () ] () ]);
+   p821 "calls signed last only" (contents821 [ asst821 ~tool_calls821:
+   [ call821 "c1" "a" ~signature821:" " (); call821 "c2" "b" ~signature821:"\t" () ] () ]);
+   p821 "call input string" (contents821 [ asst821 ~tool_calls821:[ call821 "c821" "f" ~input821:(str821 "821") () ] () ]);
+   p821 "call input int" (contents821 [ asst821 ~tool_calls821:[ call821 "c821" "f" ~input821:(Message.Int 821) () ] () ]);
+   p821 "call input bool" (contents821 [ asst821 ~tool_calls821:[ call821 "c821" "f" ~input821:(Message.Bool true) () ] () ]);
+   p821 "call input nested array" (contents821 [ asst821 ~tool_calls821:[ call821 "c821" "f"
+   ~input821:(Message.Array [ Message.Int 821; str821 "x821" ]) () ] () ]);
+   p821 "result spaces content" (contents821 [ G821.Tool_result { id = "c821"; name = "f"; content = " " } ]);
+   p821 "result json like" (contents821 [ G821.Tool_result { id = "c821"; name = "f"; content = "{\"x\":821}" } ]);
+   p821 "results same id diff name" (contents821
+   [ G821.Tool_result { id = "c821"; name = "f"; content = "r821" };
+   G821.Tool_result { id = "c821"; name = "g"; content = "r821" } ]);
+   p821 "tool content media only modern" (contents821 [ G821.Tool_result_content { id = "c821"; name = "f";
+   content = [ mcp821 (b64_821 "AA821" "image/png") ] } ]);
+   p821 "tool content legacy text only" (contents821 ~model821:"gemini-2.5-pro"
+   [ G821.Tool_result_content { id = "c821"; name = "f"; content = [ tcp821 "a821"; mcp821 (b64_821 "AA821" "image/png") ] } ]);
+   p821 "pending flush by user" ((try contents821 [ G821.Tool_result_content { id = "c821"; name = "f";
+   content = [ mcp821 (url821 "gs://b821/v821.mp4" "video/mp4") ] }; asst821 ~text821:"next821" () ] with Failure m821 -> "Failure: " ^ m821));
+   p821 "pending flush by result" (contents821 [ G821.Tool_result_content { id = "c821"; name = "f";
+   content = [ mcp821 (b64_821 "AA821" "image/png") ] };
+   G821.User "u821" ]);
+   p821 "result omit gemini2" (contents821 ~model821:"gemini-2.5-flash"
+   [ G821.Tool_result { id = "c821"; name = "f"; content = "r821" } ]);
+   p821 "result keep gemini3" (contents821 ~model821:"gemini-4-pro"
+   [ G821.Tool_result { id = "c821"; name = "f"; content = "r821" } ]);
+   p821 "call name unicode" (contents821 [ asst821 ~tool_calls821:[ call821 "c821" "f821/g" () ] () ]);
+   p821 "call id spaces" (contents821 [ asst821 ~tool_calls821:[ call821 " c821 " "f821" () ] () ]);
+   p821 "result name empty" (contents821 [ G821.Tool_result { id = "c821"; name = ""; content = "r821" } ]);
+   p821 "tool content three texts" (contents821 [ G821.Tool_result_content { id = "c821"; name = "f";
+   content = [ mcp821 (b64_821 "AA821" "image/png"); mcp821 (b64_821 "BB821" "image/jpeg") ] } ]);
+   p821 "tool content media text media" (contents821 [ G821.Tool_result_content { id = "c821"; name = "f";
+   content = [ tcp821 "pre821"; mcp821 (b64_821 "AA821" "image/png") ] } ]);
+   p821 "tool content legacy bytes text" ((try contents821 ~model821:"gemini-2.5-flash"
+   [ G821.Tool_result_content { id = "c821"; name = "f"; content =
+   [ tcp821 "head821"; mcp821 (url821 "gs://b821/a821.mp3" "audio/mpeg") ] } ] with Failure m821 -> "Failure: " ^ m821));
+   p821 "tool content modern ref inline" ((try contents821 [ G821.Tool_result_content { id = "c821"; name = "f";
+   content = [ mcp821 (ref821 "google" "files/821" "image/png"); tcp821 "cap821" ] } ] with Failure m821 -> "Failure: " ^ m821));
+   p821 "calls text reasoning calls" (contents821 [ asst821 ~text821:"t821"
+   ~tool_calls821:[ call821 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req821 [ G821.User "hi821" ] in
+   p821 "gen temp zero" (gen821 { req0 with temperature = Some 0.821 });
+   p821 "gen temp negative" (gen821 { req0 with temperature = Some (-1.) });
+   p821 "gen top p one" (gen821 { req0 with top_p = Some 1. });
+   p821 "gen top k zero" (gen821 { req0 with top_k = Some 0 });
+   p821 "gen seed negative" (gen821 { req0 with seed = Some (-821) });
+   p821 "gen max zero" (gen821 { req0 with max_tokens = Some 0 });
+   p821 "gen penalties zero" (gen821 { req0 with frequency_penalty = Some (-0.821); presence_penalty = Some 0.821 });
+   p821 "gen stop empty list" (gen821 { req0 with stop = Some [ ""; "" ] });
+   p821 "gen stop one empty" (gen821 { req0 with stop = Some [ "a821"; "a821"; "b821" ] });
+   p821 "gen budget zero" (gen821 { req0 with options = { G821.default_options with thinking_config =
+   Some { G821.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p821 "gen budget negative" (gen821 { req0 with options = { G821.default_options with thinking_config =
+   Some { G821.thinking_budget = Some (-821); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p821 "gen include false" (gen821 { req0 with options = { G821.default_options with thinking_config =
+   Some { G821.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p821 "gen level high" (gen821 { req0 with options = { G821.default_options with thinking_config =
+   Some { G821.thinking_budget = None; include_thoughts = None; thinking_level = Some "low821" } } });
+   p821 "gen level High caps" (gen821 { req0 with options = { G821.default_options with thinking_config =
+   Some { G821.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p821 "gen level empty" (gen821 { req0 with options = { G821.default_options with thinking_config =
+   Some { G821.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p821 "body cached spaces" (body821 { req0 with options = { G821.default_options with cached_content = Some "cachedContents/abc821" } });
+   p821 "body tier flex" (body821 { req0 with options = { G821.default_options with service_tier = Some "flex821" } });
+   p821 "body tier unknown" (body821 { req0 with options = { G821.default_options with service_tier = Some "priority" } });
+   p821 "body labels empty key val" (body821 { req0 with options = { G821.default_options with
+   labels = [ ("", "v821"); ("k821", "") ] } });
+   p821 "body safety array" (body821 { req0 with options = { G821.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p821 "body safety null" (body821 { req0 with options = { G821.default_options with
+   safety_settings = Some Message.Null } });
+   p821 "body safety int" (body821 { req0 with options = { G821.default_options with
+   safety_settings = Some (Message.Int 821) } });
+   p821 "body system one empty" (body821 { req0 with system = [ ""; "" ] });
+   p821 "body tools two" (body821 { req0 with tools = [ tool821 "f821"; tool821 "g821" ] });
+   p821 "body choice required no tools" (body821 { req0 with tool_choice = Some G821.Auto });
+   p821 "body choice auto tools" (body821 { req0 with tools = [ tool821 "f821" ]; tool_choice = Some (G821.Function "f821") });
+   p821 "body model legacy" (body821 (req821 ~model821:"gemini-2.0-flash" [ G821.User "hi821" ]));
+   p821 "gen all fields" (gen821 { req0 with max_tokens = Some 1642; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 821; stop = Some [ "x821" ] });
+   (* J error of event (16) *)
+   let eoe s = err821 (G821.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p821 "err code 400 plain" (eoe {|{"error":{"message":"ia821","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p821 "err code 401" (eoe {|{"error":{"message":"ua821","code":401,"status":"UNAUTHENTICATED"}}|});
+   p821 "err code 403 plain" (eoe {|{"error":{"message":"pd821","code":403}}|});
+   p821 "err code 429 plain" (eoe {|{"error":{"message":"rl821","code":429}}|});
+   p821 "err code 500 plain" (eoe {|{"error":{"message":"int821","code":500}}|});
+   p821 "err code 502" (eoe {|{"error":{"message":"bg821","code":502}}|});
+   p821 "err code 503 no status" (eoe {|{"error":{"message":"de821","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p821 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc821","code":499}}|});
+   p821 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p821 "err code string numeric" (eoe {|{"error":{"message":"m821","code":"429"}}|});
+   p821 "err code float" (eoe {|{"error":{"message":"m821","code":400.5}}|});
+   p821 "err null fields" (eoe {|{"error":[]}|});
+   p821 "err empty object" (eoe {|{"error":821}|});
+   p821 "err details message" (eoe {|{"error":{"message":"m821","code":400,"details":[{"x":821}]}}|});
+   p821 "err status lowercase" (eoe {|{"error":{"message":"m821","code":400,"status":"invalid_argument"}}|});
+   p821 "err top level string" (eoe {|"e821"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G821.map_finish_reason r tc) in
+   p821 "fin stop no tools" (fin (Some "STOP") false);
+   p821 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p821 "fin safety no tools" (fin (Some "SAFETY") true);
+   p821 "fin recitation" (fin (Some "RECITATION") false);
+   p821 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p821 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p821 "fin spii" (fin (Some "SPII") false);
+   p821 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p821 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p821 "fin other" (fin (Some "OTHER") false);
+   p821 "fin unspecified no tools" (fin None false);
+   p821 "terminal stop" (match G821.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p821 "terminal max tokens" (match G821.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p821 "terminal other" (match G821.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p821 "terminal none" (match G821.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p821 "filtered recitation" (b821 (G821.content_filtered (Some "IMAGE_SAFETY")));
+   p821 "filtered blocklist" (b821 (G821.content_filtered (Some "SPII")));
+   p821 "filtered spii" (b821 (G821.content_filtered (Some "BLOCKLIST")));
+   p821 "filtered none" (b821 (G821.content_filtered (Some "MAX_TOKENS")));
+   p821 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G821.content_filter_reasons)
+   (List.length G821.error_finish_reasons) (List.length G821.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage821 (G821.map_usage (Stream.Json.parse_opt s)) in
+   p821 "usage prompt only" (mu {|{"promptTokenCount":1642,"candidatesTokenCount":821}|});
+   p821 "usage candidates only" (mu {|{"candidatesTokenCount":1642,"thoughtsTokenCount":821}|});
+   p821 "usage total only" (mu {|{"totalTokenCount":1642,"promptTokenCount":821}|});
+   p821 "usage thoughts only" (mu {|{"promptTokenCount":821,"cachedContentTokenCount":1642,"thoughtsTokenCount":821}|});
+   p821 "usage cached only" (mu {|{"toolUsePromptTokenCount":821,"thoughtsTokenCount":821,"candidatesTokenCount":821}|});
+   p821 "usage tooluse only" (mu {|{"promptTokenCount":-821,"candidatesTokenCount":821}|});
+   p821 "usage negative prompt" (mu {|{"totalTokenCount":821.9,"promptTokenCount":1642.5}|});
+   p821 "usage float counts" (mu {|{"promptTokenCount":821,"cost":821}|});
+   p821 "usage cost string" (mu {|{"trafficType":"ON_DEMAND821","promptTokenCount":821}|});
+   p821 "usage empty object" (mu {|null|});
+   p821 "usage null json" (mu {|{"promptTokenCount":821,"candidatesTokenCount":821,"totalTokenCount":1642,"cachedContentTokenCount":821,"thoughtsTokenCount":821,"toolUsePromptTokenCount":821,"cost":0.821}|});
+   p821 "usage extra fields" (mu {|{"candidatesTokenCount":821,"totalTokenCount":821}|});
+   let cont ss = usage821 (G821.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p821 "continued empty" (cont [ {|{"candidatesTokenCount":821,"cost":1.821}|} ]);
+   p821 "continued single" (cont [ {|{"promptTokenCount":821,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1642,"candidatesTokenCount":6}|}; {|{"promptTokenCount":821,"candidatesTokenCount":7}|} ]);
+   p821 "continued three cost" (cont
+   [ {|{"promptTokenCount":821,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p821 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":821,"totalTokenCount":1642}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":821}|} ]);
+   p821 "continued cached sum" (cont
+   [ {|{"promptTokenCount":821,"cost":0.821}|}; {|{"promptTokenCount":1642,"cost":0.444}|} ]);
+   p821 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":821}|}; {|{"candidatesTokenCount":1642}|} ]);
+   p821 "sum tokens empty" (match G821.sum_tokens [ Some 1642.; Some (-821.) ] with None -> "none" | Some f -> string_of_float f);
+   p821 "sum tokens single neg" (match G821.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p821 "step text finish same" (seq821
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi821","thought":true}]}}]}|} ]);
+   p821 "step call finish same" (seq821
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre821"},{"functionCall":{"id":"c821","name":"f","args":{"x":821}}}]}}]}|} ]);
+   p821 "step reasoning only frame" (step1_821 (cand821 {|{"thoughtSignature":"ts821"}|}));
+   p821 "step two calls same frame" (step1_821 (cand821
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":821}}}|}));
+   p821 "step thought sig only part" (step1_821 (cand821 {|{"text":"t821","thought":true,"thoughtSignature":"sig821"}|}));
+   p821 "step text empty no thought" (seq821 [ cand821 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p821 "step call args string" (step1_821 (cand821 {|{"functionCall":{"id":"c821","name":"f","args":"821"}}|}));
+   p821 "step call args int" (step1_821 (cand821 {|{"functionCall":{"id":"c821","name":"f","args":[821]}}|}));
+   p821 "step call args null" (step1_821 (cand821 {|{"functionCall":{"id":"c821","name":"f","args":null}}|}));
+   p821 "step call args array" (step1_821 (cand821 {|{"functionCall":{"id":821,"name":"f","args":{}}}|}));
+   p821 "step call id numeric" (step1_821 (cand821 {|{"functionCall":{"id":"c821","name":821,"args":{}}}|}));
+   p821 "step call name numeric" (step1_821 (cand821 {|{"functionCall":{"id":"c821","name":"f"}}|}));
+   p821 "step executable code part" (step1_821 (cand821 {|{"executableCode":{"language":"PYTHON","code":"x=821"}}|}));
+   p821 "step inline missing mime" (step1_821 (cand821 {|{"inlineData":{"data":"AA821"}}|}));
+   p821 "step inline missing data" (step1_821 (cand821 {|{"inlineData":{"mimeType":"image/png","data":821}}|}));
+   p821 "step file data part" (step1_821 (cand821 {|{"fileData":{"fileUri":"gs://b821/v821.mp4"}}|}));
+   p821 "step candidate index" (step1_821
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p821 "step finish numeric" (seq821 [ {|{"candidates":[{"finishReason":821}]}|} ]);
+   p821 "step usage only frame" (seq821 [ {|{"usageMetadata":"u821"}|} ]);
+   p821 "step feedback other" (seq821 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p821 "step error code string" (step1_821 {|{"error":{"message":"m821","code":503,"status":"UNAVAILABLE"}}|});
+   p821 "step candidates empty" (seq821 [ {|{"candidates":[{}]}|} ]);
+   p821 "step candidates null" (seq821 [ {|{"candidates":[821]}|} ]);
+   p821 "step top array" (step1_821 {|[]|});
+   p821 "step top number" (step1_821 {|821|});
+   p821 "step role MODEL caps" (step1_821 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi821"}]}}]}|});
+   p821 "step text thought false" (step1_821 (cand821 {|{"text":"hi821","thought":"true"}|}));
+   p821 "step text thought string" (step1_821 (cand821 {|{"text":"hi821"},{"functionCall":{"id":"c821","name":"f","args":{}},"thoughtSignature":"cs821"}|}));
+   (* N seq finish next sse (16) *)
+   p821 "seq text then error" (seq821 [ cand821 {|{"text":"hi821","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p821 "seq call finish max" (seq821 [ cand821 {|{"functionCall":{"id":"c821","name":"f","args":{}}}|};
+   {|{"error":{"message":"m821","code":500}}|} ]);
+   p821 "seq next before any" (seqnr821 [ `N; `S {|{"text":"hi821"}|}; `N ]);
+   p821 "seq next after finish" (seqnr821 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late821"}|} ]);
+   p821 "sse crlf" (evs821 (G821.parse_sse ("data: " ^ cand821 {|{"text":"hi821"}|} ^ "\r\n\r\n")));
+   p821 "sse multiline data" (evs821 (G821.parse_sse ("event: message821\ndata: " ^ cand821 {|{"text":"hi821"}|} ^ "\n\n")));
+   p821 "sse done marker" (evs821 (G821.parse_sse "data: [DONE] \n\n"));
+   p821 "sse empty body" (evs821 (G821.parse_sse ": only821\n\n"));
+   p821 "sse include raw error" (evs821 (G821.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m821\",\"code\":503}}\n\n"));
+   p821 "seq two finishes" (seq821 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p821 "seq feedback then finish" (seq821 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p821 "seq usage twice finish" (seq821
+   [ {|{"usageMetadata":{"promptTokenCount":821,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1642,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p821 "sse custom route valid" (evs821 (G821.parse_sse ~route:"vertex/generate821"
+   ("data: " ^ cand821 {|{"text":"hi821"}|} ^ "\n\n")));
+   p821 "sse custom metadata key" (evs821 (G821.parse_sse ~metadata_key:"vertex821"
+   ("data: " ^ cand821 {|{"text":"hi821"}|} ^ "\n\n")));
+   p821 "seq reasoning call sig" (seq821 [ cand821 {|{"text":"r821","thought":true,"thoughtSignature":"rs821"}|};
+   cand821 {|{"functionCall":{"id":"c821","name":"f","args":{}},"thoughtSignature":"cs821"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p821 "finish events empty parser" (evs821 (Ok (G821.finish_events (G821.create_parser ()))))
+   end in
+   let all821 = List.rev !M821.collected821 in
+   let slice821 a821 b821 =
+     List.filteri (fun i821 _ -> i821 >= a821 && i821 < b821) all821
+   in
+   check "D821 1 path consts"
+     (slice821 0 8 =
+      [
+        "/models/m821;x:streamGenerateContent?alt=sse";
+        "/models/m821(y):streamGenerateContent?alt=sse";
+        "/models/m821&x:streamGenerateContent?alt=sse";
+        "/models/m821%q:streamGenerateContent?alt=sse";
+        "/models/models//m821:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2154|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini821 false true true" ])
+   ;
+   check "D821 2 legacy suffix punct"
+     (slice821 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D821 3 legacy version caps"
+     (slice821 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D821 4 omits majors"
+     (slice821 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D821 5 omits live gemma"
+     (slice821 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D821 6 fit escape wrap"
+     (slice821 40 48 =
+      [
+        "512";
+        "821";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-821";
+        "5" ])
+   ;
+   check "D821 7 escape tool schema"
+     (slice821 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"821\"&amp;&lt;&gt;";
+        "&amp;quot;821&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra821\\nb821\\n</system-update>" ])
+   ;
+   check "D821 8 tool config media"
+     (slice821 56 64 =
+      [
+        "{\"text\":\"v821 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s821\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"821\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"821\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f821 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f821\"]}}" ])
+   ;
+   check "D821 9 media ref bytes"
+     (slice821 64 72 =
+      [
+        "\240\159\152\128&amp;821";
+        "<system-update>\\n&lt;&lt;821&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f821\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string821\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b821/v821.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D821 10 media types gs"
+     (slice821 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/821\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzgyMQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA821\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA821\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA821\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D821 11 contents system sig"
+     (slice821 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA821\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b821/v821.mp4?x=821#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns821\\n</system-update>\"},{\"text\":\"<system-update>\\nt821\\n</system-update>\"},{\"text\":\"<system-update>\\nu821\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u821\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v821\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r821\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r821\",\"thought\":true},{\"text\":\"t821\"}]}]" ])
+   ;
+   check "D821 12 contents empty lists"
+     (slice821 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA821\"}},{\"text\":\"x821\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA821\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r821\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a821\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns821\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a821\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt821\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r821\\t\"}]}]" ])
+   ;
+   check "D821 13 contents omit emoji"
+     (slice821 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r821\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s821\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id821\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128821 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 821 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n821\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D821 14 calls signed inputs"
+     (slice821 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s821\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c821\",\"name\":\"f\",\"args\":\"821\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c821\",\"name\":\"f\",\"args\":821},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c821\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c821\",\"name\":\"f\",\"args\":[821,\"x821\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D821 15 call inputs results"
+     (slice821 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":821}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r821\"}}},{\"functionResponse\":{\"id\":\"c821\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r821\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA821\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a821\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA821\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b821/v821.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next821\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA821\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u821\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r821\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r821\"}}}]}]" ])
+   ;
+   check "D821 16 tool content pending"
+     (slice821 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c821\",\"name\":\"f821/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c821 \",\"name\":\"f821\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r821\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA821\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB821\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre821\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA821\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c821\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap821\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/821\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t821\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D821 17 result omit keep"
+     (slice821 128 136 =
+      [
+        "{\"temperature\":0.821}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-821}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.821,\"presencePenalty\":0.821}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D821 18 tool content order"
+     (slice821 136 144 =
+      [
+        "{\"stopSequences\":[\"a821\",\"a821\",\"b821\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-821,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low821\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc821\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}]}" ])
+   ;
+   check "D821 19 gen temp top seed"
+     (slice821 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"serviceTier\":\"flex821\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"labels\":{\"\":\"v821\",\"k821\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"safetySettings\":821}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f821\",\"description\":\"d-f821\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g821\",\"description\":\"d-g821\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D821 20 gen budget level body"
+     (slice821 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f821\",\"description\":\"d-f821\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f821\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi821\"}]}]}";
+        "{\"maxOutputTokens\":1642,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":821,\"stopSequences\":[\"x821\"]}";
+        "problem=invalid-request message=ia821 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia821\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua821 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua821\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd821 status=403 code=- body={\"error\":{\"message\":\"pd821\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl821 status=429 code=- body={\"error\":{\"message\":\"rl821\",\"code\":429}} cause=-" ])
+   ;
+   check "D821 21 body tier labels safety"
+     (slice821 160 168 =
+      [
+        "problem=internal message=int821 status=500 code=- body={\"error\":{\"message\":\"int821\",\"code\":500}} cause=-";
+        "problem=internal message=bg821 status=502 code=- body={\"error\":{\"message\":\"bg821\",\"code\":502}} cause=-";
+        "problem=internal message=de821 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de821\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc821 status=499 code=- body={\"error\":{\"message\":\"cc821\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m821 status=- code=429 body={\"error\":{\"message\":\"m821\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m821 status=400 code=- body={\"error\":{\"message\":\"m821\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D821 22 body system tools choice"
+     (slice821 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":821} cause=-";
+        "problem=invalid-request message=m821 status=400 code=- body={\"error\":{\"message\":\"m821\",\"code\":400,\"details\":[{\"x\":821}]}} cause=-";
+        "problem=invalid-request message=m821 status=400 code=invalid_argument body={\"error\":{\"message\":\"m821\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e821\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D821 23 error codes status"
+     (slice821 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D821 24 error fields top"
+     (slice821 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D821 25 finish mapping terminal"
+     (slice821 192 200 =
+      [
+        "in=1642. out=821. noncached=1642. cached=- reasoning=- total=2463. cost=- src=-";
+        "in=- out=2463. noncached=- cached=- reasoning=821. total=2463. cost=- src=-";
+        "in=821. out=- noncached=821. cached=- reasoning=- total=1642. cost=- src=-";
+        "in=821. out=- noncached=0. cached=1642. reasoning=821. total=821. cost=- src=-";
+        "in=821. out=1642. noncached=821. cached=- reasoning=821. total=2463. cost=- src=-";
+        "in=-821. out=821. noncached=-821. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1642.5 out=- noncached=1642.5 cached=- reasoning=- total=821.9 cost=- src=-";
+        "in=821. out=- noncached=821. cached=- reasoning=- total=821. cost=821. src=provider" ])
+   ;
+   check "D821 26 filtered usage single"
+     (slice821 200 208 =
+      [
+        "in=821. out=- noncached=821. cached=- reasoning=- total=821. cost=- src=-";
+        "None";
+        "in=1642. out=1642. noncached=821. cached=821. reasoning=821. total=1642. cost=0.821 src=provider";
+        "in=- out=821. noncached=- cached=- reasoning=- total=821. cost=- src=-";
+        "in=- out=821. noncached=- cached=- reasoning=- total=821. cost=1.821 src=provider";
+        "in=821. out=18. noncached=821. cached=- reasoning=- total=839. cost=- src=-";
+        "in=821. out=3. noncached=721. cached=100. reasoning=- total=824. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=871. total=- cost=- src=-" ])
+   ;
+   check "D821 27 usage combos continued"
+     (slice821 208 216 =
+      [
+        "in=821. out=- noncached=821. cached=- reasoning=- total=821. cost=1.265 src=provider";
+        "in=- out=2463. noncached=- cached=- reasoning=- total=2463. cost=- src=-";
+        "821.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi821 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre821 native=None | Text_end text-0 native=None | Tool_call c821 f {\"x\":821} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":821} native=None" ])
+   ;
+   check "D821 28 continued sum parser"
+     (slice821 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t821 native=google={\"thoughtSignature\":\"sig821\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c821 f \"821\" native=None";
+        "Ok[1] Tool_call c821 f [821] native=None";
+        "Ok[1] Tool_call c821 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c821 f {} native=None" ])
+   ;
+   check "D821 29 parser calls args"
+     (slice821 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA821\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":821}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D821 30 parser parts candidates"
+     (slice821 232 240 =
+      [
+        "Error problem=internal message=m821 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m821\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi821 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi821 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi821 native=None | Text_end text-0 native=None | Tool_call c821 f {} native=google={\"thoughtSignature\":\"cs821\"}" ])
+   ;
+   check "D821 31 seq next sse"
+     (slice821 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi821 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c821 f {} native=None ;; Error problem=internal message=m821 status=500 code=- body={\"error\":{\"message\":\"m821\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi821 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi821 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D821 32 sse seq text finish"
+     (slice821 248 256 =
+      [
+        "Error problem=internal message=m821 status=503 code=- body={\"error\":{\"message\":\"m821\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1642. out=2. noncached=1642. cached=- reasoning=- total=1644. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi821 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi821 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r821 native=google={\"thoughtSignature\":\"rs821\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs821\"} | Tool_call c821 f {} native=google={\"thoughtSignature\":\"cs821\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
