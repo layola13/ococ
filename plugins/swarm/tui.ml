@@ -1939,6 +1939,24 @@ let slot_texts () =
 
 let () =
   set_slot_texts_provider slot_texts;
+  set_indicator_meta_provider (fun () ->
+      let running =
+        List.exists
+          (fun (_placement, path, text) ->
+            path = "prompt.footer.indicator"
+            && String.length text > 0)
+          (slot_texts ())
+      in
+      [
+        {
+          icon = "⠋";
+          name = "swarm";
+          meaning =
+            "Swarm workers are running (spinner + active count)";
+          command = "/swarm";
+          state = (if running then "running" else "idle");
+        };
+      ]);
   serve_tui
     {
       id = "swarm";

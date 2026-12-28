@@ -134,6 +134,10 @@ let registry =
     cmd ~context:App ~arguments:true
       ~description:"Show FPS on|off|status" "fps.toggle"
       "Show FPS" "System" "fps";
+    (* user addition 2026-12-28: info-bar icon legend *)
+    cmd ~context:App
+      ~description:"Explain the info-bar icons" "icon.mean"
+      "Icon meanings" "System" "icon-mean";
   ]
 
 (* Render-time translation of a registry entry. *)

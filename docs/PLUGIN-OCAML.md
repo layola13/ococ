@@ -344,3 +344,15 @@ generic frame client. SDK: `serve_frontend` capability hooks
 and `serve_layout` in `plugin_sdk.ml`. See
 `plugins/ocmini/waterfall_actions.ml` and
 `plugins/cxu/frontend.ml`.
+
+## Info-bar indicator meanings (/icon-mean)
+
+A TUI plugin that puts an icon on the composer info bar
+(`prompt.footer.indicator` slot) must inherit the indicator
+interface: call `Plugin_sdk.set_indicator_meta_provider` with
+entries `{icon; name; meaning; command; state}` (state is live,
+e.g. `"on"`/`"off"`). The SDK publishes them on the
+`prompt.footer.indicator.meta` slot with the same poll as the
+footer claim; the host `/icon-mean` panel aggregates core +
+plugin entries. Footer icons with no declared entry are marked
+`(undeclared)` in the legend.
