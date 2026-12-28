@@ -7904,7 +7904,8 @@ type a2c_part =
      re-entry), Gemini and plain-text wires read it out
      visibly. A block without a file_id is not the
      documented shape and is never carried. The top-level
-     container request parameter is not carried here *)
+     container request parameter rides xp_container /
+     a2c_container_param below *)
   | A2c_container_upload of string * Json.t option
   (* server tool use: id, name, cache_control, input
      verbatim (nested object untouched). Anthropic spells
@@ -8958,6 +8959,145 @@ let a2c_restore_container_upload_annotations messages =
               | part -> [ part ])
             message.a2c_parts })
     messages
+
+(* top-level Anthropic container parameter helpers.
+   Officially ContainerParams {id?, skills?: [{type:
+   anthropic|custom, skill_id, version?}] (max 20)} or a
+   bare container-id string or null, naming the code
+   execution container to reuse and the Skills to load
+   into it (skills require the code_execution tool;
+   container_upload blocks put Files API uploads into
+   that same container). Chat / Responses / Gemini have
+   no spelling for it -- the Responses code_interpreter
+   container is a different provider container, so an
+   Anthropic id/skills list is never rewritten into it.
+   The parameter rides verbatim: Anthropic emit restores
+   it natively, Chat/Responses carry a synthetic visible
+   line with the parameter verbatim as a {type:container,
+   container} annotation (re-entry restores the top-level
+   parameter), Gemini reads it out visibly. A value that
+   is not the documented shape (bad skill entry, empty
+   id, non-object/non-string) is never carried; unknown
+   extra fields on an otherwise documented shape ride
+   verbatim rather than being dropped *)
+let a2c_container_skill_ok skill =
+  match skill with
+  | Json.Object _ ->
+      (match get_string "type" skill with
+       | Some ("anthropic" | "custom") -> true
+       | _ -> false)
+      && (match get_string "skill_id" skill with
+          | Some id -> id <> "" && String.length id <= 64
+          | None -> false)
+      && (match get "version" skill with
+          | None | Some Json.Null -> true
+          | Some (Json.String version) -> version <> ""
+          | _ -> false)
+  | _ -> false
+
+let a2c_container_param = function
+  | Some (Json.String id) as container when id <> "" ->
+      container
+  | Some (Json.Object _ as container) ->
+      let id_ok, has_id =
+        match get "id" container with
+        | None | Some Json.Null -> (true, false)
+        | Some (Json.String id) -> (id <> "", id <> "")
+        | _ -> (false, false)
+      in
+      let skills_ok, has_skills =
+        match get "skills" container with
+        | None | Some Json.Null -> (true, false)
+        | Some (Json.Array skills) ->
+            ( List.length skills <= 20
+              && List.for_all a2c_container_skill_ok skills,
+              skills <> [] )
+        | _ -> (false, false)
+      in
+      if id_ok && skills_ok && (has_id || has_skills) then
+        Some container
+      else None
+  | _ -> None
+
+let a2c_container_plain_text container =
+  "[Anthropic container: " ^ Json.to_string container ^ "]"
+
+let a2c_container_annotation container =
+  Json.Object
+    [ ("type", Json.String "container");
+      ("container", container) ]
+
+(* synthetic first user message carrying the parameter on
+   wires without a spelling; [annotated] false for Gemini,
+   whose text parts have no annotation channel *)
+let a2c_container_message ~annotated container =
+  { a2c_role = "user";
+    a2c_parts =
+      [ A2c_text
+          ( a2c_container_plain_text container,
+            None,
+            if annotated then
+              [ a2c_container_annotation container ]
+            else [] ) ];
+    a2c_tool_call_id = None;
+    a2c_tool_calls = [] }
+
+let a2c_prepend_container ~annotated container messages =
+  match container with
+  | Some container ->
+      a2c_container_message ~annotated container :: messages
+  | None -> messages
+
+(* re-entry: the first text part carrying a documented
+   {type:container, container} annotation restores the
+   top-level parameter; the annotation is consumed and a
+   synthetic visible line is removed with it, other text
+   and annotations stay. A malformed annotation is left
+   as-is and restores nothing *)
+let a2c_extract_container_annotation messages =
+  let found = ref None in
+  let messages =
+    List.filter_map
+      (fun message ->
+        let parts =
+          List.filter_map
+            (function
+              | A2c_text (text, cache, annotations)
+                when !found = None ->
+                  let containers, rest =
+                    List.partition
+                      (fun annotation ->
+                        get_string "type" annotation
+                        = Some "container"
+                        && a2c_container_param
+                             (get "container" annotation)
+                           <> None)
+                      annotations
+                  in
+                  (match containers with
+                   | first :: _ ->
+                       found :=
+                         a2c_container_param
+                           (get "container" first);
+                       if
+                         String.length text >= 21
+                         && String.sub text 0 21
+                            = "[Anthropic container:"
+                         && rest = []
+                       then None
+                       else Some (A2c_text (text, cache, rest))
+                   | [] ->
+                       Some
+                         (A2c_text (text, cache, annotations)))
+              | part -> Some part)
+            message.a2c_parts
+        in
+        if parts = [] && message.a2c_tool_calls = [] then
+          None
+        else Some { message with a2c_parts = parts })
+      messages
+  in
+  (!found, messages)
 
 (* Responses wire block for a canonical container_upload,
    mirroring the advisor_tool_result annotations rule *)
@@ -14055,6 +14195,11 @@ let a2c_translate_request body model =
         else messages
       in
       let messages =
+        a2c_prepend_container ~annotated:true
+          (a2c_container_param (get "container" record))
+          messages
+      in
+      let messages =
         a2c_expand_video_read_parts
           (a2c_expand_container_uploads
              (a2c_expand_server_tool_uses
@@ -15179,6 +15324,10 @@ type xp_request = {
   xp_temperature : Json.t option;
   xp_top_p : Json.t option;
   xp_effort : string option;
+  (* Anthropic top-level container parameter verbatim
+     (see a2c_container_param); None on wires/requests
+     without a documented shape *)
+  xp_container : Json.t option;
 }
 
 type xp_result = {
@@ -15555,15 +15704,22 @@ let xp_parse_anthropic record model =
           Some "medium"
         else a2c_budget_effort thinking
   in
+  let annotated_container, messages =
+    a2c_extract_container_annotation (List.rev !messages)
+  in
   { xp_model = model; xp_instructions = instructions;
-    xp_messages = a2c_repair_tool_pairs (List.rev !messages);
+    xp_messages = a2c_repair_tool_pairs messages;
     xp_tools = xp_tools_of record;
     xp_tool_choice = get "tool_choice" record;
     xp_stream = get_bool "stream" record = Some true;
     xp_max_tokens = xp_number_field [ "max_tokens" ] record;
     xp_temperature = xp_number_field [ "temperature" ] record;
     xp_top_p = xp_number_field [ "top_p" ] record;
-    xp_effort = effort }
+    xp_effort = effort;
+    xp_container =
+      (match a2c_container_param (get "container" record) with
+       | Some _ as container -> container
+       | None -> annotated_container) }
 
 let xp_parse_chat record model =
   let messages = ref [] in
@@ -15633,8 +15789,11 @@ let xp_parse_chat record model =
             :: !messages
       end)
     raw;
+  let annotated_container, messages =
+    a2c_extract_container_annotation (List.rev !messages)
+  in
   { xp_model = model; xp_instructions = !instructions;
-    xp_messages = a2c_repair_tool_pairs (List.rev !messages);
+    xp_messages = a2c_repair_tool_pairs messages;
     xp_tools = xp_tools_of record;
     xp_tool_choice = get "tool_choice" record;
     xp_stream = get_bool "stream" record = Some true;
@@ -15643,7 +15802,13 @@ let xp_parse_chat record model =
         record;
     xp_temperature = xp_number_field [ "temperature" ] record;
     xp_top_p = xp_number_field [ "top_p" ] record;
-    xp_effort = get_string "reasoning_effort" record }
+    xp_effort = get_string "reasoning_effort" record;
+    (* a documented-shape top-level container tolerated on
+       re-entry, like a tolerated container_upload block *)
+    xp_container =
+      (match a2c_container_param (get "container" record) with
+       | Some _ as container -> container
+       | None -> annotated_container) }
 
 let xp_parse_responses record model =
   let instructions = get_string "instructions" record in
@@ -15738,8 +15903,11 @@ let xp_parse_responses record model =
   let reasoning =
     Option.value (get "reasoning" record) ~default:Json.Null
   in
+  let annotated_container, messages =
+    a2c_extract_container_annotation (List.rev !messages)
+  in
   { xp_model = model; xp_instructions = instructions;
-    xp_messages = a2c_repair_tool_pairs (List.rev !messages);
+    xp_messages = a2c_repair_tool_pairs messages;
     xp_tools = xp_tools_of record;
     xp_tool_choice = get "tool_choice" record;
     xp_stream = get_bool "stream" record = Some true;
@@ -15747,7 +15915,11 @@ let xp_parse_responses record model =
       xp_number_field [ "max_output_tokens"; "max_tokens" ] record;
     xp_temperature = xp_number_field [ "temperature" ] record;
     xp_top_p = xp_number_field [ "top_p" ] record;
-    xp_effort = get_string "effort" reasoning }
+    xp_effort = get_string "effort" reasoning;
+    xp_container =
+      (match a2c_container_param (get "container" record) with
+       | Some _ as container -> container
+       | None -> annotated_container) }
 
 let xp_parse_request inbound body model =
   match Json.parse body with
@@ -15771,6 +15943,12 @@ let xp_unique_tools tools =
     tools
 
 let xp_emit_chat req =
+  let req =
+    { req with
+      xp_messages =
+        a2c_prepend_container ~annotated:true req.xp_container
+          req.xp_messages }
+  in
   let req =
     { req with
       xp_messages =
@@ -16063,6 +16241,12 @@ let xp_responses_file_block url filename =
         ("file_data", Json.String url) ]
 
 let xp_emit_responses req =
+  let req =
+    { req with
+      xp_messages =
+        a2c_prepend_container ~annotated:true req.xp_container
+          req.xp_messages }
+  in
   let req =
     { req with
       xp_messages =
@@ -16965,6 +17149,11 @@ let xp_emit_anthropic req =
                            ("input_schema", schema) ])
                  tools) ) ]
   in
+  let fields =
+    match req.xp_container with
+    | Some container -> fields @ [ ("container", container) ]
+    | None -> fields
+  in
   Json.Object fields
 
 let xp_gemini_media_part default_mime fallback url =
@@ -17060,7 +17249,10 @@ let xp_gemini_document_part url =
 let xp_emit_gemini req =
   let req =
     { req with
-      xp_messages = a2c_expand_document_context req.xp_messages }
+      xp_messages =
+        a2c_expand_document_context
+          (a2c_prepend_container ~annotated:false
+             req.xp_container req.xp_messages) }
   in
   let call_names = Hashtbl.create 16 in
   List.iter
@@ -17388,6 +17580,19 @@ let xp_emit_gemini req =
   in
   Json.Object fields
 
+(* Claude Code auto mode classifier billing (official
+   docs auto-mode-classifier-billing): server-side checks
+   travel as a pair -- the anthropic-beta header (already
+   in inbound_pass_headers) plus the safeguards body
+   field -- and results return in safeguard_results.
+   Same-protocol Anthropic passthrough is verbatim, so
+   only a cross-protocol emit to an Anthropic upstream
+   can drop the pair; carry safeguards (and the Bedrock
+   anthropic_beta body form) unchanged there. A
+   non-Anthropic upstream cannot run Anthropic server
+   checks (non-Claude sessions are unsupported there),
+   so safeguards is not injected into chat/responses/
+   gemini bodies, where an unknown field could error. *)
 let xp_translate_request inbound target body model =
   match xp_parse_request inbound body model with
   | None -> None
@@ -17398,6 +17603,19 @@ let xp_translate_request inbound target body model =
         | "anthropic" -> xp_emit_anthropic req
         | "gemini" -> xp_emit_gemini req
         | _ -> xp_emit_chat req
+      in
+      let emitted =
+        if target <> "anthropic" then emitted
+        else
+          match Json.parse body with
+          | Ok record ->
+              List.fold_left
+                (fun emitted field ->
+                  match get field record with
+                  | Some value -> set_field field value emitted
+                  | None -> emitted)
+                emitted [ "safeguards"; "anthropic_beta" ]
+          | Error _ -> emitted
       in
       Some
         ( Json.to_string emitted,
@@ -18002,12 +18220,24 @@ let xp_translate_response target inbound raw fallback tool_names =
   match xp_parse_result target raw fallback tool_names with
   | None -> None
   | Some result ->
-      Some
-        (Json.to_string
-           (match inbound with
-            | "anthropic" -> xp_emit_result_anthropic result
-            | "openai-response" -> xp_emit_result_responses result
-            | _ -> xp_emit_result_chat result))
+      let emitted =
+        match inbound with
+        | "anthropic" -> xp_emit_result_anthropic result
+        | "openai-response" -> xp_emit_result_responses result
+        | _ -> xp_emit_result_chat result
+      in
+      (* safeguard_results: auto mode server-check verdicts
+         must reach Claude Code undropped (docs above) *)
+      let emitted =
+        match Json.parse raw with
+        | Ok record -> (
+            match get "safeguard_results" record with
+            | Some value ->
+                set_field "safeguard_results" value emitted
+            | None -> emitted)
+        | Error _ -> emitted
+      in
+      Some (Json.to_string emitted)
 
 (* ---- streaming: upstream chunk -> canonical events ->
    inbound SSE. Anthropic inbound reuses the a2c stream
@@ -24767,7 +24997,31 @@ let agy_tier_models base_models =
       in
       Some (pro, flash, flash_lite, extra)
 
-let claude_env_pairs ~base ~token ~model ~models =
+(* Claude Code warns Model "X" isn't recognized / context
+   assumed for non-claude-* ids and compacts around the
+   assumed window. CLAUDE_CODE_MAX_CONTEXT_TOKENS with the
+   relay group's real contextWindow (catalog default
+   272000) silences it without renaming the model: a
+   claude-* alias would be forced native-anthropic by the
+   gateway and break openai/gemini groups. Original cxu
+   sets the real model name in the slots too (threadTui
+   test ANTHROPIC_DEFAULT_OPUS_MODEL=gpt-5.6-sol) and has
+   no context env -- same warning there. *)
+let group_model_context group model =
+  match get_int "contextWindow" group with
+  | Some value when value >= 1024 -> value
+  | _ -> (
+      match get "modelCapabilities" group with
+      | Some caps -> (
+          match get model caps with
+          | Some caps -> (
+              match get_int "contextWindow" caps with
+              | Some value when value > 0 -> value
+              | _ -> 272_000)
+          | None -> 272_000)
+      | None -> 272_000)
+
+let claude_env_pairs ~context ~base ~token ~model ~models =
   let slots =
     (if model = "" then models else model :: models)
     |> List.map String.trim
@@ -24789,12 +25043,21 @@ let claude_env_pairs ~base ~token ~model ~models =
            ("ANTHROPIC_DEFAULT_OPUS_MODEL", nth 0 primary);
            ("ANTHROPIC_DEFAULT_SONNET_MODEL", nth 1 primary);
            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", nth 2 primary);
-           ("ANTHROPIC_SMALL_FAST_MODEL", nth 2 primary) ])
+           ("ANTHROPIC_SMALL_FAST_MODEL", nth 2 primary) ]
+         @
+         if
+           String.length primary >= 7
+           && String.sub primary 0 7 = "claude-"
+         then []
+         else
+           [ ( "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+               string_of_int
+                 (Option.value context ~default:272_000) ) ])
 
 (* (unsets, env pairs) the launcher applies, per CLI,
    mirroring prepareTuiCommand's env for that backend *)
-let relay_launch_env client ~path ~base ~token ~model ~models
-    ~protocol =
+let relay_launch_env ?context client ~path ~base ~token ~model
+    ~models ~protocol =
   let launch = relay_launch_model ~model ~models in
   match client.rc_id with
   | "codex" ->
@@ -24809,7 +25072,7 @@ let relay_launch_env client ~path ~base ~token ~model ~models
           "ANTHROPIC_BEDROCK_BASE_URL"; "ANTHROPIC_VERTEX_BASE_URL";
           "ANTHROPIC_FOUNDRY_BASE_URL" ],
         ("CLAUDE_CONFIG_DIR", Filename.dirname path)
-        :: claude_env_pairs ~base ~token ~model ~models )
+        :: claude_env_pairs ~context ~base ~token ~model ~models )
   | "codebuddy" ->
       (* codebuddy appends /v2 to this base; gateway
          accepts v1 and v2 (codeCliFlavors.ts) *)
@@ -24935,7 +25198,18 @@ let relay_launch_env client ~path ~base ~token ~model ~models
         [ ("ANTHROPIC_BASE_URL", base);
           ("ANTHROPIC_API_KEY", token) ]
         @ (if model = "" then []
-           else [ ("ANTHROPIC_MODEL", model) ]) )
+           else
+             [ ("ANTHROPIC_MODEL", model) ]
+             @
+             if
+               String.length model >= 7
+               && String.sub model 0 7 = "claude-"
+             then []
+             else
+               [ ( "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+                   string_of_int
+                     (Option.value context ~default:272_000) )
+               ]) )
   | _ ->
       ( [],
         [ ("OPENAI_BASE_URL", base ^ "/v1");
@@ -25027,14 +25301,14 @@ let relay_launch_command_text client ~path ~base ~model ~models
       "source " ^ shell_quote path ^ " && " ^ explicit
   | _ -> explicit
 
-let relay_env_lines client ~path ~base ~token ~model ~models
-    ~protocol ~provider_id ~group_id =
+let relay_env_lines ?context client ~path ~base ~token ~model
+    ~models ~protocol ~provider_id ~group_id =
   let export name value =
     "export " ^ name ^ "=" ^ shell_quote value
   in
   let unsets, pairs =
-    relay_launch_env client ~path ~base ~token ~model ~models
-      ~protocol
+    relay_launch_env ?context client ~path ~base ~token ~model
+      ~models ~protocol
   in
   let header =
     match client.rc_id with
@@ -25224,8 +25498,10 @@ let relay_client_content client ~path ~base ~token ~model ~models
         [ "# cxu relay export for " ^ client.rc_label
           ^ " (" ^ provider_id ^ "/" ^ group_id ^ ")";
           "# source this file, then run " ^ client.rc_id ]
-        @ relay_env_lines client ~path ~base ~token ~model ~models
-            ~protocol ~provider_id ~group_id
+        @ relay_env_lines
+            ~context:(group_model_context group model)
+            client ~path ~base ~token ~model ~models ~protocol
+            ~provider_id ~group_id
       in
       (* preview snippet must not carry the gateway token *)
       let snippet =
@@ -25245,7 +25521,9 @@ let relay_client_content client ~path ~base ~token ~model ~models
              flag, bedrock/vertex/foundry resets, picker
              replaced with relay models *)
           let pairs =
-            claude_env_pairs ~base ~token ~model ~models
+            claude_env_pairs
+              ~context:(Some (group_model_context group model))
+              ~base ~token ~model ~models
           in
           let env =
             match get "env" config with
@@ -25764,16 +26042,16 @@ let relay_profile_path () =
             Some (Filename.concat home ".profile")
         | _ -> None)
 
-let relay_wrapper_content ?(follow = false) client ~path ~base
-    ~token ~model ~models ~protocol ~provider_id ~group_id =
+let relay_wrapper_content ?(follow = false) ?context client ~path
+    ~base ~token ~model ~models ~protocol ~provider_id ~group_id =
   let bin = relay_bin client in
   let args, noargs, guards, skips =
     relay_launch_args client ~base ~model ~models ~provider_id
       ~group_id
   in
   let unsets, pairs =
-    relay_launch_env client ~path ~base ~token ~model ~models
-      ~protocol
+    relay_launch_env ?context client ~path ~base ~token ~model
+      ~models ~protocol
   in
   if Sys.os_type = "Win32" then
     String.concat "\r\n"
@@ -25907,8 +26185,8 @@ let relay_client_env_names client =
 (* write launcher + profile alias; returns (lines, state
    fields). Never fails the whole on: a profile problem
    degrades to the explicit launch command. *)
-let relay_install_launch ?(follow = false) client ~path ~base
-    ~token ~model ~models ~protocol ~provider_id ~group_id
+let relay_install_launch ?(follow = false) ?context client ~path
+    ~base ~token ~model ~models ~protocol ~provider_id ~group_id
     ~previous =
   let wrapper = relay_wrapper_path client in
   let bin = relay_bin client in
@@ -25916,8 +26194,9 @@ let relay_install_launch ?(follow = false) client ~path ~base
   let fields = ref [ ("wrapper", Json.String wrapper) ] in
   (try
      write_file ~perm:0o700 wrapper
-       (relay_wrapper_content ~follow client ~path ~base ~token
-          ~model ~models ~protocol ~provider_id ~group_id);
+       (relay_wrapper_content ~follow ?context client ~path ~base
+          ~token ~model ~models ~protocol ~provider_id
+          ~group_id);
      (try Unix.chmod wrapper 0o700 with Unix.Unix_error _ -> ());
      lines :=
        [ "launch: " ^ wrapper ^ "  (or: "
@@ -26387,8 +26666,9 @@ let relay_client_on store client provider_group =
                       ^ " models)" ] )
           in
           let launch_lines, launch_fields =
-            relay_install_launch ~follow client ~path ~base
-              ~token ~model ~models ~protocol
+            relay_install_launch ~follow
+              ~context:(group_model_context group model)
+              client ~path ~base ~token ~model ~models ~protocol
               ~provider_id:(provider_id provider)
               ~group_id:(group_id group) ~previous
           in
@@ -26693,8 +26973,9 @@ let relay_current_env_cli client_id =
                     else all
                   in
                   let unsets, pairs =
-                    relay_launch_env client ~path ~base ~token
-                      ~model ~models
+                    relay_launch_env
+                      ~context:(group_model_context group model)
+                      client ~path ~base ~token ~model ~models
                       ~protocol:(group_protocol group)
                   in
                   (match unsets with

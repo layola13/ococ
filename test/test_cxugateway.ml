@@ -349,7 +349,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 if editor_probe: content[2]={'type':'tool_use','id':'toolu_ed1','name':'str_replace_based_edit_tool','input':{'command':'str_replace','path':'/tmp/x.txt','old_str':'old','new_str':'new'}}
                 if comp_probe: content[2]={'type':'tool_use','id':'toolu_comp1','name':'computer','input':{'action':'left_click','coordinate':[10,20],'text':'shift'}}
                 if cts_probe: content[2]={'type':'tool_use','id':'toolu_cts1','name':'left_click','toolset_name':'computer','input':{'coordinate':[10,20],'text':'shift'}}
-                body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
+                resp={'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}
+                if 'safeguards' in req: resp['safeguard_results']=[{'type':'auto_mode','verdict':'allow','probe':'sg1'}]
+                body=json.dumps(resp).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
             req=json.loads(raw or b'{}')
@@ -8099,6 +8101,38 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     let reply = post_messages "ant1" anthropic_cu in
     check "xp container_upload anthropic passthrough verbatim"
       (reply = anthropic_cu);
+
+    (* auto mode classifier billing: safeguards body field
+       travels with the anthropic-beta header to an
+       Anthropic upstream unchanged, safeguard_results
+       returns undropped; a chat upstream gets no
+       safeguards field (non-Claude server checks
+       unsupported, unknown field could error) *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","safeguards":{"auto_mode":{"enabled":true,"probe":"sg1"}},"anthropic_beta":["beta-x"],"messages":[{"role":"user","content":"run ls"}]}|}
+    in
+    check "xp safeguards -> anthropic upstream unchanged"
+      (contains (xp_capture ()) {|"safeguards"|}
+       && contains (xp_capture ()) {|"probe": "sg1"|}
+       && contains (xp_capture ()) {|"anthropic_beta"|});
+    check "xp safeguard_results -> chat inbound undropped"
+      (contains reply {|"safeguard_results"|}
+       && contains reply {|"verdict"|}
+       && contains reply {|"allow"|});
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"safeguards":{"auto_mode":{"enabled":true}},"messages":[{"role":"user","content":"run ls"}]}|}
+    in
+    check "xp safeguards not injected into chat upstream"
+      (not (contains (a2c_capture ()) {|"safeguards"|})
+       && contains reply "hello text");
+    let reply =
+      post_messages "ant1"
+        {|{"model":"m1","max_tokens":64,"safeguards":{"auto_mode":{"enabled":true}},"messages":[{"role":"user","content":"run ls"}]}|}
+    in
+    check "xp safeguards anthropic passthrough verbatim"
+      (contains reply {|"safeguards"|});
 
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in

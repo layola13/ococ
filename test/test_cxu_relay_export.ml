@@ -128,6 +128,21 @@ let () =
   check "claude env base"
     (contains claude "ANTHROPIC_BASE_URL"
     && contains claude "/api/relay-gateway/@current/@current");
+  (* non-claude-* relay model: real context env so Claude
+     Code does not warn isn't-recognized / assume a window *)
+  check "claude max context env"
+    (contains claude "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
+    && contains claude "272000");
+  let wrapper =
+    read_file
+      (home ^ "/.config/opencode/cxu-export/claude-launch")
+  in
+  check "claude launcher max context env"
+    (contains wrapper "CLAUDE_CODE_MAX_CONTEXT_TOKENS='272000'");
+  let out, ok = run "relay-current-env claude" in
+  check ("relay-current-env claude: " ^ out) ok;
+  check "claude follow max context env"
+    (contains out "CLAUDE_CODE_MAX_CONTEXT_TOKENS='272000'");
   check "claude unrelated kept"
     (contains claude "\"KEEP\"" && contains claude "\"dark\"");
   let out, ok = run "relay-client codex status" in
