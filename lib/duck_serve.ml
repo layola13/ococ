@@ -5201,9 +5201,13 @@ let write_row_list_stream srv fd id qualified name =
    holder neither queues the list nor is stalled by
    a slow list reader, and the list answers the
    pre-txn acked state exactly as a point read does.
-   Bounds/fallbacks, stated: at most 262144 rows
-   (the phase-278 spool bound; larger lists keep the
-   locked direct/spool path), unknown schema /
+   Bounds/fallbacks, stated: at most [D.max_rows]
+   rows (the phase-278 spool bound, tied to the table
+   row cap in phase 281: no table can hold more rows
+   than the cap, so no list can exceed the bound and
+   the over-bound locked fallback is unreachable
+   while the cap stands -- widening the cap widens
+   this bound with it), unknown schema /
    malformed name / missing main file / sealed mount
    with OPENCODE_DUCK_SEALED_SNAP=off keep the locked
    path's exact errors, a spool create failure falls
@@ -5349,7 +5353,7 @@ let snapshot_list_spool srv id stream qualified name =
                                          | None -> None
                                      in
                                      (match count with
-                                      | Some n when n > 262144 ->
+                                      | Some n when n > D.max_rows ->
                                           `Done None
                                       | _ -> (
                                           let path =
@@ -5533,10 +5537,12 @@ let dispatch_list srv session fd id op args =
          behind a non-reading qualified stream at a
          300ms send timeout).  Bounds, stated: spool
          only above 4096 rows (small replies drain
-         inside socket buffers) and at most 262144
-         rows (temp space stays bounded; larger
-         streams keep the direct path and its send
-         timeout); a transaction session keeps the
+         inside socket buffers) and at most
+         [D.max_rows] rows (phase 281: the table row
+         cap itself, so every existing table's list
+         spools; temp space is bounded by the cap and
+         the per-cell bound); a transaction session
+         keeps the
          direct path (its lock is the session's, and
          uncommitted rows must not spool).  A spool
          create failure falls back to direct; a
@@ -5561,7 +5567,7 @@ let dispatch_list srv session fd id op args =
               | None -> None
           in
           match rows with
-          | Some n when n > 4096 && n <= 262144 -> Some n
+          | Some n when n > 4096 && n <= D.max_rows -> Some n
           | _ -> None
       in
       let run_spooled () =

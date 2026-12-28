@@ -2108,6 +2108,23 @@ and db = {
      read of kernel-copied reused frames only while
      the base file still matches this fingerprint *)
   mutable verified_base : (int * int * float * float) option;
+  (* phase 281: digest of the first and last 4096 bytes
+     of the base region [0, base_len) as this db value
+     loaded / last wrote it (whole region when shorter).
+     [stale_base] compares it when the size still
+     matches, so a same-size different-content
+     replacement touching head or tail is refused
+     instead of silently clobbered / appended into;
+     an identical copy renamed over the base keeps the
+     digest and the phase-150 semantics.  [None] for a
+     fresh db and whenever recording failed (the check
+     then degrades to the pre-281 size-only guard).
+     Honest bound: a same-size rewrite confined to the
+     middle of a >8KiB base is still invisible -- no
+     current write path does that (append or rename
+     only), same bound as the phase-229 generation
+     token, with a wider window. *)
+  mutable base_digest : string option;
   (* phase 165: ATTACHed schemas (name as given, file
      path, read-only flag, the attached db value), in
      attach order.  Connection state only, exactly as
@@ -3618,6 +3635,7 @@ let open_db () =
     lock_mutex = Mutex.create (); lock_owner = None;
     lock_depth = 0; lock_pid = Unix.getpid ();
     last_compaction = None; verified_base = None;
+    base_digest = None;
     attachments = []; savepoints = [] }
 
 (* Phase 84: run [f] under [db]'s recursive lock.  One db
@@ -3730,6 +3748,60 @@ let stat_ino path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
   | Some st -> Some st.Unix.st_ino
   | None -> None
+
+(* Phase 281: head/tail digest of the base region, see
+   [base_digest] above.  Two bounded reads; a short or
+   failed read records / compares as [None]. *)
+let base_digest_window = 4096
+
+let base_region_digest path len =
+  if len <= 0 then None
+  else
+    try
+      let fd =
+        Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+      in
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          let read_at off n =
+            ignore (Unix.lseek fd off Unix.SEEK_SET);
+            let buf = Bytes.create n in
+            let rec go got =
+              if got = n then Some (Bytes.to_string buf)
+              else
+                match Unix.read fd buf got (n - got) with
+                | 0 -> None
+                | r -> go (got + r)
+            in
+            go 0
+          in
+          match read_at 0 (min base_digest_window len) with
+          | None -> None
+          | Some head -> (
+              let tail =
+                if len <= base_digest_window then Some ""
+                else
+                  read_at (len - base_digest_window)
+                    base_digest_window
+              in
+              match tail with
+              | None -> None
+              | Some tail ->
+                  Some
+                    (Digest.to_hex
+                       (Digest.string
+                          (string_of_int len ^ ":" ^ head
+                         ^ tail)))))
+    with Unix.Unix_error _ -> None
+
+let record_base_digest db path =
+  db.base_digest <- base_region_digest path db.base_len
+
+let base_digest_matches db path =
+  match db.base_digest with
+  | None -> true
+  | Some digest -> base_region_digest path db.base_len = Some digest
 
 (* Phase 226 lazy open: a segment carries a chunk
    table when the string is resident or the directory
@@ -9676,6 +9748,7 @@ let deserialize_v2 data path =
   db.base_path <- Some path;
   db.base_len <- !pos;
   db.base_ino <- stat_ino path;
+  record_base_digest db path;
   db.snapshot_len <- !snapshot_len;
   db.base_torn <- !torn;
   db.base_torn_bytes <- (if !torn then len - !pos else 0);
@@ -11536,6 +11609,7 @@ let deserialize_v34 format fd path file_size =
   db.base_path <- Some path;
   db.base_len <- !pos;
   db.base_ino <- stat_ino path;
+  record_base_digest db path;
   db.snapshot_len <- snapshot_end;
   db.base_torn <- !torn;
   db.base_torn_bytes <- (if !torn then file_size - !pos else 0);
@@ -11680,6 +11754,7 @@ let refresh_snapshot_classified ?stat db path =
                       done;
                       replay_coalesce_flush db rc);
                   db.base_len <- start + !rel;
+                  record_base_digest db path;
                   db.base_torn <- !torn;
                   db.base_torn_bytes <-
                     (if !torn then growth - !rel else 0);
@@ -22396,6 +22471,7 @@ let save_snapshot db path =
     db.base_path <- Some path;
     db.base_len <- !snapshot_end;
     db.base_ino <- stat_ino path;
+    record_base_digest db path;
     db.snapshot_len <- !snapshot_end;
     db.base_torn <- false;
     db.base_torn_bytes <- 0;
@@ -23018,6 +23094,7 @@ let save_append_inner db path =
         flush_packed_to_refs db path placed;
         clear_journal db;
         db.base_len <- db.base_len + frames_len;
+        record_base_digest db path;
         db.base_torn <- false;
         db.base_torn_bytes <- 0;
         (* phase 140: our own append only extended the
@@ -23185,20 +23262,25 @@ let stale_base db path =
   with
   | None -> false
   | Some st ->
-      (* Size is the change signal: a concurrent
-         append or compaction moves it.  An inode
-         change at the same size keeps the
-         phase-150 semantics (an identical copy
-         renamed over the base; the snapshot
-         rewrite loses nothing) -- a same-size
-         different-content replacement is not
-         detected without a retained base digest,
-         a known bound recorded in the phase-274
-         docs section. *)
+      (* Size is the first change signal: a concurrent
+         append or compaction moves it.  At the same
+         size, phase 281 compares the retained
+         head/tail [base_digest]: an identical copy
+         renamed over the base keeps the digest and
+         the phase-150 semantics (the snapshot rewrite
+         loses nothing), while a same-size
+         different-content replacement touching head
+         or tail -- rename or in-place, mtime restored
+         or not -- is refused here instead of being
+         clobbered or appended into.  A same-size
+         rewrite confined to the middle of a >8KiB
+         base remains the stated bound (see
+         [base_digest]). *)
       not
-        (st.Unix.st_size = db.base_len
-        || (db.base_torn
-           && st.Unix.st_size > db.base_len))
+        ((st.Unix.st_size = db.base_len
+         || (db.base_torn
+            && st.Unix.st_size > db.base_len))
+        && base_digest_matches db path)
 
 let save_classified db path =
   match validate_write_path ~headroom:40 path with
@@ -24915,6 +24997,7 @@ let recover_file src dst =
                      db.sm_index <- None;
                      db.packed_segments <- [||];
                      db.verified_base <- None;
+                     db.base_digest <- None;
                      drop_snap_fd db;
                      db.chunk_table_cache <- None;
                      Hashtbl.clear db.chunk_cache;
