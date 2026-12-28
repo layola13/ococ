@@ -409,7 +409,11 @@ let dialog_request_of_fields ?(size = "medium") ?(centered = false)
                | _ -> None)
              items
        | _ -> []);
-    size;
+    size =
+      (match string_field fields "size" with
+       | Some ("large" | "xlarge" | "medium") as requested ->
+           Option.value requested ~default:size
+       | _ -> size);
     centered;
     search_fn = None;
     action_fn = None;
@@ -698,69 +702,65 @@ let host_poll_dialog ?(seq = 0) loaded =
                list past the same stale clear forever *)
             loaded.pending_lines := List.rev kept;
   let fd = Unix.descr_of_in_channel loaded.ic in
-  let rec drain () =
-    match Platform.Process.select [ fd ] [] [] 0. with
-    | [], _, _ -> `None
-    | _ ->
-        let chunk = Bytes.create 4096 in
-        (match Unix.read fd chunk 0 4096 with
-         | 0 ->
-             loaded.alive <- false;
-             `Clear
-         | count ->
-             loaded.inbuf :=
-               !(loaded.inbuf) ^ Bytes.sub_string chunk 0 count;
-             let rec lines () =
-               match String.index_opt !(loaded.inbuf) '\n' with
-               | None -> drain ()
-               | Some at ->
-                   let line = String.sub !(loaded.inbuf) 0 at in
-                   loaded.inbuf :=
-                     String.sub !(loaded.inbuf) (at + 1)
-                       (String.length !(loaded.inbuf) - at - 1);
-                   (match Json.parse line with
-                    | Ok (Json.Object fields)
-                      when string_field fields "type"
-                           = Some "dialog_clear" -> (
-                        (* a seq-scoped clear (async loading
-                           dialog settled) only closes its own
-                           dialog; a stale clear after Esc must
-                           never close the next dialog *)
-                        match List.assoc_opt "seq" fields with
-                        | Some (Json.Number n)
-                          when seq <> 0
-                               && int_of_string_opt n <> Some seq ->
-                            lines ()
-                        | _ -> `Clear)
-                    | Ok (Json.Object fields)
-                      when string_field fields "type"
-                           = Some "dialog_set" ->
-                        let size =
-                          Option.value (string_field fields "size")
-                            ~default:"medium"
-                        in
-                        let centered =
-                          match List.assoc_opt "centered" fields with
-                          | Some (Json.Bool b) -> b
-                          | _ -> false
-                        in
-                        loaded.dialog_size <- size;
-                        loaded.dialog_centered <- centered;
-                        `Set (size, centered)
-                    | _ ->
-                        if
-                          service_reverse_line ~oc:loaded.oc
-                            ~on_reverse:loaded.on_reverse
-                            ~write_mutex:loaded.write_mutex line
-                        then lines ()
-                        else begin
-                          loaded.pending_lines :=
-                            !(loaded.pending_lines) @ [ line ];
-                          lines ()
-                        end)
+  (* buffered complete lines first: an action round-trip can
+     read result+clear in one chunk, leaving the clear in
+     inbuf with the fd empty -- select alone would never
+     see it and the dialog would never close *)
+  let rec lines () =
+    match String.index_opt !(loaded.inbuf) '\n' with
+    | None -> drain ()
+    | Some at ->
+        let line = String.sub !(loaded.inbuf) 0 at in
+        loaded.inbuf :=
+          String.sub !(loaded.inbuf) (at + 1)
+            (String.length !(loaded.inbuf) - at - 1);
+        (match Json.parse line with
+         | Ok (Json.Object fields)
+           when string_field fields "type" = Some "dialog_clear" -> (
+             match List.assoc_opt "seq" fields with
+             | Some (Json.Number n)
+               when seq <> 0 && int_of_string_opt n <> Some seq ->
+                 lines ()
+             | _ -> `Clear)
+         | Ok (Json.Object fields)
+           when string_field fields "type" = Some "dialog_set" ->
+             let size =
+               Option.value (string_field fields "size") ~default:"medium"
              in
-             lines ()
-         | exception Unix.Unix_error _ -> `None)
+             let centered =
+               match List.assoc_opt "centered" fields with
+               | Some (Json.Bool b) -> b
+               | _ -> false
+             in
+             loaded.dialog_size <- size;
+             loaded.dialog_centered <- centered;
+             `Set (size, centered)
+         | _ ->
+             if
+               service_reverse_line ~oc:loaded.oc
+                 ~on_reverse:loaded.on_reverse
+                 ~write_mutex:loaded.write_mutex line
+             then lines ()
+             else begin
+               loaded.pending_lines := !(loaded.pending_lines) @ [ line ];
+               lines ()
+             end)
+  and drain () =
+    if String.contains !(loaded.inbuf) '\n' then lines ()
+    else
+      match Platform.Process.select [ fd ] [] [] 0. with
+      | [], _, _ -> `None
+      | _ ->
+          let chunk = Bytes.create 4096 in
+          (match Unix.read fd chunk 0 4096 with
+           | 0 ->
+               loaded.alive <- false;
+               `Clear
+           | count ->
+               loaded.inbuf :=
+                 !(loaded.inbuf) ^ Bytes.sub_string chunk 0 count;
+               lines ()
+           | exception Unix.Unix_error _ -> `None)
   in
   try drain () with Unix.Unix_error _ -> `None)
 

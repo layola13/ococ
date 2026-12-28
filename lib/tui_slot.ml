@@ -211,7 +211,9 @@ let mounted_paths ~home ~sidebar =
        the composer info bar (e.g. cxu-savmtool 🛠) *)
     "prompt.footer.indicator";
   ]
-  @ (if home then [ "home.footer"; "home.footer.status" ] else [])
+  @ (if home then
+       [ "home.footer"; "home.footer.status"; "home.preview" ]
+     else [])
   @ (if home then [] else [ "session.composer.top"; "session.panel" ])
   @ if (not home) && sidebar then [ "sidebar.content"; "sidebar.footer" ]
     else []
