@@ -420716,5 +420716,813 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D835 Provider_openai hundred-eighth deep
+     boundary remainder: rotation D832 openai
+     hundred-seventh/D833 gemini hundred-seventh/
+     D834 ai_core hundred-eighth, next openai
+     hundred-eighth; self-take continuation,
+     D832-D834 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with a hundred-seventh prior faces still
+     has a full remainder (160/256 values
+     differ from D832 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai hundred-eighth is taken.
+     Pins flipped spellings/shapes with
+     835/1670 values (255/255 gen573 shapes
+     flipped forward a->b, same as D829
+     direction, opposite D832, no exceptions;
+     pi literal measured clear of ren targets,
+     see gen835.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body835.inc /
+     labels835.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P835 = Provider_openai in
+  let js835 = P835.json_to_string in
+  let obj835 f835 = Message.Object f835 in
+  let str835 s835 = Message.String s835 in
+  let so835 = function None -> "None" | Some s835 -> "Some " ^ s835 in
+  let fo835 = function
+    | None -> "None" | Some f835 -> "Some " ^ string_of_float f835 in
+  let io835 = function
+    | None -> "None" | Some i835 -> "Some " ^ string_of_int i835 in
+  let b835 = string_of_bool in
+  let req835 ?(provider835 = "openai") ?(base_url835 = "")
+      ?(model835 = "m835") msgs835 =
+    { (P835.default_request ~provider:provider835 ~model:model835 msgs835)
+      with P835.base_url = base_url835 } in
+  let err835 (e835 : P835.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e835.problem e835.message (io835 e835.status) (so835 e835.code)
+      (so835 e835.body)
+      (match e835.http with
+       | None -> "None"
+       | Some h835 ->
+           h835.Provider_error.url ^ "/" ^ string_of_int h835.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k835, v835) -> k835 ^ "=" ^ v835) h835.headers))
+      (io835 e835.retry_after_ms) (so835 e835.cause) in
+  let usage835 = function
+    | None -> "None"
+    | Some (u835 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo835 u835.inputTokens) (fo835 u835.outputTokens)
+          (fo835 u835.nonCachedInputTokens) (fo835 u835.cacheReadInputTokens)
+          (fo835 u835.cacheWriteInputTokens) (fo835 u835.reasoningTokens)
+          (fo835 u835.totalTokens) (fo835 u835.cost_usd)
+          (match u835.cost_source with None -> "-" | Some s835 -> s835) in
+  let ev835 = function
+    | Turn.Text_start t835 -> "Text_start " ^ t835.id
+    | Turn.Text_delta t835 -> "Text_delta " ^ t835.id ^ " " ^ t835.text
+    | Turn.Text_end t835 -> "Text_end " ^ t835.id
+    | Turn.Reasoning_start t835 -> "Reasoning_start " ^ t835.id
+    | Turn.Reasoning_delta t835 ->
+        "Reasoning_delta " ^ t835.id ^ " " ^ t835.text
+    | Turn.Reasoning_end t835 -> "Reasoning_end " ^ t835.id
+    | Turn.Tool_input_start t835 -> "Tool_input_start " ^ t835.id ^ " " ^ t835.name
+    | Turn.Tool_input_delta t835 ->
+        "Tool_input_delta " ^ t835.id ^ " " ^ t835.name ^ " " ^ t835.text
+    | Turn.Tool_input_end t835 -> "Tool_input_end " ^ t835.id ^ " " ^ t835.name
+    | Turn.Tool_input_error t835 ->
+        "Tool_input_error " ^ t835.id ^ " " ^ t835.name ^ " raw=" ^ t835.raw
+    | Turn.Tool_call t835 ->
+        "Tool_call " ^ t835.id ^ " " ^ t835.name ^ " " ^ js835 t835.input
+        ^ " pe=" ^ (match t835.providerExecuted with
+                    | None -> "-" | Some x835 -> b835 x835)
+        ^ " nat=" ^ (match t835.native with
+                     | None -> "-" | Some ns835 -> js835 (obj835 ns835))
+    | Turn.Finish t835 ->
+        "Finish " ^ Turn.finish_reason_to_string t835.finish.Turn.reason
+        ^ " raw=" ^ Option.value t835.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage835 t835.usage
+    | Turn.Raw r835 -> "Raw " ^ js835 r835
+    | _ -> "Other" in
+  let evs835 = function
+    | Ok es835 ->
+        "Ok[" ^ string_of_int (List.length es835) ^ "] "
+        ^ String.concat " | " (List.map ev835 es835)
+    | Error e835 -> "Error " ^ err835 e835 in
+  let seq835 ?(require835 = true) ?(raw835 = false) payloads835 =
+    let parser835 =
+      P835.create_parser ~require_finish_reason:require835
+        ~include_raw:raw835 () in
+    let steps835 =
+      List.map (fun p835 -> evs835 (P835.step parser835 p835)) payloads835 in
+    String.concat " ;; " steps835
+    ^ " ;; finish: " ^ evs835 (P835.finish_events parser835) in
+  let sse835 ?(require835 = true) ?(raw835 = false) body835 =
+    evs835
+      (P835.parse_sse ~require_finish_reason:require835 ~include_raw:raw835
+         body835) in
+  let expl835 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t835 ->
+        "targets[" ^ String.concat "," t835.targets ^ "]cap="
+        ^ io835 t835.max_breakpoints in
+  let asset835 source835 mt835 : Ai_core.Media.asset =
+    { source = source835; media_type = mt835 } in
+  let bytes835 mt835 data835 =
+    asset835 (Ai_core.Media.Bytes { data = data835; media_type = mt835 }) mt835 in
+  let b64_835 mt835 data835 =
+    asset835 (Ai_core.Media.Base64 { data = data835; media_type = mt835 }) mt835 in
+  let url835 mt835 u835 =
+    asset835
+      (Ai_core.Media.Url { url = u835; media_type = Some mt835; expires_at = None })
+      mt835 in
+  let ref835 mt835 =
+    asset835
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt835 })
+      mt835 in
+  let try835 f835 = try js835 (f835 ()) with Failure m835 -> "Failure:" ^ m835 in
+  let text835 t835 = Ai_core.Content_part.Text t835 in
+  let med835 ?filename835 a835 =
+    Ai_core.Content_part.Media { asset = a835; filename = filename835; native = None } in
+  let marker835 = Some (obj835 [ ("type", str835 "ephemeral") ]) in
+  let asst835 ?(text835 = "") ?reasoning835 ?(parts835 = []) ?(calls835 = []) () =
+    P835.Assistant
+      { text = text835; reasoning = reasoning835; reasoning_parts = parts835;
+        tool_calls = calls835 } in
+  let call835 id835 name835 input835 : P835.tool_call =
+    { id = id835; name = name835; input = input835; native = None } in
+  let tool835 name835 =
+    P835.make_tool ~name:name835 ~description:"d" ~input_schema:(obj835 []) () in
+  let body835 r835 = try835 (fun () -> P835.body r835) in
+  let schema835 =
+    obj835
+      [ ("type", str835 "object");
+        ("properties", obj835 [ ("input", obj835 [ ("type", str835 "string") ]) ]);
+        ("required", Message.Array [ str835 "input" ]) ] in
+  let ff835 name835 =
+    P835.make_tool ~name:name835 ~description:"d" ~input_schema:schema835
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl835 r835 = expl835 (P835.explicit_of_request r835) in
+  let fr835 r835 =
+    match P835.map_finish_reason r835 with
+    | Ok f835 -> Turn.finish_reason_to_string f835
+    | Error e835 -> "Error:" ^ e835.problem ^ ":" ^ e835.message in
+   let collected835 = ref [] in
+   let p835 _label835 value835 = collected835 := value835 :: !collected835 in
+  (
+  p835 "consts rev" (P835.path ^ "|" ^ P835.default_base_url ^ "|" ^ P835.adapter);
+  p835 "body empty model slash" (body835 (req835 ~model835:"835@Model:835;z=1670" []));
+  p835 "js float 0" (js835 (Message.Float (835.375)));
+  p835 "js float 1" (js835 (Message.Float (-0.835)));
+  p835 "js float 2" (js835 (Message.Float (8.35e11)));
+  p835 "js float 3" (js835 (Message.Float (-1.67e14)));
+  p835 "js float 4" (js835 (Message.Float (835.1670)));
+  p835 "js float 5" (js835 (Message.Float (2e-323)));
+  p835 "js float 6" (js835 (Message.Float (8.35e-308)));
+  p835 "js float 7" (js835 (Message.Float (2.2250738585072014e-308)));
+  p835 "mj '00'" (js835 (P835.message_of_json (Json.Number "83500")));
+  p835 "mj '-00'" (js835 (P835.message_of_json (Json.Number "+835.5")));
+  p835 "mj '+2'" (js835 (P835.message_of_json (Json.Number "835E3")));
+  p835 "mj '007'" (js835 (P835.message_of_json (Json.Number "835_000_835")));
+  p835 "mj '2.'" (js835 (P835.message_of_json (Json.Number "835.e2")));
+  p835 "mj '.25'" (js835 (P835.message_of_json (Json.Number "-.835")));
+  p835 "mj '2e'" (js835 (P835.message_of_json (Json.Number "835e")));
+  p835 "mj '2e-'" (js835 (P835.message_of_json (Json.Number "835e+")));
+  p835 "mj '0x1f'" (js835 (P835.message_of_json (Json.Number "0b101")));
+  p835 "mj '2_000'" (js835 (P835.message_of_json (Json.Number "835_")));
+  p835 "jom 0.2" (Json.to_string (P835.json_of_message (Message.Float (0.))));
+  p835 "jom 2e6" (Json.to_string (P835.json_of_message (Message.Float (-8.35e5))));
+  p835 "jom 2e7" (Json.to_string (P835.json_of_message (Message.Float (8.35e-7))));
+  p835 "jom -2e-7" (Json.to_string (P835.json_of_message (Message.Float (2.718281828459045))));
+  p835 "jom 5.491234835890123" (Json.to_string (P835.json_of_message (Message.Float (nan))));
+  p835 "jom nan" (Json.to_string (P835.json_of_message (Message.Float (neg_infinity))));
+  p835 "jom infinity" (Json.to_string (P835.json_of_message (Message.Float (835.835))));
+  p835 "jom neg_infinity" (Json.to_string (P835.json_of_message (Message.Float (-835835835835835835.))));
+  p835 "field shape" (js835 (obj835 (P835.opt_field "aa835" (Some Message.Null) [("bb835", Message.Int 835)])));
+  p835 "field shape" (io835 (P835.int_field "nn835" (obj835 [("nn835", Message.Bool false)])));
+  p835 "native header" ((match P835.native_header (Some [("a", obj835 [("header", Message.Array [])])]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "native header" ((match P835.native_header (Some [("a", str835 "header")]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "native header" ((match P835.native_header (Some [("a", obj835 [("header", Message.Int 1670)]); ("b", obj835 [("header", Message.Array [str835 "h835"])])]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "native header" ((match P835.native_header (Some [("a", obj835 [("Header", str835 "cap835")])]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "native header" ((match P835.native_header (Some [("a", obj835 [("header", obj835 [("z835", str835 "nested835")])])]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "native header" ((match P835.native_header (Some [("k835", obj835 [("header", obj835 [])])]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "native header" ((match P835.native_header (Some [("a", obj835 [("header", Message.Null); ("header", str835 "second835")])]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "native header" ((match P835.native_header (Some [("header", obj835 [("header", str835 "deep835")])]) with None -> "None" | Some j835 -> Json.to_string j835));
+  p835 "audio audio/aac835" (P835.audio_format "audio/opus835");
+  p835 "audio audio/x-aac835" (P835.audio_format "audio/x-opus835");
+  p835 "audio audio/xx-aac835" (P835.audio_format "audio/vnd.opus835");
+  p835 "audio audio/X-AAC835" (P835.audio_format "Audio/Opus835");
+  p835 "audio aac" (P835.audio_format "opus");
+  p835 "audio x-flac" (P835.audio_format "x-opus");
+  p835 "audio audio/vnd.wave;codecs=835" (P835.audio_format "audio/ogg; codecs=835");
+  p835 "audio audio/" (P835.audio_format "audio835");
+  p835 "audio /" (P835.audio_format "835/");
+  p835 "audio " (P835.audio_format " ");
+  p835 "media" (try835 (fun () -> P835.lower_media_part (bytes835 "image/jxl835" "zz835") None));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (b64_835 "image/bmp835" "Qk0=") (Some "x835.bmp")));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (url835 "video/webm835" "http://v835") None));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (bytes835 "video/mov835" "zz835") None));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (ref835 "audio/mpeg835") None));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (ref835 "image/gif835") (Some "n835.gif")));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (bytes835 "text/csv835" "a,835") None));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (url835 "audio/mpeg" "http://j835") None));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (bytes835 "audio/aac835" "zz835") (Some "a835.aac")));
+  p835 "media" (try835 (fun () -> P835.lower_media_part (b64_835 "audio/opus835" "T2dn") None));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content None [text835 "a835"; text835 "b835"]));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content marker835 [text835 "m835"; med835 (bytes835 "image/png" "zz")]));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content None [med835 (url835 "image/png" "http://i"); med835 (url835 "image/jpeg" "http://j")]));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content marker835 []));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content None [text835 ""]));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content None [med835 (url835 "image/png" "http://i"); text835 "after835"]));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content marker835 [text835 "x835"]));
+  p835 "luc" (try835 (fun () -> P835.lower_user_content (Some (obj835 [("type", str835 "ephemeral"); ("ttl", str835 "835")])) [text835 "b835"]));
+  p835 "wrap lower" (P835.wrap_system_update "&835;");
+  p835 "wrap lower" (P835.wrap_system_update "\"835\" & 'x'");
+  p835 "wrap lower" (P835.wrap_system_update "&quot;835&quot;");
+  p835 "wrap lower" (try835 (fun () -> P835.lower_message (P835.System "\r835")));
+  p835 "wrap lower" (try835 (fun () -> P835.lower_message (P835.User "\t u835 \n")));
+  p835 "wrap lower" (try835 (fun () -> P835.lower_message (P835.System_update "  ")));
+  p835 "wrap lower" (try835 (fun () -> P835.lower_message ~groq:true (P835.System_update "x835")));
+  p835 "wrap lower" (try835 (fun () -> P835.lower_message (P835.User_content [])));
+  p835 "wrap lower" (try835 (fun () -> P835.lower_message (P835.User_content [text835 "h835"; text835 "i835"])));
+  p835 "wrap lower" (try835 (fun () -> P835.lower_message ~custom:(P835.custom_tools [ff835 "f835"] ["grammar835"]) (P835.User "u835")));
+  p835 "assistant" (try835 (fun () -> P835.lower_message (asst835 ~text835:"a835" ~reasoning835:"r835" ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message (asst835 ~reasoning835:"" ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message ~groq:true (asst835 ~reasoning835:"r835" ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message (asst835 ~calls835:[call835 "835" "f835" (Message.Array [Message.Int 835])] ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message (asst835 ~text835:"t" ~calls835:[call835 "1" "f" (obj835 [("n835", str835 "v835")])] ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message (asst835 ~calls835:[call835 "1" "f" (Message.Float 8.35); call835 "22" "g" (Message.Bool false)] ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message ~custom:(P835.custom_tools [ff835 "f835"] ["text"]) (asst835 ~calls835:[call835 "1" "f" (obj835 [("input", str835 "hi835")])] ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message ~custom:(P835.custom_tools [ff835 "f835"] ["text"]) (asst835 ~calls835:[call835 "1" "f" (obj835 [("input", Message.Null)])] ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message ~custom:(P835.custom_tools [ff835 "f835"] ["text"]) (asst835 ~calls835:[call835 "1" "g" (obj835 [("input", obj835 [])])] ())));
+  p835 "assistant" (try835 (fun () -> P835.lower_message (asst835 ~parts835:[("p835", None); ("q835", Some [("openai", obj835 [("k835", str835 "v835")])])] ~text835:"t835" ())));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Tool_result {id="x835"; content="r835"})));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Tool_result {id=" "; content=" "})));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Tool_result_content {id="1"; content=[med835 (url835 "image/png" "http://i"); text835 "cap835 tail"]})));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Tool_result_content {id="1"; content=[text835 "only835"]})));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Assistant_content [])));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Assistant_content [text835 "a835"; med835 (url835 "image/png" "http://i")])));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Assistant_compaction {provider="r835"; id=None; encrypted=Some "e835"; text=None})));
+  p835 "toolcontent" (try835 (fun () -> P835.lower_message (P835.Effort_update (Some "low835"))));
+  p835 "cached" (try835 (fun () -> P835.lower_message_cached marker835 (P835.System "s835")));
+  p835 "cached" (try835 (fun () -> P835.lower_message_cached None (P835.User_content [text835 "c835"])));
+  p835 "cached" (try835 (fun () -> P835.lower_message_cached marker835 (P835.User "u835")));
+  p835 "cached" (try835 (fun () -> P835.lower_message_cached marker835 (P835.User_content [text835 "a835"; text835 "b835"])));
+  p835 "cached" (try835 (fun () -> P835.lower_message_cached marker835 (asst835 ~text835:"t835" ~reasoning835:"r835" ())));
+  p835 "cached" (try835 (fun () -> P835.lower_message_cached marker835 (P835.Tool_result {id="1"; content="r835"})));
+  p835 "cached" (js835 (Message.Array (P835.lower_messages_cached marker835 (P835.User "u835"))));
+  p835 "cached" (js835 (Message.Array (P835.lower_messages_cached None (P835.Tool_result_content {id="1"; content=[text835 "a835"; text835 "b835"]}))));
+  p835 "cached" (js835 (Message.Array (P835.lower_messages_cached None (P835.User_content [med835 (url835 "image/png" "http://i")]))));
+  p835 "cached" (try835 (fun () -> P835.lower_message_cached marker835 (P835.System_update "x835")));
+  p835 "has tool" (b835 (P835.has_tool_history [P835.Tool_result {id="1"; content="r835"}]));
+  p835 "has tool" (b835 (P835.has_tool_history [asst835 ~calls835:[call835 "1" "f835" (obj835 [])] ()]));
+  p835 "has tool" (b835 (P835.has_tool_history [P835.System_update "x835"]));
+  p835 "has tool" (b835 (P835.has_tool_history [P835.Assistant_content [med835 (url835 "image/png" "http://i")]]));
+  p835 "has tool" (b835 (P835.has_tool_history [asst835 ~parts835:[("p835", None)] ()]));
+  p835 "has tool" (b835 (P835.has_tool_history [P835.User "u835"; P835.Tool_result_content {id="1"; content=[text835 "r835"]}]));
+  p835 "contains" (b835 (P835.contains_sub "8355" "55"));
+  p835 "contains" (b835 (P835.contains_sub "abc" "c835"));
+  p835 "contains" (b835 (P835.contains_sub "" "835"));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"groq835" ~base_url835:"" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"groq835" ~base_url835:"" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"groq835" ~base_url835:"" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"openrouter835" ~base_url835:"" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"openrouter835" ~base_url835:"" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"openrouter835" ~base_url835:"" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"together835" ~base_url835:"" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"together835" ~base_url835:"" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"together835" ~base_url835:"" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"fireworks835" ~base_url835:"" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"fireworks835" ~base_url835:"" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"fireworks835" ~base_url835:"" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"cerebras835" ~base_url835:"" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"cerebras835" ~base_url835:"" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"cerebras835" ~base_url835:"" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"xai835" ~base_url835:"" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"xai835" ~base_url835:"" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"xai835" ~base_url835:"" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"perplexity835" ~base_url835:"" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"perplexity835" ~base_url835:"" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"perplexity835" ~base_url835:"" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"x" ~base_url835:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"x" ~base_url835:"https://api.deepseek.com/v1" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"x" ~base_url835:"https://api.deepseek.com/v1" [])));
+  p835 "detect" (P835.max_tokens_field (req835 ~provider835:"x" ~base_url835:"https://api.moonshot.cn/v1" []) ^ "/" ^ b835 (P835.supports_store (req835 ~provider835:"x" ~base_url835:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b835 (P835.supports_strict_mode (req835 ~provider835:"x" ~base_url835:"https://api.z.ai/api/paas/v4" [])));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"openai" ~base_url835:"" ~model835:"gpt-835" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"digitalocean" ~base_url835:"" ~model835:"m835" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"openrouter" ~base_url835:"" ~model835:"anthropic/claude-835" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"openrouter" ~base_url835:"" ~model835:"openai/gpt-835-mini" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"alibaba" ~base_url835:"" ~model835:"qwen3-835-max" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"alibaba" ~base_url835:"" ~model835:"qwq-835" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"alibaba" ~base_url835:"" ~model835:"glm-835" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"x" ~base_url835:"https://openrouter.ai/api/v1" ~model835:"google/gemini-835" []));
+  p835 "explicit" (show_expl835 (req835 ~provider835:"x" ~base_url835:"https://inference.do-ai.run/v1" ~model835:"claude835" []));
+  p835 "split" ((let (s835,o835,r835)=P835.split_system [P835.System "a835"] in String.concat "+" s835 ^ "@" ^ string_of_int o835 ^ "/" ^ string_of_int (List.length r835)));
+  p835 "split" ((let (s835,o835,r835)=P835.split_system [P835.System_update "x835"; P835.System "a835"; P835.User "u"] in String.concat "+" s835 ^ "@" ^ string_of_int o835 ^ "/" ^ string_of_int (List.length r835)));
+  p835 "split" ((let (s835,o835,r835)=P835.split_system [P835.User "u"; P835.System_update "x835"] in String.concat "+" s835 ^ "@" ^ string_of_int o835 ^ "/" ^ string_of_int (List.length r835)));
+  p835 "split" ((let (s835,o835,r835)=P835.split_system [P835.System ""; P835.User "u"; P835.System "d835"] in String.concat "+" s835 ^ "@" ^ string_of_int o835 ^ "/" ^ string_of_int (List.length r835)));
+  p835 "abstract" ((let a835=P835.abstract_message (P835.System "s835") in a835.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt835 -> pt835.Ai_core.Cache_policy.kind) a835.content)));
+  p835 "abstract" ((let a835=P835.abstract_message (P835.User "u835") in a835.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt835 -> pt835.Ai_core.Cache_policy.kind) a835.content)));
+  p835 "abstract" ((let a835=P835.abstract_message (P835.Tool_result {id="1"; content="r835"}) in a835.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt835 -> pt835.Ai_core.Cache_policy.kind) a835.content)));
+  p835 "abstract" ((let a835=P835.abstract_message (P835.Assistant_content [text835 "a835"]) in a835.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt835 -> pt835.Ai_core.Cache_policy.kind) a835.content)));
+  p835 "abstract" ((let a835=P835.abstract_message (P835.Effort_update None) in a835.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt835 -> pt835.Ai_core.Cache_policy.kind) a835.content)));
+  p835 "cache" ((let (mm835,tm835)=P835.cache_markers (req835 [P835.User "u835"]) in string_of_int (List.length mm835) ^ "/" ^ string_of_int (List.length tm835)));
+  p835 "cache" ((let (mm835,tm835)=P835.cache_markers { (req835 ~provider835:"openrouter" [P835.System "s"; P835.User "u"]) with P835.tools=[tool835 "f835"] } in String.concat "," (List.map (fun (i835,m835)->string_of_int i835 ^ "=" ^ (match m835 with None->"-"|Some v835->js835 v835)) mm835) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v835->js835 v835) tm835)));
+  p835 "cache" ((let p835=P835.cache_placement { (req835 ~provider835:"digitalocean" [P835.System "s"; P835.User "u"]) with P835.tools=[tool835 "f835"; tool835 "g835"] } in string_of_int (List.length p835.system_hints) ^ "/" ^ string_of_int (List.length p835.message_hints) ^ "/" ^ string_of_int (List.length p835.tool_hints)));
+  p835 "cache" (body835 { (req835 ~provider835:"openrouter" [P835.System "s"; P835.User "u"]) with P835.tools=[tool835 "f835"] });
+  p835 "cache" (body835 { (req835 [P835.System "s"; P835.User "u"]) with P835.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p835 "cache" (body835 { (req835 [P835.System "s"; P835.User "u"]) with P835.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.max_tokens=Some 835 });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.temperature=Some 0.835 });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.top_p=Some 0.835; frequency_penalty=Some 0.835; presence_penalty=Some (-0.835) });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.seed=Some 835; stop=Some ["b835"] });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.reasoning_effort=Some "low835" });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.store=Some true });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.parallel_tool_calls=Some false });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.metadata=Some [("k835","v835")]; safety_identifier=Some "s835"; prompt_cache_key=Some "k835"; service_tier=Some "default835"; verbosity=Some "low835" });
+  p835 "body opts" (body835 { (req835 [P835.User "u"]) with P835.stream_usage=true });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tools=[tool835 "f835"] });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tools=[tool835 "f835"; tool835 "g835"]; tool_choice=Some P835.Auto });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tools=[tool835 "f835"; tool835 "g835"]; tool_choice=Some P835.Required });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tools=[tool835 "f835"]; tool_choice=Some P835.None_choice });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tools=[tool835 "f835"]; tool_choice=Some (P835.Function "g835") });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tool_choice=Some P835.Auto });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tool_choice=Some P835.None_choice });
+  p835 "body tools" (body835 { (req835 [P835.User "u"]) with P835.tools=[P835.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p835 "body tools" (body835 { (req835 ~provider835:"groq" [P835.User "u"]) with P835.groq=true; tools=[tool835 "f835"] });
+  p835 "body msgs" (body835 (req835 [P835.System "s835"; P835.User "u835"; asst835 ~text835:"a835" (); P835.User "v835"]));
+  p835 "body msgs" (body835 (req835 [P835.User "u"; P835.System_update "x835"; P835.User "v835"]));
+  p835 "body msgs" (body835 (req835 [P835.System "s835"; P835.System_update "x835"; P835.User "u"]));
+  p835 "body msgs" (body835 (req835 [P835.System ""; P835.System "s835"; P835.User "u"]));
+  p835 "body msgs" (body835 { (req835 [P835.User "u"]) with P835.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u835" });
+  p835 "body msgs" (body835 { (req835 ~model835:"gpt-oss-835b" [P835.User "u"]) with P835.groq=true });
+  p835 "body msgs" (body835 { (req835 [asst835 ~text835:"t835" ~reasoning835:"r835" ()]) with P835.groq=true });
+  p835 "body msgs" (body835 (req835 [P835.Tool_result {id="1"; content="r835"}; P835.User "u835"]));
+  p835 "classify" (err835 (P835.classify ~message:"m835" ()));
+  p835 "classify" (err835 (P835.classify ~message:"" ~status:835 ()));
+  p835 "classify" (err835 (P835.classify ~message:"Rate limit exceeded835" ()));
+  p835 "classify" (err835 (P835.classify ~message:"insufficient quota835" ~status:402 ()));
+  p835 "classify" (err835 (P835.classify ~message:"m" ~status:835 ~code:"invalid api key835" ()));
+  p835 "classify" (err835 (P835.classify ~message:"m" ~status:835 ~code:"model not found835" ()));
+  p835 "classify" (err835 (P835.classify ~message:"m" ~status:835 ~retry_after_ms:835 ()));
+  p835 "classify" (err835 (P835.classify ~message:"m" ~status:835 ~headers:[("retry-after","835")] ~url:"https://api.openai.com/v835" ()));
+  p835 "classify" (err835 (P835.classify ~message:"Context length exceeded835" ~status:835 ()));
+  p835 "http ci" (err835 (P835.with_http (P835.classify ~message:"m835" ()) ~url:"https://c835" ~status:835 ~headers:[]));
+  p835 "http ci" (err835 (P835.with_http (P835.classify ~message:"m835b" ~status:835 ()) ~url:"https://d835" ~status:(-835) ~headers:[("Z835","w")]));
+  p835 "http ci" (b835 (P835.contains_ci "World835" "ORL"));
+  p835 "http ci" (b835 (P835.contains_ci "World835" "orld835 "));
+  p835 "http ci" (b835 (P835.contains_ci "" "a"));
+  p835 "http ci" (b835 (P835.contains_ci "xyz835" ""));
+  p835 "finish stop" (fr835 "STOP");
+  p835 "finish length" (fr835 "Length");
+  p835 "finish tool_calls" (fr835 "tool-calls");
+  p835 "finish content_filter" (fr835 "content-filter");
+  p835 "finish function_call" (fr835 "function-call");
+  p835 "finish eos" (fr835 "EOS");
+  p835 "finish end_turn" (fr835 "end-turn");
+  p835 "finish max_tokens" (fr835 "max-tokens");
+  p835 "finish refusal" (fr835 "Refusal");
+  p835 "usage" (fo835 (P835.sum_tokens [Some 835.; Some 8.35]));
+  p835 "usage" (fo835 (P835.sum_tokens [Some (-835.); Some 835.]));
+  p835 "usage" (usage835 (P835.map_usage None));
+  p835 "usage" (usage835 (P835.map_usage (Some (obj835 []))));
+  p835 "usage" (usage835 (P835.map_usage (Some (obj835 [("prompt_tokens",Message.Int 835);("completion_tokens",Message.Int 835);("total_tokens",Message.Int 1670)]))));
+  p835 "usage" (usage835 (P835.map_usage (Some (obj835 [("prompt_tokens",Message.Int 835);("prompt_tokens_details",obj835 [("cached_tokens",Message.Int 835)])]))));
+  p835 "usage" (usage835 (P835.map_usage (Some (obj835 [("completion_tokens",Message.Int 835);("completion_tokens_details",obj835 [("reasoning_tokens",Message.Int 835)])]))));
+  p835 "usage" (usage835 (P835.map_usage (Some (obj835 [("prompt_tokens",Message.Float 835.9);("completion_tokens",str835 "835")]))));
+  p835 "usage" (usage835 (P835.map_usage (Some (obj835 [("cost",Message.Float 0.835)]))));
+  p835 "reasoning" ((match P835.reasoning_delta (obj835 [("reasoning_content",str835 "r835")]) with None->"None"|Some (k835,t835)->k835^"="^t835));
+  p835 "reasoning" ((match P835.reasoning_delta (obj835 [("reasoning",str835 "r835")]) with None->"None"|Some (k835,t835)->k835^"="^t835));
+  p835 "reasoning" ((match P835.reasoning_delta (obj835 [("reasoning_text",str835 "r835b");("reasoning",str835 "r835")]) with None->"None"|Some (k835,t835)->k835^"="^t835));
+  p835 "reasoning" ((match P835.reasoning_delta (obj835 []) with None->"None"|Some (k835,t835)->k835^"="^t835));
+  p835 "reasoning" (so835 (P835.reasoning_detail_text (obj835 [("reasoning_details",Message.Array [obj835 [("type",str835 "reasoning.text");("text",str835 "T835")]])]) ~hide_summary:false));
+  p835 "reasoning" (so835 (P835.reasoning_detail_text (obj835 [("reasoning_details",Message.Array [obj835 [("type",str835 "summary");("summary",str835 "S835")]])]) ~hide_summary:true));
+  p835 "reasoning" (so835 (P835.reasoning_detail_text (obj835 [("reasoning_details",str835 "x835")]) ~hide_summary:false));
+  p835 "reasoning" (so835 (P835.reasoning_detail_text (obj835 [("reasoning_details",Message.Array [obj835 [("type",str835 "other835")]])]) ~hide_summary:false));
+  p835 "step" (seq835 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e835\",\"function\":{\"name\":\"g835\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p835 "step" (seq835 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p835 "step" (seq835 ["{\"choices\":[{\"delta\":{\"refusal\":\"no835\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p835 "step" (seq835 ["{\"error\":{\"message\":\"boom835\",\"code\":\"c835\"}}"]);
+  p835 "step" (seq835 ["garbage835"; "{\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p835 "step" (seq835 ["{\"choices\":[{\"delta\":{\"content\":835},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p835 "step" (seq835 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p835 "step" (seq835 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p835 "step" (seq835 ["{\"choices\":[{\"delta\":{\"content\":\"a835\",\"reasoning_content\":\"r835\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p835 "step usage" (seq835 ["{\"usage\":{\"prompt_tokens\":835,\"prompt_tokens_details\":{\"cached_tokens\":835}}}"; "[DONE]"]);
+  p835 "step usage" (seq835 ["{\"choices\":[{\"delta\":{\"content\":\"a835\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1670}}"; "[DONE]"]);
+  p835 "step usage" (seq835 ~raw835:true ["{\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p835 "step usage" (seq835 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r835\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p835 "step usage" (seq835 ["{\"choices\":[{\"delta\":{\"content\":\"x835\"},\"finish_reason\":\"eos835\"}]}"; "[DONE]"]);
+  p835 "step usage" (seq835 ["{\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":8.35}}"; "[DONE]"]);
+  p835 "step tools" (seq835 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d835\",\"function\":{\"name\":\"g835\",\"arguments\":\"{\\\"y\\\":835}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p835 "step tools" (seq835 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c835\",\"function\":{\"name\":\"f835\",\"arguments\":\"{\\\"x835\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"835\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p835 "step tools" (seq835 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c835\",\"function\":{\"name\":\"f835\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c835\",\"function\":{\"name\":\"f835\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p835 "step tools" (seq835 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c835\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p835 "step tools" (seq835 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":835,\"function\":{\"name\":\"f835\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p835 "step tools" (seq835 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c835\",\"function\":{\"name\":\"f835\",\"arguments\":\"not json835\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p835 "sse" (sse835 "id: 835\ndata: {\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p835 "sse" (sse835 "retry: 835\ndata: {\"choices\":[{\"delta\":{\"content\":\"b835\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p835 "sse" (sse835 "data: [DONE] \n\n");
+  p835 "sse" (sse835 "");
+  p835 "sse" (sse835 ~require835:false "data: {\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"length\"}]}\n\n");
+  p835 "sse" (sse835 "event: error835\ndata: {\"error\":{\"message\":\"boom835\"}}\n\n");
+  p835 "sse" (sse835 "data: {\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p835 "sse" (sse835 "data: {\"choices\":[{\"delta\":{\"content\":\"a835\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p835 "custom" (String.concat "," (List.map fst (P835.custom_tools [ff835 "f835"] ["text"; "grammar835"])));
+  p835 "custom" (String.concat "," (List.map fst (P835.custom_tools [ff835 "f835"; ff835 "g835"] ["text"])));
+  p835 "custom" (String.concat "," (List.map fst (P835.custom_tools [ff835 "f835"] [])));
+  p835 "custom" (body835 { (req835 [P835.User "u"]) with P835.tools=[ff835 "f835"]; freeform_formats=["grammar835"; "text"] });
+  p835 "custom" (body835 { (req835 [P835.User "u"]) with P835.tools=[tool835 "g835"; ff835 "f835"]; freeform_formats=["text"] });
+  p835 "custom" (body835 { (req835 [P835.User "u"; asst835 ~calls835:[call835 "c1" "f835" (obj835 [("input",str835 "hi835")])] ()]) with P835.tools=[ff835 "f835"]; freeform_formats=["text"] });
+  p835 "tail" (body835 (req835 ~provider835:"openrouter" ~base_url835:"https://example.org/v835" ~model835:"org835/m835" [P835.User "u"]));
+  p835 "tail" (js835 (Message.Array [Message.Array [Message.Int 835]; Message.Null; str835 "y835"]));
+  p835 "tail" (seq835 ["{\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late835\"}}"]);
+  p835 "tail" (usage835 (P835.map_usage (Some (obj835 [("cost",Message.Float 0.835);("prompt_tokens",Message.Int 1670)]))));
+  p835 "tail" (fr835 "length835");
+  p835 "tail" (P835.audio_format "audio/ogg; codecs=opus835");
+  p835 "tail" (try835 (fun () -> P835.lower_message (P835.User_content [med835 (url835 "image/png" "http://i"); text835 "cap835"])));
+  p835 "tail" (body835 { (req835 [P835.User "u"]) with P835.tools=[tool835 "f835"]; parallel_tool_calls=Some false; tool_choice=Some P835.None_choice })
+   );
+   let all835 = List.rev !collected835 in
+   let slice835 a835 b835 =
+     List.filteri (fun i835 _ -> i835 >= a835 && i835 < b835) all835
+   in
+   check "D835 1 consts rev"
+     (slice835 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"835@Model:835;z=1670\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "835.375";
+        "-0.835";
+        "835000000000.0";
+        "-167000000000000.0";
+        "835.167";
+        "1.97626e-323" ])
+   ;
+   check "D835 2 js float 6"
+     (slice835 8 16 =
+      [
+        "8.35e-308";
+        "2.22507e-308";
+        "83500";
+        "835.5";
+        "835000.0";
+        "835000835";
+        "83500.0";
+        "-0.835" ])
+   ;
+   check "D835 3 mj '2e'"
+     (slice835 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "835";
+        "0";
+        "-835000";
+        "8.35e-07";
+        "2.71828" ])
+   ;
+   check "D835 4 jom 5.491234835890123"
+     (slice835 24 32 =
+      [
+        "nan";
+        "-inf";
+        "835.835";
+        "-8.35836e+17";
+        "{\"bb835\":835,\"aa835\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D835 5 native header"
+     (slice835 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep835\"";
+        "opus835";
+        "opus835" ])
+   ;
+   check "D835 6 audio audio/xx-aac835"
+     (slice835 40 48 =
+      [
+        "vnd.opus835";
+        "Opus835";
+        "opus";
+        "opus";
+        "ogg; codecs=835";
+        "audio835";
+        "";
+        " " ])
+   ;
+   check "D835 7 media"
+     (slice835 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl835;base64,eno4MzU=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp835;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v835\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov835;base64,eno4MzU=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv835";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D835 8 media"
+     (slice835 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4MzU=\",\"format\":\"aac835\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus835\"}}";
+        "\"a835b835\"";
+        "[{\"type\":\"text\",\"text\":\"m835\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after835\"}]" ])
+   ;
+   check "D835 9 luc"
+     (slice835 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x835\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b835\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"835\"}}]";
+        "<system-update>\010&amp;835;\010</system-update>";
+        "<system-update>\010\"835\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;835&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r835\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u835 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D835 10 wrap lower"
+     (slice835 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx835\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h835i835\"}";
+        "{\"role\":\"user\",\"content\":\"u835\"}";
+        "{\"role\":\"assistant\",\"content\":\"a835\",\"reasoning_content\":\"r835\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r835\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"835\",\"type\":\"function\",\"function\":{\"name\":\"f835\",\"arguments\":\"[835]\"}}]}" ])
+   ;
+   check "D835 11 assistant"
+     (slice835 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n835\\\":\\\"v835\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"8.35\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi835\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t835\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x835\",\"content\":\"r835\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D835 12 toolcontent"
+     (slice835 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap835 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only835\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s835\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c835\"}" ])
+   ;
+   check "D835 13 cached"
+     (slice835 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u835\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a835\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b835\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t835\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r835\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r835\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u835\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a835\\nb835\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx835\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D835 14 has tool"
+     (slice835 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D835 15 contains"
+     (slice835 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D835 16 detect"
+     (slice835 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D835 17 explicit"
+     (slice835 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a835@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D835 18 abstract"
+     (slice835 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D835 19 cache"
+     (slice835 144 152 =
+      [
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":835,\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.835,\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.835,\"frequency_penalty\":0.835,\"presence_penalty\":-0.835,\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":835,\"stop\":[\"b835\"],\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low835\",\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D835 20 body opts"
+     (slice835 152 160 =
+      [
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k835\",\"verbosity\":\"low835\",\"service_tier\":\"default835\",\"metadata\":{\"k835\":\"v835\"},\"safety_identifier\":\"s835\"}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g835\", which is not one of the request's tools" ])
+   ;
+   check "D835 21 body tools"
+     (slice835 160 168 =
+      [
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"system\",\"content\":\"s835\"},{\"role\":\"user\",\"content\":\"u835\"},{\"role\":\"assistant\",\"content\":\"a835\"},{\"role\":\"user\",\"content\":\"v835\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx835\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v835\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"system\",\"content\":\"s835\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx835\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s835\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D835 22 body msgs"
+     (slice835 168 176 =
+      [
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u835\"}";
+        "{\"model\":\"gpt-oss-835b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t835\",\"reasoning\":\"r835\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r835\"},{\"role\":\"user\",\"content\":\"u835\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m835 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 835 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded835 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota835 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D835 23 classify"
+     (slice835 176 184 =
+      [
+        "problem=internal msg=m status=Some 835 code=Some invalid api key835 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 835 code=Some model not found835 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 835 code=None body=None http=None retry=Some 835 cause=None";
+        "problem=internal msg=m status=Some 835 code=None body=None http=https://api.openai.com/v835/835/retry-after=835 retry=None cause=None";
+        "problem=internal msg=Context length exceeded835 status=Some 835 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m835 status=Some 835 code=None body=None http=https://c835/835/ retry=None cause=None";
+        "problem=internal msg=m835b status=Some 835 code=None body=None http=https://d835/-835/z835=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D835 24 http ci"
+     (slice835 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D835 25 finish eos"
+     (slice835 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 843.35";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D835 26 usage"
+     (slice835 200 208 =
+      [
+        "in=Some 835. out=Some 835. nonc=Some 835. cr=None cw=None rs=None tot=Some 1670. cost=None src=-";
+        "in=Some 835. out=None nonc=Some 0. cr=Some 835. cw=None rs=None tot=Some 835. cost=None src=-";
+        "in=None out=Some 835. nonc=None cr=None cw=None rs=Some 835. tot=Some 835. cost=None src=-";
+        "in=Some 835.9 out=None nonc=Some 835.9 cr=None cw=None rs=None tot=Some 835.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.835 src=provider";
+        "reasoning_content=r835";
+        "reasoning=r835";
+        "reasoning=r835" ])
+   ;
+   check "D835 27 reasoning"
+     (slice835 208 216 =
+      [
+        "None";
+        "Some T835";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e835 g835 | Tool_input_delta e835 g835 {} ;; Ok[3] Tool_input_end e835 g835 | Tool_call e835 g835 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no835 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D835 28 step"
+     (slice835 216 224 =
+      [
+        "Error problem=unknown msg=boom835 status=None code=Some c835 body=Some {\"error\":{\"message\":\"boom835\",\"code\":\"c835\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a835 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r835 | Text_start text-0 | Text_delta text-0 a835 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a835 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1670. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1670. cost=None src=-" ])
+   ;
+   check "D835 29 step usage"
+     (slice835 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a835\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a835 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r835 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x835 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos835 usage=None ;; finish: Ok[1] Finish unknown raw=eos835 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a835 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.35 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.35 src=provider";
+        "Ok[2] Tool_input_start d835 g835 | Tool_input_delta d835 g835 {\"y\":835} ;; Ok[3] Tool_input_end d835 g835 | Tool_call d835 g835 {\"y\":835} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c835 f835 | Tool_input_delta c835 f835 {} | Tool_input_delta c835 f835 {} ;; Ok[3] Tool_input_end c835 f835 | Tool_input_error c835 f835 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D835 30 step tools"
+     (slice835 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c835 f835 | Tool_input_delta c835 f835 not json835 ;; Ok[3] Tool_input_end c835 f835 | Tool_input_error c835 f835 raw=not json835 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a835 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b835 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a835 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom835 status=None code=None body=Some {\"error\":{\"message\":\"boom835\"}} http=None retry=None cause=None" ])
+   ;
+   check "D835 31 sse"
+     (slice835 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a835 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a835 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f835";
+        "f835,g835";
+        "";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f835\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f835\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f835\",\"input\":\"hi835\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f835\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D835 32 tail"
+     (slice835 248 256 =
+      [
+        "{\"model\":\"org835/m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[835],null,\"y835\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a835 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late835 status=None code=None body=Some {\"error\":{\"message\":\"late835\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1670. out=None nonc=Some 1670. cr=None cw=None rs=None tot=Some 1670. cost=Some 0.835 src=provider";
+        "unknown";
+        "ogg; codecs=opus835";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap835\"}]}";
+        "{\"model\":\"m835\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f835\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
