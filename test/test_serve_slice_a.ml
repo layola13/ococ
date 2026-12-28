@@ -383284,5 +383284,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap787\"}]}";
         "{\"model\":\"m787\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f787\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D788 Provider_gemini ninety-second deep
+     boundary remainder: rotation
+     D785 gemini ninety-first/D786 ai_core
+     ninety-second/D787 openai ninety-second;
+     self-take continuation, D785/D786/D787
+     delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with ninety-one prior faces still has a
+     full remainder (180/256 values differ from
+     D785 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     ninety-second is taken. Pins flipped
+     spellings/shapes (788/1576 numerics, gen788
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D782 direction, opposite D785):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D785 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M788 = struct
+   module G788 = Provider_gemini let js788 = Provider_openai.json_to_string let obj788 f788 = Message.Object f788
+   let str788 s788 = Message.String s788 let b788 = string_of_bool
+   let asset788 source788 media_type788 : Ai_core.Media.asset = { source = source788; media_type = media_type788 }
+   let url788 url media_type788 = asset788 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type788 let ref788 provider id media_type788 =
+   asset788 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type788 let b64_788 data media_type788 =
+   asset788 (Ai_core.Media.Base64 { data; media_type = media_type788 }) media_type788
+   let bytes788 data media_type788 = asset788 (Ai_core.Media.Bytes { data; media_type = media_type788 })
+   media_type788 let try788 f788 = try js788 (f788 ()) with Failure m788 -> "Failure: " ^ m788
+   let req788 ?(model788 = "gemini-3-pro") msgs788 =
+   G788.default_request ~provider:"google" ~model:model788 msgs788 let contents788 ?model788 msgs788 =
+   js788 (Message.Array (G788.lower_contents (req788 ?model788 msgs788))) let call788 id788 name788 ?signature788
+   ?(input788 = obj788 [ ("a", Message.Int 1) ]) () : G788.tool_call =
+   { id = id788; name = name788; input = input788; signature = signature788 }
+   let asst788 ?(text788 = "") ?text_signature788 ?reasoning788 ?reasoning_signature788 ?(tool_calls788 = []) () =
+   G788.Assistant { text = text788; text_signature = text_signature788;
+   reasoning = reasoning788; reasoning_signature = reasoning_signature788; tool_calls = tool_calls788 }
+   let mcp788 asset788 = Ai_core.Content_part.Media { asset = asset788; filename = None; native = None }
+   let tcp788 t788 = Ai_core.Content_part.Text t788 let tool788 name788 : G788.tool =
+   Provider_openai.make_tool ~name:name788 ~description:("d-" ^ name788)
+   ~input_schema:(obj788 [ ("type", str788 "object") ]) () let err788 (e788 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e788.problem e788.message
+   (match e788.status with None -> "-" | Some i788 -> string_of_int i788) (Option.value e788.code ~default:"-")
+   (Option.value e788.body ~default:"-") (Option.value e788.cause ~default:"-") let native788 = function
+   | None -> "None" | Some l788 -> String.concat "," (List.map (fun (k788, v788) -> k788 ^ "=" ^ js788 v788) l788)
+   let usage788 = function | None -> "None" | Some u788 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u788.Turn.inputTokens with
+   | None -> "-" | Some f788 -> string_of_float f788) (match u788.outputTokens with
+   | None -> "-" | Some f788 -> string_of_float f788) (match u788.nonCachedInputTokens with
+   | None -> "-" | Some f788 -> string_of_float f788) (match u788.cacheReadInputTokens with
+   | None -> "-" | Some f788 -> string_of_float f788) (match u788.reasoningTokens with
+   | None -> "-" | Some f788 -> string_of_float f788) (match u788.totalTokens with
+   | None -> "-" | Some f788 -> string_of_float f788) (match u788.cost_usd with
+   | None -> "-" | Some f788 -> string_of_float f788) (Option.value u788.cost_source ~default:"-")
+   let norm_id788 id788 = if String.length id788 > 5 && String.sub id788 0 5 = "tool_" then "tool_GEN" else id788
+   let ev788 = function | Turn.Text_start t788 -> "Text_start " ^ t788.id | Turn.Text_delta t788 ->
+   "Text_delta " ^ t788.id ^ " " ^ t788.text ^ " native=" ^ native788 t788.native
+   | Turn.Text_end t788 -> "Text_end " ^ t788.id ^ " native=" ^ native788 t788.native
+   | Turn.Reasoning_start t788 -> "Reasoning_start " ^ t788.id | Turn.Reasoning_delta t788 ->
+   "Reasoning_delta " ^ t788.id ^ " " ^ t788.text ^ " native=" ^ native788 t788.native | Turn.Reasoning_end t788 ->
+   "Reasoning_end " ^ t788.id ^ " native=" ^ native788 t788.native | Turn.Tool_call t788 ->
+   "Tool_call " ^ norm_id788 t788.id ^ " " ^ t788.name ^ " " ^ js788 t788.input
+   ^ " native=" ^ native788 t788.native | Turn.Finish t788 ->
+   "Finish " ^ Turn.finish_reason_to_string t788.finish.reason
+   ^ " raw=" ^ Option.value t788.finish.raw ~default:"-" ^ " usage=" ^ usage788 t788.usage
+   ^ " native=" ^ native788 t788.native | Turn.Raw r788 -> "Raw " ^ js788 r788 | _ -> "Other" let evs788 = function
+   | Error e788 -> "Error " ^ err788 e788 | Ok es788 -> Printf.sprintf "Ok[%d] %s" (List.length es788)
+   (String.concat " | " (List.map ev788 es788))
+   let step1_788 payload788 = evs788 (G788.step (G788.create_parser ()) payload788) let seq788 payloads788 =
+   let parser788 = G788.create_parser () in
+   let steps788 = List.map (fun p788 -> evs788 (G788.step parser788 p788)) payloads788 in
+   String.concat " ;; " steps788 ^ " ;; finish: " ^ evs788 (Ok (G788.finish_events parser788))
+   let seqnr788 items788 = let parser788 = G788.create_parser () in let steps788 = List.map (fun item788 ->
+   match item788 with | `S s788 -> evs788 (G788.step parser788 s788)
+   | `N -> "next:" ^ evs788 (Ok (G788.next_request parser788))) items788 in String.concat " ;; " steps788
+   ^ " ;; finish: " ^ evs788 (Ok (G788.finish_events parser788)) let cand788 parts788 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts788 let gen788 r788 =
+   js788 (Option.value (G788.generation_config r788) ~default:Message.Null)
+   let body788 r788 = js788 (G788.body r788) let contains788 needle788 hay788 =
+   let n788 = String.length needle788 and h788 = String.length hay788 in let rec go788 i788 = i788 + n788 <= h788
+   && (String.sub hay788 i788 n788 = needle788 || go788 (i788 + 1)) in go788 0 let collected788 = ref []
+   let p788 _label788 value788 = let buf788 = Buffer.create (String.length value788) in String.iter (function
+   | '\n' -> Buffer.add_string buf788 "\\n" | '\t' -> Buffer.add_string buf788 "\\t"
+   | '\r' -> Buffer.add_string buf788 "\\r" | c788 -> Buffer.add_char buf788 c788) value788;
+   collected788 := Buffer.contents buf788 :: !collected788
+   let () =
+   (* A path consts (8) *)
+   p788 "path slash" (G788.path "m788:x"); p788 "path paren" (G788.path "m788{y}");
+   p788 "path star" (G788.path "m788@x"); p788 "path dquote" (G788.path "m788~q");
+   p788 "path models nested" (G788.path "models/m788/");
+   p788 "consts base sentinel min" (G788.default_base_url ^ "@" ^ string_of_int (G788.min_thinking_budget - 788)
+   ^ "@" ^ G788.skip_thought_signature_validator);
+   p788 "native keys order" (String.concat "|" G788.native_keys);
+   p788 "lower starts edges" (G788.lower "788GeMiNi" ^ " " ^ b788 (G788.starts_with "gemini" "gemini-788")
+   ^ " " ^ b788 (G788.starts_with "g" "") ^ " " ^ b788 (G788.starts_with "g" "g788"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p788 ("routes " ^ m) (b788 (G788.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-788x"; "gemini-2.5-pro788x"; "gemini-2.5_flash-788"; "gemini-2.5@788";
+   "gemini-2.5#788"; "gemini-2.5$788"; "gemini-2.5*788"; "gemini-2.5!788";
+   "gemini-2.5.7880"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash788"; "gemini-788-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r788" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p788 ("omits " ^ m) (b788 (G788.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-788-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-788-flash"; "gemma-5"; "gemini-1576-pro"; " gemini-788";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash788"; "gemini-live-3-flash-788" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p788 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G788.fit_thinking_budget b m)))
+   [ (1576, Some 563); (788, Some 1145); (788, Some 573); (788, Some 563);
+   (16384, None); (16383, None); (-788, Some 1576); (4, Some 788);
+   (788, Some (-788)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p788 "escape quotes" (G788.escape_system_update_text "'788'&");
+   p788 "escape double amp" (G788.escape_system_update_text "&lt;788&gt;");
+   p788 "wrap space only" (String.escaped (G788.wrap_system_update "\t"));
+   p788 "wrap crlf" (String.escaped (G788.wrap_system_update "a788\tb788\t"));
+   p788 "text part sig empty" (js788 (G788.text_part ~signature:"\n" "v788"));
+   p788 "text part empty sig" (js788 (G788.text_part ~signature:"" "x788"));
+   p788 "lower tool schema string" (js788 (G788.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj788 [ ("n788", Message.Int 788) ]) ())));
+   p788 "lower tool schema null" (js788 (G788.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p788 "lower tool schema float" (js788 (G788.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.88)) ())));
+   p788 "tool config required" (js788 (G788.lower_tool_config (G788.Function "")));
+   p788 "tool config none" (js788 (G788.lower_tool_config G788.None_choice));
+   p788 "tool config function spaces" (js788 (G788.lower_tool_config G788.Required));
+   p788 "escape unicode lt" (G788.escape_system_update_text "788>\240\159\152\128");
+   p788 "wrap nested tags" (G788.wrap_system_update "</system-update>788<system-update>");
+   p788 "lower tool desc empty" (js788 (G788.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d788" ~input_schema:(obj788 [ ("type", str788 "788") ]) ())));
+   p788 "lower content part text" (js788 (G788.lower_content_part (tcp788 "x788")));
+   (* F media part (16) *)
+   p788 "media video Gs mixed" (try788 (fun () -> G788.media_part (url788 "gs://b788/v788.mov" "video/quicktime")));
+   p788 "media image https url" (try788 (fun () -> G788.media_part (url788 "https://h788/i788.png#788" "image/png")));
+   p788 "media pdf http url" (try788 (fun () -> G788.media_part (url788 "http://h788/a788.flac" "audio/flac")));
+   p788 "media data uri video" (try788 (fun () -> G788.media_part (url788 "data:video/mp4;base64,AA788" "video/mp4")));
+   p788 "media ref google video" (try788 (fun () -> G788.media_part (ref788 "google" "files/788" "video/mp4")));
+   p788 "media bytes wav" (try788 (fun () -> G788.media_part (bytes788 "GIF788" "image/gif")));
+   p788 "media b64 pdf" (try788 (fun () -> G788.media_part (b64_788 "BB788" "application/pdf")));
+   p788 "media url audio mp3" (try788 (fun () -> G788.media_part (url788 "gs://b788/a788.ogg" "audio/ogg")));
+   p788 "media type svg" (try788 (fun () -> G788.media_part (b64_788 "AA788" "image/svg+xml")));
+   p788 "media type empty" (try788 (fun () -> G788.media_part (b64_788 "" "image/png")));
+   p788 "media type slash only" (try788 (fun () -> G788.media_part (b64_788 "AA788" "image/")));
+   p788 "media bytes empty video" (try788 (fun () -> G788.media_part (bytes788 "x788" "audio/wav")));
+   p788 "media ref other provider" (try788 (fun () -> G788.media_part (ref788 "openai" "file-788" "image/png")));
+   p788 "media gs pdf url" (try788 (fun () -> G788.media_part (url788 "gs://b788/d788.txt" "text/plain")));
+   p788 "media b64 webp" (try788 (fun () -> G788.media_part (b64_788 "AA788" "image/webp")));
+   p788 "media video gs query" (try788 (fun () -> G788.media_part (url788 "gs://b788/v788.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p788 "contents system only" (contents788 [ G788.System "s788"; G788.User "u788"; G788.System "t788" ]);
+   p788 "contents user assistant" (contents788 [ G788.User "u788"; asst788 ~text788:"a788" () ]);
+   p788 "contents reasoning sig" (contents788 [ asst788 ~reasoning788:"r788" ~reasoning_signature788:"rs788" () ]);
+   p788 "contents text sig reasoning sig" (contents788 [ asst788 ~text788:"t788" ~text_signature788:"ts788" () ]);
+   p788 "contents user content media only" (contents788
+   [ G788.User_content [ tcp788 "x788"; mcp788 (b64_788 "AA788" "image/png") ] ]);
+   p788 "contents assistant content text only" ((try contents788 [ G788.Assistant_content [ tcp788 "a788"; mcp788 (b64_788 "AA788" "image/png") ] ] with Failure m788 -> "Failure: " ^ m788));
+   p788 "contents result then assistant" (contents788
+   [ G788.User "u788"; G788.Tool_result { id = "c788"; name = "f"; content = "r788" } ]);
+   p788 "contents system user system user" (contents788
+   [ asst788 ~text788:"a788" (); G788.System "s788"; G788.User "u788" ]);
+   p788 "contents reasoning sig only empty" (contents788 [ asst788 ~text788:"" ~reasoning788:"" () ]);
+   p788 "contents empty assistant" (contents788 [ asst788 () ]);
+   p788 "contents user spaces" (contents788 [ G788.User "   " ]);
+   p788 "contents system tab merge" (contents788 [ G788.System "\t788\r" ]);
+   p788 "contents two results diff" (contents788
+   [ G788.Tool_result { id = "c1"; name = "f"; content = "r788" };
+   G788.Tool_result { id = "c2"; name = "g788"; content = "s788" } ]);
+   p788 "contents user content empty" (contents788 [ G788.User_content [ tcp788 "" ] ]);
+   p788 "contents assistant content empty" (contents788 [ G788.Assistant_content [ tcp788 "" ] ]);
+   p788 "contents live3 call keep" (contents788 ~model788:"gemini-3-flash"
+   [ asst788 ~tool_calls788:[ call788 "id788" "f" () ] () ]);
+   p788 "contents gemini2 call omit" (contents788 ~model788:"gemini-2.5-flash"
+   [ asst788 ~tool_calls788:[ call788 "id788" "f" () ] () ]);
+   p788 "contents user emoji" (contents788 [ G788.User "\240\159\152\128788 <x>" ]);
+   p788 "contents system tags" (contents788 [ G788.System " 788 " ]);
+   p788 "contents assistant text spaces" (contents788 [ asst788 ~text788:"\t788\n" () ]);
+   (* H calls results tool content (24) *)
+   p788 "calls four unsigned" (contents788 [ asst788 ~tool_calls788:
+   [ call788 "c1" "a" (); call788 "c2" "b" (); call788 "c3" "c" (); call788 "c4" "d" () ] () ]);
+   p788 "calls signed first only" (contents788 [ asst788 ~tool_calls788:
+   [ call788 "c1" "a" ~signature788:"s788" (); call788 "c2" "b" (); call788 "c3" "c" () ] () ]);
+   p788 "calls signed last only" (contents788 [ asst788 ~tool_calls788:
+   [ call788 "c1" "a" ~signature788:"" (); call788 "c2" "b" ~signature788:"s788" () ] () ]);
+   p788 "call input string" (contents788 [ asst788 ~tool_calls788:[ call788 "c788" "f" ~input788:(str788 "") () ] () ]);
+   p788 "call input int" (contents788 [ asst788 ~tool_calls788:[ call788 "c788" "f" ~input788:(Message.Float 7.88) () ] () ]);
+   p788 "call input bool" (contents788 [ asst788 ~tool_calls788:[ call788 "c788" "f" ~input788:(Message.Bool false) () ] () ]);
+   p788 "call input nested array" (contents788 [ asst788 ~tool_calls788:[ call788 "c788" "f"
+   ~input788:(obj788 [ ("x788", Message.Array [ Message.Int 1576 ]) ]) () ] () ]);
+   p788 "result spaces content" (contents788 [ G788.Tool_result { id = "c788"; name = "f"; content = "" } ]);
+   p788 "result json like" (contents788 [ G788.Tool_result { id = "c788"; name = "f"; content = "[788]" } ]);
+   p788 "results same id diff name" (contents788
+   [ G788.Tool_result { id = "c788"; name = "f"; content = "r788" };
+   G788.Tool_result { id = "c788"; name = "f"; content = "s788" } ]);
+   p788 "tool content media only modern" (contents788 [ G788.Tool_result_content { id = "c788"; name = "f";
+   content = [ tcp788 ""; mcp788 (b64_788 "AA788" "image/png") ] } ]);
+   p788 "tool content legacy text only" (contents788 ~model788:"gemini-2.5-pro"
+   [ G788.Tool_result_content { id = "c788"; name = "f"; content = [ mcp788 (b64_788 "AA788" "image/png"); tcp788 "a788" ] } ]);
+   p788 "pending flush by user" ((try contents788 [ G788.Tool_result_content { id = "c788"; name = "f";
+   content = [ mcp788 (url788 "gs://b788/v788.mov" "video/quicktime") ] }; G788.User "next788" ] with Failure m788 -> "Failure: " ^ m788));
+   p788 "pending flush by result" (contents788 [ G788.Tool_result_content { id = "c788"; name = "f";
+   content = [ mcp788 (b64_788 "AA788" "image/png") ] };
+   G788.Tool_result { id = "c2"; name = "g"; content = "r788" } ]);
+   p788 "result omit gemini2" (contents788 ~model788:"gemini-2-flash"
+   [ G788.Tool_result { id = "c788"; name = "f"; content = "r788" } ]);
+   p788 "result keep gemini3" (contents788 ~model788:"gemini-3-pro"
+   [ G788.Tool_result { id = "c788"; name = "f"; content = "r788" } ]);
+   p788 "call name unicode" (contents788 [ asst788 ~tool_calls788:[ call788 "c788" "f788.g" () ] () ]);
+   p788 "call id spaces" (contents788 [ asst788 ~tool_calls788:[ call788 "" "f788" () ] () ]);
+   p788 "result name empty" (contents788 [ G788.Tool_result { id = ""; name = "f788"; content = "r788" } ]);
+   p788 "tool content three texts" (contents788 [ G788.Tool_result_content { id = "c788"; name = "f";
+   content = [ tcp788 "a788"; tcp788 "b788"; tcp788 "c788" ] } ]);
+   p788 "tool content media text media" (contents788 [ G788.Tool_result_content { id = "c788"; name = "f";
+   content = [ mcp788 (b64_788 "AA788" "image/png"); tcp788 "post788"; mcp788 (b64_788 "BB788" "image/jpeg") ] } ]);
+   p788 "tool content legacy bytes text" ((try contents788 ~model788:"gemini-2.5-flash"
+   [ G788.Tool_result_content { id = "c788"; name = "f"; content =
+   [ mcp788 (bytes788 "x788" "audio/wav"); tcp788 "tail788" ] } ] with Failure m788 -> "Failure: " ^ m788));
+   p788 "tool content modern ref inline" ((try contents788 [ G788.Tool_result_content { id = "c788"; name = "f";
+   content = [ tcp788 "cap788"; mcp788 (ref788 "google" "files/788" "image/png") ] } ] with Failure m788 -> "Failure: " ^ m788));
+   p788 "calls text reasoning calls" (contents788 [ asst788 ~text788:"t788" ~reasoning788:"r788"
+   ~tool_calls788:[ call788 "c1" "a" ~signature788:"s788" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req788 [ G788.User "hi788" ] in
+   p788 "gen temp zero" (gen788 { req0 with temperature = Some 2.788 });
+   p788 "gen temp negative" (gen788 { req0 with temperature = Some 0. });
+   p788 "gen top p one" (gen788 { req0 with top_p = Some 0.788 });
+   p788 "gen top k zero" (gen788 { req0 with top_k = Some 788 });
+   p788 "gen seed negative" (gen788 { req0 with seed = Some 1576 });
+   p788 "gen max zero" (gen788 { req0 with max_tokens = Some (-788) });
+   p788 "gen penalties zero" (gen788 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p788 "gen stop empty list" (gen788 { req0 with stop = Some [] });
+   p788 "gen stop one empty" (gen788 { req0 with stop = Some [ "788" ] });
+   p788 "gen budget zero" (gen788 { req0 with options = { G788.default_options with thinking_config =
+   Some { G788.thinking_budget = Some 788; include_thoughts = Some true; thinking_level = None } } });
+   p788 "gen budget negative" (gen788 { req0 with options = { G788.default_options with thinking_config =
+   Some { G788.thinking_budget = Some 1576; include_thoughts = None; thinking_level = Some "high" } } });
+   p788 "gen include false" (gen788 { req0 with options = { G788.default_options with thinking_config =
+   Some { G788.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium788" } } });
+   p788 "gen level high" (gen788 { req0 with options = { G788.default_options with thinking_config =
+   Some { G788.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH788" } } });
+   p788 "gen level High caps" (gen788 { req0 with options = { G788.default_options with thinking_config =
+   Some { G788.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p788 "gen level empty" (gen788 { req0 with options = { G788.default_options with thinking_config =
+   Some { G788.thinking_budget = None; include_thoughts = None; thinking_level = Some "788" } } });
+   p788 "body cached spaces" (body788 { req0 with options = { G788.default_options with cached_content = Some "" } });
+   p788 "body tier flex" (body788 { req0 with options = { G788.default_options with service_tier = Some "standard788" } });
+   p788 "body tier unknown" (body788 { req0 with options = { G788.default_options with service_tier = Some "" } });
+   p788 "body labels empty key val" (body788 { req0 with options = { G788.default_options with
+   labels = [ ("k788", "v788"); ("k788", "w788") ] } });
+   p788 "body safety array" (body788 { req0 with options = { G788.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 788 ]) } });
+   p788 "body safety null" (body788 { req0 with options = { G788.default_options with
+   safety_settings = Some (str788 "788") } });
+   p788 "body safety int" (body788 { req0 with options = { G788.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p788 "body system one empty" (body788 { req0 with system = [ "s788" ] });
+   p788 "body tools two" (body788 { req0 with tools = [ tool788 "f788" ] });
+   p788 "body choice required no tools" (body788 { req0 with tool_choice = Some G788.Required });
+   p788 "body choice auto tools" (body788 { req0 with tools = [ tool788 "f788"; tool788 "g788" ]; tool_choice = Some G788.None_choice });
+   p788 "body model legacy" (body788 (req788 ~model788:"gemini-788" [ G788.User "hi788" ]));
+   p788 "gen all fields" (gen788 { req0 with max_tokens = Some 788; temperature = Some 7.88;
+   top_p = Some (-0.788); top_k = Some 1576; seed = Some (-1576); stop = Some [ ""; "x788" ] });
+   (* J error of event (16) *)
+   let eoe s = err788 (G788.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p788 "err code 400 plain" (eoe {|{"error":{"message":"ia788","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p788 "err code 401" (eoe {|{"error":{"message":"ua788","code":401,"status":"PERMISSION_DENIED"}}|});
+   p788 "err code 403 plain" (eoe {|{"error":{"message":"pd788","code":403,"status":"PERMISSION_DENIED788"}}|});
+   p788 "err code 429 plain" (eoe {|{"error":{"message":"rl788","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p788 "err code 500 plain" (eoe {|{"error":{"message":"int788","code":501}}|});
+   p788 "err code 502" (eoe {|{"error":{"message":"bg788","code":503}}|});
+   p788 "err code 503 no status" (eoe {|{"error":{"message":"de788","code":504,"status":"UNAVAILABLE"}}|});
+   p788 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc788","code":404}}|});
+   p788 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p788 "err code string numeric" (eoe {|{"error":{"message":"m788","code":"400"}}|});
+   p788 "err code float" (eoe {|{"error":{"message":"m788","code":429.9}}|});
+   p788 "err null fields" (eoe {|{"error":true}|});
+   p788 "err empty object" (eoe {|{"error":null}|});
+   p788 "err details message" (eoe {|{"error":{"message":"m788","code":400,"details":{"x":788}}}|});
+   p788 "err status lowercase" (eoe {|{"error":{"message":"m788","code":400,"status":""}}|});
+   p788 "err top level string" (eoe {|788|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G788.map_finish_reason r tc) in
+   p788 "fin stop no tools" (fin (Some "STOP") true);
+   p788 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p788 "fin safety no tools" (fin (Some "SAFETY") false);
+   p788 "fin recitation" (fin (Some "RECITATION788") false);
+   p788 "fin blocklist" (fin (Some "blocklist") true);
+   p788 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p788 "fin spii" (fin (Some "SPII788") true);
+   p788 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p788 "fin image other" (fin (Some "IMAGE_OTHER788") false);
+   p788 "fin other" (fin (Some "") false);
+   p788 "fin unspecified no tools" (fin None true);
+   p788 "terminal stop" (match G788.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p788 "terminal max tokens" (match G788.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p788 "terminal other" (match G788.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p788 "terminal none" (match G788.terminal_finish_reason (Some "788") with None -> "none" | Some s -> s);
+   p788 "filtered recitation" (b788 (G788.content_filtered (Some "RECITATION")));
+   p788 "filtered blocklist" (b788 (G788.content_filtered (Some "PROHIBITED_CONTENT")));
+   p788 "filtered spii" (b788 (G788.content_filtered (Some "STOP")));
+   p788 "filtered none" (b788 (G788.content_filtered None));
+   p788 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G788.error_finish_reasons)
+   (List.length G788.recoverable_finish_reasons) (List.length G788.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage788 (G788.map_usage (Stream.Json.parse_opt s)) in
+   p788 "usage prompt only" (mu {|{"promptTokenCount":788}|});
+   p788 "usage candidates only" (mu {|{"candidatesTokenCount":788}|});
+   p788 "usage total only" (mu {|{"totalTokenCount":788}|});
+   p788 "usage thoughts only" (mu {|{"thoughtsTokenCount":788}|});
+   p788 "usage cached only" (mu {|{"cachedContentTokenCount":788}|});
+   p788 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1576}|});
+   p788 "usage negative prompt" (mu {|{"promptTokenCount":-1576,"candidatesTokenCount":-788}|});
+   p788 "usage float counts" (mu {|{"promptTokenCount":788.5,"candidatesTokenCount":1576.5}|});
+   p788 "usage cost string" (mu {|{"cost":"788","promptTokenCount":788}|});
+   p788 "usage empty object" (mu {|{}|});
+   p788 "usage null json" (mu {|{"trafficType":"788","promptTokenCount":1576}|});
+   p788 "usage extra fields" (mu {|{"promptTokenCount":788,"candidatesTokenCount":788,"totalTokenCount":788,"cachedContentTokenCount":1576,"thoughtsTokenCount":1576,"toolUsePromptTokenCount":788,"cost":7.88}|});
+   let cont ss = usage788 (G788.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p788 "continued empty" (cont []);
+   p788 "continued single" (cont [ {|{"candidatesTokenCount":788,"cost":1.788}|} ]);
+   p788 "continued three cost" (cont
+   [ {|{"promptTokenCount":788,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1576,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":788,"candidatesTokenCount":7}|} ]);
+   p788 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1576,"cachedContentTokenCount":788,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":788,"candidatesTokenCount":2}|} ]);
+   p788 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1576,"totalTokenCount":788}|}; {|{"thoughtsTokenCount":788,"totalTokenCount":1576}|} ]);
+   p788 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":788,"cost":2.788}|}; {|{"promptTokenCount":1576,"cost":0.788}|} ]);
+   p788 "sum tokens empty" (match G788.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p788 "sum tokens single neg" (match G788.sum_tokens [ Some (-788.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p788 "step text finish same" (seq788
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi788"}]}}]}|} ]);
+   p788 "step call finish same" (seq788
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c788","name":"f","args":{"x":788}}},{"text":"post788"}]}}]}|} ]);
+   p788 "step reasoning only frame" (step1_788 (cand788 {|{"text":"t788","thoughtSignature":"ts788"}|}));
+   p788 "step two calls same frame" (step1_788 (cand788
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":788}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p788 "step thought sig only part" (step1_788 (cand788 {|{"text":"t788","thought":false,"thoughtSignature":"sig788"}|}));
+   p788 "step text empty no thought" (seq788 [ cand788 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p788 "step call args string" (step1_788 (cand788 {|{"functionCall":{"id":"c788","name":"f","args":788}}|}));
+   p788 "step call args int" (step1_788 (cand788 {|{"functionCall":{"id":"c788","name":"f","args":true}}|}));
+   p788 "step call args null" (step1_788 (cand788 {|{"functionCall":{"id":"c788","name":"f","args":"x788"}}|}));
+   p788 "step call args array" (step1_788 (cand788 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p788 "step call id numeric" (step1_788 (cand788 {|{"functionCall":{"id":"c788","args":{}}}|}));
+   p788 "step call name numeric" (step1_788 (cand788 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p788 "step executable code part" (step1_788 (cand788 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK788","output":"788"}}|}));
+   p788 "step inline missing mime" (step1_788 (cand788 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p788 "step inline missing data" (step1_788 (cand788 {|{"inlineData":{"mimeType":788,"data":"AA788"}}|}));
+   p788 "step file data part" (step1_788 (cand788 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b788/v788.mov"}}|}));
+   p788 "step candidate index" (step1_788
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p788 "step finish numeric" (seq788 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p788 "step usage only frame" (seq788 [ {|{"usageMetadata":{"promptTokenCount":788}}|} ]);
+   p788 "step feedback other" (seq788 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p788 "step error code string" (step1_788 {|{"error":{"message":"m788","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p788 "step candidates empty" (seq788 [ {|{"candidates":[]}|} ]);
+   p788 "step candidates null" (seq788 [ {|{"candidates":null}|} ]);
+   p788 "step top array" (step1_788 {|{}|});
+   p788 "step top number" (step1_788 {|"x788"|});
+   p788 "step role MODEL caps" (step1_788 {|{"candidates":[{"content":{"role":"MODEL788","parts":[{"text":"hi788"}]}}]}|});
+   p788 "step text thought false" (step1_788 (cand788 {|{"text":"hi788","thought":false}|}));
+   p788 "step text thought string" (step1_788 (cand788 {|{"functionCall":{"id":"c788","name":"f","args":{}},"thoughtSignature":"cs788"},{"text":"hi788"}|}));
+   (* N seq finish next sse (16) *)
+   p788 "seq text then error" (seq788 [ cand788 {|{"text":"hi788"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p788 "seq call finish max" (seq788 [ cand788 {|{"functionCall":{"id":"c788","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p788 "seq next before any" (seqnr788 [ `S {|{"text":"hi788"}|}; `N ]);
+   p788 "seq next after finish" (seqnr788 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p788 "sse crlf" (evs788 (G788.parse_sse ("data: " ^ cand788 {|{"text":"hi788"}|} ^ "\n")));
+   p788 "sse multiline data" (evs788 (G788.parse_sse ("id: 788\ndata: " ^ cand788 {|{"text":"hi788"}|} ^ "\n\n")));
+   p788 "sse done marker" (evs788 (G788.parse_sse "data: [DONE]\n\n"));
+   p788 "sse empty body" (evs788 (G788.parse_sse ""));
+   p788 "sse include raw error" (evs788 (G788.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m788\",\"code\":500}}\n\n"));
+   p788 "seq two finishes" (seq788 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p788 "seq feedback then finish" (seq788 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p788 "seq usage twice finish" (seq788
+   [ {|{"usageMetadata":{"promptTokenCount":1576,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":788,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p788 "sse custom route valid" (evs788 (G788.parse_sse ~route:"google/generate788"
+   ("data: " ^ cand788 {|{"text":"hi788"}|} ^ "\n\n")));
+   p788 "sse custom metadata key" (evs788 (G788.parse_sse ~metadata_key:"google788"
+   ("data: " ^ cand788 {|{"text":"hi788"}|} ^ "\n\n")));
+   p788 "seq reasoning call sig" (seq788 [ cand788 {|{"functionCall":{"id":"c788","name":"f","args":{}},"thoughtSignature":"cs788"}|};
+   cand788 {|{"text":"r788","thought":true,"thoughtSignature":"rs788"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p788 "finish events empty parser" (evs788 (Ok (G788.next_request (G788.create_parser ()))))
+   end in
+   let all788 = List.rev !M788.collected788 in
+   let slice788 a788 b788 =
+     List.filteri (fun i788 _ -> i788 >= a788 && i788 < b788) all788
+   in
+   check "D788 1 path consts"
+     (slice788 0 8 =
+      [
+        "/models/m788:x:streamGenerateContent?alt=sse";
+        "/models/m788{y}:streamGenerateContent?alt=sse";
+        "/models/m788@x:streamGenerateContent?alt=sse";
+        "/models/m788~q:streamGenerateContent?alt=sse";
+        "/models/models/m788/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-276@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "788gemini true false true" ])
+   ;
+   check "D788 2 legacy suffix punct"
+     (slice788 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D788 3 legacy version caps"
+     (slice788 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D788 4 omits majors"
+     (slice788 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D788 5 omits live gemma"
+     (slice788 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D788 6 fit escape wrap"
+     (slice788 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-788";
+        "4" ])
+   ;
+   check "D788 7 escape tool schema"
+     (slice788 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'788'&amp;";
+        "&amp;lt;788&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na788\\tb788\\t\\n</system-update>" ])
+   ;
+   check "D788 8 tool config media"
+     (slice788 56 64 =
+      [
+        "{\"text\":\"v788\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x788\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n788\":788}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.88}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D788 9 media ref bytes"
+     (slice788 64 72 =
+      [
+        "788&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;788&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d788\",\"parametersJsonSchema\":{\"type\":\"788\"}}";
+        "{\"text\":\"x788\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b788/v788.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D788 10 media types gs"
+     (slice788 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/788\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzg4\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB788\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA788\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA788\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc4OA==\"}}" ])
+   ;
+   check "D788 11 contents system sig"
+     (slice788 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA788\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b788/v788.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns788\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u788\"},{\"text\":\"<system-update>\\nt788\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u788\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a788\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r788\",\"thought\":true,\"thoughtSignature\":\"rs788\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t788\",\"thoughtSignature\":\"ts788\"}]}]" ])
+   ;
+   check "D788 12 contents empty lists"
+     (slice788 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x788\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA788\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a788\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA788\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u788\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r788\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a788\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns788\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u788\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t788\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D788 13 contents omit emoji"
+     (slice788 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r788\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g788\",\"response\":{\"name\":\"g788\",\"content\":\"s788\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id788\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128788 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 788 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t788\\n\"}]}]" ])
+   ;
+   check "D788 14 calls signed inputs"
+     (slice788 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s788\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s788\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c788\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c788\",\"name\":\"f\",\"args\":7.88},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c788\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c788\",\"name\":\"f\",\"args\":{\"x788\":[1576]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D788 15 call inputs results"
+     (slice788 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[788]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r788\"}}},{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s788\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA788\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a788\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA788\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b788/v788.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next788\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA788\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r788\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r788\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r788\"}}}]}]" ])
+   ;
+   check "D788 16 tool content pending"
+     (slice788 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c788\",\"name\":\"f788.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f788\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f788\",\"response\":{\"name\":\"f788\",\"content\":\"r788\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a788\\nb788\\nc788\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post788\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA788\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB788\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail788\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDc4OA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c788\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap788\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/788\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r788\",\"thought\":true},{\"text\":\"t788\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s788\"}]}]" ])
+   ;
+   check "D788 17 result omit keep"
+     (slice788 128 136 =
+      [
+        "{\"temperature\":2.788}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.788}";
+        "{\"topK\":788}";
+        "{\"seed\":1576}";
+        "{\"maxOutputTokens\":-788}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D788 18 tool content order"
+     (slice788 136 144 =
+      [
+        "{\"stopSequences\":[\"788\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":788,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1576,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium788\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH788\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"788\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}]}" ])
+   ;
+   check "D788 19 gen temp top seed"
+     (slice788 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"serviceTier\":\"standard788\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"labels\":{\"k788\":\"v788\",\"k788\":\"w788\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"safetySettings\":[788]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"safetySettings\":\"788\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s788\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f788\",\"description\":\"d-f788\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D788 20 gen budget level body"
+     (slice788 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f788\",\"description\":\"d-f788\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g788\",\"description\":\"d-g788\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi788\"}]}]}";
+        "{\"maxOutputTokens\":788,\"temperature\":7.88,\"topP\":-0.788,\"topK\":1576,\"seed\":-1576,\"stopSequences\":[\"\",\"x788\"]}";
+        "problem=invalid-request message=ia788 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia788\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua788 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua788\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd788 status=403 code=PERMISSION_DENIED788 body={\"error\":{\"message\":\"pd788\",\"code\":403,\"status\":\"PERMISSION_DENIED788\"}} cause=-";
+        "problem=rate-limit message=rl788 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl788\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D788 21 body tier labels safety"
+     (slice788 160 168 =
+      [
+        "problem=internal message=int788 status=501 code=- body={\"error\":{\"message\":\"int788\",\"code\":501}} cause=-";
+        "problem=internal message=bg788 status=503 code=- body={\"error\":{\"message\":\"bg788\",\"code\":503}} cause=-";
+        "problem=internal message=de788 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de788\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc788 status=404 code=- body={\"error\":{\"message\":\"cc788\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m788 status=- code=400 body={\"error\":{\"message\":\"m788\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m788 status=429 code=- body={\"error\":{\"message\":\"m788\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D788 22 body system tools choice"
+     (slice788 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m788 status=400 code=- body={\"error\":{\"message\":\"m788\",\"code\":400,\"details\":{\"x\":788}}} cause=-";
+        "problem=invalid-request message=m788 status=400 code= body={\"error\":{\"message\":\"m788\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=788 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D788 23 error codes status"
+     (slice788 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D788 24 error fields top"
+     (slice788 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "788";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D788 25 finish mapping terminal"
+     (slice788 192 200 =
+      [
+        "in=788. out=- noncached=788. cached=- reasoning=- total=788. cost=- src=-";
+        "in=- out=788. noncached=- cached=- reasoning=- total=788. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=788. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=788. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=788. reasoning=- total=- cost=- src=-";
+        "in=1576. out=- noncached=1576. cached=- reasoning=- total=1576. cost=- src=-";
+        "in=-1576. out=-788. noncached=-1576. cached=- reasoning=- total=-2364. cost=- src=-";
+        "in=788.5 out=1576.5 noncached=788.5 cached=- reasoning=- total=2365. cost=- src=-" ])
+   ;
+   check "D788 26 filtered usage single"
+     (slice788 200 208 =
+      [
+        "in=788. out=- noncached=788. cached=- reasoning=- total=788. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1576. out=- noncached=1576. cached=- reasoning=- total=1576. cost=- src=-";
+        "in=1576. out=2364. noncached=0. cached=1576. reasoning=1576. total=788. cost=7.88 src=provider";
+        "None";
+        "in=- out=788. noncached=- cached=- reasoning=- total=788. cost=1.788 src=provider";
+        "in=788. out=18. noncached=788. cached=- reasoning=- total=806. cost=- src=-";
+        "in=1576. out=3. noncached=788. cached=788. reasoning=- total=1579. cost=- src=-" ])
+   ;
+   check "D788 27 usage combos continued"
+     (slice788 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2364. total=- cost=- src=-";
+        "in=788. out=- noncached=788. cached=- reasoning=- total=788. cost=3.576 src=provider";
+        "none";
+        "-788.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi788 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c788 f {\"x\":788} native=None | Text_start text-0 | Text_delta text-0 post788 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t788 native=google={\"thoughtSignature\":\"ts788\"}";
+        "Ok[2] Tool_call c1 f {\"y\":788} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D788 28 continued sum parser"
+     (slice788 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t788 native=google={\"thoughtSignature\":\"sig788\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c788 f 788 native=None";
+        "Ok[1] Tool_call c788 f true native=None";
+        "Ok[1] Tool_call c788 f \"x788\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D788 29 parser calls args"
+     (slice788 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":788,\"data\":\"AA788\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=788. out=- noncached=788. cached=- reasoning=- total=788. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D788 30 parser parts candidates"
+     (slice788 232 240 =
+      [
+        "Error problem=rate-limit message=m788 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m788\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi788 native=None";
+        "Ok[3] Tool_call c788 f {} native=google={\"thoughtSignature\":\"cs788\"} | Text_start text-0 | Text_delta text-0 hi788 native=None" ])
+   ;
+   check "D788 31 seq next sse"
+     (slice788 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi788 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c788 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi788 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D788 32 sse seq text finish"
+     (slice788 248 256 =
+      [
+        "Error problem=internal message=m788 status=500 code=- body={\"error\":{\"message\":\"m788\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=788. out=1. noncached=788. cached=- reasoning=- total=789. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi788 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi788 native=None";
+        "Ok[1] Tool_call c788 f {} native=google={\"thoughtSignature\":\"cs788\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r788 native=google={\"thoughtSignature\":\"rs788\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs788\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
