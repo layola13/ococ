@@ -6902,4 +6902,7 @@ let bodies : (string * (unit -> int)) list = [
   ("ab7-models-anthropic-env", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["models"]))
   );
+  ("ab7-models-openai-env", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
 ]
