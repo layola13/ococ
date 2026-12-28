@@ -21255,6 +21255,22 @@ let handle_auggie_adapter sock ~meth ~rest ~body ~provider_name
   else reply_json 200 (auggie_fake_generic path)
 
 
+(* agy internal model ids: swarm/summarization/subagent
+   turns request Antigravity's built-in model names, not the
+   relay model the user picked. Catalog entries for these
+   aliases (mapped to the active relay model) plus inference
+   mapping of unknown external names keep agy's context
+   budget derivation and routing on the relay model. The
+   mapping target always follows the active group; no user
+   model name is hardcoded. *)
+let agy_internal_model_aliases =
+  [ "gemini-3-pro-high"; "gemini-3-pro-low"; "gemini-3-flash";
+    "gemini-3.1-pro-high"; "gemini-3.1-pro-low";
+    "gemini-3.1-flash"; "gemini-2.5-pro"; "gemini-2.5-flash";
+    "gemini-2.5-flash-lite"; "claude-sonnet-4-5";
+    "claude-sonnet-4-5-thinking"; "claude-opus-4-5-thinking";
+    "claude-opus-4-6-thinking"; "gpt-oss-120b-medium" ]
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
   let segments =
@@ -21525,11 +21541,38 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           List.map
                             (fun model ->
                               ( group,
-                                fst (split_context_variant model) ))
+                                fst (split_context_variant model),
+                                None ))
                             (sync_models group))
                         groups
-                      |> List.sort_uniq (fun (_, a) (_, b) ->
+                      |> List.sort_uniq
+                           (fun (_, a, _) (_, b, _) ->
                              String.compare a b)
+                    in
+                    (* agy swarm/summary turns look up internal
+                       model ids in the catalog; a missing entry
+                       derives a zero context budget and the
+                       summarization hook refuses every message.
+                       Publish alias entries mapped to the active
+                       relay model on the external route and the
+                       Code Assist shape. *)
+                    let models =
+                      match models with
+                      | (group, active, _) :: _
+                        when external_route
+                             || is_code_assist_models ->
+                          models
+                          @ List.filter_map
+                              (fun alias ->
+                                if
+                                  List.exists
+                                    (fun (_, id, _) -> id = alias)
+                                    models
+                                then None
+                                else
+                                  Some (group, alias, Some active))
+                              agy_internal_model_aliases
+                      | _ -> models
                     in
                     (* External CLIs (agy) derive their
                        per-message token budget from the model
@@ -21541,7 +21584,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                        modelCapabilities win, unknown models
                        get the reference defaults (272k
                        context, 16k output). *)
-                    let model_json (group, model) =
+                    let model_json (group, model, mapped_to) =
                       let caps =
                         match get "modelCapabilities" group with
                         | Some caps -> get model caps
@@ -21554,19 +21597,26 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                 Some value
                             | _ -> None)
                       in
+                      (* budget floor: a tiny configured window
+                         leaves swarm/summarization no room for
+                         system+tools; output is capped so the
+                         input budget stays usable *)
                       let context =
-                        match get_int "contextWindow" group with
-                        | Some value when value >= 1024 -> value
-                        | _ ->
-                            Option.value (cap "contextWindow")
-                              ~default:272_000
+                        max 65_536
+                          (match get_int "contextWindow" group with
+                           | Some value when value >= 1024 -> value
+                           | _ ->
+                               Option.value (cap "contextWindow")
+                                 ~default:272_000)
                       in
                       let output =
-                        Option.value (cap "maxOutputTokens")
-                          ~default:16_000
+                        min
+                          (Option.value (cap "maxOutputTokens")
+                             ~default:16_000)
+                          (context / 2)
                       in
                       Json.Object
-                        [
+                        ([
                           ("id", Json.String model);
                           ("object", Json.String "model");
                           ("created", num_int 1686935000);
@@ -21575,11 +21625,17 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           ("context_window", num_int context);
                           ("max_context_window", num_int context);
                           ("maxMessageTokens", num_int context);
-                          ("max_input_tokens", num_int context);
+                          ( "max_input_tokens",
+                            num_int (context - output) );
                           ("contextWindow", num_int context);
                           ("context_length", num_int context);
                           ("max_context_tokens", num_int context);
-                          ("maxTokens", num_int context);
+                          (* maxTokens is the output cap in
+                             OpenAI/pi catalog semantics; setting
+                             it to the context made agy's
+                             summarization budget
+                             context-maxTokens = 0 *)
+                          ("maxTokens", num_int output);
                           ("maxOutputTokens", num_int output);
                           ("max_tokens", num_int output);
                           ( "capabilities",
@@ -21604,6 +21660,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                 ("output", num_int output);
                               ] );
                         ]
+                        @ (match mapped_to with
+                           | Some active ->
+                               [ ("mapped_to", Json.String active) ]
+                           | None -> []))
                     in
                     let body =
                       if
@@ -21683,7 +21743,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                            maxTokens/maxOutputTokens positive
                            (template 1048576/65536), group
                            caps/contextWindow win *)
-                        let entry (group, model) =
+                        let entry (group, model, _mapped_to) =
                           let caps =
                             match get "modelCapabilities" group with
                             | Some caps -> get model caps
@@ -21697,20 +21757,23 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                 | _ -> None)
                           in
                           let context =
-                            match
-                              get_int "contextWindow" group
-                            with
-                            | Some value when value >= 1024 ->
-                                value
-                            | _ ->
-                                Option.value
-                                  (cap "contextWindow")
-                                  ~default:1_048_576
+                            max 65_536
+                              (match
+                                 get_int "contextWindow" group
+                               with
+                               | Some value when value >= 1024 ->
+                                   value
+                               | _ ->
+                                   Option.value
+                                     (cap "contextWindow")
+                                     ~default:1_048_576)
                           in
                           let output =
-                            Option.value
-                              (cap "maxOutputTokens")
-                              ~default:65_536
+                            min
+                              (Option.value
+                                 (cap "maxOutputTokens")
+                                 ~default:65_536)
+                              (context / 2)
                           in
                           ( model,
                             Json.Object
@@ -21725,6 +21788,8 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   num_int output );
                                 ( "maxMessageTokens",
                                   num_int context );
+                                ( "maxInputTokens",
+                                  num_int (context - output) );
                                 ( "tokenizerType",
                                   Json.String
                                     "LLAMA_WITH_SPECIAL" );
@@ -21758,7 +21823,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                               ] )
                         in
                         let ids =
-                          List.map snd models
+                          List.map (fun (_, id, _) -> id) models
                         in
                         Json.to_string
                           (Json.Object
@@ -21804,7 +21869,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         | Some id -> (
                             match
                               List.find_opt
-                                (fun (_, model) -> model = id)
+                                (fun (_, model, _) -> model = id)
                                 models
                             with
                             | Some entry ->
@@ -21814,7 +21879,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                    agy must never derive 0 *)
                                 Json.to_string
                                   (model_json
-                                     (List.hd groups, id)))
+                                     (List.hd groups, id, None)))
                         | None ->
                             Json.to_string
                               (Json.Object
@@ -21990,6 +22055,36 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         let provider, group, upstream_model,
                             advanced_used =
                           resolve_mapping store provider group model
+                        in
+                        (* external CLIs (agy swarm/summary)
+                           request internal model names the relay
+                           does not serve; map unknown external
+                           names to the active relay model instead
+                           of forwarding a name upstream rejects.
+                           Internal opencode route keeps exact
+                           model semantics. *)
+                        let upstream_model =
+                          if
+                            external_route && model <> ""
+                            && upstream_model = model
+                            && not
+                                 (List.mem
+                                    (fst
+                                       (split_context_variant
+                                          model))
+                                    (List.map
+                                       (fun id ->
+                                         fst
+                                           (split_context_variant
+                                              id))
+                                       (sync_models
+                                          source_group)))
+                          then
+                            match sync_models source_group with
+                            | first :: _ ->
+                                fst (split_context_variant first)
+                            | [] -> upstream_model
+                          else upstream_model
                         in
                         let inbound =
                           Option.value (inbound_protocol rest)
@@ -23545,7 +23640,7 @@ let handle_connection sock =
                                       ("maxMessageTokens", num_int 272000);
                                       ("max_input_tokens", num_int 272000);
                                       ("contextWindow", num_int 272000);
-                                      ("maxTokens", num_int 272000);
+                                      ("maxTokens", num_int 16000);
                                       ("maxOutputTokens", num_int 16000);
                                       ("max_tokens", num_int 16000);
                                       ("max_output_tokens", num_int 16000);
@@ -24270,7 +24365,10 @@ let relay_launch_env client ~path ~base ~token ~model ~models
            | [] -> []
            | base_models ->
                [ ( "AGY_LLM_GATEWAY_MODELS",
-                   String.concat "," base_models ) ]) )
+                   String.concat ","
+                     (dedup_strings
+                        (base_models
+                         @ agy_internal_model_aliases)) ) ]) )
   | "pi" ->
       ( [],
         [ ("PI_HARDWARE_CURSOR", "1");

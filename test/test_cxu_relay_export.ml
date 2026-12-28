@@ -173,7 +173,8 @@ let () =
     && contains agy "/api/relay-gateway/mock/default/v1"
     && contains agy "AGY_LLM_GATEWAY_API_KEY"
     && contains agy "AGY_LLM_GATEWAY_WIRE_PROTOCOL='openai'"
-    && contains agy "AGY_LLM_GATEWAY_MODELS='m1'"
+    && contains agy "AGY_LLM_GATEWAY_MODELS='m1,gemini-3-pro-high"
+    && contains agy "gemini-2.5-flash-lite"
     && contains agy
          "unset CLOUD_CODE_URL GOOGLE_GEMINI_BASE_URL GEMINI_API_KEY"
     && not (contains agy "sk-test123"));
@@ -209,7 +210,8 @@ let () =
   in
   check ("agy launcher run: " ^ out)
     (ok && contains out "ARGS: --model m1 hello"
-     && contains out "WIRE=openai MODELS=m1 CLOUD=unset"
+     && contains out "WIRE=openai MODELS=m1,gemini-3-pro-high"
+     && contains out "CLOUD=unset"
      && contains out "\"id\":\"m1\""
      && contains out "\"maxMessageTokens\":272000");
   let out, ok = run "relay-client agy status" in
