@@ -1186,4 +1186,242 @@ feedTerm(lilNoop, "\x1b[?1049h\x1b[HAabcdWXYZ\r\nBefghWXYZ"
   + "\x1b[?69h\x1b[2;5s\x1b[2;9H\x1b[L");
 ok(lilNoop.col === 8,
   "DECLRMM audit: no-op IL outside margins leaves cursor put");
+// --- tab stops HT/HTS/TBC/CHT/CBT (red probe first: HT was
+// fixed 8-column, ESC H / CSI g / CSI I / CSI Z unimplemented).
+// xterm.js caliber: tab stops are per-buffer (Buffer.tabs),
+// resize runs setupTabStops(newCols) on both buffers: fill
+// every 8 from the last stop before newCols (anchor), stops
+// beyond the new width are kept. Defaults are columns
+// 9,17,... (0-based 8,16,...). ---
+const tsTerm = (cols = 40) => createTerm(cols, 6);
+const ts = tsTerm();
+feedTerm(ts, "\t");
+ok(ts.col === 8, "tab: HT default to column 9 (0-based 8)");
+feedTerm(ts, "\t");
+ok(ts.col === 16, "tab: HT default next stop 16");
+feedTerm(ts, "\r\x1b[8G\t");
+ok(ts.col === 8, "tab: HT from just before a stop lands on it");
+feedTerm(ts, "\t");
+ok(ts.col === 16, "tab: HT from a stop jumps to the next");
+feedTerm(ts, "\x1b[36G\t");
+ok(ts.col === 39, "tab: HT with no further stop goes to right edge");
+feedTerm(ts, "\t");
+ok(ts.col === 39, "tab: HT at right edge stays");
+// HTS sets a custom stop, cursor does not move
+const thts = tsTerm();
+feedTerm(thts, "\x1b[4G\x1bH");
+ok(thts.col === 3, "HTS: cursor does not move");
+feedTerm(thts, "\r\t");
+ok(thts.col === 3, "HTS: HT lands on custom stop");
+feedTerm(thts, "\t");
+ok(thts.col === 8, "HTS: HT then continues to default stop");
+feedTerm(thts, "\x1b[1G\x1bH\r\x1b[Z");
+ok(thts.col === 0, "HTS: stop at column 1 settable, CBT lands there");
+// TBC clear current / all / other params ignored
+const ttbc = tsTerm();
+feedTerm(ttbc, "\x1b[9G\x1b[g\r\t");
+ok(ttbc.col === 16, "TBC: CSI g clears stop under cursor");
+feedTerm(ttbc, "\x1b[17G\x1b[0g\r\t");
+ok(ttbc.col === 24, "TBC: CSI 0g clears stop under cursor");
+for (const p of [1, 2, 4, 999]) {
+  const t = tsTerm();
+  feedTerm(t, `\x1b[9G\x1b[${p}g\r\t`);
+  ok(t.col === 8, `TBC: CSI ${p}g ignored, stop kept`);
+}
+const ttbc2 = tsTerm();
+feedTerm(ttbc2, "\x1b[9G\x1b[0;3g\r\t");
+ok(ttbc2.col === 8, "TBC: multi-param CSI 0;3g ignored, no clear");
+feedTerm(ttbc2, "\x1b[3g\r\t");
+ok(ttbc2.col === 39, "TBC: CSI 3g clears all stops, HT to right edge");
+feedTerm(ttbc2, "\x1b[I");
+ok(ttbc2.col === 39, "TBC all: CHT stays at right edge");
+feedTerm(ttbc2, "\x1b[Z");
+ok(ttbc2.col === 0, "TBC all: CBT with no stop goes to column 1");
+// malformed/private forms never clear
+for (const seq of ["\x1b[?3g", "\x1b[>3g", "\x1b[3 g"]) {
+  const t = tsTerm();
+  feedTerm(t, seq + "\r\t");
+  ok(t.col === 8, `TBC malformed ${JSON.stringify(seq)} ignored`);
+}
+// CHT / CBT counts, defaults, 0 as 1, huge capped
+const tcht = tsTerm();
+feedTerm(tcht, "\x1b[2I");
+ok(tcht.col === 16, "CHT: CSI 2I jumps two stops");
+feedTerm(tcht, "\x1b[I");
+ok(tcht.col === 24, "CHT: CSI I defaults to one stop");
+feedTerm(tcht, "\x1b[0I");
+ok(tcht.col === 32, "CHT: CSI 0I counts as one");
+feedTerm(tcht, "\x1b[999999I");
+ok(tcht.col === 39, "CHT: huge count clamps at right edge, no hang");
+feedTerm(tcht, "\x1b[Z");
+ok(tcht.col === 32, "CBT: CSI Z back one stop");
+feedTerm(tcht, "\x1b[2Z");
+ok(tcht.col === 16, "CBT: CSI 2Z back two stops");
+feedTerm(tcht, "\x1b[0Z");
+ok(tcht.col === 8, "CBT: CSI 0Z counts as one");
+feedTerm(tcht, "\x1b[999999Z");
+ok(tcht.col === 0, "CBT: huge count clamps at column 1, no hang");
+feedTerm(tcht, "\x1b[11G\x1b[Z");
+ok(tcht.col === 8, "CBT: from between stops goes to previous stop");
+feedTerm(tcht, "\x1b[9G\x1b[Z");
+ok(tcht.col === 0, "CBT: from a stop goes to previous (column 1 floor)");
+// margins: forward bound right margin from inside/left-outside,
+// screen edge from right-outside; backward floor left margin
+// from inside/right-outside, column 1 from left-outside
+const tlm = () => { const t = createTerm(20, 6);
+  feedTerm(t, "\x1b[?69h\x1b[4;13s"); return t; }; // margins 3..12
+const tm1 = tlm(); feedTerm(tm1, "\x1b[11G\t");
+ok(tm1.col === 12, "tab margins: HT inside stops at right margin");
+const tm2 = tlm(); feedTerm(tm2, "\x1b[5G\x1b[2I");
+ok(tm2.col === 12, "tab margins: CHT inside clamps at right margin");
+const tm3 = tlm(); feedTerm(tm3, "\x1b[2G\x1b[9G\x1b[g\x1b[2G\t");
+ok(tm3.col === 12, "tab margins: HT left-outside enters, stops at right margin");
+const tm4 = tlm(); feedTerm(tm4, "\x1b[15G\t");
+ok(tm4.col === 16, "tab margins: HT right-outside uses stops beyond margin");
+feedTerm(tm4, "\t");
+ok(tm4.col === 19, "tab margins: HT right-outside ends at screen edge");
+const tm5 = tlm(); feedTerm(tm5, "\x1b[11G\x1b[Z");
+ok(tm5.col === 8, "tab margins: CBT inside to previous stop");
+feedTerm(tm5, "\x1b[11G\x1b[2Z");
+ok(tm5.col === 3, "tab margins: CBT inside floors at left margin");
+const tm6 = tlm(); feedTerm(tm6, "\x1b[19G\x1b[Z");
+ok(tm6.col === 16, "tab margins: CBT right-outside to previous stop");
+feedTerm(tm6, "\x1b[99Z");
+ok(tm6.col === 3, "tab margins: CBT right-outside floors at left margin");
+const tm7 = tlm(); feedTerm(tm7, "\x1b[3G\x1b[Z");
+ok(tm7.col === 0, "tab margins: CBT left-outside floors at column 1");
+const tm8 = tlm(); feedTerm(tm8, "\x1b[3g\x1b[5G\t");
+ok(tm8.col === 12, "tab margins: HT no stops inside goes to right margin");
+feedTerm(tm8, "\x1b[5G\x1b[Z");
+ok(tm8.col === 3, "tab margins: CBT no stops inside goes to left margin");
+// origin mode keeps cursor in margins, same bounds
+const tom = tlm(); feedTerm(tom, "\x1b[?6h\x1b[1;8H\x1b[I");
+ok(tom.col === 12, "tab origin: CHT clamps at right margin");
+feedTerm(tom, "\x1b[99Z");
+ok(tom.col === 3, "tab origin: CBT floors at left margin");
+// wrap-pending: movement acts from the displayed edge column
+// and clears pending (BS/CUB caliber); HTS/TBC act on it too
+const tp1 = tsTerm(20); feedTerm(tp1, "0123456789abcdefghij\t");
+ok(tp1.col === 19 && !tp1.wrapPending, "tab pending: HT stays on edge, clears pending");
+const tp2 = tsTerm(20); feedTerm(tp2, "0123456789abcdefghij\x1b[I");
+ok(tp2.col === 19 && !tp2.wrapPending, "tab pending: CHT stays on edge, clears pending");
+const tp3 = tsTerm(20); feedTerm(tp3, "0123456789abcdefghij\x1b[Z");
+ok(tp3.col === 16 && !tp3.wrapPending, "tab pending: CBT to previous stop from edge");
+const tp4 = tsTerm(20); feedTerm(tp4, "0123456789abcdefghij\x1bH");
+ok(tp4.col === 19 && !tp4.wrapPending && tp4.tabStops.has(19),
+  "tab pending: HTS sets stop on displayed edge column, clears pending");
+feedTerm(tp4, "\r\x1b[2I\x1b[I");
+ok(tp4.col === 19, "tab pending: HTS edge stop reachable by CHT");
+const tp5 = tsTerm(20);
+feedTerm(tp5, "\x1b[20G\x1bH\r0123456789abcdefghij\x1b[g");
+ok(tp5.col === 19 && !tp5.wrapPending && !tp5.tabStops.has(19),
+  "tab pending: TBC clears displayed edge column, clears pending");
+const tp6 = createTerm(10, 6);
+feedTerm(tp6, "\x1b[?69h\x1b[3;6s\x1b[1;3Habcd\t");
+ok(tp6.col === 5 && !tp6.wrapPending,
+  "tab pending margins: HT stays on right margin, clears pending");
+feedTerm(tp6, "\x1b[1;3Habcd\x1b[Z");
+ok(tp6.col === 2, "tab pending margins: CBT floors at left margin");
+// RIS / DECSTR reset stops to default; DECSC does not save them
+const tris = tsTerm();
+feedTerm(tris, "\x1b[4G\x1bH\x1b[9G\x1b[g\x1bc\t");
+ok(tris.col === 8, "tab RIS: custom cleared, defaults restored");
+const tstr = tsTerm();
+feedTerm(tstr, "\x1b[4G\x1bH\x1b[9G\x1b[g\x1b[5G\x1b[!p");
+ok(tstr.col === 4, "tab DECSTR: cursor unchanged");
+feedTerm(tstr, "\r\t");
+ok(tstr.col === 8, "tab DECSTR: custom cleared, defaults restored");
+const tdecsc = tsTerm();
+feedTerm(tdecsc, "\x1b[4G\x1bH\x1b7\x1b[3g\x1b8\r\t");
+ok(tdecsc.col === 39, "tab DECSC/DECRC: tab stops not saved/restored");
+// resize: widen fills defaults from anchor (xterm.js
+// setupTabStops(newCols)), beyond-width stops kept
+const trz1 = tsTerm(10); resizeTerm(trz1, 30, 6); feedTerm(trz1, "\r\t\t\t");
+ok(trz1.col === 24, "tab resize: widen fills default stops 16/24");
+const trz2 = tsTerm(10);
+feedTerm(trz2, "\x1b[9G\x1b[g"); resizeTerm(trz2, 30, 6);
+feedTerm(trz2, "\r\t\t\t");
+ok(trz2.col === 24,
+  "tab resize: widen resurrects cleared stop (xterm.js anchor fill)");
+const trz3 = tsTerm(10);
+feedTerm(trz3, "\x1b[9G\x1b[g\x1b[4G\x1bH"); resizeTerm(trz3, 30, 6);
+feedTerm(trz3, "\r\t\t\t\t");
+ok(trz3.col === 27,
+  "tab resize: widen fills every 8 from last stop anchor (3,11,19,27)");
+const trz4 = tsTerm(30);
+feedTerm(trz4, "\x1b[30G\x1bH"); resizeTerm(trz4, 20, 6);
+feedTerm(trz4, "\x1b[17G\t");
+ok(trz4.col === 19, "tab resize: narrow, beyond-width stop not landed on");
+resizeTerm(trz4, 30, 6); feedTerm(trz4, "\x1b[25G\t");
+ok(trz4.col === 29, "tab resize: beyond-width stop kept, usable after widen back");
+const trz5 = tsTerm(30);
+feedTerm(trz5, "\x1b[17G\x1b[g"); resizeTerm(trz5, 20, 6);
+feedTerm(trz5, "\x1b[9G\t");
+ok(trz5.col === 16,
+  "tab resize: narrow also anchor-fills (xterm.js setupTabStops(newCols))");
+const trz6 = tsTerm(30);
+feedTerm(trz6, "\x1b[17G\x1b[g"); resizeTerm(trz6, 30, 12);
+feedTerm(trz6, "\x1b[9G\t");
+ok(trz6.col === 24, "tab resize: rows-only change does not refill stops");
+// main/alt per-buffer stops (xterm.js Buffer.tabs): fresh alt
+// defaults like margins/region, 47 keeps alt stops
+const talt = tsTerm();
+feedTerm(talt, "\x1b[4G\x1bH\x1b[9G\x1b[g\x1b[?1049h\r\t");
+ok(talt.col === 8, "tab alt: fresh alt has default stops, main custom not leaked");
+feedTerm(talt, "\x1b[6G\x1bH\x1b[?1049l\r\t");
+ok(talt.col === 3, "tab alt: exit restores main stops");
+feedTerm(talt, "\x1b[?1049h\r\t");
+ok(talt.col === 8, "tab alt: re-enter 1049 fresh defaults, alt custom discarded");
+feedTerm(talt, "\x1b[?1049l");
+const t47 = tsTerm();
+feedTerm(t47, "\x1b[?47h\x1b[6G\x1bH\x1b[9G\x1b[g\x1b[?47l\r\t");
+ok(t47.col === 8, "tab 47: main stops untouched by alt");
+feedTerm(t47, "\x1b[?47h\r\t");
+ok(t47.col === 5, "tab 47: re-enter restores alt stops");
+feedTerm(t47, "\x1b[?47l");
+// resize fills both buffers (active alt + stashed main)
+const trzalt = tsTerm(10);
+feedTerm(trzalt, "\x1b[?1049h"); resizeTerm(trzalt, 30, 6);
+feedTerm(trzalt, "\r\t\t\t");
+ok(trzalt.col === 24, "tab resize alt: active alt stops filled");
+feedTerm(trzalt, "\x1b[?1049l\r\t\t\t");
+ok(trzalt.col === 24, "tab resize alt: stashed main stops filled too");
+// DECSTR in alt does not touch stashed main stops
+const tstralt = tsTerm();
+feedTerm(tstralt, "\x1b[4G\x1bH\x1b[?1049h\x1b[!p\x1b[?1049l\r\t");
+ok(tstralt.col === 3, "tab DECSTR alt: main stops preserved");
+// per-tab isolation + split ESC H across chunks
+const ttabs = createTermTabs();
+const ttA = addTermTab(ttabs, { cols: 40, rows: 6 });
+const ttB = addTermTab(ttabs, { cols: 40, rows: 6 });
+feedTab(ttabs, ttA.key, "\x1b[4G\x1bH\r\t");
+feedTab(ttabs, ttB.key, "\r\t");
+ok(ttA.term.col === 3 && ttB.term.col === 8, "tab: stops per terminal tab isolated");
+// audit edges: stop exactly on a margin bound, private
+// prefixes ignored, 47-saved set filled on resize, 1 column
+const tbound = tlm();
+feedTerm(tbound, "\x1b[13G\x1bH\x1b[9G\x1b[I");
+ok(tbound.col === 12, "tab margins: CHT lands on right-margin stop");
+feedTerm(tbound, "\x1b[I");
+ok(tbound.col === 12, "tab margins: CHT from right-margin stop stays bound");
+feedTerm(tbound, "\x1b[4G\x1bH\x1b[9G\x1b[Z");
+ok(tbound.col === 3, "tab margins: CBT lands on left-margin stop");
+feedTerm(tbound, "\x1b[Z");
+ok(tbound.col === 3, "tab margins: CBT from left-margin stop stays bound");
+const tpriv = tsTerm();
+feedTerm(tpriv, "\x1b[?2I\x1b[17G\x1b[?Z");
+ok(tpriv.col === 16, "tab malformed: CSI ?I / ?Z private forms ignored");
+const t47rz = tsTerm(10);
+feedTerm(t47rz, "\x1b[?47h\x1b[?47l"); resizeTerm(t47rz, 30, 6);
+feedTerm(t47rz, "\x1b[?47h\r\t\t\t");
+ok(t47rz.col === 24, "tab resize 47: saved alt stops filled while inactive");
+feedTerm(t47rz, "\x1b[?47l");
+const t1col = createTerm(1, 3);
+feedTerm(t1col, "a\t\x1b[I\x1b[Z\x1bH\x1b[g\x1b[3g\t");
+ok(t1col.col === 0, "tab 1-column: HT/CHT/CBT/HTS/TBC safe, stays column 1");
+resizeTerm(t1col, 20, 3); feedTerm(t1col, "\r\t\t");
+ok(t1col.col === 16, "tab 1-column: widen from 1 fills defaults");
+const tsplit = tsTerm();
+feedTerm(tsplit, "\x1b[4G\x1b"); feedTerm(tsplit, "H\r\t");
+ok(tsplit.col === 3, "HTS: ESC H split across chunks still sets stop");
 console.log(`cxu-web web-src tests: ${n} passed`);

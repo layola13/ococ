@@ -396,6 +396,36 @@ DECSTR/RIS 清除，resize 钳制边距与光标、右-margin
 pending 跨变宽保留。残留：reflow 仍按整行逻辑行（同行边距
 外内容会并入逻辑行），XTRESTORE ?69 不恢复边距值，
 浏览器真机未验。
+终端 tab stops 已补（2026-12-29）：HT 按真停靠集前进
+（默认每 8 列、0-based 8/16/…，第 1 列无默认停靠、CBT
+下限同为第 1 列；无后续停靠落右边界），HTS（ESC H）在
+光标列设停靠，TBC（CSI g/0g 清光标列、CSI 3g 全清，
+其他参数/多参数/私有前缀整序忽略不乱清），CHT（CSI
+Ps I）/CBT（CSI Ps Z）跳 Ps 个停靠（缺省 1、0 按 1、
+超大计数钳制不挂）。边距口径与 CUF/CUB/HT 旧语义一致：
+前跳光标在右-margin 或其左侧停右-margin、右侧边距外
+可用边距外停靠到屏边，后跳光标在左-margin 或其右侧
+下限左-margin、左侧边距外下限第 1 列；origin 下同
+界。wrap-pending 按显示列（右-margin/屏边）动作并清
+pending（BS/CUB 口径），HTS/TBC 设/清该显示列。停靠
+集 per-buffer（核实 xterm.js：Buffer.tabs 为 buffer
+级、BufferSet 两 buffer 各一份）：main/alt 各自保存随
+切换恢复，fresh alt（1049/1047）默认停靠同 margins/
+region 口径，47 保留 alt 停靠；DECSC/DECRC 不保存
+停靠，DECSTR/RIS 复位默认（DECSTR 只动活动 buffer）。
+resize 照 xterm.js BufferSet.resize 调
+setupTabStops(newCols) 两 buffer：从新宽前最后一个停
+靠（anchor，无则第 1 列）起每 8 列补齐——变宽补默认
+停靠进新空间，也会复活被清停靠/延续自定义 anchor 间
+距（xterm.js 同行为，测试钉住）；超出新宽的停靠保留、
+变宽回来可用。残留：rows-only/同尺寸 resize 不补齐
+（xterm.js 字面会补，本实现避免容器 resize 复活已清
+停靠，属明示偏差）；tabStopWidth 固定 8 无配置项；
+浏览器真机未验。web-src 测试 507 项（+84），bundle
+310,535B 重建两次字节一致，serve 真起（127.0.0.1:
+4241、隔离 HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204。
 终端 PTY 同会话重连已补（2026-12-28，划掉连通性扫描残留
 「PTY 无同会话重连」）：后端 meta cursor 不再只回放后发一
 次——replay 前发 replay_start、每 replay/live chunk 后发
@@ -586,7 +616,10 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   拖放已做（见 §7），但浏览器真机未验（粘贴/拖放手势、
   上传状态条与插入渲染未亲验）；终端 origin mode（DECOM
   ?6）已做（见 §7），终端左右边距（DECLRMM ?69/
-  DECSLRM）已做（见 §7），终端残留小项：Ambiguous
+  DECSLRM）已做（见 §7），终端 tab stops（HT/HTS/
+  TBC/CHT/CBT，per-buffer、resize anchor 补齐）已做
+  （见 §7，rows-only resize 不补齐为明示偏差），终端
+  残留小项：Ambiguous
   宽度按 1 列；查询未答
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（浏览器

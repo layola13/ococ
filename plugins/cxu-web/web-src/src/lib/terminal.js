@@ -220,6 +220,13 @@ export function createTerm(cols, screenRows) {
     // is reset, so margin-unaware paths see the screen.
     marginMode: false,
     margins: { left: 0, right: clampInt(cols, 80, 1, 1000) - 1 },
+    // Tab stops (HT/HTS/TBC/CHT/CBT), per buffer like the
+    // margins (xterm.js Buffer.tabs is buffer-level): main
+    // and alt each own a set, stashed/restored on switch,
+    // a fresh alt starts from defaults. Default stops are
+    // every 8 columns (0-based 8,16,...). DECSC does not
+    // save them; DECSTR/RIS reset them to defaults.
+    tabStops: defaultTabStops(clampInt(cols, 80, 1, 1000)),
     // Tracked modes, so DECRQM answers match real state:
     // 1 app cursor keys, 6 origin, 25 cursor visible, 66 app keypad,
     // 67 backarrow sends BS, 1004 focus events, 2004
@@ -495,6 +502,66 @@ function cursorLeft(term, n) {
     term.col = Math.max(term.col - n, m.left);
   else term.col = Math.max(term.col - n, 0);
 }
+// --- Tab stops (HT / HTS ESC H / TBC CSI g / CHT CSI I /
+// CBT CSI Z) ---
+// Per-buffer set of 0-based stop columns, defaults every 8
+// (8,16,...). Forward tabbing is bounded like CUF/HT
+// always was here: a cursor at or left of the right margin
+// stops at the right margin, a cursor right of it may use
+// stops out to the screen edge; with no further stop it
+// lands on that bound. Backward tabbing is the CUB mirror:
+// a cursor at or right of the left margin floors at the
+// left margin, a cursor left of it floors at column 1.
+// Wrap-pending acts from the displayed edge/margin column
+// and clears (BS/CUB caliber); HTS/TBC set/clear that same
+// displayed column. Resize follows xterm.js
+// BufferSet.resize -> setupTabStops(newCols) on both
+// buffers: fill every 8 columns starting from the last
+// stop before the new width (the anchor; column 1 when
+// there is none), which fills defaults into widened space
+// and can resurrect a cleared stop or continue a custom
+// anchor's spacing, exactly as xterm.js does; stops beyond
+// the new width are kept and work again after widening
+// back. A rows-only / same-size resize does not refill
+// (xterm.js would; refilling on every container resize
+// would resurrect cleared stops under the program).
+function defaultTabStops(cols) {
+  const stops = new Set();
+  for (let c = 8; c < cols; c += 8) stops.add(c);
+  return stops;
+}
+const tabStopsOf = (term) =>
+  term.tabStops || (term.tabStops = defaultTabStops(term.cols));
+function fillTabStops(stops, newCols) {
+  if (!stops || stops.has(newCols)) return; // xterm.js: i=newCols already a stop
+  let anchor = 0;
+  for (const c of stops) if (c < newCols && c > anchor) anchor = c;
+  for (let c = anchor; c < newCols; c += 8) if (c > 0) stops.add(c);
+}
+function forwardTab(term, count) {
+  const m = marginsOf(term), eff = effCol(term);
+  const bound = term.marginMode && eff <= m.right ? m.right : term.cols - 1;
+  const stops = tabStopsOf(term);
+  let col = Math.min(eff, bound);
+  for (let k = 0; k < count && col < bound; k++) {
+    let next = Infinity;
+    for (const c of stops) if (c > col && c < next) next = c;
+    col = next === Infinity ? bound : Math.min(next, bound);
+  }
+  term.col = col; term.wrapPending = false; term.joinNext = false;
+}
+function backwardTab(term, count) {
+  const m = marginsOf(term), eff = effCol(term);
+  const floor = term.marginMode && eff >= m.left ? m.left : 0;
+  const stops = tabStopsOf(term);
+  let col = Math.max(eff, floor);
+  for (let k = 0; k < count && col > floor; k++) {
+    let prev = -Infinity;
+    for (const c of stops) if (c < col && c > prev) prev = c;
+    col = prev === -Infinity ? floor : Math.max(prev, floor);
+  }
+  term.col = col; term.wrapPending = false; term.joinNext = false;
+}
 // Column a CR/NEL/CNL/CPL returns to: the left margin
 // when the cursor is inside the margins (or origin mode,
 // which keeps it there), else column 1.
@@ -715,6 +782,7 @@ function enterAlt(term, mode) {
     scrollTop: term.scrollTop, region: term.region,
     originMode: term.originMode,
     marginMode: !!term.marginMode, margins: { ...marginsOf(term) },
+    tabStops: term.tabStops,
     wrapPending: term.wrapPending,
     altStartRow: Math.min(term.row, term.screenRows - 1) };
   term.alt = true;
@@ -725,11 +793,13 @@ function enterAlt(term, mode) {
     term.marginMode = !!term.altSaved.marginMode;
     term.margins = term.marginMode && term.altSaved.margins
       ? clampMargins(term, term.altSaved.margins) : fullMargins(term);
+    term.tabStops = term.altSaved.tabStops || defaultTabStops(term.cols);
     normalizeScreen(term, term.rows);
   } else {
     term.rows = blankScreen(term); term.region = null; term.scrollTop = null;
     term.originMode = false;
     term.marginMode = false; term.margins = fullMargins(term);
+    term.tabStops = defaultTabStops(term.cols); // fresh alt, like margins
   }
   term.row = term.main.altStartRow;
   term.col = Math.min(term.col, term.cols - 1);
@@ -740,7 +810,7 @@ function exitAlt(term, mode) {
   if (!term.alt || !term.main) return;
   term.altSaved = mode === 1047 ? null
     : { rows: term.rows, region: term.region, scrollTop: term.scrollTop,
-        originMode: term.originMode,
+        originMode: term.originMode, tabStops: term.tabStops,
         marginMode: !!term.marginMode, margins: { ...marginsOf(term) } };
   const main = term.main;
   term.alt = false; term.main = null;
@@ -750,6 +820,7 @@ function exitAlt(term, mode) {
   term.marginMode = !!main.marginMode;
   term.margins = term.marginMode && main.margins
     ? clampMargins(term, main.margins) : fullMargins(term);
+  term.tabStops = main.tabStops || defaultTabStops(term.cols);
   if (mode === 1049) {
     if (term.saved && !term.saved.alt) restoreCursor(term);
     else { term.row = main.row; term.col = Math.min(main.col, term.cols - 1); }
@@ -950,6 +1021,11 @@ export function resizeTerm(term, cols, screenRows) {
   };
   clampHolderMargins(term); clampHolderMargins(term.main);
   clampHolderMargins(term.altSaved);
+  if (colsChanged) { // xterm.js setupTabStops(newCols), both buffers
+    fillTabStops(term.tabStops, newCols);
+    if (term.main) fillTabStops(term.main.tabStops, newCols);
+    if (term.altSaved) fillTabStops(term.altSaved.tabStops, newCols);
+  }
   if (term.saved && term.saved.margins) {
     term.saved.margins = term.saved.marginMode
       ? clampMargins(term, term.saved.margins) : fullMargins(term);
@@ -1201,6 +1277,7 @@ function applyCsi(term, params, prefix, inter, final) {
     } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
       term.style = blankStyle(); term.region = null; term.originMode = false;
       term.marginMode = false; term.margins = fullMargins(term);
+      term.tabStops = defaultTabStops(term.cols);
       term.wrapMode = true; term.insertMode = false; term.newlineMode = false;
       term.modes.appCursor = false; term.modes.cursorVisible = true;
       term.modes.bracketedPaste = false; term.reverseVideo = false;
@@ -1281,6 +1358,17 @@ function applyCsi(term, params, prefix, inter, final) {
     case "B": term.row += n(0, 1); clampOrigin(term); clampRow(); break;
     case "C": case "a": cursorRight(term, n(0, 1), wasPending); break;
     case "D": cursorLeft(term, n(0, 1)); break;
+    case "I": forwardTab(term, n(0, 1)); break; // CHT, margin-bound
+    case "Z": backwardTab(term, n(0, 1)); break; // CBT, margin-bound
+    case "g": { // TBC: 0/missing clears cursor column, 3 clears
+      // all; any other parameter (or several) is ignored whole
+      if (params.length === 0
+          || (params.length === 1 && (params[0] == null || params[0] === 0)))
+        tabStopsOf(term).delete(term.col);
+      else if (params.length === 1 && params[0] === 3)
+        tabStopsOf(term).clear();
+      break;
+    }
     case "E": term.row += n(0, 1); term.col = carriageCol(term);
       clampOrigin(term); clampRow(); break;
     case "F": term.row -= n(0, 1); term.col = carriageCol(term);
@@ -1526,6 +1614,11 @@ export function feedTerm(term, chunk) {
       }
       if (kind === "7") saveCursor(term);
       else if (kind === "8") restoreCursor(term);
+      else if (kind === "H") { // HTS: set stop at displayed column
+        term.col = effCol(term);
+        tabStopsOf(term).add(term.col);
+        term.wrapPending = false; term.joinNext = false;
+      }
       else if (kind === "D") lineFeed(term); // IND
       else if (kind === "E") { term.col = carriageCol(term); lineFeed(term); } // NEL
       else if (kind === "M") reverseIndex(term); // RI
@@ -1549,12 +1642,8 @@ export function feedTerm(term, chunk) {
     else if (ch === "\b" || ch === "\x7f") { // BS stops at left margin
       cursorLeft(term, 1);
       term.wrapPending = false; term.joinNext = false;
-    } else if (ch === "\t") { // HT stops at right margin inside margins
-      const eff = effCol(term), m = marginsOf(term);
-      const next = (Math.floor(Math.min(eff, term.cols - 1) / 8) + 1) * 8;
-      term.col = Math.min(next,
-        term.marginMode && eff <= m.right ? m.right : term.cols - 1);
-      term.wrapPending = false; term.joinNext = false;
+    } else if (ch === "\t") { // HT to next tab stop, margin-bound
+      forwardTab(term, 1);
     } else if (ch >= " " && !(ch >= "\x7f" && ch <= "\x9f")) {
       const cp = s.codePointAt(i);
       if (cp >= 0xd800 && cp <= 0xdbff && i === s.length - 1) { term.pending = ch; break; }
