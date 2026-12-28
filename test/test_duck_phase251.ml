@@ -588,27 +588,48 @@ let () =
          [ D.Text (key_of i); D.Text (body_of i) ])
   done;
   must (D.save_classified sdb small_file);
-  let ssock = Filename.concat dir "small.sock" in
-  let spid =
-    Unix.create_process duck
-      [| duck; "serve"; small_file; ssock |]
-      Unix.stdin Unix.stdout Unix.stderr
+  (* phase276 flaky isolation, same class as the
+     phase275 phase253 fix: a single idle VmHWM sample
+     has <2% budget margin and page-residency variance
+     under parallel load false-reds it (5260KiB vs the
+     5248KiB budget in the phase276 split run, 5040KiB
+     isolated).  Budget unchanged; median of 3 fresh
+     spawns, a real regression exceeds on all three. *)
+  let small_idle_sample rep =
+    let ssock =
+      Filename.concat dir (Printf.sprintf "small-%d.sock" rep)
+    in
+    let spid =
+      Unix.create_process duck
+        [| duck; "serve"; small_file; ssock |]
+        Unix.stdin Unix.stdout Unix.stderr
+    in
+    ignore
+      (wait_until ~timeout_s:5.0 (fun () -> Sys.file_exists ssock));
+    let sample =
+      match Duck_serve.connect_tagged ssock (Some small_file) with
+      | Duck_serve.Connected c ->
+          ignore (Duck_serve.call c "ping" []);
+          let kib = vmhwm_kib spid in
+          ignore (Duck_serve.call c "shutdown" []);
+          Duck_serve.close_client c;
+          kib
+      | _ -> None
+    in
+    ignore (Unix.waitpid [] spid);
+    sample
   in
-  ignore (wait_until ~timeout_s:5.0 (fun () -> Sys.file_exists ssock));
-  (match Duck_serve.connect_tagged ssock (Some small_file) with
-   | Duck_serve.Connected c ->
-       ignore (Duck_serve.call c "ping" []);
-       (match vmhwm_kib spid with
-        | Some kib ->
-            Printf.printf
-              "bench251 daemon small idle VmHWM %dKiB\n%!" kib;
-            check "daemon small idle under 5248KiB budget"
-              (kib < 5248)
-        | None -> check "daemon small VmHWM readable" false);
-       ignore (Duck_serve.call c "shutdown" []);
-       Duck_serve.close_client c
-   | _ -> check "daemon small connect" false);
-  ignore (Unix.waitpid [] spid);
+  (match
+     List.map small_idle_sample [ 0; 1; 2 ]
+   with
+   | [ Some a; Some b; Some c ] ->
+       let med = int_of_float (median [ float_of_int a; float_of_int b; float_of_int c ]) in
+       Printf.printf
+         "bench251 daemon small idle VmHWM samples=%d,%d,%d median=%dKiB\n%!"
+         a b c med;
+       check "daemon small idle under 5248KiB budget (median of 3)"
+         (med < 5248)
+   | _ -> check "daemon small VmHWM readable" false);
   (* cold start: spawn daemon on churn file, spawn->ping
      (journal replay is on this path: reload in serve) *)
   let csock = Filename.concat dir "cold.sock" in

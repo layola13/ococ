@@ -1,30 +1,90 @@
-# DRAFT — NOT RUN. duck-db phase232 CI smoke plan landed as a file.
+# DRAFT — NOT RUN. duck-db Win/mac CI smoke plan, kept
+# trigger-ready; this workflow has NEVER been executed
+# (phase232 draft,
+# phase276 review). Triggering it is a user decision;
+# until a real run is recorded in docs/DUCK-DB.md,
+# Windows/macOS remain UNVERIFIED and no Win/mac support
+# may be claimed from this file.
 #
-# Status: this workflow has NEVER been executed. It is checked in
-# only as a reviewed draft so the Windows/macOS smoke can be run
-# deliberately later. It triggers on workflow_dispatch ONLY:
-# no push / pull_request trigger, so checking it in runs nothing.
-# Windows/macOS remain UNVERIFIED until a real run is recorded in
-# docs/DUCK-DB.md; do not claim Win/mac support from this file.
+# Trigger discipline: workflow_dispatch ONLY (no push /
+# pull_request), and the job runs only when the operator
+# types RUN-DRAFT into the confirm input. Checking this
+# file in runs nothing.
 #
-# Scope when eventually run manually:
-#   - matrix: ubuntu-22.04 / windows-latest / macos-latest
-#   - OCaml 4.14.1 (same pin as .github/workflows/test.yml)
-#   - build the four shipped binaries:
-#       opencode (bin/main.exe), duck (bin/duck_main.exe),
-#       duck-reader (bin/duck_reader_main.exe),
-#       sqrequest (sqrequest/sqrequest.exe)
-#   - smoke each binary: --version / help exits 0
-#   - basic read/write: isolated HOME, opencode session list on a
-#     fresh duck-backed store, then session list again (reopen)
-#   - a small test_duck subset (latest phase test) on each OS
-# Known unknowns the first real run must settle (do not guess):
-#   - Windows: unix-socket daemon/reader paths, /dev/shm sealed
-#     temp files, directory fsync semantics, .exe naming in
-#     release/build.sh (bash; may need a PowerShell twin).
-#   - macOS: unix socket path length, fsync/F_FULLFSYNC, Gatekeeper
-#     on unsigned binaries.
-#   - sqlite3 CLI availability for differential tests per runner.
+# What a first real run would verify, per OS
+# (ubuntu-22.04 control / windows-latest / macos-latest,
+# OCaml 4.14.1, same pin as .github/workflows/test.yml):
+#   1. opam deps install + build of the four shipped
+#      binaries: opencode (bin/main.exe), duck
+#      (bin/duck_main.exe), duck-reader
+#      (bin/duck_reader_main.exe), sqrequest
+#      (sqrequest/sqrequest.exe).
+#   2. --version / help smoke exits 0 for each binary.
+#   3. Basic read/write: isolated HOME, opencode session
+#      list on a fresh duck-backed store, list again
+#      (reopen reads the same store).
+#   4. duck CLI sqlite round-trip on a synthetic file:
+#      scripts/duck_body_diff.py --make-synthetic, then a
+#      full counts-only body differential (import-sqlite
+#      + export-sqlite --schema-from + cell compare) must
+#      report clean=True. This exercises the sqlite
+#      reader/writer, FTS5 rebuild and the phase276 CLI
+#      on the runner OS without any real database.
+#   5. A small test_duck subset (phase232, the draft's
+#      original pick; later phase tests read /proc and
+#      are Linux-shaped, so they stay out until a run
+#      proves the portable subset).
+#
+# Expected first-run failure points (do not guess fixes
+# before a run; each is a known unverified shape):
+#   - C stub flags (lib/dune): -O2 is portable, but
+#     -D_GNU_SOURCE -fPIC -ffunction-sections
+#     -fdata-sections and (c_library_flags -lutil -ldl)
+#     are GCC/ELF-shaped; MSVC-flavoured OCaml ports
+#     reject several of these, and -lutil does not exist
+#     on macOS/Windows. (bin/dune link flags are already
+#     system-gated by bin/gen_duck_link_flags.sh: the
+#     --gc-sections/version-script pair is linux-only,
+#     other systems get no flags -- that path is merely
+#     unexercised, not known-broken.)
+#   - duck_stubs.c: cold-page drop is __linux__-only and
+#     madvise paths are linux||apple with no-op fallback,
+#     but <unistd.h> is included unconditionally and the
+#     dlopen/LoadLibrary split (phase220) has never
+#     compiled on Windows; pty_stubs.c/term_stubs.c and
+#     sqrequest/sq_stubs.c carry their own POSIX shapes.
+#   - SO_SNDTIMEO stream send timeout (phase269,
+#     lib/duck_serve.ml Unix.setsockopt_float): Windows
+#     SO_SNDTIMEO takes a DWORD milliseconds, not a
+#     timeval; OCaml's unix library may error or
+#     mis-set it -- the call is guarded, so the failure
+#     shape would be "dead reader not bounded", not a
+#     crash, but it is unverified.
+#   - FTS sidecar mmap (phase271, Unix.map_file packed
+#     form): Windows file mapping semantics differ
+#     (a mapped file cannot be truncated/replaced the
+#     same way; persist goes through rename, which
+#     Windows refuses over an open mapping). Packed
+#     creation failure falls back to decode by design;
+#     whether it falls back cleanly on Windows is
+#     unverified. macOS mmap/madvise should work but
+#     F_FULLFSYNC vs fsync durability is unverified.
+#   - Unix-socket daemon/reader paths on Windows
+#     (AF_UNIX support in OCaml's unix library, socket
+#     path length, .sock cleanup), /dev/shm sealed temp
+#     files (absent on Windows/macOS), directory fsync
+#     semantics, .exe naming in release/build.sh (bash;
+#     may need a PowerShell twin), Gatekeeper on
+#     unsigned macOS binaries.
+#   - System deps: test.yml apt-installs ffmpeg/sqlite3/
+#     ripgrep on Ubuntu; the Windows/macOS runners get no
+#     equivalent step here, so opam depext failures are
+#     an expected first-run finding, not a surprise.
+#   - python3 for the body-diff smoke: preinstalled on
+#     all three runner images as python3/python; the
+#     step resolves whichever exists. Its sqlite3 module
+#     needs FTS5 for the synthetic FTS table (the script
+#     degrades to fts5=False without it).
 
 name: duck-ci-draft (NOT RUN)
 
@@ -36,6 +96,13 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: duck-ci-draft
+  cancel-in-progress: false
+
 jobs:
   four-binary-smoke:
     if: inputs.confirm_draft == 'RUN-DRAFT'
@@ -44,6 +111,9 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      OPENCODE_DUCK_DAEMON: "off"
     steps:
       - uses: actions/checkout@v4
       - uses: ocaml/setup-ocaml@v3
@@ -58,25 +128,48 @@ jobs:
           opam exec -- dune build -j 2 \
             bin/main.exe bin/duck_main.exe \
             bin/duck_reader_main.exe sqrequest/sqrequest.exe
-      - name: Smoke --version / help (all four)
+      - name: Resolve binary paths (.exe suffix varies)
         shell: bash
         run: |
           set -e
           B=_build/default
-          "$B/bin/main.exe" --version
-          "$B/bin/duck_main.exe" help
-          "$B/bin/duck_reader_main.exe" help || true
-          "$B/sqrequest/sqrequest.exe" --help || true
+          pick() { if [ -f "$1" ]; then echo "$1"; else echo "$1.exe"; fi; }
+          {
+            echo "OPENCODE_BIN=$(pick $B/bin/main.exe)"
+            echo "DUCK_BIN=$(pick $B/bin/duck_main.exe)"
+            echo "READER_BIN=$(pick $B/bin/duck_reader_main.exe)"
+            echo "SQREQUEST_BIN=$(pick $B/sqrequest/sqrequest.exe)"
+          } >> "$GITHUB_ENV"
+      - name: Smoke --version / help (all four)
+        shell: bash
+        run: |
+          set -e
+          "$OPENCODE_BIN" --version
+          "$DUCK_BIN" help
+          "$READER_BIN" help || true
+          "$SQREQUEST_BIN" --help || true
       - name: Basic read/write (isolated HOME, duck backend)
         shell: bash
         run: |
           set -e
           export HOME="$RUNNER_TEMP/duck-home"
           mkdir -p "$HOME"
-          B=_build/default
-          "$B/bin/main.exe" session list
+          "$OPENCODE_BIN" session list
           # reopen: second list must read back the same store
-          "$B/bin/main.exe" session list
+          "$OPENCODE_BIN" session list
+      - name: Synthetic body differential (counts only)
+        shell: bash
+        run: |
+          set -e
+          PY="$(command -v python3 || command -v python)"
+          "$PY" scripts/duck_body_diff.py \
+            --make-synthetic "$RUNNER_TEMP/synth.db"
+          "$PY" scripts/duck_body_diff.py \
+            --sqlite "$RUNNER_TEMP/synth.db" \
+            --duck-cmd "$OPENCODE_BIN duck" \
+            --workdir "$RUNNER_TEMP/body-diff-work" \
+            --report "$RUNNER_TEMP/body-diff-report.json" \
+            --fts-term database
       - name: test_duck subset
         shell: bash
         run: |

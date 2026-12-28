@@ -26960,5 +26960,7 @@ and dispatch = function
   | "reload" :: rest -> reload_command rest
   | "machine" :: rest -> machine_command rest
   | "pair" :: rest -> pair_command rest
-  | "duck" :: rest -> Duck_cli.run rest
+  | "duck" :: rest ->
+      Duck_convert.register ();
+      Duck_cli.run rest
   | rest -> root_command rest

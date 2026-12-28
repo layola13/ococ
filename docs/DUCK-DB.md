@@ -30220,3 +30220,217 @@ pass、0 fail，不冒充单次顺序全量。
 无 oracle；全量 runtest 未跑（本地只跑
 test_duck_*）；不声称 lion 合并门槛满足，
 不声称全面超越 sqlite。
+
+## 第二百七十六阶段（2026-12-28，muse 103369 范围调整：主攻两阻塞本地准备——本体差分本地脚本完整可用、Win/mac CI 草案核对完善到可触发；挂着四项量清守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；muse 103361 不停线、阻塞项并行，
+103369 调整为两阻塞本地准备优先、挂着项
+为辅。执行方式（触发 CI / 跑本体差分）等
+用户裁定，本阶段只做本地准备，不触发 CI、
+不碰真实库/真实密钥（sealed 用合成 machine
+id），主库 ack 前 fsync 语义未改。合成数据，
+落后如实列，不声称全面超越，不声称两真
+阻塞已清。
+
+一、本体差分本地脚本（完整可用，未跑本体）。
+
+- `scripts/duck_body_diff.py`（Python 3 标准库）：
+  在持有真实 `opencode.db` 的机器上运行，原库
+  从不被打开——先哈希（db + `-wal`/`-shm`）并
+  复制到全新工作目录（0700，副本 0600），只对
+  副本做 duck 往返与逐格对比，结束再哈希原库、
+  报告 `source_unchanged`；复制期间原库变化
+  直接中止（须先停 opencode）。报告只含表名与
+  计数：schema 对象计数、逐表行/格数、相等/
+  强制转换/差异格、缺失/多余行与表、影子表
+  计数、完整性布尔；不含单元格内容、行值、
+  内容哈希。可选 `--fts-term`（运行者自选、
+  不回显）对 FTS 表做两侧 MATCH 命中计数。
+  行匹配按主键、无主键按整行排序配对（错位
+  放大 diff 的界在文档明列）。退出码 0 干净 /
+  2 有差异 / 1 运行失败。
+- 新 CLI（lib/duck_convert.ml，hook 注册进
+  Duck_cli）：`opencode duck import-sqlite
+  <src> <dst>` 与 `export-sqlite <src> <dst>
+  [--schema-from <sqlite>]`，拒绝覆盖已存在
+  目标，只打印计数与跳过表名/原因；导出可按
+  phase64 派生携带声明类型/索引/约束/FTS 规格。
+  转换只挂 opencode 本体：初版直挂 Duck_cli 使
+  独立 duck 二进制拉入 Sqlite_file（约 +1MiB
+  text、daemon idle VmHWM 约 4880-4992 ->
+  约 5292KiB 超 5248KiB 预算，phase228/232
+  亲测定位），改 hook 后独立二进制调用明确
+  报错指回 opencode、idle 预算恢复。脚本以
+  `--duck-cmd`（默认 `opencode duck`）驱动。
+- 使用说明与安全口径：`docs/DUCK-BODY-DIFF.md`
+  （含合成自测命令、真实库命令形、报告读法、
+  未覆盖项）。工作目录含真实数据副本，文档
+  明令不回传、看完自删。
+- 合成自测亲测（test_duck_phase276 内，合成
+  sqlite：50 行 session 形 + 200 行 part +
+  WITHOUT ROWID kv + 索引/view/trigger + FTS5
+  external content）：tables_compared=4、
+  shadow_tables_skipped=4、rows 470/470、
+  cells 1140 equal=1140 coerced=0 diff=0、
+  FTS MATCH 两侧各 200、integrity 两侧 ok、
+  clean=True、源文件逐字不变、哨兵内容不在
+  stdout 与 JSON 报告中。已知形计数：
+  missing_schema_objects=trigger:trg,
+  view:part_count（view/trigger 不被导出选项
+  派生携带，与逐格差异分开计数）。
+- 本体差分本身仍未运行：执行等用户裁定，
+  真阻塞未清，不声称已清。
+
+二、Win/mac CI 草案核对完善（未触发）。
+
+`.github/workflows/duck-ci-draft.yml` 核对至
+可触发状态：仍 workflow_dispatch only +
+RUN-DRAFT 确认门 + NOT RUN 头，入仓不跑
+任何东西；新增 permissions: contents: read、
+concurrency、timeout 60min、.exe 后缀解析、
+合成 body-diff 冒烟步（python 解析 python3/
+python 两形）、OPENCODE_DUCK_DAEMON=off。
+触发后验什么写明：四二进制构建、--version/
+help、隔离 HOME session list 两遍重开、合成
+本体差分 clean、test_duck_phase232 子集
+（后续 phase 测试读 /proc 为 Linux 形，不入
+子集）。预期失败点逐项写明：lib/dune C stub
+flags（-O2 可移植，-D_GNU_SOURCE/-fPIC/
+-ffunction-sections/-lutil/-ldl 为 GCC/ELF 形，
+MSVC 形 OCaml 与 macOS 无 -lutil）；bin link
+flags 已由 gen_duck_link_flags.sh 按 system
+门控（仅未行使、非已知坏）；duck_stubs.c
+unistd.h 无条件包含与 dlopen/LoadLibrary
+分工未在 Windows 编译过；SO_SNDTIMEO
+（Windows 为 DWORD 毫秒、非 timeval，调用
+有守卫，失败形为死 reader 不界）；FTS
+sidecar mmap（Windows 映射文件 rename 替换
+语义、packed 创建失败回退解码是否干净未验；
+macOS F_FULLFSYNC 耐久未验）；unix socket
+daemon 路径、/dev/shm sealed 临时文件、
+目录 fsync、release/build.sh .exe 命名、
+Gatekeeper、系统依赖 depext（test.yml 只在
+Ubuntu apt 装 ffmpeg/sqlite3/ripgrep）。
+触发与否等用户裁定，真阻塞未清。
+
+三、挂着四项量清守成（不深攻，预算门）。
+
+合成 20000 行 phase251-275 形，预热 1 丢弃 +
+测 3 中位（checkpoint 3 轮、queue 单轮形），
+loadavg 约 0.5-0.6；sqlite 同日同机
+（python sqlite3 3.45.1，WAL +
+synchronous=FULL，预热 2 + 测 5 中位）。
+
+- txn/batch/idem 内 fts_create 进程内峰：
+  create 中位 txn 约 157ms / batch 约 147ms /
+  idem 约 168ms（registry 未 ack、事务内 ryw
+  靠进程内索引，委托须 defer 到 commit 并处理
+  事务内搜索回退，本阶段不攻、约束如实保留）；
+  daemon VmHWM 中位 txn 26340KiB / batch
+  28448KiB / idem 28524KiB（空闲约 5.4MiB
+  起），commit 后即测 daemon Pss 中位约
+  24240/26425/26585KiB（demote/compact 在
+  handler loop 头、尚未落）；首搜中位约
+  21/19/23ms（helper 信任 sidecar）。预算门：
+  VmHWM 中位 <40MiB、首搜中位 <150ms。
+  sqlite 对比：事务内 FTS5 rebuild+提交中位
+  约 75.8ms、进程 ru_maxrss 约 26148KiB
+  （含 python 解释器）——duck 三形 create
+  仍慢于 sqlite rebuild，峰同量级不报反超；
+  phrase+bm25 sqlite 约 26.2ms 对 duck 首搜
+  约 19-23ms（口径不同：sqlite 每次付查询、
+  duck 首搜含 helper 信任路径）。
+- 排锁：事务持有者下 snapshot reader
+  row_get 约 6.7ms 旁路（读已 ack 世代）、
+  并发 writer 阻塞至 commit、总计约 465ms
+  （含 400ms 人为持有）后 ack；qualified
+  stream（main.t）慢 reader（不排空）+
+  send timeout 300ms：writer 约 968ms 完成
+  （含 stream 起始偏移与 fsync），死 reader
+  有界、慢推进 reader 仍持读锁至 stream 结束
+  （如实列）；sealed 主库无 snapshot 旁路，
+  reader 排队至 commit、总计约 443ms（含
+  400ms 持有）后读 exact。预算门入测试
+  （旁路 <200ms、排队后 ack/读 exact、
+  stream writer <3000ms）。
+- checkpoint 尾界 16x：阈值钉 16KiB
+  （OPENCODE_DUCK_CHECKPOINT_BYTES），
+  8 writer x50 group 写 3 轮：writer p50
+  约 17-30ms、p95 中位约 38ms、max 中位
+  约 85ms（一轮 max 约 748ms 为 fsync
+  尖峰、如实列），commit_stats 每轮
+  checkpoints=1、checkpoint_ms 0/0/16
+  （后台 snapshot 已移锁，swap 尾拷贝+
+  fsync+reload 计入 checkpoint_ms），
+  commits 约 53-55/400。journal 尾界仍为
+  16x 阈值（4x reload-evict、16x snapshot，
+  phase253/255 形不变），本阶段量清有界、
+  不改界。sqlite 对比形不同（单进程 8 线程
+  WAL 单写者串行、wal_autocheckpoint=4 页）：
+  p50 约 65-83ms、p95 约 964-1105ms、
+  max 约 4.1-6.1s——形状不同不作反超声称，
+  只记 duck group commit 尾界有界。
+- 热态峰幅度：plain 委托 create 中位约
+  108-113ms、首搜约 5.5-6.0ms，树 Pss 热态
+  中位 26194KiB（约 25.6MiB，与 phase273
+  约 24.8-25.9MiB 同带），空闲轮询约 0.30s
+  落 settled 约 10072-10169KiB。预算门：
+  热树中位 <32MiB、3s 内落 <16MiB。
+  sqlite 进程 ru_maxrss 约 26148KiB 同量级、
+  Pss 口径仍高于 sqlite（phase273 约
+  18.4MiB），幅度未清、守成。
+
+收尾清单状态更新（phase275 三档）：真阻塞
+两项本地准备就绪但均未执行——本体差分脚本
++ CLI + 文档入仓待用户裁定运行，CI 草案
+可触发待用户裁定触发；守成项不变，本阶段
+四挂着项预算门入 test_duck_phase276；
+挂着清单其余项（resolve miss 双 hash、
+encode estimate、persist write、daemon 单独
+RSS、churn reload、混合 p95、build 口径、
+geopoly 无 oracle、真断电、多机、same-size
+替换不检出）状态不变。txn 内 fts_create
+峰、排锁、checkpoint 尾界、热态峰幅度四项
+由「挂着未量」转为「量清有界、预算门守成、
+幅度/界本身未清」。
+
+仍落后项（不掩盖）：txn/batch/idem create
+中位约 147-168ms 仍高于 sqlite 事务内
+rebuild 约 75.8ms；daemon 进程内峰约
+26-29MiB VmHWM 未清；热态树 Pss 约
+25.6MiB 幅度未清；qualified stream 慢推进
+reader 与 sealed 读仍排锁；checkpoint 尾界
+16x 不变；其余挂着项同 phase275 清单。
+真阻塞仍在：真实 opencode.db 本体差分未
+运行、Win/mac CI 未实跑，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（脚本只用合成库自测，未碰真实库/
+真实密钥，未跑模型）；FTS 真实语料同序未
+验、CJK 为超集偏离；Windows/macOS 真机与
+CI 实跑未清（草案未触发）；真断电耐久未验
+（ack 前 fsync 语义未改）；geopoly 无
+oracle；全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不支持；
+不声称 lion 合并门槛满足，不声称全面超越
+sqlite。
+
+验证：新增 test_duck_phase276（33 项：docs/
+脚本/CI 草案形、PIE、合成 body-diff 全程 +
+哨兵不泄漏 + 源不变、CLI 拒绝覆盖 + 独立
+二进制拒绝转换、txn/batch/idem 峰与首搜
+中位预算门、热峰中位与 settle、排锁三形、
+checkpoint 三轮尾界）。全量 test_duck_*
+259 文件亲跑（OPENCODE_DUCK_DAEMON=off；
+151 顺序 + 108 四并行切分披露，不冒充单次
+顺序全量）：256 pass，3 fail 逐个定位——
+phase251 daemon small idle 单样本 5260KiB
+超 5248KiB 预算（并行驻留方差、余量 <2%，
+与 phase275 的 phase253 同类；已修为 3 次
+fresh spawn 取中位、预算不变，修后样本
+5080/5188/5272 中位 5188KiB 过）；phase229
+sealed reopen 与 phase275 embedded barrier
+各一处负载下竞态、隔离顺序复跑均过，未靠
+复跑改判全量读数、记为已知 flaky。TMPDIR
+钉 .tmp276 并清理。

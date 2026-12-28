@@ -31,6 +31,7 @@ let help =
       "  recover <src> <dst>           .recover: salvage into a new file";
       "  dump <db> [file]              .dump: SQL-style export";
       "  import <dump> <dst>           rebuild a db from a dump";
+      "  import-sqlite/export-sqlite <src> <dst> [--schema-from <sqlite>]";
       "  backup <src> <dst>            .backup: consistent snapshot";
       "  vacuum <db>                   VACUUM: fold journal, reclaim";
       "  checkpoint <db> [mode]        wal_checkpoint (passive/full/restart/truncate)";
@@ -189,6 +190,14 @@ let parse_pragma_spec spec rest =
           match rest with
           | arg :: rest -> (spec, Some (trim_arg arg), rest)
           | [] -> (spec, None, [])))
+
+(* Phase 276: sqlite conversion hook, registered by
+   Duck_convert from the opencode binary only (see
+   lib/duck_convert.ml for the RSS reason).  [None] in
+   the standalone duck binary. *)
+let convert_hook :
+    (string -> string list -> int option) option ref =
+  ref None
 
 let pragma path spec rest =
   let name, arg, extra = parse_pragma_spec spec rest in
@@ -1063,6 +1072,15 @@ let run args =
       | ("dump" | "export"), [ path; file ] -> dump path (Some file)
       | ("import" | "restore" | "read"), [ dump_path; dst ] ->
           import dump_path dst
+      | ("import-sqlite" | "export-sqlite"), _ -> (
+          match !convert_hook with
+          | Some hook -> (
+              match hook (normalize_command command) rest with
+              | Some code -> code
+              | None -> usage_exit ())
+          | None ->
+              error_exit
+                "sqlite conversion runs via `opencode duck                  import-sqlite/export-sqlite` (kept out of the                  standalone duck daemon binary for RSS)")
       | "backup", [ src; dst ] -> backup src dst
       | "vacuum", [ path ] -> vacuum path
       | ("checkpoint" | "wal-checkpoint"), [ path ] ->
