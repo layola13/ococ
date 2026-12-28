@@ -29129,3 +29129,223 @@ lazy/lazy-demoted、txn 峰守成）。全量
 test_duck_* 亲跑读数见提交信息
 （OPENCODE_DUCK_DAEMON=off 口径）。
 TMPDIR 钉 .tmp270 并清理。
+
+## 第二百七十一阶段（2026-12-28，lion 排序：helper 热态峰先行——sidecar mmap 按需 fault / postings packed 不解码、权衡曲线定 demote 阈值；build 中位拆阶段第二；churn reload 守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。lion 排序调整：先攻 helper 热态峰，
+sidecar mmap 按需 fault / postings packed
+不解码，量峰值与首搜延迟权衡曲线定 demote
+阈值，先拆 heap 索引结构与文件页各多少；
+build 中位第二，先拆阶段耗时；churn
+reload 守成。逐项亲测对比 sqlite（WAL +
+synchronous=FULL，合成 20000 行
+phase251-270 形、id 索引、body FTS，预热
+2 + 测 5 中位），主库 ack 前 fsync 不改，
+落后如实列，不冒充全面超越。不触发 CI、
+不碰真实库。
+
+heap/文件页拆分（亲测，合成 20000 行）：
+db 本体加载 live 约 0.06MiB（分段懒加载，
+行不驻留）。materialized 索引 live 约
+12.38MiB、搜索后约 13.52MiB（scratch 池
+约 1.14MiB），heap 约 22.51MiB；其中
+posting words 940000（约 7.17MiB，容量
+约 7.53MiB）为最大块，docs 记录+key+
+docs_by_id 约 2.44MiB，单例 token 的
+cell/buf/token/hash 开销约 1.9MiB。helper
+热态 Pss 约 22.3MiB（Anonymous 约
+21.2MiB、Shared_Clean 约 3.4MiB），进程树
+热态约 25.4MiB；sqlite 同日同 harness
+（python sqlite3 3.45.1）进程 Pss 约
+19.3MiB、VmHWM 约 26.1MiB、Anonymous 约
+13.4MiB。lazy 解码形 live 约 8.09MiB
+（blob 约 2.18MiB + docs 约 2.44MiB +
+目录数组约 0.61MiB + 已解码 postings +
+scratch），空 manager 地板 live 约
+0.06MiB。
+
+本阶段修复：
+- packed mmap 形（lib/duck_fts.ml
+  packed_create/packed_search/
+  packed_eval_leaf，lib/duck_stubs.c
+  lane64_ba/lane64_ba_drop/
+  madvise_dontneed_ba）：sidecar 文件
+  mmap，单叶搜索（term/prefix/phrase，
+  无列过滤、无 marks）直接在 packed
+  varint entries 上评估，不拷贝 blob 进
+  heap、不解码 docs 图、不保留解码
+  postings。保留 heap 仅 token 目录
+  offset 数组 + 每槽 doc len/ord int32 +
+  一套评估 scratch，live 约 1.47MiB
+  （materialized 的约 1/9）。创建时校验
+  sidecar checksum（分块校验 + madvise
+  丢已校验页）、扫 docs/token 头建 offset
+  数组（扫描后 madvise 丢页），驻留回到
+  按需 fault：搜索只 fault 目录二分与
+  命中 token 的 entry 区间。命中条件与
+  trust 证明一致（定义一致 + sidecar
+  trust stat 与当前 db 文件 stat 相等 +
+  sidecar stat 未变 + ord 排列校验）；
+  任何疑问（trust 不符、目录未排序、
+  packed 字节畸形、复杂查询形
+  AND/OR/NOT/NEAR/列过滤/prefix-last
+  phrase、snippet/highlight/stats）回退
+  普通 ensure/解码路径，语义不分叉
+  （tf 累积序、bm25 公式、(score,ord)
+  序、ordinal 取行及错误与解码形逐字
+  一致，差分测试钉死）。OPENCODE_DUCK_
+  FTS_PACKED=off 关（A/B/回滚）。persist
+  失效 packed（sidecar 已替换）。
+- demote 阈值（权衡曲线定）：materialized
+  索引在 8 次搜索回复后 demote 到
+  packed 并 compact（helper 帧循环，
+  OPENCODE_DUCK_FTS_DEMOTE_AFTER_
+  SEARCHES，默认 8，0 关、1 立即），或
+  首个空闲片 demote（先到者），热峰持续
+  时间以搜索次数/空闲界住，稳态搜索
+  突发不再无限期保留 materialized；
+  空闲片 demote 同样落 packed（lazy 解码
+  形亦然）；packed 形在长空闲界
+  （OPENCODE_DUCK_FTS_DEMOTE_IDLE_
+  MS，默认 2000）后 demote 到空地板。
+  阈值取 8 的证据：立即 demote（=1）使
+  紧随的写+ryw 搜索付 sidecar 解码+全量
+  streaming sync，phase260/261 ryw 中位
+  约 177-221ms 破 100ms 预算；阈值 8 下
+  create/search/write/ryw 序列保持驻留
+  增量 sync，ryw 中位约 2.6-3.8ms 复绿。
+  packed 创建失败时空闲路径仍落地板，
+  after-search 路径保留 materialized。
+  demote 到 packed 约 2.1-2.2ms、compact
+  约 6.8-8.3ms。
+
+权衡曲线（亲测，中位，预热 2 + 测 5，
+loadavg 约 0.5-0.8；A=packed 关/空闲落
+地板（phase270），B=packed+首搜后立即
+demote（knob=1），C=packed+仅空闲
+demote）：
+- create 中位：A 约 108.1ms、B 约
+  114.0ms、C 约 110.7ms（轮间漂移，
+  packed 不改 create 路径）；sqlite
+  rebuild 当日中位约 74.4-88.3ms 多轮，
+  build 仍落后。
+- burst 搜索（紧跟首搜）：A 约 3.2-3.3ms、
+  B 约 13.8ms（demote+compact+packed
+  评估，一次性）、C 约 3.1-3.6ms；默认
+  阈值 8 下 burst 与 C 同形，第 8 次搜索
+  后付 B 的一次性代价。
+- 空闲 1.2s 后首搜：A 约 30.5ms
+  （sidecar heap 解码）、B 约 7.1ms、
+  C 约 7.0ms（packed 评估）；repeat：
+  A 约 2.1ms（lazy 热）、B 约 5.4ms、
+  C 约 6.7ms（packed 每搜重解 entry
+  流）；sqlite phrase+bm25 约
+  25.5-25.8ms。packed 首搜/空闲后搜
+  反超 sqlite 与解码形，repeat 慢于
+  materialized/lazy 热 repeat、仍远快于
+  sqlite phrase。
+- 进程树 Pss 中位：热态（build+首搜，
+  burst 前口径 A/C）约 25.4MiB 仍高于
+  sqlite 约 19.3MiB；B burst 后（已
+  demote）约 10.5MiB、空闲稳态约
+  10.5MiB、搜索后约 12.0MiB；C 空闲
+  稳态约 9.0MiB、搜索后约 12.0MiB；
+  A 空闲地板约 7.3MiB、解码搜索后
+  lazy 驻留约 19.2MiB。helper VmHWM：
+  A 约 24.9MiB、B/C 约 26.4-26.5MiB
+  ——demote 创建+compact 瞬态使峰值
+  RSS 略升约 1.6MiB，峰值幅度未降、
+  持续时间与稳态大幅降，明列不掩盖。
+- load-only 首搜（新 daemon、sidecar
+  已在）：packed 开约 15.7ms、树约
+  10.1MiB；packed 关约 36.5ms（解码）、
+  树约 7.0MiB（空闲已落地板）。
+- embedded：hot 搜索约 2.2ms、packed
+  首搜约 4.9-5.3ms、packed repeat 约
+  5.8-6.2ms；churn reload+packed 搜索
+  中位约 9.6-9.8ms（旧口径 reload 约
+  16.2ms 守成改善；sqlite reopen+count
+  约 1.0ms 不同口径仍远低，此项仍
+  落后）。
+
+build 阶段拆分（亲测，诊断计时
+DUCK268/269_TIMING，委托 create 形）：
+ensure-sync 约 88-99ms 为大头，其中
+sync-pre（行 digest/key/指纹）约
+8-9ms、add-group-c（C 分词分组）约
+16.5-17.2ms、add-resolve（distinct
+解析/cell 定位）约 19.5-20.7ms、
+add-append 约 7.1-7.5ms、add-tail 约
+5.0-5.6ms，余为行 fold/解码；encode
+约 9.9-14.3ms（estimate 约 1.6-2.7ms、
+docs 约 4.8ms 增量、token 排序约
+1.65-1.85ms、entries 约 3.5ms）；
+persist 总约 12.6-19.1ms（写盘+
+checksum 约 2.7-4.8ms，sidecar 无
+fsync）；委托往返/spawn/load 与 registry
+commit fsync 与 build 重叠，余量约
+5-8ms。GC knob 曲线（64k minor）：
+overhead 20 create 中位约 129.6ms、
+40 约 111.4ms、80 约 109.5ms（漂移
+内），80 稳态树更高，保持 64k/40
+默认不变。本阶段未改 build 热路径，
+build 中位仍落后 sqlite rebuild。
+
+仍落后项（不掩盖）：build 中位仍高于
+sqlite rebuild 当日中位；进程树热态
+PSS 约 25.4MiB 与 helper VmHWM 约
+26.5MiB 仍高于 sqlite 约 19.3/26.1MiB
+（稳态/空闲后/搜索后树已低于 sqlite，
+峰值幅度未清）；packed repeat 慢于
+materialized repeat；burst 第二搜付
+demote+compact 约 13.8ms 一次性；
+churn reload 仍远高于 sqlite reopen；
+混合 reader p95 仍高于 sqlite 进程内
+口径（本阶段未重测）；事务/batch/idem
+内 fts_create 仍进程内 build（daemon
+瞬态峰，提交后 demote 到 packed）；
+qualified stream 与 sealed mount 仍
+排锁；intent 待决不变；checkpoint
+尾界 16x 不变；单写 fsync 界与 sqlite
+FULL 同级。真阻塞仍在：真实
+opencode.db 本体差分、Win/mac CI 实跑
+未清，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未满足（合成数据，未跑模型，未碰
+真实库/真实密钥）；FTS 真实语料同序未
+验、CJK 为超集偏离；Windows/macOS
+真机未验（CI 草案未实跑，本阶段只验
+Linux；mmap/madvise 在 Windows 形未验，
+madvise 为 no-op 回退、packed 创建失败
+回退解码）；sealed 形 packed 命中未
+专项验（trust 不符即回退解码，语义
+精确性由回退保证）；sidecar 被外部
+原地截断时 mmap 有 SIGBUS 界（persist
+走 rename 替换不原地截断，与 sqlite
+mmap 同级）；真断电耐久未验（packed
+kill-9 重启搜索本阶段测试钉死，主库
+ack 前 fsync 语义未改，packed 只读
+cache、checksum+trust 校验后才服务）；
+geopoly 实验性无 oracle；全量 runtest
+未跑（本地只跑 test_duck_*）；多机
+共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越
+sqlite——build 中位、树热态 PSS/
+VmHWM、churn reload、混合 reader p95
+仍落后，packed repeat/burst 代价如上
+逐项。
+
+验证：新增 test_duck_phase271（docs/
+PIE、heap 组件拆分、packed 差分
+term/prefix/phrase/initial/weights/
+limit 与复杂形/snippet 回退、损坏
+sidecar 回退、churn reload、A/B/C
+demote 权衡曲线钉死 harness 预热
+2+测 5 中位含 loadavg、GC knob 曲线、
+load-only packed 开/关、kill-9 重启、
+attached+ryw）。全量 test_duck_* 亲跑
+读数见提交信息（OPENCODE_DUCK_
+DAEMON=off 口径）。TMPDIR 钉 .tmp271
+并清理。

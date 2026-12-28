@@ -722,6 +722,31 @@ let fts_serve ~db_path ~socket_path =
         | _ -> None)
     | None -> Some 2.0
   in
+  (* Phase 271: materialized-search count before
+     the after-search demote to packed.  Demoting
+     after the first search bounded the hot peak
+     but made the immediate write+ryw search pay
+     sidecar decode + full streaming sync
+     (measured ryw median ~177-221ms against the
+     phase260/261 100ms budget, vs incremental
+     sync on the resident index); demoting only
+     at idle leaves a steady search burst hot
+     indefinitely.  The threshold bounds hot
+     duration by search count while the
+     create/search/write/ryw sequence stays
+     resident.  0 disables, 1 is immediate. *)
+  let demote_after_searches =
+    match
+      Sys.getenv_opt
+        "OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCHES"
+    with
+    | Some raw -> (
+        match int_of_string_opt (String.trim raw) with
+        | Some n when n >= 0 -> n
+        | _ -> 8)
+    | None -> 8
+  in
+  let materialized_searches = ref 0 in
   let maybe_compact () =
     (* Phase 270: idle demotion first -- a built
        index demotes to its lazy sidecar form
@@ -883,6 +908,41 @@ let fts_serve ~db_path ~socket_path =
                                    D.error_kind_to_string e.kind;
                                    e.message ]);
                           last_activity := Unix.gettimeofday ();
+                          (* Phase 271: after
+                             [demote_after_searches]
+                             searches served from the
+                             materialized build, demote
+                             to the packed mmap form
+                             right after the reply,
+                             bounding hot duration under
+                             a steady search burst that
+                             grants no idle slice; later
+                             searches evaluate packed.
+                             Compact returns the
+                             materialized pages. *)
+                          if
+                            (op = "fts_search"
+                            || op = "fts_bm25")
+                            && demote_after_searches > 0
+                          then begin
+                            incr materialized_searches;
+                            if
+                              !materialized_searches
+                              >= demote_after_searches
+                            then begin
+                              materialized_searches := 0;
+                              if
+                                Duck_fts.demote_after_search
+                                  mgr
+                              then begin
+                                Gc.compact ();
+                                ignore (D.malloc_trim ());
+                                last_compact_heap :=
+                                  (Gc.quick_stat ())
+                                    .Gc.heap_words
+                              end
+                            end
+                          end;
                           frame_loop ()
                       | Ok (Some _) -> ()
                   in

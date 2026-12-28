@@ -1900,3 +1900,139 @@ CAMLprim value ocaml_duck_ov_verify_batch_bc(value *argv,
                                     argv[3], argv[4], argv[5],
                                     argv[6]);
 }
+
+/* Phase 271: lane64 over a bigarray slice (the
+   mmap'ed FTS sidecar) plus madvise(DONTNEED)
+   over a bigarray range, so the packed sidecar
+   form can verify its checksum and scan its
+   directory without copying the blob into the
+   OCaml heap, then drop the faulted clean file
+   pages back to on-demand state.  The lane64
+   arithmetic is [ocaml_duck_lane64]'s exactly.
+   Madvise is POSIX-only; elsewhere it is a no-op
+   and residency is whatever the platform does
+   with clean mapped pages.  Callers
+   bounds-check both. */
+#include <caml/bigarray.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
+CAMLprim value ocaml_duck_lane64_ba(value ba, value pos,
+                                    value len) {
+  CAMLparam3(ba, pos, len);
+  const unsigned char *p =
+      (const unsigned char *)Caml_ba_data_val(ba) +
+      Long_val(pos);
+  long n = Long_val(len);
+  const uint64_t prime = 0x100000001b3ULL;
+  uint64_t h0 = 0xcbf29ce484222325ULL;
+  uint64_t h1 = 0x9e3779b97f4a7c15ULL;
+  uint64_t h2 = 0xc2b2ae3d27d4eb4fULL;
+  uint64_t h3 = 0x165667b19e3779f9ULL;
+  long i = 0;
+  while (i + 32 <= n) {
+    h0 = (h0 ^ duck_load_le64(p + i)) * prime;
+    h1 = (h1 ^ duck_load_le64(p + i + 8)) * prime;
+    h2 = (h2 ^ duck_load_le64(p + i + 16)) * prime;
+    h3 = (h3 ^ duck_load_le64(p + i + 24)) * prime;
+    i += 32;
+  }
+  while (i + 8 <= n) {
+    h0 = (h0 ^ duck_load_le64(p + i)) * prime;
+    i += 8;
+  }
+  while (i < n) {
+    h0 = (h0 ^ p[i]) * prime;
+    i++;
+  }
+  uint64_t h = (h0 ^ h1) * prime;
+  h = (h ^ h2) * prime;
+  h = (h ^ h3) * prime;
+  h = h ^ (uint64_t)n;
+  CAMLreturn(caml_copy_int64((int64_t)h));
+}
+
+CAMLprim value ocaml_duck_madvise_dontneed_ba(value ba,
+                                              value pos,
+                                              value len) {
+  CAMLparam3(ba, pos, len);
+#if defined(__linux__) || defined(__APPLE__)
+  long page = sysconf(_SC_PAGESIZE);
+  if (page <= 0) page = 4096;
+  uintptr_t base =
+      (uintptr_t)Caml_ba_data_val(ba) + (uintptr_t)Long_val(pos);
+  uintptr_t start = base & ~((uintptr_t)page - 1);
+  uintptr_t end = base + (uintptr_t)Long_val(len);
+  if (end > start) {
+    int rc = madvise((void *)start, (size_t)(end - start),
+                     MADV_DONTNEED);
+    CAMLreturn(Val_bool(rc == 0));
+  }
+  CAMLreturn(Val_bool(0));
+#else
+  (void)ba;
+  (void)pos;
+  (void)len;
+  CAMLreturn(Val_bool(0));
+#endif
+}
+
+/* Phase 271: lane64 over a bigarray slice,
+   dropping each completed 1MiB chunk's clean
+   file pages with madvise(DONTNEED) as the
+   checksum advances, so verifying an mmap'ed
+   sidecar does not fault the whole file into
+   residency on top of the materialized index
+   being demoted.  Arithmetic is
+   [ocaml_duck_lane64_ba]'s exactly (chunk size
+   is a multiple of the 32-byte lane block). */
+CAMLprim value ocaml_duck_lane64_ba_drop(value ba, value pos,
+                                         value len) {
+  CAMLparam3(ba, pos, len);
+  const unsigned char *p =
+      (const unsigned char *)Caml_ba_data_val(ba) +
+      Long_val(pos);
+  long n = Long_val(len);
+  const uint64_t prime = 0x100000001b3ULL;
+  uint64_t h0 = 0xcbf29ce484222325ULL;
+  uint64_t h1 = 0x9e3779b97f4a7c15ULL;
+  uint64_t h2 = 0xc2b2ae3d27d4eb4fULL;
+  uint64_t h3 = 0x165667b19e3779f9ULL;
+  long i = 0;
+  long dropped = 0;
+  while (i + 32 <= n) {
+    h0 = (h0 ^ duck_load_le64(p + i)) * prime;
+    h1 = (h1 ^ duck_load_le64(p + i + 8)) * prime;
+    h2 = (h2 ^ duck_load_le64(p + i + 16)) * prime;
+    h3 = (h3 ^ duck_load_le64(p + i + 24)) * prime;
+    i += 32;
+#if defined(__linux__) || defined(__APPLE__)
+    if (i - dropped >= 1048576) {
+      long page = sysconf(_SC_PAGESIZE);
+      if (page <= 0) page = 4096;
+      uintptr_t base = (uintptr_t)p + (uintptr_t)dropped;
+      uintptr_t start = base & ~((uintptr_t)page - 1);
+      uintptr_t end = (uintptr_t)p + (uintptr_t)i;
+      if (end > start)
+        (void)madvise((void *)start, (size_t)(end - start),
+                      MADV_DONTNEED);
+      dropped = i;
+    }
+#endif
+  }
+  while (i + 8 <= n) {
+    h0 = (h0 ^ duck_load_le64(p + i)) * prime;
+    i += 8;
+  }
+  while (i < n) {
+    h0 = (h0 ^ p[i]) * prime;
+    i++;
+  }
+  uint64_t h = (h0 ^ h1) * prime;
+  h = (h ^ h2) * prime;
+  h = (h ^ h3) * prime;
+  h = h ^ (uint64_t)n;
+  CAMLreturn(caml_copy_int64((int64_t)h));
+}

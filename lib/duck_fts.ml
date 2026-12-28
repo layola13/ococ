@@ -2022,6 +2022,65 @@ type lazy_state = {
   lz_ncols : int;
 }
 
+(* Phase 271: packed sidecar form.  The sidecar
+   file is mmap'ed and a single-leaf search
+   (term / prefix / phrase, no column filter,
+   no marks) evaluates directly over the packed
+   varint entries: no heap copy of the blob, no
+   decoded docs graph, no decoded posting cells
+   retained.  Retained heap state is the token
+   directory offset arrays plus per-slot doc
+   len/ord as int32 bytes and one evaluation
+   scratch set; the mapped pages fault on
+   demand (directory binary search + the touched
+   tokens' entry ranges) and stay counted as
+   clean file pages while resident.  Creation
+   verifies the sidecar checksum over the
+   mapping, scans docs/token headers into the
+   offset arrays, then madvise-drops the faulted
+   pages so residency returns to on-demand.
+   Any doubt -- trust stat mismatch, definition
+   mismatch, unsorted directory, malformed
+   packed bytes, a query shape outside the
+   single-leaf form -- falls back to the
+   ordinary ensure/decode path exactly; the
+   packed form is a residency/latency trade,
+   never a second semantics. *)
+type packed_map =
+  (char, Bigarray.int8_unsigned_elt, Bigarray.c_layout)
+  Bigarray.Array1.t
+
+type packed_index = {
+  pk_name : string;
+  pk_table : string;
+  pk_columns : string list;
+  pk_tokenizer : tokenizer;
+  pk_map : packed_map;
+  pk_map_len : int;
+  pk_blob_off : int;
+  pk_blob_len : int;
+  pk_trust_stat : (int * int * float * float) option;
+  pk_sidecar_stat : int * int * float * float;
+  pk_n_slots : int;
+  pk_n_docs : int;
+  pk_total_len : int;
+  (* int32 per slot; doc len -1 = absent slot *)
+  pk_doc_len : Bytes.t;
+  pk_doc_ord : Bytes.t;
+  pk_tok_off : int array;
+  pk_tok_len : int array;
+  pk_ent_off : int array;
+  pk_ent_len : int array;
+  (* retained evaluation scratch, cleared by
+     touched did after every packed search *)
+  pk_tf : float array;
+  pk_present : Bytes.t;
+  pk_doc_ids : int array;
+  pk_stamp : int array;
+  mutable pk_epoch : int;
+  pk_rest_off : int array;
+}
+
 let lazy_dir_count lz =
   match lz.lz_dir with
   | Dir_hash h -> Hashtbl.length h
@@ -2483,6 +2542,12 @@ type manager = {
      new index may land; the post-commit refresh
      persists with the post-commit trust stat. *)
   mutable suppress_persist : bool;
+  (* Phase 271: packed mmap forms by index name,
+     present only while no decoded index for the
+     name is resident (demoted state); any
+     persist invalidates them (the sidecar file
+     was replaced). *)
+  packed : (string, packed_index) Hashtbl.t;
   mutex : Mutex.t;
 }
 
@@ -2491,6 +2556,7 @@ let create_manager db_path =
     sidecar_loaded = false; persisted = false;
     drop_doc_rows = false; force_persist = false;
     suppress_persist = false;
+    packed = Hashtbl.create 4;
     mutex = Mutex.create () }
 
 
@@ -5408,6 +5474,10 @@ let persist mgr =
   if mgr.suppress_persist then mgr.persisted <- false
   else begin
   let t_persist = Unix.gettimeofday () in
+  (* phase 271: the sidecar file is about to be
+     replaced; packed mappings of the old inode
+     must not serve past it *)
+  Hashtbl.clear mgr.packed;
   load_sidecar mgr;
   Hashtbl.iter
     (fun _ idx -> idx.pending_persist <- 0)
@@ -7441,6 +7511,1148 @@ let fill_hit_rows db idx hits =
               "fts index ordinal out of range for source table"
           else Ok filled
 
+(* ---- phase 271 packed mmap sidecar search ----
+
+   Caller holds [mgr.mutex] (the [search_weighted]
+   / demote paths).  See [packed_index] above for
+   the residency contract; every function here
+   returns [None] on any doubt and the caller
+   falls back to the ordinary ensure/decode path,
+   so packed serving can never diverge from the
+   decoded semantics it mirrors (single-leaf
+   [leaf_info] tf accumulation order, bm25
+   formula, (score, ord) ordering, ordinal row
+   fetch and its error). *)
+
+external lane64_ba : packed_map -> int -> int -> int64
+  = "ocaml_duck_lane64_ba"
+
+external lane64_ba_drop :
+  packed_map -> int -> int -> int64
+  = "ocaml_duck_lane64_ba_drop"
+
+external madvise_dontneed_ba :
+  packed_map -> int -> int -> bool
+  = "ocaml_duck_madvise_dontneed_ba"
+
+let packed_enabled () =
+  Sys.getenv_opt "OPENCODE_DUCK_FTS_PACKED" <> Some "off"
+
+let packed_stat_of path =
+  match Unix.stat path with
+  | st ->
+      Some
+        ( st.Unix.st_ino, st.Unix.st_size, st.Unix.st_mtime,
+          st.Unix.st_ctime )
+  | exception Unix.Unix_error _ -> None
+
+(* Create the packed form for [name] from the
+   sidecar file.  [expect] carries the definition
+   and trust stat the caller will require, so a
+   sidecar that cannot serve aborts after the
+   meta parse, before the checksum and the
+   docs/token scans fault the whole mapping. *)
+let packed_create mgr name expect =
+  if
+    (not (packed_enabled ()))
+    || D.windows_path_error ~headroom:7 mgr.db_path <> None
+  then None
+  else
+    let path = sidecar_path mgr.db_path in
+    match packed_stat_of path with
+    | None -> None
+    | Some ((_, size, _, _) as sidecar_stat)
+      when size > String.length sidecar_magic + 33
+           && size <= max_sidecar_bytes -> (
+        try
+          let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+          let map =
+            Fun.protect
+              ~finally:(fun () -> Unix.close fd)
+              (fun () ->
+                Bigarray.array1_of_genarray
+                  (Unix.map_file fd Bigarray.char
+                     Bigarray.c_layout false [| size |]))
+          in
+          let byte i =
+            Char.code (Bigarray.Array1.unsafe_get map i)
+          in
+          let header_len =
+            String.length sidecar_magic + 32 + 1
+          in
+          let magic_ok =
+            let rec go i =
+              i >= String.length sidecar_magic
+              || (byte i = Char.code sidecar_magic.[i]
+                  && go (i + 1))
+            in
+            go 0
+          in
+          if not magic_ok then None
+          else begin
+            let pos = ref header_len in
+            let varint_upto end_ () =
+              if !pos >= end_ then raise Sidecar_bad;
+              let b = byte !pos in
+              if b < 128 then begin
+                incr pos;
+                b
+              end
+              else begin
+                let rec go shift acc =
+                  if shift >= 63 || !pos >= end_ then
+                    raise Sidecar_bad;
+                  let b = byte !pos in
+                  incr pos;
+                  let acc = acc lor ((b land 127) lsl shift) in
+                  if acc < 0 then raise Sidecar_bad;
+                  if b land 128 = 0 then acc
+                  else go (shift + 7) acc
+                in
+                go 0 0
+              end
+            in
+            let varint = varint_upto size in
+            let str_upto end_ () =
+              let n = varint_upto end_ () in
+              if n < 0 || !pos + n > end_ then
+                raise Sidecar_bad;
+              let s =
+                String.init n (fun i ->
+                    Bigarray.Array1.unsafe_get map (!pos + i))
+              in
+              pos := !pos + n;
+              s
+            in
+            (* index directory: name -> blob slice *)
+            let n_indexes = varint () in
+            if n_indexes > 1024 then raise Sidecar_bad;
+            let blob = ref None in
+            for _ = 1 to n_indexes do
+              let iname = str_upto size () in
+              let blob_len = varint () in
+              if blob_len < 0 || !pos + blob_len > size then
+                raise Sidecar_bad;
+              if iname = name then
+                blob := Some (!pos, blob_len);
+              pos := !pos + blob_len
+            done;
+            if !pos <> size then raise Sidecar_bad;
+            match !blob with
+            | None -> None
+            | Some (blob_off, blob_len) -> begin
+                let blob_end = blob_off + blob_len in
+                pos := blob_off;
+                let bvarint = varint_upto blob_end in
+                let bstr = str_upto blob_end in
+                let table = bstr () in
+                let n_cols = bvarint () in
+                if n_cols > 64 then raise Sidecar_bad;
+                let columns =
+                  List.init n_cols (fun _ -> bstr ())
+                in
+                let tokenizer_s = bstr () in
+                let _fingerprint = bstr () in
+                let trust_stat =
+                  if !pos >= blob_end then raise Sidecar_bad;
+                  match byte !pos with
+                  | 0 ->
+                      incr pos;
+                      None
+                  | 1 ->
+                      incr pos;
+                      let ino = bvarint () in
+                      let sz = bvarint () in
+                      if !pos + 16 > blob_end then
+                        raise Sidecar_bad;
+                      let f64 () =
+                        let bits = ref 0L in
+                        for i = 0 to 7 do
+                          bits :=
+                            Int64.logor !bits
+                              (Int64.shift_left
+                                 (Int64.of_int (byte (!pos + i)))
+                                 (8 * i))
+                        done;
+                        pos := !pos + 8;
+                        Int64.float_of_bits !bits
+                      in
+                      let mtime = f64 () in
+                      let ctime = f64 () in
+                      Some (ino, sz, mtime, ctime)
+                  | _ -> raise Sidecar_bad
+                in
+                let tokenizer =
+                  match tokenizer_of_string tokenizer_s with
+                  | Ok tokenizer -> tokenizer
+                  | Error _ -> raise Sidecar_bad
+                in
+                let expect_ok =
+                  match expect with
+                  | None -> trust_stat <> None
+                  | Some (etable, ecolumns, etokenizer, etrust) ->
+                      table = etable && columns = ecolumns
+                      && tokenizer = etokenizer
+                      && trust_stat = etrust
+                      && trust_stat <> None
+                in
+                if not expect_ok then None
+                else begin
+                  (* checksum over the mapping; the
+                     pre-255 MD5 field form falls back
+                     to the heap decode path *)
+                  let digest =
+                    String.init 32 (fun i ->
+                        Bigarray.Array1.unsafe_get map
+                          (String.length sidecar_magic + i))
+                  in
+                  let lane =
+                    lane64_ba_drop map header_len (size - header_len)
+                  in
+                  let checksum =
+                    Printf.sprintf "%016Lx%016Lx" lane
+                      (Int64.logxor lane 0x9e3779b97f4a7c15L)
+                  in
+                  if checksum <> digest then None
+                  else begin
+                    let bounded n =
+                      if n < 0 || n > blob_len then
+                        raise Sidecar_bad;
+                      n
+                    in
+                    let n_slots = bounded (bvarint ()) in
+                    let doc_len =
+                      Bytes.make (4 * max 1 n_slots) '\000'
+                    in
+                    let doc_ord =
+                      Bytes.make (4 * max 1 n_slots) '\000'
+                    in
+                    let ord_seen =
+                      Bytes.make (max 1 n_slots) '\000'
+                    in
+                    let n_docs = ref 0 in
+                    let total_len = ref 0 in
+                    for did = 0 to n_slots - 1 do
+                      if !pos >= blob_end then
+                        raise Sidecar_bad;
+                      match byte !pos with
+                      | 0 ->
+                          incr pos;
+                          Bytes.set_int32_le doc_len (4 * did)
+                            (-1l)
+                      | 1 -> begin
+                          incr pos;
+                          if !pos >= blob_end then
+                            raise Sidecar_bad;
+                          (match byte !pos with
+                           | 0 ->
+                               incr pos;
+                               let _key = bstr () in
+                               ()
+                           | 1 ->
+                               incr pos;
+                               if !pos + 16 > blob_end then
+                                 raise Sidecar_bad;
+                               pos := !pos + 16;
+                               let _occ = bvarint () in
+                               ()
+                           | _ -> raise Sidecar_bad);
+                          let len = bounded (bvarint ()) in
+                          let ord = bounded (bvarint ()) in
+                          if ord >= n_slots then
+                            raise Sidecar_bad;
+                          if Bytes.get ord_seen ord <> '\000'
+                          then raise Sidecar_bad;
+                          Bytes.set ord_seen ord '\001';
+                          Bytes.set_int32_le doc_len (4 * did)
+                            (Int32.of_int len);
+                          Bytes.set_int32_le doc_ord (4 * did)
+                            (Int32.of_int ord);
+                          incr n_docs;
+                          total_len := !total_len + len
+                        end
+                      | _ -> raise Sidecar_bad
+                    done;
+                    (* drop docs-section pages faulted
+                       by the scan; the token scan
+                       drops behind its cursor below,
+                       so creation residency stays
+                       bounded instead of stacking the
+                       whole sidecar on the index
+                       being demoted *)
+                    ignore
+                      (madvise_dontneed_ba map blob_off
+                         (!pos - blob_off));
+                    let n_tokens = bounded (bvarint ()) in
+                    let tok_off = Array.make n_tokens 0 in
+                    let tok_len = Array.make n_tokens 0 in
+                    let ent_off = Array.make n_tokens 0 in
+                    let ent_len = Array.make n_tokens 0 in
+                    let slice_cmp off1 len1 off2 len2 =
+                      let rec go i =
+                        if i >= len1 && i >= len2 then 0
+                        else if i >= len1 then -1
+                        else if i >= len2 then 1
+                        else begin
+                          let a = byte (off1 + i) in
+                          let b = byte (off2 + i) in
+                          if a <> b then compare a b
+                          else go (i + 1)
+                        end
+                      in
+                      go 0
+                    in
+                    for i = 0 to n_tokens - 1 do
+                      let len = bvarint () in
+                      if len < 0 || !pos + len > blob_end then
+                        raise Sidecar_bad;
+                      tok_off.(i) <- !pos;
+                      tok_len.(i) <- len;
+                      pos := !pos + len;
+                      let elen = bvarint () in
+                      if elen < 0 || !pos + elen > blob_end
+                      then raise Sidecar_bad;
+                      ent_off.(i) <- !pos;
+                      ent_len.(i) <- elen;
+                      pos := !pos + elen;
+                      if
+                        i > 0
+                        && slice_cmp tok_off.(i) tok_len.(i)
+                             tok_off.(i - 1) tok_len.(i - 1)
+                           <= 0
+                      then raise Sidecar_bad;
+                      if i > 0 && i mod 4096 = 0 then
+                        ignore
+                          (madvise_dontneed_ba map blob_off
+                             (tok_off.(i) - blob_off))
+                    done;
+                    if !pos <> blob_end then
+                      raise Sidecar_bad;
+                    let scratch_n = max 1 n_slots in
+                    let pk =
+                      { pk_name = name; pk_table = table;
+                        pk_columns = columns;
+                        pk_tokenizer = tokenizer;
+                        pk_map = map; pk_map_len = size;
+                        pk_blob_off = blob_off;
+                        pk_blob_len = blob_len;
+                        pk_trust_stat = trust_stat;
+                        pk_sidecar_stat = sidecar_stat;
+                        pk_n_slots = n_slots;
+                        pk_n_docs = !n_docs;
+                        pk_total_len = !total_len;
+                        pk_doc_len = doc_len;
+                        pk_doc_ord = doc_ord;
+                        pk_tok_off = tok_off;
+                        pk_tok_len = tok_len;
+                        pk_ent_off = ent_off;
+                        pk_ent_len = ent_len;
+                        pk_tf = Array.make scratch_n 0.0;
+                        pk_present =
+                          Bytes.make scratch_n '\000';
+                        pk_doc_ids = Array.make scratch_n 0;
+                        pk_stamp = Array.make scratch_n 0;
+                        pk_epoch = 0;
+                        pk_rest_off =
+                          Array.make scratch_n (-1) }
+                    in
+                    (* the checksum + scans faulted the
+                       whole file; drop the clean pages
+                       so residency is on-demand again *)
+                    ignore
+                      (madvise_dontneed_ba map 0 size);
+                    Some pk
+                  end
+                end
+              end
+          end
+        with _ -> None)
+    | _ -> None
+
+let packed_doc_len pk did =
+  Int32.to_int (Bytes.get_int32_le pk.pk_doc_len (4 * did))
+
+let packed_doc_ord pk did =
+  Int32.to_int (Bytes.get_int32_le pk.pk_doc_ord (4 * did))
+
+(* Directory lookup: index of [token] or the
+   lower-bound insertion point. *)
+let packed_token_index pk token =
+  let byte i =
+    Char.code (Bigarray.Array1.unsafe_get pk.pk_map i)
+  in
+  let cmp_slice_token off len =
+    let tlen = String.length token in
+    let rec go i =
+      if i >= len && i >= tlen then 0
+      else if i >= len then -1
+      else if i >= tlen then 1
+      else begin
+        let a = byte (off + i) in
+        let b = Char.code token.[i] in
+        if a <> b then compare a b else go (i + 1)
+      end
+    in
+    go 0
+  in
+  let lo = ref 0 in
+  let hi = ref (Array.length pk.pk_tok_off) in
+  while !lo < !hi do
+    let mid = (!lo + !hi) / 2 in
+    if
+      cmp_slice_token pk.pk_tok_off.(mid) pk.pk_tok_len.(mid)
+      < 0
+    then lo := mid + 1
+    else hi := mid
+  done;
+  let i = !lo in
+  if
+    i < Array.length pk.pk_tok_off
+    && cmp_slice_token pk.pk_tok_off.(i) pk.pk_tok_len.(i)
+       = 0
+  then Some i
+  else None
+
+let packed_prefix_range pk prefix =
+  let byte i =
+    Char.code (Bigarray.Array1.unsafe_get pk.pk_map i)
+  in
+  let plen = String.length prefix in
+  let cmp_slice_prefix off len =
+    let rec go i =
+      if i >= len && i >= plen then 0
+      else if i >= len then -1
+      else if i >= plen then 1
+      else begin
+        let a = byte (off + i) in
+        let b = Char.code prefix.[i] in
+        if a <> b then compare a b else go (i + 1)
+      end
+    in
+    go 0
+  in
+  let lo = ref 0 in
+  let hi = ref (Array.length pk.pk_tok_off) in
+  while !lo < !hi do
+    let mid = (!lo + !hi) / 2 in
+    if
+      cmp_slice_prefix pk.pk_tok_off.(mid)
+        pk.pk_tok_len.(mid)
+      < 0
+    then lo := mid + 1
+    else hi := mid
+  done;
+  let first = !lo in
+  let has_prefix i =
+    pk.pk_tok_len.(i) >= plen
+    &&
+    let rec go j =
+      j >= plen
+      || (byte (pk.pk_tok_off.(i) + j)
+          = Char.code prefix.[j]
+          && go (j + 1))
+    in
+    go 0
+  in
+  let last = ref first in
+  while
+    !last < Array.length pk.pk_tok_off && has_prefix !last
+  do
+    incr last
+  done;
+  (first, !last)
+
+(* Packed single-leaf evaluation.  Fills
+   [pk_tf]/[pk_present]/[pk_doc_ids] and returns
+   the present-doc count (df, orphan dids
+   included, as [leaf_info]); the caller clears
+   the scratch by touched did.  Raises
+   [Sidecar_bad] on malformed packed bytes. *)
+let packed_eval_leaf pk leaf initial weights =
+  let map = pk.pk_map in
+  let byte i = Char.code (Bigarray.Array1.unsafe_get map i) in
+  let weights_arr = Array.of_list weights in
+  let weight_of col =
+    if col >= 0 && col < Array.length weights_arr then
+      weights_arr.(col)
+    else 1.0
+  in
+  let ncols = max 1 (List.length pk.pk_columns) in
+  let doc_count = ref 0 in
+  let note_present did =
+    if Bytes.unsafe_get pk.pk_present did = '\000' then begin
+      Bytes.unsafe_set pk.pk_present did '\001';
+      pk.pk_doc_ids.(!doc_count) <- did;
+      incr doc_count
+    end
+  in
+  (* entry-stream cursor shared by the decoders *)
+  let pos = ref 0 in
+  let ent_end = ref 0 in
+  let varint () =
+    if !pos >= !ent_end then raise Sidecar_bad;
+    let b = byte !pos in
+    if b < 128 then begin
+      incr pos;
+      b
+    end
+    else begin
+      let rec go shift acc =
+        if shift >= 63 || !pos >= !ent_end then
+          raise Sidecar_bad;
+        let b = byte !pos in
+        incr pos;
+        let acc = acc lor ((b land 127) lsl shift) in
+        if acc < 0 then raise Sidecar_bad;
+        if b land 128 = 0 then acc else go (shift + 7) acc
+      in
+      go 0 0
+    end
+  in
+  let begin_entries ti =
+    pos := pk.pk_ent_off.(ti);
+    ent_end := !pos + pk.pk_ent_len.(ti);
+    pk.pk_epoch <- pk.pk_epoch + 1;
+    let n_entries = varint () in
+    if n_entries < 0 || n_entries > pk.pk_blob_len then
+      raise Sidecar_bad;
+    n_entries
+  in
+  let entry_head () =
+    let did = varint () in
+    if did >= pk.pk_n_slots then raise Sidecar_bad;
+    if pk.pk_stamp.(did) = pk.pk_epoch then
+      raise Sidecar_bad;
+    pk.pk_stamp.(did) <- pk.pk_epoch;
+    let n_per_col = varint () in
+    if n_per_col > 64 then raise Sidecar_bad;
+    (did, n_per_col)
+  in
+  (* decode one entry's segments as weighted tf,
+     [nan] when no kept occurrence; accumulation
+     order is [entry_tf]'s exactly *)
+  let entry_tf n_per_col =
+    let weighted = ref 0.0 in
+    let kept_any = ref false in
+    for _ = 1 to n_per_col do
+      let col = varint () in
+      if col >= ncols then raise Sidecar_bad;
+      let n_pos = varint () in
+      if n_pos > !ent_end - !pos then raise Sidecar_bad;
+      let w = weight_of col in
+      let prev = ref 0 in
+      for i = 0 to n_pos - 1 do
+        let delta = varint () in
+        let p =
+          if i = 0 then delta
+          else begin
+            if delta < 1 then raise Sidecar_bad;
+            !prev + delta
+          end
+        in
+        prev := p;
+        if (not initial) || p = 0 then begin
+          weighted := !weighted +. w;
+          kept_any := true
+        end
+      done
+    done;
+    if !kept_any then !weighted else nan
+  in
+  let add_token_tf ti accumulate =
+    let n_entries = begin_entries ti in
+    for _ = 1 to n_entries do
+      let did, n_per_col = entry_head () in
+      let weighted = entry_tf n_per_col in
+      if weighted = weighted then begin
+        note_present did;
+        if accumulate then
+          pk.pk_tf.(did) <- pk.pk_tf.(did) +. weighted
+        else pk.pk_tf.(did) <- weighted
+      end
+    done;
+    if !pos <> !ent_end then raise Sidecar_bad
+  in
+  (match leaf with
+   | Term token -> (
+       match packed_token_index pk token with
+       | None -> ()
+       | Some ti -> add_token_tf ti false)
+   | Prefix prefix ->
+       let first, last = packed_prefix_range pk prefix in
+       for ti = first to last - 1 do
+         add_token_tf ti true
+       done
+   | Phrase ([ only ], true) ->
+       let first, last = packed_prefix_range pk only in
+       for ti = first to last - 1 do
+         add_token_tf ti true
+       done
+   | Phrase ([], _) -> ()
+   | Phrase (_ :: _, true) ->
+       (* prefix-last phrase: caller falls back *)
+       raise Sidecar_bad
+   | Phrase (first :: rest, false) -> begin
+       match packed_token_index pk first with
+       | None -> ()
+       | Some first_ti ->
+           let n_rest = List.length rest in
+           (* per rest token: did -> offset (int32
+              units) into a positions buffer holding
+              [col; n_pos; pos...] segments, or -1.
+              The first rest token reuses the
+              retained [pk_rest_off]; further rest
+              tokens allocate transient offset
+              arrays (cleared by touched did). *)
+           let rest_data =
+             List.mapi
+               (fun j token ->
+                 let offs =
+                   if j = 0 then pk.pk_rest_off
+                   else Array.make (max 1 pk.pk_n_slots) (-1)
+                 in
+                 let buf = ref (Bytes.make 4096 '\000') in
+                 let buf_len = ref 0 in
+                 let touched = ref [] in
+                 (match packed_token_index pk token with
+                  | None -> ()
+                  | Some ti ->
+                      let n_entries = begin_entries ti in
+                      for _ = 1 to n_entries do
+                        let did, n_per_col = entry_head () in
+                        let entry_at = !buf_len in
+                        let push v =
+                          if
+                            (!buf_len + 1) * 4
+                            > Bytes.length !buf
+                          then begin
+                            let grown =
+                              Bytes.make
+                                (2 * Bytes.length !buf)
+                                '\000'
+                            in
+                            Bytes.blit !buf 0 grown 0
+                              (!buf_len * 4);
+                            buf := grown
+                          end;
+                          Bytes.set_int32_le !buf
+                            (!buf_len * 4) (Int32.of_int v);
+                          incr buf_len
+                        in
+                        push n_per_col;
+                        for _ = 1 to n_per_col do
+                          let col = varint () in
+                          if col >= ncols then
+                            raise Sidecar_bad;
+                          let n_pos = varint () in
+                          if n_pos > !ent_end - !pos then
+                            raise Sidecar_bad;
+                          push col;
+                          push n_pos;
+                          let prev = ref 0 in
+                          for i = 0 to n_pos - 1 do
+                            let delta = varint () in
+                            let p =
+                              if i = 0 then delta
+                              else begin
+                                if delta < 1 then
+                                  raise Sidecar_bad;
+                                !prev + delta
+                              end
+                            in
+                            prev := p;
+                            push p
+                          done
+                        done;
+                        offs.(did) <- entry_at;
+                        touched := did :: !touched
+                      done;
+                      if !pos <> !ent_end then
+                        raise Sidecar_bad);
+                 (offs, !buf, touched))
+               rest
+           in
+           let rest_contains j did col target =
+             let offs, buf, _ = List.nth rest_data j in
+             let at = offs.(did) in
+             if at < 0 then false
+             else begin
+               let get k =
+                 Int32.to_int
+                   (Bytes.get_int32_le buf (4 * k))
+               in
+               let n_per_col = get at in
+               let cur = ref (at + 1) in
+               let found = ref false in
+               for _ = 1 to n_per_col do
+                 if not !found then begin
+                   let c = get !cur in
+                   let n_pos = get (!cur + 1) in
+                   if c = col then begin
+                     let i = ref 0 in
+                     while
+                       (not !found) && !i < n_pos
+                       && get (!cur + 2 + !i) <= target
+                     do
+                       if get (!cur + 2 + !i) = target then
+                         found := true;
+                       incr i
+                     done
+                   end;
+                   cur := !cur + 2 + n_pos
+                 end
+               done;
+               !found
+             end
+           in
+           let n_entries = begin_entries first_ti in
+           for _ = 1 to n_entries do
+             let did, n_per_col = entry_head () in
+             let all_present =
+               List.for_all
+                 (fun (offs, _, _) -> offs.(did) >= 0)
+                 rest_data
+             in
+             let weighted = ref 0.0 in
+             let kept_any = ref false in
+             for _ = 1 to n_per_col do
+               let col = varint () in
+               if col >= ncols then raise Sidecar_bad;
+               let n_pos = varint () in
+               if n_pos > !ent_end - !pos then
+                 raise Sidecar_bad;
+               let w = weight_of col in
+               let prev = ref 0 in
+               for i = 0 to n_pos - 1 do
+                 let delta = varint () in
+                 let start =
+                   if i = 0 then delta
+                   else begin
+                     if delta < 1 then raise Sidecar_bad;
+                     !prev + delta
+                   end
+                 in
+                 prev := start;
+                 if
+                   all_present
+                   && ((not initial) || start = 0)
+                 then begin
+                   let rec rest_matches j =
+                     j >= n_rest
+                     || (rest_contains j did col
+                           (start + j + 1)
+                         && rest_matches (j + 1))
+                   in
+                   if rest_matches 0 then begin
+                     weighted := !weighted +. w;
+                     kept_any := true
+                   end
+                 end
+               done
+             done;
+             if !kept_any then begin
+               note_present did;
+               pk.pk_tf.(did) <- !weighted
+             end
+           done;
+           if !pos <> !ent_end then raise Sidecar_bad;
+           List.iter
+             (fun (offs, _, touched) ->
+               List.iter (fun did -> offs.(did) <- -1)
+                 !touched)
+             rest_data
+     end);
+  !doc_count
+
+(* Packed search attempt: [Some result] is
+   authoritative, [None] falls back to the
+   ordinary ensure/decode path. *)
+let packed_search mgr db name query limit weights =
+  if
+    (not (packed_enabled ()))
+    || Hashtbl.mem mgr.indexes name
+    || List.exists
+         (fun w ->
+           classify_float w = FP_nan
+           || classify_float w = FP_infinite)
+         weights
+  then None
+  else
+    match defs db with
+    | Error _ -> None
+    | Ok all -> (
+        match
+          List.find_opt (fun (n, _, _) -> n = name) all
+        with
+        | None -> None
+        | Some (_, table, column_spec) -> (
+            match tokenizer_of db name with
+            | Error _ -> None
+            | Ok tokenizer -> (
+                match columns_of_string column_spec with
+                | Error _ -> None
+                | Ok columns -> (
+                    match D.table_columns db table with
+                    | None -> None
+                    | Some table_columns
+                      when List.exists
+                             (fun column ->
+                               not
+                                 (List.mem column
+                                    table_columns))
+                             columns ->
+                        None
+                    | Some table_columns -> (
+                        let trust =
+                          D.db_file_stat db mgr.db_path
+                        in
+                        match trust with
+                        | None -> None
+                        | Some _ -> (
+                            let pk_opt =
+                              match
+                                Hashtbl.find_opt mgr.packed
+                                  name
+                              with
+                              | Some pk
+                                when pk.pk_table = table
+                                     && pk.pk_columns
+                                        = columns
+                                     && pk.pk_tokenizer
+                                        = tokenizer
+                                     && pk.pk_trust_stat
+                                        = trust
+                                     && packed_stat_of
+                                          (sidecar_path
+                                             mgr.db_path)
+                                        = Some
+                                            pk.pk_sidecar_stat
+                                ->
+                                  Some pk
+                              | Some _ ->
+                                  Hashtbl.remove mgr.packed
+                                    name;
+                                  None
+                              | None -> (
+                                  match
+                                    packed_create mgr name
+                                      (Some
+                                         ( table, columns,
+                                           tokenizer, trust ))
+                                  with
+                                  | Some pk ->
+                                      Hashtbl.replace
+                                        mgr.packed name pk;
+                                      Some pk
+                                  | None -> None)
+                            in
+                            match pk_opt with
+                            | None -> None
+                            | Some pk
+                              when pk.pk_n_docs
+                                   <> D.table_row_count db
+                                        table ->
+                                Hashtbl.remove mgr.packed name;
+                                None
+                            | Some pk -> (
+                                match
+                                  parse_query tokenizer query
+                                with
+                                | Error _ -> None
+                                | Ok (Leaf (leaf, initial))
+                                  when
+                                    (match leaf with
+                                     | Phrase (_ :: _ :: _, true)
+                                       ->
+                                         false
+                                     | _ -> true) ->
+                                    if limit <= 0 || pk.pk_n_docs = 0
+                                    then
+                                      Some
+                                        (Ok
+                                           ( List.length
+                                               table_columns,
+                                             [] ))
+                                    else begin
+                                      let doc_count = ref 0 in
+                                      let outcome =
+                                        try
+                                          doc_count :=
+                                            packed_eval_leaf pk
+                                              leaf initial
+                                              weights;
+                                          `Ok
+                                        with Sidecar_bad ->
+                                          `Bad
+                                      in
+                                      let cleanup () =
+                                        for k = 0 to
+                                          !doc_count - 1
+                                        do
+                                          let did =
+                                            pk.pk_doc_ids.(k)
+                                          in
+                                          Bytes.unsafe_set
+                                            pk.pk_present did
+                                            '\000';
+                                          pk.pk_tf.(did) <- 0.0
+                                        done
+                                      in
+                                      match outcome with
+                                      | `Bad ->
+                                          cleanup ();
+                                          Hashtbl.remove
+                                            mgr.packed name;
+                                          None
+                                      | `Ok ->
+                                          let avg_len =
+                                            let avg =
+                                              float_of_int
+                                                pk.pk_total_len
+                                              /. float_of_int
+                                                   pk.pk_n_docs
+                                            in
+                                            if avg <= 0.0 then
+                                              1.0
+                                            else avg
+                                          in
+                                          let df =
+                                            float_of_int
+                                              !doc_count
+                                          in
+                                          let idf =
+                                            max 1e-6
+                                              (log
+                                                 ((float_of_int
+                                                     pk.pk_n_docs
+                                                   -. df +. 0.5)
+                                                  /. (df +. 0.5)))
+                                          in
+                                          (* bounded top-k
+                                             heap, (score,
+                                             ord) ascending
+                                             as evaluate *)
+                                          let heap_cap =
+                                            min limit
+                                              (max 1 pk.pk_n_docs)
+                                          in
+                                          let heap_score =
+                                            Array.make heap_cap 0.0
+                                          in
+                                          let heap_ord =
+                                            Array.make heap_cap 0
+                                          in
+                                          let heap_did =
+                                            Array.make heap_cap 0
+                                          in
+                                          let heap_size =
+                                            ref 0
+                                          in
+                                          let heap_swap i j =
+                                            let s =
+                                              heap_score.(i)
+                                            in
+                                            heap_score.(i) <-
+                                              heap_score.(j);
+                                            heap_score.(j) <- s;
+                                            let o = heap_ord.(i) in
+                                            heap_ord.(i) <-
+                                              heap_ord.(j);
+                                            heap_ord.(j) <- o;
+                                            let d = heap_did.(i) in
+                                            heap_did.(i) <-
+                                              heap_did.(j);
+                                            heap_did.(j) <- d
+                                          in
+                                          let heap_worse i j =
+                                            heap_score.(i)
+                                            > heap_score.(j)
+                                            || (heap_score.(i)
+                                                = heap_score.(j)
+                                                && heap_ord.(i)
+                                                   > heap_ord.(j))
+                                          in
+                                          let rec sift_up i =
+                                            if i > 0 then begin
+                                              let parent =
+                                                (i - 1) / 2
+                                              in
+                                              if
+                                                heap_worse i
+                                                  parent
+                                              then begin
+                                                heap_swap i
+                                                  parent;
+                                                sift_up parent
+                                              end
+                                            end
+                                          in
+                                          let rec sift_down i =
+                                            let left =
+                                              (2 * i) + 1
+                                            in
+                                            let right =
+                                              left + 1
+                                            in
+                                            let worst = ref i in
+                                            if
+                                              left < !heap_size
+                                              && heap_worse left
+                                                   !worst
+                                            then worst := left;
+                                            if
+                                              right < !heap_size
+                                              && heap_worse
+                                                   right !worst
+                                            then worst := right;
+                                            if !worst <> i then begin
+                                              heap_swap i
+                                                !worst;
+                                              sift_down !worst
+                                            end
+                                          in
+                                          for k = 0 to
+                                            !doc_count - 1
+                                          do
+                                            let did =
+                                              pk.pk_doc_ids.(k)
+                                            in
+                                            let len =
+                                              packed_doc_len pk
+                                                did
+                                            in
+                                            if len >= 0 then begin
+                                              let tf =
+                                                pk.pk_tf.(did)
+                                              in
+                                              let contrib =
+                                                idf *. tf *. 2.2
+                                                /. (tf
+                                                    +. 1.2
+                                                       *. (0.25
+                                                           +. 0.75
+                                                              *. float_of_int
+                                                                   len
+                                                              /. avg_len))
+                                              in
+                                              let score =
+                                                -.contrib
+                                              in
+                                              let ord =
+                                                packed_doc_ord pk
+                                                  did
+                                              in
+                                              if
+                                                !heap_size
+                                                < heap_cap
+                                              then begin
+                                                heap_score.(
+                                                  !heap_size) <-
+                                                  score;
+                                                heap_ord.(
+                                                  !heap_size) <-
+                                                  ord;
+                                                heap_did.(
+                                                  !heap_size) <-
+                                                  did;
+                                                incr heap_size;
+                                                sift_up
+                                                  (!heap_size
+                                                   - 1)
+                                              end
+                                              else if
+                                                score
+                                                < heap_score.(0)
+                                                || (score
+                                                    = heap_score.(
+                                                        0)
+                                                    && ord
+                                                       < heap_ord.(
+                                                           0))
+                                              then begin
+                                                heap_score.(0) <-
+                                                  score;
+                                                heap_ord.(0) <-
+                                                  ord;
+                                                heap_did.(0) <-
+                                                  did;
+                                                sift_down 0
+                                              end
+                                            end
+                                          done;
+                                          cleanup ();
+                                          let hits =
+                                            List.init !heap_size
+                                              (fun i ->
+                                                ( heap_score.(i),
+                                                  heap_ord.(i),
+                                                  heap_did.(i) ))
+                                            |> List.sort
+                                                 (fun
+                                                   (a, oa, _)
+                                                   (b, ob, _) ->
+                                                   match
+                                                     compare a b
+                                                   with
+                                                   | 0 ->
+                                                       compare oa
+                                                         ob
+                                                   | order -> order)
+                                          in
+                                          let ords =
+                                            List.map
+                                              (fun (_, ord, _) ->
+                                                ord)
+                                              hits
+                                          in
+                                          (match
+                                             D.rows_at_ordinals_classified
+                                               db table ords
+                                           with
+                                           | Error _ as e ->
+                                               Some e
+                                           | Ok fetched ->
+                                               let by_ord =
+                                                 Hashtbl.create
+                                                   64
+                                               in
+                                               List.iter
+                                                 (fun (ord, row) ->
+                                                   Hashtbl.replace
+                                                     by_ord ord
+                                                     row)
+                                                 fetched;
+                                               if
+                                                 List.exists
+                                                   (fun
+                                                     (_, ord, _) ->
+                                                     not
+                                                       (Hashtbl.mem
+                                                          by_ord
+                                                          ord))
+                                                   hits
+                                               then
+                                                 Some
+                                                   (other
+                                                      "fts index ordinal out of range for source table")
+                                               else
+                                                 Some
+                                                   (Ok
+                                                      ( List.length
+                                                          table_columns,
+                                                        List.map
+                                                          (fun
+                                                            ( score,
+                                                              ord,
+                                                              _ ) ->
+                                                            ( score,
+                                                              Hashtbl.find
+                                                                by_ord
+                                                                ord ))
+                                                          hits )))
+                                    end
+                                | Ok _ -> None)))))))
+
 let search_index db idx table_columns query limit weights =
   Result.bind
     (evaluate_index_gen false idx table_columns query limit
@@ -7456,12 +8668,19 @@ let with_manager mgr f =
 
 let search_weighted mgr db name query limit weights =
   with_manager mgr (fun () ->
-      match ensure_index mgr db name with
-      | Error _ as e -> e
-      | Ok (idx, table_columns) ->
-          Result.map
-            (fun hits -> (List.length table_columns, hits))
-            (search_index db idx table_columns query limit weights))
+      (* phase 271: packed mmap form first when no
+         decoded index is resident; any doubt
+         falls back to ensure/decode exactly *)
+      match packed_search mgr db name query limit weights with
+      | Some result -> result
+      | None -> (
+          match ensure_index mgr db name with
+          | Error _ as e -> e
+          | Ok (idx, table_columns) ->
+              Result.map
+                (fun hits -> (List.length table_columns, hits))
+                (search_index db idx table_columns query limit
+                   weights)))
 
 let search mgr db name query limit =
   search_weighted mgr db name query limit []
@@ -7847,6 +9066,7 @@ let forget mgr name =
       load_sidecar mgr;
       Hashtbl.remove mgr.indexes name;
       Hashtbl.remove mgr.saved name;
+      Hashtbl.remove mgr.packed name;
       persist mgr)
 
 (* Phase 270: demote materialized indexes back
@@ -7886,33 +9106,108 @@ let forget mgr name =
    again, the disclosed trade for the steady
    tree.  OPENCODE_DUCK_FTS_DEMOTE=off
    disables (A/B / rollback). *)
-let demote_idle mgr ~lazy_ok =
+(* Phase 271: demotion target is the packed mmap
+   form when it can be created (checksum-verified
+   sidecar with a trust stat matching the index),
+   so the first search after demotion evaluates
+   packed entries instead of paying the sidecar
+   heap decode; creation failure keeps the
+   phase-270 floor demotion on the idle path.
+   The packed form itself demotes to the empty
+   floor after the longer lazy idle bound
+   ([lazy_ok]), exactly as the lazy decoded form
+   did.  Caller holds [mgr.mutex]. *)
+let demote_locked (mgr : manager) ~require_packed =
+  if
+    mgr.persisted
+    && not mgr.suppress_persist
+    && Hashtbl.length mgr.indexes > 0
+    && Hashtbl.fold
+         (fun _ idx acc -> acc && idx.pending_persist = 0)
+         mgr.indexes true
+  then begin
+    let all_packed =
+      Hashtbl.fold
+        (fun name idx acc ->
+          match
+            packed_create mgr name
+              (Some
+                 ( idx.table, idx.columns, idx.tokenizer,
+                   idx.trust_stat ))
+          with
+          | Some pk ->
+              Hashtbl.replace mgr.packed name pk;
+              acc
+          | None -> false)
+        mgr.indexes true
+    in
+    if require_packed && not all_packed then false
+    else begin
+      Hashtbl.clear mgr.indexes;
+      Hashtbl.clear mgr.saved;
+      mgr.sidecar_loaded <- false;
+      true
+    end
+  end
+  else false
+
+let demote_idle (mgr : manager) ~lazy_ok =
   if Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE" = Some "off"
   then false
   else
     with_manager mgr (fun () ->
-        if
-          mgr.persisted
-          && not mgr.suppress_persist
-          && Hashtbl.length mgr.indexes > 0
-          && Hashtbl.fold
-               (fun _ idx acc ->
-                 acc && idx.pending_persist = 0)
-               mgr.indexes true
-          && (lazy_ok
-              || Hashtbl.fold
-                   (fun _ idx acc ->
-                     acc || idx.lazy_postings = None)
-                   mgr.indexes false)
+        if Hashtbl.length mgr.indexes > 0 then
+          demote_locked mgr ~require_packed:false
+        else if
+          lazy_ok && Hashtbl.length mgr.packed > 0
         then begin
-          Hashtbl.clear mgr.indexes;
-          Hashtbl.clear mgr.saved;
-          mgr.sidecar_loaded <- false;
+          Hashtbl.clear mgr.packed;
           true
         end
         else false)
 
 let demote_materialized mgr = demote_idle mgr ~lazy_ok:false
+
+let has_materialized (mgr : manager) =
+  with_manager mgr (fun () ->
+      Hashtbl.fold
+        (fun _ idx acc ->
+          acc || idx.lazy_postings = None)
+        mgr.indexes false)
+
+let has_packed (mgr : manager) =
+  with_manager mgr (fun () -> Hashtbl.length mgr.packed > 0)
+
+(* Phase 271: after a search served from a
+   materialized index, demote to packed at once
+   (helper frame loop, after the reply) instead
+   of waiting for an idle slice that a steady
+   search burst may never grant: the hot peak's
+   duration is bounded to the build plus one
+   read-your-writes search, and later searches
+   evaluate packed.  Only when packed creation
+   succeeds for every resident index -- a shape
+   that cannot pack keeps the materialized index
+   and the idle demotion.  Knob:
+   OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCH=off;
+   the helper counts materialized searches
+   against OPENCODE_DUCK_FTS_DEMOTE_AFTER_
+   SEARCHES (default 8) before calling this. *)
+let demote_after_search (mgr : manager) =
+  if
+    Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE" = Some "off"
+    || Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCH"
+       = Some "off"
+  then false
+  else
+    with_manager mgr (fun () ->
+        if
+          Hashtbl.fold
+            (fun _ idx acc ->
+              acc || idx.lazy_postings = None)
+            mgr.indexes false
+        then demote_locked mgr ~require_packed:true
+        else false)
 
 (* ---- registry create/drop (shared daemon/embedded) ---- *)
 

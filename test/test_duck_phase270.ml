@@ -819,10 +819,16 @@ let () =
          (ok_hot && ok_decode && ok_repeat && ok_decode2);
        check "cycle demoted floor below hot"
          (floor1 < hot / 2);
-       check "cycle lazy resident above floor"
-         (lazy_tree > floor1 + 4096);
-       check "cycle lazy demote returns to floor"
-         (floor2 < lazy_tree / 2);
+       (* phase 271: the demoted form is packed
+          mmap, not lazy decode -- resident after
+          search stays near the demoted floor
+          instead of the old lazy ~17MiB tree, and
+          the long-idle demote returns below it *)
+       check "cycle packed resident near floor"
+         (lazy_tree < floor1 + 4096
+          && lazy_tree < hot / 2);
+       check "cycle packed demote returns toward floor"
+         (floor2 < lazy_tree);
        Duck_serve.close_client c
    | _ -> check "cycle connect" false);
   Unix.kill cyc_pid Sys.sigkill;
