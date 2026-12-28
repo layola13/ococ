@@ -295899,5 +295899,791 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r677 native=google={\"thoughtSignature\":\"rs677\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs677\"} | Tool_call c677 f {} native=google={\"thoughtSignature\":\"cs677\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D678 Ai_core fifty-sixth deep boundary
+     remainder (self-select): rotation D675 Ai_core
+     fifty-fifth/D676 Provider_openai fifty-fifth/
+     D677 Provider_gemini fifty-fifth, next Ai_core
+     fifty-sixth; explore measured Ai_core 3060
+     lines with fifty-five prior faces still has
+     a full remainder (167/256 values differ from D675
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D675 with 678/1356 values
+     (gen678 flips 190/190 gen572 pairs reverse b->a,
+     opposite D675 direction, same as D672; pair142
+     forward per D675 state, see gen678.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A678 = Ai_core in
+   let module M678 = Ai_core.Media in
+   let module C678 = Ai_core.Cache_policy in
+   let js678 = Json.to_string in
+   let parse678 s678 =
+     match Json.parse s678 with Ok j678 -> j678 | Error _ -> failwith s678
+   in
+   let b678 = string_of_bool in
+   let mjs678 =
+     let rec go678 = function
+       | Message.Null -> "null"
+       | Message.Bool x678 -> string_of_bool x678
+       | Message.Int i678 -> string_of_int i678
+       | Message.Float f678 -> string_of_float f678
+       | Message.String s678 -> "\"" ^ s678 ^ "\""
+       | Message.Array xs678 ->
+           "[" ^ String.concat "," (List.map go678 xs678) ^ "]"
+       | Message.Object fs678 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k678, v678) -> "\"" ^ k678 ^ "\":" ^ go678 v678) fs678)
+           ^ "}"
+     in
+     go678
+   in
+   let fo678 = function None -> "None" | Some f678 -> string_of_float f678 in
+   let hex678 s678 =
+     String.concat ""
+       (List.init (String.length s678)
+          (fun i678 -> Printf.sprintf "%02x" (Char.code s678.[i678])))
+   in
+   let collected678 = ref [] in
+   let p678 _label678 v678 = collected678 := v678 :: !collected678 in
+  (
+  (* token *)
+  p678 "sub zero neg" (fo678 (A678.subtract_tokens (Some (-678.)) (Some 678.)));
+  p678 "sub inf neginf" (fo678 (A678.subtract_tokens (Some infinity) (Some infinity)));
+  p678 "sub nan" (fo678 (A678.subtract_tokens (Some 678.) (Some nan)));
+  p678 "sub tiny" (fo678 (A678.subtract_tokens (Some 678.5) (Some 1356.)));
+  p678 "sum frac pair" (fo678 (A678.sum_tokens [Some 0.678; Some 0.431; Some (-1.)]));
+  p678 "sum big" (fo678 (A678.sum_tokens [Some 1e308; Some (-1e308)]));
+  p678 "sum two none" (fo678 (A678.sum_tokens [None; Some 678.; None]));
+  p678 "sum cancel" (fo678 (A678.sum_tokens [Some (-678.); Some 678.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p678 "visible neg o" (string_of_float (A678.visible_output_tokens (usage (Some 2034.) (Some 678.))));
+  p678 "visible r half" (string_of_float (A678.visible_output_tokens (usage (Some 0.) (Some (-678.)))));
+  p678 "visible neg pos r" (string_of_float (A678.visible_output_tokens (usage None (Some 678.))));
+  p678 "visible none r" (string_of_float (A678.visible_output_tokens (usage (Some (-1356.)) (Some (-678.)))));
+  (* tool result *)
+  p678 "trv text type" (js678 (A678.tool_result_value ~result_type:"json" (Json.Array [])));
+  p678 "trv default type" (js678 (A678.tool_result_value (Json.Object [("a678", Json.Bool true)])));
+  p678 "trv empty type" (js678 (A678.tool_result_value ~result_type:"content" (Json.String "x678")));
+  p678 "trv caps error" (js678 (A678.tool_result_value ~result_type:"Error" (Json.Number "678")));
+  List.iter (fun s -> p678 ("is_trv2 "^s) (b678 (A678.is_tool_result_value (parse678 s))))
+    [{|{"type":"error","value":678}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"678"}|}; {|{"type":"content","value":[{"type":"file","id":"f678"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":678}]}|};
+     {|{"type":678,"value":"x"}|};
+     {|[]|}; {|"x678"|}; {|{"value":678}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p678 ("san2 "^l) (hex678 (A678.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y678\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p678 "sanjson str top" (js678 (A678.sanitize_json (Json.String "\xed\xa0\x80b678")));
+  p678 "sanjson key surrogate" (js678 (A678.sanitize_json (Json.Object [("\xed\xb0\x80k678",Json.Number "1356")])));
+  p678 "sanjson nested arr" (js678 (A678.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b678",Json.Array [Json.Object [("c678",Json.String "678\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p678 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A678.Allow.all land lnot A678.Allow.atom) (A678.Allow.atom land A678.Allow.collection) (A678.Allow.special lor A678.Allow.bool) 678 (A678.Allow.neg_infinity lor A678.Allow.infinity) (A678.Allow.obj land A678.Allow.arr) (A678.Allow.str land A678.Allow.bool) (A678.Allow.num lor A678.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p678 ("repair2 "^String.escaped s) (String.escaped (A678.repair_json s)))
+    [{|{"j":[678,],}|}; "{'k':1356}"; {|"\ud800\udc00"|}; {|"\u678x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js678 (match allow with None -> A678.parse_partial s | Some a -> A678.parse_partial ~allow:a s)
+    with A678.Partial_json m -> "Partial:"^m | A678.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p678 ("pp2 "^String.escaped s) (pp s))
+    ["0b678"; "[678,1356}"; {|{"a":678]|}; "\"x678\"y"; "[678;1356]"; "nul678"; "tru678"; "fals678";
+     "[678.]"; "-.678"; "678e-"; "678."; "\"s678"; "[678,1356,]"; {|{a:678}|};
+     "[678e-999]"; "\n [ 678 ] \n"];
+  p678 "pp allow num str2" (pp ~allow:A678.Allow.num "\"s678\"");
+  p678 "pp allow str num2" (pp ~allow:A678.Allow.str "678");
+  p678 "pp allow arr obj2" (pp ~allow:A678.Allow.arr "true");
+  p678 "pp allow obj arr2" (pp ~allow:A678.Allow.obj "[678]");
+  p678 "pp allow inf neg2" (pp ~allow:A678.Allow.infinity "Infinity");
+  p678 "pp allow neginf pos2" (pp ~allow:A678.Allow.neg_infinity "-Infinity");
+  p678 "pp allow zero arr2" (pp ~allow:0 "678");
+  p678 "pp allow atom arr2" (pp ~allow:A678.Allow.atom "[678]");
+  (* merge *)
+  p678 "merge patch scalar over obj" (js678 (A678.merge_json (parse678 {|{"a":{"b":678,"c":1356}}|}) (parse678 {|{"a":1356}|})));
+  p678 "merge arr over arr" (js678 (A678.merge_json (parse678 {|{"a":[678,1356]}|}) (parse678 {|{"a":[1356]}|})));
+  p678 "merge empty obj patch" (js678 (A678.merge_json (parse678 {|{"a":678,"b":1356}|}) (parse678 {|{"c":2034}|})));
+  p678 "merge null base" (js678 (A678.merge_json (Json.Array [Json.Number "678"]) (parse678 {|{"a":678}|})));
+  p678 "merge deep keep sibling" (js678 (A678.merge_json (parse678 {|{"a":{"b":{"d":678},"c":1356}}|}) (parse678 {|{"a":{"b":{"d":1356}}}|})));
+  p678 "merge when in patch only" (js678 (A678.merge_json (parse678 {|{"a":678}|}) (parse678 {|{"when":{"x":678},"a":1356}|})));
+  p678 "merge num base obj patch" (js678 (A678.merge_json (Json.Number "678") (parse678 {|{"a":678}|})));
+  (* cost_matches *)
+  let cm w facts = match A678.cost_matches (parse678 w) facts with None -> "None" | Some v -> b678 v in
+  p678 "cm any empty2" (cm {|{"all":[]}|} []);
+  p678 "cm all both true" (cm {|{"all":[{"x":{"equals":678}},{"y":{"equals":1356}}]}|} [("x",A678.Fact_number 678.);("y",A678.Fact_number 1356.)]);
+  p678 "cm any missing fact" (cm {|{"any":[{"x":{"equals":678}},{"y":{"equals":1356}}]}|} [("x",A678.Fact_number 678.)]);
+  p678 "cm not missing" (cm {|{"not":{"x":{"equals":678}}}|} []);
+  p678 "cm not scalar" (cm {|{"not":678}|} []);
+  p678 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A678.Fact_number 678.)]);
+  p678 "cm equals num vs str" (cm {|{"x":{"equals":"s678"}}|} [("x",A678.Fact_number 678.)]);
+  p678 "cm in nums" (cm {|{"x":{"in":["a678","b678"]}}|} [("x",A678.Fact_string "c678")]);
+  p678 "cm lt str bound" (cm {|{"x":{"lt":"1356"}}|} [("x",A678.Fact_number 678.)]);
+  p678 "cm gte eq bound" (cm {|{"x":{"gte":1356}}|} [("x",A678.Fact_number 1356.)]);
+  p678 "cm lte over" (cm {|{"x":{"lte":678}}|} [("x",A678.Fact_number 1356.)]);
+  p678 "cm unknown key cond" (cm {|{"x":{"between":678}}|} [("x",A678.Fact_number 1356.)]);
+  (* override/factor *)
+  p678 "override overrides null" (js678 (A678.cost_override (parse678 {|{"price":678,"overrides":"x678"}|}) []));
+  p678 "override string item" (js678 (A678.cost_override (parse678 {|{"price":678,"overrides":[678]}|}) []));
+  p678 "override no when match" (js678 (A678.cost_override (parse678 {|{"price":678,"overrides":[{"price":1356},{"when":{},"price":2034}]}|}) []));
+  p678 "override when missing fact" (js678 (A678.cost_override (parse678 {|{"price":678,"overrides":[{"when":{"x":{"equals":678}},"price":1356},{"price":2034}]}|}) [("x",A678.Fact_number 678.)]));
+  let cf f path = string_of_float (A678.cost_factor_at (parse678 f) path) in
+  p678 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p678 "cf deep num" (cf {|{"a":{"b":1356}}|} ["a";"b";"c"]);
+  p678 "cf scalar mid path" (cf {|{"a":[678]}|} ["a";"b"]);
+  p678 "cf numeric string" (cf {|{"a":"678.5x"}|} ["a"]);
+  p678 "cf empty path obj" (cf {|{"a":678}|} []);
+  p678 "cf arr leaf" (cf {|{"a":[678,1356]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A678.estimate_cost (parse678 cost) u facts) in
+  let u = A678.empty_cost_usage in
+  p678 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1356.; cache_read_input_tokens=Some 678.} []);
+  p678 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-678.)} []);
+  p678 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1356.; reasoning_tokens=Some 678.} []);
+  p678 "est websearch zero" (est {|{"webSearch":{"price":678}}|} {u with web_searches=Some 0.} []);
+  p678 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":678}]}|}
+    {u with input_tokens=Some 678.} [("x",A678.Fact_number 2.)]);
+  p678 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":678}}}|} {u with media=[("audio","input",[("minutes",1356.)])]} []);
+  p678 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1356000.; input_tokens=Some 1356.} []);
+  p678 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A678.Fact_string s->s|A678.Fact_number n->string_of_float n|A678.Fact_bool x->b678 x))
+    (A678.cost_facts ~usage:usg ~body:(parse678 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p678 "facts tier string" (facts {|{"service_tier":"priority678","speed":"slow678"}|} Turn.empty_usage None);
+  p678 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "678h"));
+  p678 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1356.; cacheReadInputTokens=Some 678.} None);
+  p678 "trim no slash" (String.escaped (A678.trim_base_url "http://h678/api"));
+  p678 "trim empty" (String.escaped (A678.trim_base_url ""));
+  p678 "encode reserved" (A678.encode_uri_component "a/b?c#d");
+  p678 "encode tilde bang" (A678.encode_uri_component "~678._-");
+  p678 "encode space pct" (A678.encode_uri_component "x y%z678");
+  List.iter (fun s -> p678 ("valid2 "^s) (b678 (A678.valid_url s)))
+    ["https://h678:443/x"; "ws://h/x678"; "http://h/%zz"; "http://-h678";
+     "https://h/p?678"; "http://[::1]:678"; "http://h:678x"; "http://h..678"];
+  p678 "query append second" (A678.apply_query "http://h/p?x=678#frag" [("z",[""])]);
+  p678 "query empty val" (A678.apply_query "http://h/p" [("b",["v678"])]);
+  p678 "query dup keys list" (A678.apply_query "http://h/p?a=0&a=1" [("a",["678"]);("b",["1356"])]);
+  p678 "query multi vals2" (A678.apply_query "http://h/p" [("a",["678";"1356"]);("b",[])]);
+  p678 "render slash path" (match A678.endpoint_render ~base_url:"http://h/api" ~path:"/v678" () with Ok s->s|Error e->e);
+  p678 "render query list" (match A678.endpoint_render ~base_url:"http://h" ~path:"/v678/" ~query:[("a",["678";"1356"])] () with Ok s->s|Error e->e);
+  p678 "render no base path" (match A678.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A678.history_message = { role; content } in
+  let call id name ns pe = A678.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A678.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A678.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A678.History_text t -> "text:"^t | A678.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A678.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js678 r.result | A678.History_file j -> "file:"^js678 j) m.content)^"]") msgs) in
+  let txt v = parse678 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p678 "norm call result same msg" (show (A678.normalize_tool_history [msg "user" [A678.History_text "first678"]; msg "assistant" [call "c678" "f678" None false];
+    msg "tool" [res "c678" "f678" None false (txt "ok678")]]));
+  p678 "norm pe call only" (show (A678.normalize_tool_history [msg "assistant" [call "678" "h678" None true]; msg "tool" [res "678" "h678" None true (txt "ok678")]]));
+  p678 "norm dup result" (show (A678.normalize_tool_history [msg "assistant" [call "678" "f" None false; call "1356" "g" None false];
+    msg "tool" [res "678" "f" None false (txt "a678"); res "1356" "g" None false (txt "dup678")]]));
+  p678 "norm system only" (show (A678.normalize_tool_history [msg "developer" [A678.History_text "dev678"]]));
+  p678 "norm file part" (show (A678.normalize_tool_history [msg "user" [A678.History_file (parse678 {|{"uri":"u678.pdf","mime":"application/pdf"}|})]]));
+  p678 "norm ns mismatch" (show (A678.normalize_tool_history [msg "assistant" [call "678" "f" (Some "a678") false];
+    msg "tool" [res "678" "f" (Some "b678") false (txt "x678")]]));
+  p678 "norm assistant mid" (show (A678.normalize_tool_history [msg "user" [A678.History_text "mid678"]; msg "tool" [res "678" "f" None false (txt "x678")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A678.Fold_text t -> "T:"^t.text | A678.Fold_reasoning r -> "R:"^r.text
+    | A678.Fold_tool_call c -> "C:"^c.id^":"^c.name | A678.Fold_tool_result r -> "Res:"^r.id
+    | A678.Fold_compaction c -> "Comp:"^c.provider) (A678.fold_content st)) in
+  let fold evs = let st = A678.fold_empty () in List.iter (fun e -> ignore (A678.fold_reduce st e)) evs; st in
+  p678 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="678";text="a678";native=None};
+    Turn.Reasoning_delta{id="678";text="r678";native=None}; Turn.Text_delta{id="678";text="b678";native=None}]));
+  p678 "fold complete stop" (match A678.fold_complete (fold [Turn.Text_delta{id="1";text="yo678";native=None};
+    Turn.Text_delta{id="2";text="more678";native=None}]) with Some _ -> "some" | None -> "none");
+  p678 "fold partial reasoning" (match A678.partial_of_fold (fold [Turn.Text_delta{id="678";text="part678";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p678 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t678a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t678a";name="g678";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A678.fold_tool_call) -> c.id) (A678.fold_tool_calls st)));
+  p678 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost678";native=None}]));
+  p678 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin678";native=None}; Turn.Text_delta{id="1";text="b678";native=None}]));
+  p678 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r678";native=None}]));
+  (* secret/auth *)
+  let module Au678 = A678.Auth in
+  p678 "secret placeholder2" (b678 (A678.Secret.is_placeholder (A678.Secret.make "changeme678")) ^ b678 (A678.Secret.is_placeholder (A678.Secret.make "678"))
+    ^ A678.Secret.to_string (A678.Secret.make "sk-real") ^ js678 (A678.Secret.to_json (A678.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au678.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p678 "auth get header exact" (match Au678.get_header [("X-A","678");("x-a","1356")] "X-A" with Some v -> v | None -> "none");
+  p678 "auth set replace dup" (hdrs (Au678.set_header [("X-A","678");("x-a","1356")] "X-C" "2034"));
+  p678 "auth remove exact" (hdrs (Au678.remove_header [("X-A","678");("X-B","1356")] "X-A"));
+  p678 "auth bearer value" (apply (Au678.bearer " ") []);
+  p678 "auth header empty name" (apply (Au678.header "" "v678") []);
+  p678 "auth api_key env first" (apply (Au678.from_authentication ~env:(fun n -> if n="K1" then Some "v678" else None) (Au678.api_key ["K1";"K2"]) None) []);
+  p678 "auth api_key env none" (apply (Au678.from_authentication ~env:(fun _ -> Some "env678") (Au678.api_key ["K678"]) (Some None)) []);
+  p678 "auth api_key explicit none" (apply (Au678.from_authentication ~env:(fun _ -> Some "env678") (Au678.api_key ["K"]) (Some (Some ""))) []);
+  p678 "auth custom error" (apply (Au678.custom (fun _ -> Error (Au678.missing ""))) [("a678","b678")]);
+  p678 "auth and_then both ok" (apply (Au678.and_then (Au678.header "a" "678") (Au678.header "b" "1356")) []);
+  p678 "auth or_else second" (apply (Au678.or_else (Au678.header "b" "678") (Au678.header "c" "1356")) []);
+  p678 "auth to_ai_error named" (let (t,m) = Au678.to_ai_error (Au678.missing "") in t^":"^m);
+  p678 "auth config env set" (apply (Au678.credential_bearer (Au678.config ~env:(fun _ -> None) "K678")) []);
+  (* media *)
+  p678 "kind forms4" (String.concat "," (List.map M678.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p678 ("detect2 "^l) (match M678.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf678","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p678 ("ext2 "^s) (match M678.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p678 "filetype upper ext" (match M678.file_media_type "junk678" "photo678.JPG" with Some t -> t | None -> "none");
+  p678 "filetype dotfile" (match M678.file_media_type "junk678" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M678.media_type ^ "|" ^ (match a.M678.source with M678.Bytes r -> "bytes:"^hex678 r.data | M678.Base64 r -> "b64:"^r.data | M678.Url r -> "url:"^r.url | M678.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M678.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p678 ("dataurl4 "^s) (tryasset (fun () -> M678.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/678"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi678"];
+  p678 "parse data url b64" (match M678.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p678 ("isb64d "^String.escaped s) (b678 (M678.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p678 ("decodeheadd "^String.escaped s) (hex678 (M678.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p678 "b64 encode3" (String.concat "," (List.map M678.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "678"]));
+  p678 "make string url" (tryasset (fun () -> M678.make (M678.String_input "https://h/x678.png")));
+  p678 "make bytes png" (tryasset (fun () -> M678.make (M678.Bytes_input "\x89PNG678")));
+  p678 "image data url" (tryasset (fun () -> M678.image (M678.String_input "https://h/x678.gif")));
+  p678 "inline bytes2" (match M678.inline (M678.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p678 "inline url" (match M678.inline (M678.url ~media_type:"image/png" "https://h/i678.png") with Some _ -> "some" | None -> "none");
+  p678 "is_image forms2" (String.concat "," (List.map (fun mt -> b678 (M678.is_image_asset (M678.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p678 "source b64 json" (js678 (M678.source_to_json (M678.Bytes {data="";media_type="image/png"})));
+  p678 "source ref json" (js678 (M678.source_to_json (M678.Url {url="https://h/y678.png";media_type=None;expires_at=None})));
+  p678 "source of json ref" (match M678.source_of_json (parse678 {|{"type":"ref","provider":"google","id":"f678"}|}) with Some s -> js678 (M678.source_to_json s) | None -> "none");
+  p678 "asset json plain" (js678 (M678.asset_to_json (M678.url ~media_type:"image/png" "https://h/a678.png")));
+  p678 "local https ok" (match M678.local_file_rejection (M678.url "https://h/x678.png") with Some m -> m | None -> "none");
+  p678 "expires set" (fo678 (M678.expires_at (M678.url "https://h/x")));
+  p678 "from tool file https" (asset (M678.from_tool_file ~uri:"https://h/t678.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C678.No_explicit -> "none" | C678.Explicit_all -> "all" | C678.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p678 ("gateway4 "^s) (expl (C678.gateway_cache s)))
+    ["anthropic/claude-678"; "openai/gpt-678"; "google/gemini-678"; "mistral/x678"; "groq/x678"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C678.r_tools r.C678.r_system
+    (match r.C678.r_messages with None -> "none" | Some C678.Latest_user_message -> "user" | Some C678.Latest_assistant -> "asst" | Some (C678.Tail n) -> "tail"^string_of_int n) in
+  p678 "resolve object tail" (resolved (C678.resolve (Some (C678.Object {tools=Some true;system=Some true;messages=Some (Some (C678.Tail 3));ttl=Some "5m"}))));
+  p678 "resolve object none-msg" (resolved (C678.resolve (Some (C678.Object {tools=Some true;system=Some true;messages=Some (Some C678.Latest_user_message);ttl=Some "1h"}))));
+  p678 "resolve absent" (resolved (C678.resolve (Some (C678.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p678 "select no-explicit auto" (resolved (C678.select_policy C678.Explicit_all None));
+  p678 "select targets auto2" (resolved (C678.select_policy (C678.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C678.part = { kind; cache } in
+  let hint ttl : C678.hint = { ttl } in
+  let req tools system messages cache explicit : C678.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p678:C678.part) = p678.kind^(match p678.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C678.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C678.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C678.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C678.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C678.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C678.messages)^"]" in
+  let msgc role kinds : C678.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p678 "cache auto tools sys" (showreq (C678.apply (req [C678.Namespace{name="ns678";tools=[C678.Tool{name="a678";cache=None}]};C678.Tool{name="b678";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C678.Auto) C678.Explicit_all)));
+  p678 "cache manual tool hint2" (showreq (C678.with_manual (req [C678.Tool{name="t678";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C678.Explicit_all)
+    {C678.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p678 "cache manual mixed oob" (showreq (C678.with_manual (req [] [] [] None C678.Explicit_all)
+    {C678.tool_hints=[(678,hint None)];system_hints=[(-1,hint None)];message_hints=[((678,0),hint None)]}));
+  p678 "breakpoints cap0" (let bp = C678.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C678.max_breakpoints);
+  p678 "cache control hint5m" (let bp = C678.new_breakpoints () in
+    match C678.cache_control bp (Some (hint None)) with Some j -> mjs678 j | None -> "none");
+  p678 "cache control drain" (let bp = C678.new_breakpoints ~cap:1 () in
+    let first = C678.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C678.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p678 "places none policy" (b678 (C678.places_markers (req [] [] [] (Some C678.Auto) C678.Explicit_all)));
+  p678 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs678 v) (C678.openai_ttl_fields C678.Explicit_all (Some (C678.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p678 "manual of applied2" (let r = C678.apply (req [C678.Tool{name="t678";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C678.Auto) C678.Explicit_all) in
+    let m = C678.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p678 "partial to json2" (js678 (A678.partial_to_json {A678.text="hi678"}));
+  p678 "partial of json text" (match A678.partial_of_json (parse678 {|{"text":"","extra":678}|}) with Some x -> x.text | None -> "none");
+  p678 "partial of json scalar" (match A678.partial_of_json (parse678 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p678 "with partial set" (let e = {A678.reason_tag="Y678";message="m678";partial=None} in
+    match (A678.with_partial e (Some {A678.text="new678"})).partial with Some x -> x.text | None -> "none");
+  p678 "with partial keep" (let e = {A678.reason_tag="Y678";message="m678";partial=Some {A678.text="old678"}} in
+    match (A678.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E678 = A678.Extraction in
+  p678 "ext consts2" (E678.provider ^ "|" ^ E678.route_name ^ "|" ^ string_of_int (List.length E678.answer_types));
+  p678 "ext endpoint plain" (E678.endpoint_path "a/b/c678" ^ "|" ^ E678.endpoint_path "/");
+  p678 "ext body plain" (js678 (E678.body ~model_id:"m678" ~input:"input678" ~fields:[("h678", parse678 {|{"type":"text"}|});("i678", parse678 {|{"type":"list"}|})] ()));
+  p678 "ext validate bogus" (match E678.validate_fields [("f678", parse678 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p678 "ext is answer3" (String.concat "," (List.map (fun t -> b678 (E678.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E678.decode_answer t (parse678 s) with Ok j -> js678 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p678 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x678"}|}); ("number",{|{"value":678.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[678]}|});
+     ("estimate",{|{"value":678}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E678.decode_response ~fields (parse678 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js678 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo678 u.inputTokens^"/"^fo678 u.outputTokens^"/"^fo678 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p678 "ext resp two fields" (resp [("f",parse678 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b678"}},"usage":{"inputTokens":678,"outputTokens":1356,"totalTokens":2034}}}|});
+  p678 "ext resp extra answer" (resp [("f",parse678 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x678"}}}}|});
+  p678 "ext resp empty env" (resp [("f",parse678 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp678 = A678.Compaction in
+  p678 "comp part full" (match Cp678.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q678");("id",Message.String "i678");("encrypted",Message.String "enc678")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p678 "comp part summary only2" (match Cp678.part_of_json (Message.Object [("provider",Message.String "p678")]) with
+    Some c -> c.provider | None -> "none");
+  p678 "comp part null" (match Cp678.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p678 "comp resp with usage" (match Cp678.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1356)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b678 (u <> None) | None -> "none");
+  p678 "comp resp scalar" (match Cp678.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p678 "comp can forms2" (String.concat "," (List.map (fun m -> b678 (Cp678.can_compact ?mechanism:m Cp678.no_compact_api))
+    [Some "trigger"; Some "auto678"; None]));
+  p678 "comp unsupported trigger2" (match Cp678.unsupported_compaction ~provider:"p678" ~route:"r678" ~mechanism:"trigger678" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p678 "comp unsupported endpoint2" (match Cp678.unsupported_compaction ~provider:"p678" ~route:"r678" ~mechanism:"auto678" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re678 = A678.Request_encoding in
+  p678 "enc of valid2" (String.concat "," (List.map (fun s -> match Re678.of_string s with Some e -> Re678.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none678"]));
+  p678 "enc threshold2" (string_of_int (Re678.fast_gzip_threshold mod 678));
+  p678 "enc headers gzip" (let (hs, body) = Re678.headers ~encoding:Re678.Gzip "hi678" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p678 "enc compress small" (match Re678.compress "x678" (Some Re678.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p678 "enc compress none enc" (match Re678.compress "" (Some Re678.None_encoding) with Some _ -> "some" | None -> "none");
+  p678 "enc decompress plain" (match Re678.decompress Re678.Zstd "not-zstd678" with Some s -> s | None -> "none");
+  (* route *)
+  let module R678 = A678.Route_adapter in
+  let proto : (Json.t, string, int) R678.protocol = { id="p1356";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R678.http ~name:"n678" ~kind:"k678" ~protocol:proto ~path:"/v678/" in
+  let model = { R678.id="m678"; provider="prov678"; api } in
+  let reqh = R678.request ~model:{model with api=R678.with_base_url api "http://h"} ~prompt:"yo678" in
+  p678 "route compile slash" (match R678.compile reqh with Ok pr -> pr.url ^ " " ^ js678 pr.body | Error e -> e.message);
+  p678 "route terminal ok" (match R678.require_terminal ~route:"r678"
+      [Turn.Text_delta{id="1";text="only678";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p678 "route terminal no finish" (match R678.require_terminal ~route:"r678"
+      [Turn.Text_delta{id="1";text="hi678";native=None}; Turn.Text_delta{id="2";text="more678";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p678 "route stream empty" (match R678.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p678 "route generate finish2" (match R678.generate ~send:(fun ~url:_ ~body:_ -> "x678\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all678 = List.rev !collected678 in
+   let slice678 a678 b678 =
+     List.filteri (fun i678 _ -> i678 >= a678 && i678 < b678) all678
+   in
+   check "D678 1 token sub sum"
+     (slice678 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.109";
+        "0.";
+        "678.";
+        "0.5" ])
+   ;
+   check "D678 2 visible tool-result"
+     (slice678 8 16 =
+      [
+        "1356.";
+        "678.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a678\":true}}";
+        "{\"type\":\"content\",\"value\":\"x678\"}";
+        "{\"type\":\"Error\",\"value\":678}" ])
+   ;
+   check "D678 3 is-value sanitize"
+     (slice678 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D678 4 sanitize json allow repair"
+     (slice678 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D678 5 repair parse-partial"
+     (slice678 32 40 =
+      [
+        "79363738090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b678\"";
+        "{\"\239\191\189k678\":1356}";
+        "{\"a\":[{\"b678\":[{\"c678\":\"678\239\191\189\"}]}]}";
+        "12 0 496 678 384 0 0 10";
+        "{\\\"j\\\":[678,],}" ])
+   ;
+   check "D678 6 parse-partial shapes"
+     (slice678 40 48 =
+      [
+        "{'k':1356}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u678x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[678,1356]";
+        "{\"a\":678}" ])
+   ;
+   check "D678 7 parse-partial allow merge"
+     (slice678 48 56 =
+      [
+        "\"x678\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "678" ])
+   ;
+   check "D678 8 merge cost-matches"
+     (slice678 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s678\"";
+        "[678,1356]";
+        "{}";
+        "[678e-999]";
+        "[678]";
+        "\"s678\"";
+        "678" ])
+   ;
+   check "D678 9 cost-matches ops"
+     (slice678 64 72 =
+      [
+        "true";
+        "[678]";
+        "Infinity";
+        "-Infinity";
+        "678";
+        "[678]";
+        "{\"a\":1356}";
+        "{\"a\":[1356]}" ])
+   ;
+   check "D678 10 override factor"
+     (slice678 72 80 =
+      [
+        "{\"a\":678,\"b\":1356,\"c\":2034}";
+        "{\"a\":678}";
+        "{\"a\":{\"b\":{\"d\":1356},\"c\":1356}}";
+        "{\"a\":1356,\"when\":{\"x\":678}}";
+        "{\"a\":678}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D678 11 factor estimate"
+     (slice678 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D678 12 estimate facts trim encode"
+     (slice678 88 96 =
+      [
+        "false";
+        "{\"price\":678,\"overrides\":\"x678\"}";
+        "{\"price\":678,\"overrides\":[678]}";
+        "{\"price\":2034,\"overrides\":[{\"price\":1356},{\"when\":{},\"price\":2034}],\"when\":{}}";
+        "{\"price\":1356,\"overrides\":[{\"when\":{\"x\":{\"equals\":678}},\"price\":1356},{\"price\":2034}],\"when\":{\"x\":{\"equals\":678}}}";
+        "1.";
+        "1356.";
+        "1." ])
+   ;
+   check "D678 13 encode valid-url"
+     (slice678 96 104 =
+      [
+        "1.";
+        "678.";
+        "1.";
+        "678.";
+        "0.";
+        "1356.";
+        "0.";
+        "678." ])
+   ;
+   check "D678 14 valid-url query endpoint"
+     (slice678 104 112 =
+      [
+        "0.";
+        "1356.";
+        "nan";
+        "serviceTier=priority678,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=678h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1356.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h678/api";
+        "" ])
+   ;
+   check "D678 15 endpoint normalize"
+     (slice678 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~678._-";
+        "x%20y%25z678";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D678 16 normalize fold"
+     (slice678 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=678#frag&z=";
+        "http://h/p?b=v678";
+        "http://h/p?a=678&b=1356";
+        "http://h/p?a=678&a=1356";
+        "http://h/api/v678" ])
+   ;
+   check "D678 17 fold secret auth"
+     (slice678 128 136 =
+      [
+        "http://h/v678/?a=678&a=1356";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first678] | assistant:[call:c678/f678] | tool:[res:c678/f678={\"type\":\"text\",\"value\":\"ok678\"}]";
+        "assistant:[call:678/h678] | tool:[res:678/h678={\"type\":\"text\",\"value\":\"ok678\"}]";
+        "assistant:[call:678/f,call:1356/g] | tool:[res:678/f={\"type\":\"text\",\"value\":\"a678\"},res:1356/g={\"type\":\"text\",\"value\":\"dup678\"}]";
+        "developer:[text:dev678]";
+        "user:[file:{\"uri\":\"u678.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:678/f] | tool:[res:678/f={\"type\":\"text\",\"value\":\"x678\"}]" ])
+   ;
+   check "D678 18 auth headers api-key"
+     (slice678 136 144 =
+      [
+        "user:[text:mid678] | tool:[res:678/f={\"type\":\"text\",\"value\":\"x678\"}]";
+        "T:a678b678,R:r678";
+        "none";
+        "Some:part678";
+        "t678a,t678a";
+        "T:ghost678";
+        "T:fin678b678";
+        "R:r678" ])
+   ;
+   check "D678 19 auth custom media kind"
+     (slice678 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "678";
+        "X-A=678,x-a=1356,x-c=2034";
+        "X-B=1356";
+        "Ok authorization=Bearer  ";
+        "Ok =v678";
+        "Ok authorization=Bearer v678";
+        "Ok " ])
+   ;
+   check "D678 20 media detect extension"
+     (slice678 152 160 =
+      [
+        "Ok authorization=Bearer env678";
+        "Err :Missing auth credential: ";
+        "Ok a=678,b=1356";
+        "Ok b=678";
+        "Authentication:Missing auth credential: ";
+        "Err K678:K678 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D678 21 media data-url base64"
+     (slice678 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D678 22 base64 make inline"
+     (slice678 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/678";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D678 23 inline source asset"
+     (slice678 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D678 24 asset gateway resolve"
+     (slice678 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,Njc4";
+        "application/octet-stream|url:https://h/x678.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x678.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D678 25 resolve select cache"
+     (slice678 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y678.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f678\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a678.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t678.png";
+        "all" ])
+   ;
+   check "D678 26 cache manual breakpoints"
+     (slice678 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D678 27 breakpoints places partial"
+     (slice678 208 216 =
+      [
+        "true false none";
+        "tools[ns678(1),b678*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t678*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D678 28 partial extraction"
+     (slice678 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi678\"}";
+        "";
+        "none";
+        "new678";
+        "old678";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D678 29 extraction decode response"
+     (slice678 224 232 =
+      [
+        "/a/b/c678|//";
+        "{\"model\":\"m678\",\"state\":\"input678\",\"fields\":{\"h678\":{\"type\":\"text\"},\"i678\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x678\"}";
+        "{\"value\":678.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[678]}" ])
+   ;
+   check "D678 30 compaction encoding"
+     (slice678 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b678\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q678/i678";
+        "none";
+        "none" ])
+   ;
+   check "D678 31 encoding route"
+     (slice678 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger678";
+        "Unknown compaction mechanism: auto678";
+        "gzip,zstd,none,none";
+        "98";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D678 32 route terminal stream"
+     (slice678 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v678/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
