@@ -8267,6 +8267,95 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     in
     check "xp safeguards anthropic passthrough verbatim"
       (contains reply {|"safeguards"|});
+    (* prompt_cache_key forwarding: OpenAI Chat Completions
+       and Responses both carry a top-level string
+       prompt_cache_key (cache-affinity routing hint);
+       Anthropic Messages and Gemini have no such top-level
+       field. The canonical request carries a non-empty
+       string verbatim, chat/responses upstreams emit it
+       natively, anthropic/gemini upstreams get no invented
+       field and no visible text (it is a routing hint, not
+       content), a tolerated prompt_cache_key on an
+       anthropic inbound wire still comes out on
+       chat/responses, and a non-string/empty value is
+       never carried *)
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","prompt_cache_key":"pck-chat-1","messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp prompt_cache_key chat -> responses"
+      (contains (xp_capture ())
+         {|"prompt_cache_key": "pck-chat-1"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","prompt_cache_key":"pck-resp-1","input":"hi"}|}
+    in
+    check "xp prompt_cache_key responses -> chat"
+      (contains (a2c_capture ())
+         {|"prompt_cache_key": "pck-resp-1"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"prompt_cache_key":"pck-ant-1","messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp prompt_cache_key anthropic tolerated -> chat"
+      (contains (a2c_capture ())
+         {|"prompt_cache_key": "pck-ant-1"|}
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"prompt_cache_key":"pck-ant-2","messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp prompt_cache_key anthropic tolerated -> resp"
+      (contains (xp_capture ())
+         {|"prompt_cache_key": "pck-ant-2"|}
+       && contains reply "resp hello");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","prompt_cache_key":"pck-noant","messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp prompt_cache_key not to anthropic upstream"
+      (not (contains (xp_capture ()) "prompt_cache_key")
+       && not (contains (xp_capture ()) "pck-noant")
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpgem1" "/v1/responses"
+        {|{"model":"m1","prompt_cache_key":"pck-nogem","input":"hi"}|}
+    in
+    check "xp prompt_cache_key not to gemini upstream"
+      (not (contains (xp_capture ()) "prompt_cache_key")
+       && not (contains (xp_capture ()) "pck-nogem")
+       && contains reply "gem hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"prompt_cache_key":"pck-stream-1","messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp prompt_cache_key stream chat -> responses"
+      (contains (xp_capture ())
+         {|"prompt_cache_key": "pck-stream-1"|}
+       && contains reply "[DONE]");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","prompt_cache_key":123,"messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp prompt_cache_key non-string not carried"
+      (not (contains (xp_capture ()) "prompt_cache_key")
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","prompt_cache_key":"","input":"hi"}|}
+    in
+    check "xp prompt_cache_key empty not carried"
+      (not (contains (a2c_capture ()) "prompt_cache_key")
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"hi"}]}|}
+    in
+    check "xp prompt_cache_key absent not invented"
+      (not (contains (xp_capture ()) "prompt_cache_key")
+       && contains reply "resp hello");
 
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
