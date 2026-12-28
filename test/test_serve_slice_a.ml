@@ -286395,5 +286395,791 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r665 native=google={\"thoughtSignature\":\"rs665\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs665\"} | Tool_call c665 f {} native=google={\"thoughtSignature\":\"cs665\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D666 Ai_core fifty-second deep boundary
+     remainder (self-select): rotation D666 Ai_core
+     fifty-first/D664 Provider_openai fifty-first/
+     D665 Provider_gemini fifty-first, next Ai_core
+     fifty-second; explore measured Ai_core 3060
+     lines with fifty-one prior faces still has
+     a full remainder (167/256 values differ from D666
+     after rotation numeric normalization, generic-
+     numeric 149/256), so no fallback. Pins flipped
+     spellings/shapes vs D666 with 666/1332 values
+     (gen666 flips 190/190 gen572 pairs reverse b->a,
+     opposite D663 direction, same as D660; pair142
+     forward per D666 state, see gen666.py):
+     token/visible arithmetic edges, tool-result/
+     is-value shapes, sanitize surrogate/overlong,
+     Allow combos, repair, parse-partial and allow
+     cross gates, merge, cost-matches ops,
+     override/factor, estimate, facts/trim/encode/
+     valid-url/query/endpoint, normalize, fold,
+     secret/auth headers, media kind/detect/
+     data-url/base64/make/inline/source/asset,
+     gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module A666 = Ai_core in
+   let module M666 = Ai_core.Media in
+   let module C666 = Ai_core.Cache_policy in
+   let js666 = Json.to_string in
+   let parse666 s666 =
+     match Json.parse s666 with Ok j666 -> j666 | Error _ -> failwith s666
+   in
+   let b666 = string_of_bool in
+   let mjs666 =
+     let rec go666 = function
+       | Message.Null -> "null"
+       | Message.Bool x666 -> string_of_bool x666
+       | Message.Int i666 -> string_of_int i666
+       | Message.Float f666 -> string_of_float f666
+       | Message.String s666 -> "\"" ^ s666 ^ "\""
+       | Message.Array xs666 ->
+           "[" ^ String.concat "," (List.map go666 xs666) ^ "]"
+       | Message.Object fs666 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k666, v666) -> "\"" ^ k666 ^ "\":" ^ go666 v666) fs666)
+           ^ "}"
+     in
+     go666
+   in
+   let fo666 = function None -> "None" | Some f666 -> string_of_float f666 in
+   let hex666 s666 =
+     String.concat ""
+       (List.init (String.length s666)
+          (fun i666 -> Printf.sprintf "%02x" (Char.code s666.[i666])))
+   in
+   let collected666 = ref [] in
+   let p666 _label666 v666 = collected666 := v666 :: !collected666 in
+  (
+  (* token *)
+  p666 "sub zero neg" (fo666 (A666.subtract_tokens (Some (-666.)) (Some 666.)));
+  p666 "sub inf neginf" (fo666 (A666.subtract_tokens (Some infinity) (Some infinity)));
+  p666 "sub nan" (fo666 (A666.subtract_tokens (Some 666.) (Some nan)));
+  p666 "sub tiny" (fo666 (A666.subtract_tokens (Some 666.5) (Some 1332.)));
+  p666 "sum frac pair" (fo666 (A666.sum_tokens [Some 0.666; Some 0.431; Some (-1.)]));
+  p666 "sum big" (fo666 (A666.sum_tokens [Some 1e308; Some (-1e308)]));
+  p666 "sum two none" (fo666 (A666.sum_tokens [None; Some 666.; None]));
+  p666 "sum cancel" (fo666 (A666.sum_tokens [Some (-666.); Some 666.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p666 "visible neg o" (string_of_float (A666.visible_output_tokens (usage (Some 1998.) (Some 666.))));
+  p666 "visible r half" (string_of_float (A666.visible_output_tokens (usage (Some 0.) (Some (-666.)))));
+  p666 "visible neg pos r" (string_of_float (A666.visible_output_tokens (usage None (Some 666.))));
+  p666 "visible none r" (string_of_float (A666.visible_output_tokens (usage (Some (-1332.)) (Some (-666.)))));
+  (* tool result *)
+  p666 "trv text type" (js666 (A666.tool_result_value ~result_type:"json" (Json.Array [])));
+  p666 "trv default type" (js666 (A666.tool_result_value (Json.Object [("a666", Json.Bool true)])));
+  p666 "trv empty type" (js666 (A666.tool_result_value ~result_type:"content" (Json.String "x666")));
+  p666 "trv caps error" (js666 (A666.tool_result_value ~result_type:"Error" (Json.Number "666")));
+  List.iter (fun s -> p666 ("is_trv2 "^s) (b666 (A666.is_tool_result_value (parse666 s))))
+    [{|{"type":"error","value":666}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"666"}|}; {|{"type":"content","value":[{"type":"file","id":"f666"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":666}]}|};
+     {|{"type":666,"value":"x"}|};
+     {|[]|}; {|"x666"|}; {|{"value":666}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p666 ("san2 "^l) (hex666 (A666.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y666\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p666 "sanjson str top" (js666 (A666.sanitize_json (Json.String "\xed\xa0\x80b666")));
+  p666 "sanjson key surrogate" (js666 (A666.sanitize_json (Json.Object [("\xed\xb0\x80k666",Json.Number "1332")])));
+  p666 "sanjson nested arr" (js666 (A666.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b666",Json.Array [Json.Object [("c666",Json.String "666\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p666 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A666.Allow.all land lnot A666.Allow.atom) (A666.Allow.atom land A666.Allow.collection) (A666.Allow.special lor A666.Allow.bool) 666 (A666.Allow.neg_infinity lor A666.Allow.infinity) (A666.Allow.obj land A666.Allow.arr) (A666.Allow.str land A666.Allow.bool) (A666.Allow.num lor A666.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p666 ("repair2 "^String.escaped s) (String.escaped (A666.repair_json s)))
+    [{|{"j":[666,],}|}; "{'k':1332}"; {|"\ud800\udc00"|}; {|"\u666x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js666 (match allow with None -> A666.parse_partial s | Some a -> A666.parse_partial ~allow:a s)
+    with A666.Partial_json m -> "Partial:"^m | A666.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p666 ("pp2 "^String.escaped s) (pp s))
+    ["0b666"; "[666,1332}"; {|{"a":666]|}; "\"x666\"y"; "[666;1332]"; "nul666"; "tru666"; "fals666";
+     "[666.]"; "-.666"; "666e-"; "666."; "\"s666"; "[666,1332,]"; {|{a:666}|};
+     "[666e-999]"; "\n [ 666 ] \n"];
+  p666 "pp allow num str2" (pp ~allow:A666.Allow.num "\"s666\"");
+  p666 "pp allow str num2" (pp ~allow:A666.Allow.str "666");
+  p666 "pp allow arr obj2" (pp ~allow:A666.Allow.arr "true");
+  p666 "pp allow obj arr2" (pp ~allow:A666.Allow.obj "[666]");
+  p666 "pp allow inf neg2" (pp ~allow:A666.Allow.infinity "Infinity");
+  p666 "pp allow neginf pos2" (pp ~allow:A666.Allow.neg_infinity "-Infinity");
+  p666 "pp allow zero arr2" (pp ~allow:0 "666");
+  p666 "pp allow atom arr2" (pp ~allow:A666.Allow.atom "[666]");
+  (* merge *)
+  p666 "merge patch scalar over obj" (js666 (A666.merge_json (parse666 {|{"a":{"b":666,"c":1332}}|}) (parse666 {|{"a":1332}|})));
+  p666 "merge arr over arr" (js666 (A666.merge_json (parse666 {|{"a":[666,1332]}|}) (parse666 {|{"a":[1332]}|})));
+  p666 "merge empty obj patch" (js666 (A666.merge_json (parse666 {|{"a":666,"b":1332}|}) (parse666 {|{"c":1998}|})));
+  p666 "merge null base" (js666 (A666.merge_json (Json.Array [Json.Number "666"]) (parse666 {|{"a":666}|})));
+  p666 "merge deep keep sibling" (js666 (A666.merge_json (parse666 {|{"a":{"b":{"d":666},"c":1332}}|}) (parse666 {|{"a":{"b":{"d":1332}}}|})));
+  p666 "merge when in patch only" (js666 (A666.merge_json (parse666 {|{"a":666}|}) (parse666 {|{"when":{"x":666},"a":1332}|})));
+  p666 "merge num base obj patch" (js666 (A666.merge_json (Json.Number "666") (parse666 {|{"a":666}|})));
+  (* cost_matches *)
+  let cm w facts = match A666.cost_matches (parse666 w) facts with None -> "None" | Some v -> b666 v in
+  p666 "cm any empty2" (cm {|{"all":[]}|} []);
+  p666 "cm all both true" (cm {|{"all":[{"x":{"equals":666}},{"y":{"equals":1332}}]}|} [("x",A666.Fact_number 666.);("y",A666.Fact_number 1332.)]);
+  p666 "cm any missing fact" (cm {|{"any":[{"x":{"equals":666}},{"y":{"equals":1332}}]}|} [("x",A666.Fact_number 666.)]);
+  p666 "cm not missing" (cm {|{"not":{"x":{"equals":666}}}|} []);
+  p666 "cm not scalar" (cm {|{"not":666}|} []);
+  p666 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A666.Fact_number 666.)]);
+  p666 "cm equals num vs str" (cm {|{"x":{"equals":"s666"}}|} [("x",A666.Fact_number 666.)]);
+  p666 "cm in nums" (cm {|{"x":{"in":["a666","b666"]}}|} [("x",A666.Fact_string "c666")]);
+  p666 "cm lt str bound" (cm {|{"x":{"lt":"1332"}}|} [("x",A666.Fact_number 666.)]);
+  p666 "cm gte eq bound" (cm {|{"x":{"gte":1332}}|} [("x",A666.Fact_number 1332.)]);
+  p666 "cm lte over" (cm {|{"x":{"lte":666}}|} [("x",A666.Fact_number 1332.)]);
+  p666 "cm unknown key cond" (cm {|{"x":{"between":666}}|} [("x",A666.Fact_number 1332.)]);
+  (* override/factor *)
+  p666 "override overrides null" (js666 (A666.cost_override (parse666 {|{"price":666,"overrides":"x666"}|}) []));
+  p666 "override string item" (js666 (A666.cost_override (parse666 {|{"price":666,"overrides":[666]}|}) []));
+  p666 "override no when match" (js666 (A666.cost_override (parse666 {|{"price":666,"overrides":[{"price":1332},{"when":{},"price":1998}]}|}) []));
+  p666 "override when missing fact" (js666 (A666.cost_override (parse666 {|{"price":666,"overrides":[{"when":{"x":{"equals":666}},"price":1332},{"price":1998}]}|}) [("x",A666.Fact_number 666.)]));
+  let cf f path = string_of_float (A666.cost_factor_at (parse666 f) path) in
+  p666 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p666 "cf deep num" (cf {|{"a":{"b":1332}}|} ["a";"b";"c"]);
+  p666 "cf scalar mid path" (cf {|{"a":[666]}|} ["a";"b"]);
+  p666 "cf numeric string" (cf {|{"a":"666.5x"}|} ["a"]);
+  p666 "cf empty path obj" (cf {|{"a":666}|} []);
+  p666 "cf arr leaf" (cf {|{"a":[666,1332]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A666.estimate_cost (parse666 cost) u facts) in
+  let u = A666.empty_cost_usage in
+  p666 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1332.; cache_read_input_tokens=Some 666.} []);
+  p666 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-666.)} []);
+  p666 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1332.; reasoning_tokens=Some 666.} []);
+  p666 "est websearch zero" (est {|{"webSearch":{"price":666}}|} {u with web_searches=Some 0.} []);
+  p666 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":666}]}|}
+    {u with input_tokens=Some 666.} [("x",A666.Fact_number 2.)]);
+  p666 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":666}}}|} {u with media=[("audio","input",[("minutes",1332.)])]} []);
+  p666 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1332000.; input_tokens=Some 1332.} []);
+  p666 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A666.Fact_string s->s|A666.Fact_number n->string_of_float n|A666.Fact_bool x->b666 x))
+    (A666.cost_facts ~usage:usg ~body:(parse666 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p666 "facts tier string" (facts {|{"service_tier":"priority666","speed":"slow666"}|} Turn.empty_usage None);
+  p666 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "666h"));
+  p666 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1332.; cacheReadInputTokens=Some 666.} None);
+  p666 "trim no slash" (String.escaped (A666.trim_base_url "http://h666/api"));
+  p666 "trim empty" (String.escaped (A666.trim_base_url ""));
+  p666 "encode reserved" (A666.encode_uri_component "a/b?c#d");
+  p666 "encode tilde bang" (A666.encode_uri_component "~666._-");
+  p666 "encode space pct" (A666.encode_uri_component "x y%z666");
+  List.iter (fun s -> p666 ("valid2 "^s) (b666 (A666.valid_url s)))
+    ["https://h666:443/x"; "ws://h/x666"; "http://h/%zz"; "http://-h666";
+     "https://h/p?666"; "http://[::1]:666"; "http://h:666x"; "http://h..666"];
+  p666 "query append second" (A666.apply_query "http://h/p?x=666#frag" [("z",[""])]);
+  p666 "query empty val" (A666.apply_query "http://h/p" [("b",["v666"])]);
+  p666 "query dup keys list" (A666.apply_query "http://h/p?a=0&a=1" [("a",["666"]);("b",["1332"])]);
+  p666 "query multi vals2" (A666.apply_query "http://h/p" [("a",["666";"1332"]);("b",[])]);
+  p666 "render slash path" (match A666.endpoint_render ~base_url:"http://h/api" ~path:"/v666" () with Ok s->s|Error e->e);
+  p666 "render query list" (match A666.endpoint_render ~base_url:"http://h" ~path:"/v666/" ~query:[("a",["666";"1332"])] () with Ok s->s|Error e->e);
+  p666 "render no base path" (match A666.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A666.history_message = { role; content } in
+  let call id name ns pe = A666.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A666.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A666.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A666.History_text t -> "text:"^t | A666.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A666.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js666 r.result | A666.History_file j -> "file:"^js666 j) m.content)^"]") msgs) in
+  let txt v = parse666 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p666 "norm call result same msg" (show (A666.normalize_tool_history [msg "user" [A666.History_text "first666"]; msg "assistant" [call "c666" "f666" None false];
+    msg "tool" [res "c666" "f666" None false (txt "ok666")]]));
+  p666 "norm pe call only" (show (A666.normalize_tool_history [msg "assistant" [call "666" "h666" None true]; msg "tool" [res "666" "h666" None true (txt "ok666")]]));
+  p666 "norm dup result" (show (A666.normalize_tool_history [msg "assistant" [call "666" "f" None false; call "1332" "g" None false];
+    msg "tool" [res "666" "f" None false (txt "a666"); res "1332" "g" None false (txt "dup666")]]));
+  p666 "norm system only" (show (A666.normalize_tool_history [msg "developer" [A666.History_text "dev666"]]));
+  p666 "norm file part" (show (A666.normalize_tool_history [msg "user" [A666.History_file (parse666 {|{"uri":"u666.pdf","mime":"application/pdf"}|})]]));
+  p666 "norm ns mismatch" (show (A666.normalize_tool_history [msg "assistant" [call "666" "f" (Some "a666") false];
+    msg "tool" [res "666" "f" (Some "b666") false (txt "x666")]]));
+  p666 "norm assistant mid" (show (A666.normalize_tool_history [msg "user" [A666.History_text "mid666"]; msg "tool" [res "666" "f" None false (txt "x666")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A666.Fold_text t -> "T:"^t.text | A666.Fold_reasoning r -> "R:"^r.text
+    | A666.Fold_tool_call c -> "C:"^c.id^":"^c.name | A666.Fold_tool_result r -> "Res:"^r.id
+    | A666.Fold_compaction c -> "Comp:"^c.provider) (A666.fold_content st)) in
+  let fold evs = let st = A666.fold_empty () in List.iter (fun e -> ignore (A666.fold_reduce st e)) evs; st in
+  p666 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="666";text="a666";native=None};
+    Turn.Reasoning_delta{id="666";text="r666";native=None}; Turn.Text_delta{id="666";text="b666";native=None}]));
+  p666 "fold complete stop" (match A666.fold_complete (fold [Turn.Text_delta{id="1";text="yo666";native=None};
+    Turn.Text_delta{id="2";text="more666";native=None}]) with Some _ -> "some" | None -> "none");
+  p666 "fold partial reasoning" (match A666.partial_of_fold (fold [Turn.Text_delta{id="666";text="part666";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p666 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t666a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t666a";name="g666";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A666.fold_tool_call) -> c.id) (A666.fold_tool_calls st)));
+  p666 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost666";native=None}]));
+  p666 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin666";native=None}; Turn.Text_delta{id="1";text="b666";native=None}]));
+  p666 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r666";native=None}]));
+  (* secret/auth *)
+  let module Au666 = A666.Auth in
+  p666 "secret placeholder2" (b666 (A666.Secret.is_placeholder (A666.Secret.make "changeme666")) ^ b666 (A666.Secret.is_placeholder (A666.Secret.make "666"))
+    ^ A666.Secret.to_string (A666.Secret.make "sk-real") ^ js666 (A666.Secret.to_json (A666.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au666.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p666 "auth get header exact" (match Au666.get_header [("X-A","666");("x-a","1332")] "X-A" with Some v -> v | None -> "none");
+  p666 "auth set replace dup" (hdrs (Au666.set_header [("X-A","666");("x-a","1332")] "X-C" "1998"));
+  p666 "auth remove exact" (hdrs (Au666.remove_header [("X-A","666");("X-B","1332")] "X-A"));
+  p666 "auth bearer value" (apply (Au666.bearer " ") []);
+  p666 "auth header empty name" (apply (Au666.header "" "v666") []);
+  p666 "auth api_key env first" (apply (Au666.from_authentication ~env:(fun n -> if n="K1" then Some "v666" else None) (Au666.api_key ["K1";"K2"]) None) []);
+  p666 "auth api_key env none" (apply (Au666.from_authentication ~env:(fun _ -> Some "env666") (Au666.api_key ["K666"]) (Some None)) []);
+  p666 "auth api_key explicit none" (apply (Au666.from_authentication ~env:(fun _ -> Some "env666") (Au666.api_key ["K"]) (Some (Some ""))) []);
+  p666 "auth custom error" (apply (Au666.custom (fun _ -> Error (Au666.missing ""))) [("a666","b666")]);
+  p666 "auth and_then both ok" (apply (Au666.and_then (Au666.header "a" "666") (Au666.header "b" "1332")) []);
+  p666 "auth or_else second" (apply (Au666.or_else (Au666.header "b" "666") (Au666.header "c" "1332")) []);
+  p666 "auth to_ai_error named" (let (t,m) = Au666.to_ai_error (Au666.missing "") in t^":"^m);
+  p666 "auth config env set" (apply (Au666.credential_bearer (Au666.config ~env:(fun _ -> None) "K666")) []);
+  (* media *)
+  p666 "kind forms4" (String.concat "," (List.map M666.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p666 ("detect2 "^l) (match M666.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf666","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p666 ("ext2 "^s) (match M666.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p666 "filetype upper ext" (match M666.file_media_type "junk666" "photo666.JPG" with Some t -> t | None -> "none");
+  p666 "filetype dotfile" (match M666.file_media_type "junk666" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M666.media_type ^ "|" ^ (match a.M666.source with M666.Bytes r -> "bytes:"^hex666 r.data | M666.Base64 r -> "b64:"^r.data | M666.Url r -> "url:"^r.url | M666.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M666.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p666 ("dataurl4 "^s) (tryasset (fun () -> M666.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/666"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi666"];
+  p666 "parse data url b64" (match M666.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p666 ("isb64d "^String.escaped s) (b666 (M666.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p666 ("decodeheadd "^String.escaped s) (hex666 (M666.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p666 "b64 encode3" (String.concat "," (List.map M666.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "666"]));
+  p666 "make string url" (tryasset (fun () -> M666.make (M666.String_input "https://h/x666.png")));
+  p666 "make bytes png" (tryasset (fun () -> M666.make (M666.Bytes_input "\x89PNG666")));
+  p666 "image data url" (tryasset (fun () -> M666.image (M666.String_input "https://h/x666.gif")));
+  p666 "inline bytes2" (match M666.inline (M666.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p666 "inline url" (match M666.inline (M666.url ~media_type:"image/png" "https://h/i666.png") with Some _ -> "some" | None -> "none");
+  p666 "is_image forms2" (String.concat "," (List.map (fun mt -> b666 (M666.is_image_asset (M666.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p666 "source b64 json" (js666 (M666.source_to_json (M666.Bytes {data="";media_type="image/png"})));
+  p666 "source ref json" (js666 (M666.source_to_json (M666.Url {url="https://h/y666.png";media_type=None;expires_at=None})));
+  p666 "source of json ref" (match M666.source_of_json (parse666 {|{"type":"ref","provider":"google","id":"f666"}|}) with Some s -> js666 (M666.source_to_json s) | None -> "none");
+  p666 "asset json plain" (js666 (M666.asset_to_json (M666.url ~media_type:"image/png" "https://h/a666.png")));
+  p666 "local https ok" (match M666.local_file_rejection (M666.url "https://h/x666.png") with Some m -> m | None -> "none");
+  p666 "expires set" (fo666 (M666.expires_at (M666.url "https://h/x")));
+  p666 "from tool file https" (asset (M666.from_tool_file ~uri:"https://h/t666.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C666.No_explicit -> "none" | C666.Explicit_all -> "all" | C666.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p666 ("gateway4 "^s) (expl (C666.gateway_cache s)))
+    ["anthropic/claude-666"; "openai/gpt-666"; "google/gemini-666"; "mistral/x666"; "groq/x666"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C666.r_tools r.C666.r_system
+    (match r.C666.r_messages with None -> "none" | Some C666.Latest_user_message -> "user" | Some C666.Latest_assistant -> "asst" | Some (C666.Tail n) -> "tail"^string_of_int n) in
+  p666 "resolve object tail" (resolved (C666.resolve (Some (C666.Object {tools=Some true;system=Some true;messages=Some (Some (C666.Tail 3));ttl=Some "5m"}))));
+  p666 "resolve object none-msg" (resolved (C666.resolve (Some (C666.Object {tools=Some true;system=Some true;messages=Some (Some C666.Latest_user_message);ttl=Some "1h"}))));
+  p666 "resolve absent" (resolved (C666.resolve (Some (C666.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p666 "select no-explicit auto" (resolved (C666.select_policy C666.Explicit_all None));
+  p666 "select targets auto2" (resolved (C666.select_policy (C666.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C666.part = { kind; cache } in
+  let hint ttl : C666.hint = { ttl } in
+  let req tools system messages cache explicit : C666.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p666:C666.part) = p666.kind^(match p666.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C666.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C666.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C666.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C666.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C666.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C666.messages)^"]" in
+  let msgc role kinds : C666.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p666 "cache auto tools sys" (showreq (C666.apply (req [C666.Namespace{name="ns666";tools=[C666.Tool{name="a666";cache=None}]};C666.Tool{name="b666";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C666.Auto) C666.Explicit_all)));
+  p666 "cache manual tool hint2" (showreq (C666.with_manual (req [C666.Tool{name="t666";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C666.Explicit_all)
+    {C666.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p666 "cache manual mixed oob" (showreq (C666.with_manual (req [] [] [] None C666.Explicit_all)
+    {C666.tool_hints=[(666,hint None)];system_hints=[(-1,hint None)];message_hints=[((666,0),hint None)]}));
+  p666 "breakpoints cap0" (let bp = C666.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C666.max_breakpoints);
+  p666 "cache control hint5m" (let bp = C666.new_breakpoints () in
+    match C666.cache_control bp (Some (hint None)) with Some j -> mjs666 j | None -> "none");
+  p666 "cache control drain" (let bp = C666.new_breakpoints ~cap:1 () in
+    let first = C666.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C666.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p666 "places none policy" (b666 (C666.places_markers (req [] [] [] (Some C666.Auto) C666.Explicit_all)));
+  p666 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs666 v) (C666.openai_ttl_fields C666.Explicit_all (Some (C666.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p666 "manual of applied2" (let r = C666.apply (req [C666.Tool{name="t666";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C666.Auto) C666.Explicit_all) in
+    let m = C666.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p666 "partial to json2" (js666 (A666.partial_to_json {A666.text="hi666"}));
+  p666 "partial of json text" (match A666.partial_of_json (parse666 {|{"text":"","extra":666}|}) with Some x -> x.text | None -> "none");
+  p666 "partial of json scalar" (match A666.partial_of_json (parse666 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p666 "with partial set" (let e = {A666.reason_tag="Y666";message="m666";partial=None} in
+    match (A666.with_partial e (Some {A666.text="new666"})).partial with Some x -> x.text | None -> "none");
+  p666 "with partial keep" (let e = {A666.reason_tag="Y666";message="m666";partial=Some {A666.text="old666"}} in
+    match (A666.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E666 = A666.Extraction in
+  p666 "ext consts2" (E666.provider ^ "|" ^ E666.route_name ^ "|" ^ string_of_int (List.length E666.answer_types));
+  p666 "ext endpoint plain" (E666.endpoint_path "a/b/c666" ^ "|" ^ E666.endpoint_path "/");
+  p666 "ext body plain" (js666 (E666.body ~model_id:"m666" ~input:"input666" ~fields:[("h666", parse666 {|{"type":"text"}|});("i666", parse666 {|{"type":"list"}|})] ()));
+  p666 "ext validate bogus" (match E666.validate_fields [("f666", parse666 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p666 "ext is answer3" (String.concat "," (List.map (fun t -> b666 (E666.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E666.decode_answer t (parse666 s) with Ok j -> js666 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p666 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x666"}|}); ("number",{|{"value":666.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[666]}|});
+     ("estimate",{|{"value":666}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E666.decode_response ~fields (parse666 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js666 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo666 u.inputTokens^"/"^fo666 u.outputTokens^"/"^fo666 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p666 "ext resp two fields" (resp [("f",parse666 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b666"}},"usage":{"inputTokens":666,"outputTokens":1332,"totalTokens":1998}}}|});
+  p666 "ext resp extra answer" (resp [("f",parse666 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x666"}}}}|});
+  p666 "ext resp empty env" (resp [("f",parse666 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp666 = A666.Compaction in
+  p666 "comp part full" (match Cp666.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q666");("id",Message.String "i666");("encrypted",Message.String "enc666")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p666 "comp part summary only2" (match Cp666.part_of_json (Message.Object [("provider",Message.String "p666")]) with
+    Some c -> c.provider | None -> "none");
+  p666 "comp part null" (match Cp666.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p666 "comp resp with usage" (match Cp666.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1332)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b666 (u <> None) | None -> "none");
+  p666 "comp resp scalar" (match Cp666.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p666 "comp can forms2" (String.concat "," (List.map (fun m -> b666 (Cp666.can_compact ?mechanism:m Cp666.no_compact_api))
+    [Some "trigger"; Some "auto666"; None]));
+  p666 "comp unsupported trigger2" (match Cp666.unsupported_compaction ~provider:"p666" ~route:"r666" ~mechanism:"trigger666" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p666 "comp unsupported endpoint2" (match Cp666.unsupported_compaction ~provider:"p666" ~route:"r666" ~mechanism:"auto666" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re666 = A666.Request_encoding in
+  p666 "enc of valid2" (String.concat "," (List.map (fun s -> match Re666.of_string s with Some e -> Re666.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none666"]));
+  p666 "enc threshold2" (string_of_int (Re666.fast_gzip_threshold mod 666));
+  p666 "enc headers gzip" (let (hs, body) = Re666.headers ~encoding:Re666.Gzip "hi666" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p666 "enc compress small" (match Re666.compress "x666" (Some Re666.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p666 "enc compress none enc" (match Re666.compress "" (Some Re666.None_encoding) with Some _ -> "some" | None -> "none");
+  p666 "enc decompress plain" (match Re666.decompress Re666.Zstd "not-zstd666" with Some s -> s | None -> "none");
+  (* route *)
+  let module R666 = A666.Route_adapter in
+  let proto : (Json.t, string, int) R666.protocol = { id="p1332";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R666.http ~name:"n666" ~kind:"k666" ~protocol:proto ~path:"/v666/" in
+  let model = { R666.id="m666"; provider="prov666"; api } in
+  let reqh = R666.request ~model:{model with api=R666.with_base_url api "http://h"} ~prompt:"yo666" in
+  p666 "route compile slash" (match R666.compile reqh with Ok pr -> pr.url ^ " " ^ js666 pr.body | Error e -> e.message);
+  p666 "route terminal ok" (match R666.require_terminal ~route:"r666"
+      [Turn.Text_delta{id="1";text="only666";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p666 "route terminal no finish" (match R666.require_terminal ~route:"r666"
+      [Turn.Text_delta{id="1";text="hi666";native=None}; Turn.Text_delta{id="2";text="more666";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p666 "route stream empty" (match R666.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p666 "route generate finish2" (match R666.generate ~send:(fun ~url:_ ~body:_ -> "x666\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all666 = List.rev !collected666 in
+   let slice666 a666 b666 =
+     List.filteri (fun i666 _ -> i666 >= a666 && i666 < b666) all666
+   in
+   check "D666 1 token sub sum"
+     (slice666 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.097";
+        "0.";
+        "666.";
+        "0.5" ])
+   ;
+   check "D666 2 visible tool-result"
+     (slice666 8 16 =
+      [
+        "1332.";
+        "666.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a666\":true}}";
+        "{\"type\":\"content\",\"value\":\"x666\"}";
+        "{\"type\":\"Error\",\"value\":666}" ])
+   ;
+   check "D666 3 is-value sanitize"
+     (slice666 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D666 4 sanitize json allow repair"
+     (slice666 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D666 5 repair parse-partial"
+     (slice666 32 40 =
+      [
+        "79363636090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b666\"";
+        "{\"\239\191\189k666\":1332}";
+        "{\"a\":[{\"b666\":[{\"c666\":\"666\239\191\189\"}]}]}";
+        "12 0 496 666 384 0 0 10";
+        "{\\\"j\\\":[666,],}" ])
+   ;
+   check "D666 6 parse-partial shapes"
+     (slice666 40 48 =
+      [
+        "{'k':1332}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u666x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[666,1332]";
+        "{\"a\":666}" ])
+   ;
+   check "D666 7 parse-partial allow merge"
+     (slice666 48 56 =
+      [
+        "\"x666\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "666" ])
+   ;
+   check "D666 8 merge cost-matches"
+     (slice666 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s666\"";
+        "[666,1332]";
+        "{}";
+        "[666e-999]";
+        "[666]";
+        "\"s666\"";
+        "666" ])
+   ;
+   check "D666 9 cost-matches ops"
+     (slice666 64 72 =
+      [
+        "true";
+        "[666]";
+        "Infinity";
+        "-Infinity";
+        "666";
+        "[666]";
+        "{\"a\":1332}";
+        "{\"a\":[1332]}" ])
+   ;
+   check "D666 10 override factor"
+     (slice666 72 80 =
+      [
+        "{\"a\":666,\"b\":1332,\"c\":1998}";
+        "{\"a\":666}";
+        "{\"a\":{\"b\":{\"d\":1332},\"c\":1332}}";
+        "{\"a\":1332,\"when\":{\"x\":666}}";
+        "{\"a\":666}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D666 11 factor estimate"
+     (slice666 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D666 12 estimate facts trim encode"
+     (slice666 88 96 =
+      [
+        "false";
+        "{\"price\":666,\"overrides\":\"x666\"}";
+        "{\"price\":666,\"overrides\":[666]}";
+        "{\"price\":1998,\"overrides\":[{\"price\":1332},{\"when\":{},\"price\":1998}],\"when\":{}}";
+        "{\"price\":1332,\"overrides\":[{\"when\":{\"x\":{\"equals\":666}},\"price\":1332},{\"price\":1998}],\"when\":{\"x\":{\"equals\":666}}}";
+        "1.";
+        "1332.";
+        "1." ])
+   ;
+   check "D666 13 encode valid-url"
+     (slice666 96 104 =
+      [
+        "1.";
+        "666.";
+        "1.";
+        "666.";
+        "0.";
+        "1332.";
+        "0.";
+        "666." ])
+   ;
+   check "D666 14 valid-url query endpoint"
+     (slice666 104 112 =
+      [
+        "0.";
+        "1332.";
+        "nan";
+        "serviceTier=priority666,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=666h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1332.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h666/api";
+        "" ])
+   ;
+   check "D666 15 endpoint normalize"
+     (slice666 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~666._-";
+        "x%20y%25z666";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D666 16 normalize fold"
+     (slice666 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=666#frag&z=";
+        "http://h/p?b=v666";
+        "http://h/p?a=666&b=1332";
+        "http://h/p?a=666&a=1332";
+        "http://h/api/v666" ])
+   ;
+   check "D666 17 fold secret auth"
+     (slice666 128 136 =
+      [
+        "http://h/v666/?a=666&a=1332";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first666] | assistant:[call:c666/f666] | tool:[res:c666/f666={\"type\":\"text\",\"value\":\"ok666\"}]";
+        "assistant:[call:666/h666] | tool:[res:666/h666={\"type\":\"text\",\"value\":\"ok666\"}]";
+        "assistant:[call:666/f,call:1332/g] | tool:[res:666/f={\"type\":\"text\",\"value\":\"a666\"},res:1332/g={\"type\":\"text\",\"value\":\"dup666\"}]";
+        "developer:[text:dev666]";
+        "user:[file:{\"uri\":\"u666.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:666/f] | tool:[res:666/f={\"type\":\"text\",\"value\":\"x666\"}]" ])
+   ;
+   check "D666 18 auth headers api-key"
+     (slice666 136 144 =
+      [
+        "user:[text:mid666] | tool:[res:666/f={\"type\":\"text\",\"value\":\"x666\"}]";
+        "T:a666b666,R:r666";
+        "none";
+        "Some:part666";
+        "t666a,t666a";
+        "T:ghost666";
+        "T:fin666b666";
+        "R:r666" ])
+   ;
+   check "D666 19 auth custom media kind"
+     (slice666 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "666";
+        "X-A=666,x-a=1332,x-c=1998";
+        "X-B=1332";
+        "Ok authorization=Bearer  ";
+        "Ok =v666";
+        "Ok authorization=Bearer v666";
+        "Ok " ])
+   ;
+   check "D666 20 media detect extension"
+     (slice666 152 160 =
+      [
+        "Ok authorization=Bearer env666";
+        "Err :Missing auth credential: ";
+        "Ok a=666,b=1332";
+        "Ok b=666";
+        "Authentication:Missing auth credential: ";
+        "Err K666:K666 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D666 21 media data-url base64"
+     (slice666 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D666 22 base64 make inline"
+     (slice666 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/666";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D666 23 inline source asset"
+     (slice666 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D666 24 asset gateway resolve"
+     (slice666 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,NjY2";
+        "application/octet-stream|url:https://h/x666.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x666.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D666 25 resolve select cache"
+     (slice666 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y666.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f666\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a666.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t666.png";
+        "all" ])
+   ;
+   check "D666 26 cache manual breakpoints"
+     (slice666 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D666 27 breakpoints places partial"
+     (slice666 208 216 =
+      [
+        "true false none";
+        "tools[ns666(1),b666*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t666*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D666 28 partial extraction"
+     (slice666 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi666\"}";
+        "";
+        "none";
+        "new666";
+        "old666";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D666 29 extraction decode response"
+     (slice666 224 232 =
+      [
+        "/a/b/c666|//";
+        "{\"model\":\"m666\",\"state\":\"input666\",\"fields\":{\"h666\":{\"type\":\"text\"},\"i666\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x666\"}";
+        "{\"value\":666.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[666]}" ])
+   ;
+   check "D666 30 compaction encoding"
+     (slice666 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b666\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q666/i666";
+        "none";
+        "none" ])
+   ;
+   check "D666 31 encoding route"
+     (slice666 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger666";
+        "Unknown compaction mechanism: auto666";
+        "gzip,zstd,none,none";
+        "584";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D666 32 route terminal stream"
+     (slice666 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v666/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
