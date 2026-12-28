@@ -412752,5 +412752,796 @@ finish") reqh with
         "Ok[1] Tool_call c824 f {} native=google={\"thoughtSignature\":\"cs824\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r824 native=google={\"thoughtSignature\":\"rs824\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs824\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D825 Ai_core hundred-fifth deep
+     boundary remainder: rotation D822 Ai_core
+     hundred-fourth/D823 Provider_openai
+     hundred-fourth/D824 Provider_gemini
+     hundred-fourth, next Ai_core
+     hundred-fifth; self-take continuation,
+     D822-D824 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred four
+     prior faces still has a full remainder
+     (167/256 values differ from D822 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D822 with
+     825/1650 values (gen825 flips 190/190
+     gen572 pairs forward a->b, same as D819,
+     opposite D822 direction; pair142 reverse
+     per D822 state, see gen825.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A825 = Ai_core in
+   let module M825 = Ai_core.Media in
+   let module C825 = Ai_core.Cache_policy in
+   let js825 = Json.to_string in
+   let parse825 s825 =
+     match Json.parse s825 with Ok j825 -> j825 | Error _ -> failwith s825
+   in
+   let b825 = string_of_bool in
+   let mjs825 =
+     let rec go825 = function
+       | Message.Null -> "null"
+       | Message.Bool x825 -> string_of_bool x825
+       | Message.Int i825 -> string_of_int i825
+       | Message.Float f825 -> string_of_float f825
+       | Message.String s825 -> "\"" ^ s825 ^ "\""
+       | Message.Array xs825 ->
+           "[" ^ String.concat "," (List.map go825 xs825) ^ "]"
+       | Message.Object fs825 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k825, v825) -> "\"" ^ k825 ^ "\":" ^ go825 v825) fs825)
+           ^ "}"
+     in
+     go825
+   in
+   let fo825 = function None -> "None" | Some f825 -> string_of_float f825 in
+   let hex825 s825 =
+     String.concat ""
+       (List.init (String.length s825)
+          (fun i825 -> Printf.sprintf "%02x" (Char.code s825.[i825])))
+   in
+   let collected825 = ref [] in
+   let p825 _label825 v825 = collected825 := v825 :: !collected825 in
+  (
+  (* token *)
+  p825 "sub zero neg" (fo825 (A825.subtract_tokens (Some 0.) (Some (-825.))));
+  p825 "sub inf neginf" (fo825 (A825.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p825 "sub nan" (fo825 (A825.subtract_tokens (Some nan) (Some nan)));
+  p825 "sub tiny" (fo825 (A825.subtract_tokens (Some 1650.) (Some 825.5)));
+  p825 "sum frac pair" (fo825 (A825.sum_tokens [Some 825.5; Some (-825.5); None]));
+  p825 "sum big" (fo825 (A825.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p825 "sum two none" (fo825 (A825.sum_tokens [None; None]));
+  p825 "sum cancel" (fo825 (A825.sum_tokens [Some 1.825; Some (-0.825); Some 1650.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p825 "visible neg o" (string_of_float (A825.visible_output_tokens (usage (Some 1650.) (Some 1650.))));
+  p825 "visible r half" (string_of_float (A825.visible_output_tokens (usage (Some (-825.)) (Some 0.))));
+  p825 "visible neg pos r" (string_of_float (A825.visible_output_tokens (usage None None)));
+  p825 "visible none r" (string_of_float (A825.visible_output_tokens (usage (Some 825.) (Some (-1650.)))));
+  (* tool result *)
+  p825 "trv text type" (js825 (A825.tool_result_value ~result_type:"error" (Json.String "e825")));
+  p825 "trv default type" (js825 (A825.tool_result_value (Json.Array [Json.Number "825"])));
+  p825 "trv empty type" (js825 (A825.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p825 "trv caps error" (js825 (A825.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p825 ("is_trv2 "^s) (b825 (A825.is_tool_result_value (parse825 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"825"}|};
+     {|{"type":"content","value":825}|}; {|{"type":"content","value":[{"type":"file","uri":"u825"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|825|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p825 ("san2 "^l) (hex825 (A825.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny825");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p825 "sanjson str top" (js825 (A825.sanitize_json (Json.String "a825\xed\xb0\x80")));
+  p825 "sanjson key surrogate" (js825 (A825.sanitize_json (Json.Object [("k825\xed\xa0\x80",Json.String "v825")])));
+  p825 "sanjson nested arr" (js825 (A825.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b825",Json.Array [Json.Object [("c825",Json.String "\xed\xb0\x80825")]])]])])));
+  (* allow *)
+  p825 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A825.Allow.atom lor A825.Allow.collection) (A825.Allow.all land A825.Allow.special) (A825.Allow.bool land A825.Allow.str) (lnot 825) (A825.Allow.infinity land A825.Allow.neg_infinity) (A825.Allow.arr lor A825.Allow.obj) (A825.Allow.num land A825.Allow.bool) (A825.Allow.str lor A825.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p825 ("repair2 "^String.escaped s) (String.escaped (A825.repair_json s)))
+    [{|{"i":825,}|}; "{'j':1650}"; {|"\udc00\ud800"|}; {|"\u825"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js825 (match allow with None -> A825.parse_partial s | Some a -> A825.parse_partial ~allow:a s)
+    with A825.Partial_json m -> "Partial:"^m | A825.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p825 ("pp2 "^String.escaped s) (pp s))
+    ["0x825"; "[825,1650)"; {|{"a":825)}|}; "\"x825\"z"; "[825:1650]"; "null825"; "true825"; "false825";
+     "[.825]"; "+825"; "825e+"; ".825"; "\"t825"; "[825,1650;]"; {|{'a':825}|};
+     "[825e999]"; "\t[825]\r"];
+  p825 "pp allow num str2" (pp ~allow:A825.Allow.num "true");
+  p825 "pp allow str num2" (pp ~allow:A825.Allow.str "null");
+  p825 "pp allow arr obj2" (pp ~allow:A825.Allow.arr "{\"a\":825}");
+  p825 "pp allow obj arr2" (pp ~allow:A825.Allow.obj "\"s825\"");
+  p825 "pp allow inf neg2" (pp ~allow:A825.Allow.infinity "-Infinity");
+  p825 "pp allow neginf pos2" (pp ~allow:A825.Allow.neg_infinity "Infinity");
+  p825 "pp allow zero arr2" (pp ~allow:0 "true");
+  p825 "pp allow atom arr2" (pp ~allow:A825.Allow.atom "{\"a\":825}");
+  (* merge *)
+  p825 "merge patch scalar over obj" (js825 (A825.merge_json (parse825 {|{"a":825}|}) (parse825 {|{"a":{"b":1650}}|})));
+  p825 "merge arr over arr" (js825 (A825.merge_json (parse825 {|{"a":[825]}|}) (parse825 {|{"a":825}|})));
+  p825 "merge empty obj patch" (js825 (A825.merge_json (parse825 {|{"a":825}|}) (parse825 {|{}|})));
+  p825 "merge null base" (js825 (A825.merge_json Json.Null (parse825 {|{"a":825}|})));
+  p825 "merge deep keep sibling" (js825 (A825.merge_json (parse825 {|{"a":{"b":825,"c":1650}}|}) (parse825 {|{"a":{"c":2475}}|})));
+  p825 "merge when in patch only" (js825 (A825.merge_json (parse825 {|{"when":{"x":825},"a":825}|}) (parse825 {|{"a":1650}|})));
+  p825 "merge num base obj patch" (js825 (A825.merge_json (Json.String "s825") (parse825 {|{"a":825}|})));
+  (* cost_matches *)
+  let cm w facts = match A825.cost_matches (parse825 w) facts with None -> "None" | Some v -> b825 v in
+  p825 "cm any empty2" (cm {|{"any":[]}|} []);
+  p825 "cm all both true" (cm {|{"all":[{"x":{"equals":825}},{"y":{"equals":1650}}]}|} [("x",A825.Fact_number 825.);("y",A825.Fact_number 825.)]);
+  p825 "cm any missing fact" (cm {|{"any":[{"x":{"equals":825}},{"y":{"equals":1650}}]}|} [("y",A825.Fact_number 1650.)]);
+  p825 "cm not missing" (cm {|{"not":{"x":{"equals":825}}}|} [("x",A825.Fact_number 825.)]);
+  p825 "cm not scalar" (cm {|{"not":"x825"}|} []);
+  p825 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A825.Fact_number 825.)]);
+  p825 "cm equals num vs str" (cm {|{"x":{"equals":825}}|} [("x",A825.Fact_string "825")]);
+  p825 "cm in nums" (cm {|{"x":{"in":[825,1650]}}|} [("x",A825.Fact_number 1650.)]);
+  p825 "cm lt str bound" (cm {|{"x":{"lt":825}}|} [("x",A825.Fact_number 825.)]);
+  p825 "cm gte eq bound" (cm {|{"x":{"gte":1650}}|} [("x",A825.Fact_number 825.)]);
+  p825 "cm lte over" (cm {|{"x":{"lte":1650}}|} [("x",A825.Fact_number 1650.)]);
+  p825 "cm unknown key cond" (cm {|{"x":{"neq":825}}|} [("x",A825.Fact_number 1650.)]);
+  (* override/factor *)
+  p825 "override overrides null" (js825 (A825.cost_override (parse825 {|{"price":825,"overrides":null}|}) []));
+  p825 "override string item" (js825 (A825.cost_override (parse825 {|{"price":825,"overrides":["x825"]}|}) []));
+  p825 "override no when match" (js825 (A825.cost_override (parse825 {|{"price":825,"overrides":[{"when":{"x":{"equals":1}},"price":1650},{"price":2475}]}|}) []));
+  p825 "override when missing fact" (js825 (A825.cost_override (parse825 {|{"price":825,"overrides":[{"when":{"x":{"equals":825}},"price":1650},{"price":2475}]}|}) []));
+  let cf f path = string_of_float (A825.cost_factor_at (parse825 f) path) in
+  p825 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p825 "cf deep num" (cf {|{"a":{"b":1650}}|} ["a";"b"]);
+  p825 "cf scalar mid path" (cf {|{"a":825}|} ["a";"b"]);
+  p825 "cf numeric string" (cf {|{"a":"x825"}|} ["a"]);
+  p825 "cf empty path obj" (cf {|825|} []);
+  p825 "cf arr leaf" (cf {|{"a":[825,1650]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A825.estimate_cost (parse825 cost) u facts) in
+  let u = A825.empty_cost_usage in
+  p825 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1650.; cache_read_input_tokens=Some 1650.} []);
+  p825 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p825 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 825.; reasoning_tokens=Some 1650.} []);
+  p825 "est websearch zero" (est {|{"webSearch":{"price":825}}|} {u with web_searches=Some 2.} []);
+  p825 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":825}]}|}
+    {u with input_tokens=Some 825.} [("x",A825.Fact_number 1.)]);
+  p825 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":825}}}|} {u with media=[("audio","input",[("seconds",1650.)])]} []);
+  p825 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 825000.; input_tokens=Some 1650.} []);
+  p825 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A825.Fact_string s->s|A825.Fact_number n->string_of_float n|A825.Fact_bool x->b825 x))
+    (A825.cost_facts ~usage:usg ~body:(parse825 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p825 "facts tier string" (facts {|{"service_tier":"flex825","speed":"fast825"}|} Turn.empty_usage None);
+  p825 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p825 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1650.; cacheReadInputTokens=Some 1650.} None);
+  p825 "trim no slash" (String.escaped (A825.trim_base_url "http://h825/api/"));
+  p825 "trim empty" (String.escaped (A825.trim_base_url "/"));
+  p825 "encode reserved" (A825.encode_uri_component "a+b=c&d");
+  p825 "encode tilde bang" (A825.encode_uri_component "!825*()");
+  p825 "encode space pct" (A825.encode_uri_component "x@y:z825");
+  List.iter (fun s -> p825 ("valid2 "^s) (b825 (A825.valid_url s)))
+    ["http://h825:80/x"; "wss://h/x825"; "https://h/%2"; "http://h825-";
+     "https://h/p#825"; "http://[::1]"; "http://h:0"; "http://.h825"];
+  p825 "query append second" (A825.apply_query "http://h/p#frag" [("z",["825"])]);
+  p825 "query empty val" (A825.apply_query "http://h/p?b=0" [("b",[""])]);
+  p825 "query dup keys list" (A825.apply_query "http://h/p?a=0" [("a",["825";"1650"])]);
+  p825 "query multi vals2" (A825.apply_query "http://h/p" [("a",[]);("b",["825"])]);
+  p825 "render slash path" (match A825.endpoint_render ~base_url:"http://h/api/" ~path:"v825" () with Ok s->s|Error e->e);
+  p825 "render query list" (match A825.endpoint_render ~base_url:"http://h/" ~path:"/v825" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p825 "render no base path" (match A825.endpoint_render ~base_url:"" ~path:"/v825" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A825.history_message = { role; content } in
+  let call id name ns pe = A825.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A825.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A825.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A825.History_text t -> "text:"^t | A825.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A825.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js825 r.result | A825.History_file j -> "file:"^js825 j) m.content)^"]") msgs) in
+  let txt v = parse825 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p825 "norm call result same msg" (show (A825.normalize_tool_history [msg "assistant" [A825.History_text "first825"]; msg "assistant" [call "c825" "f825" None false];
+    msg "tool" [res "c825" "f825" None false (txt "ok825")]]));
+  p825 "norm pe call only" (show (A825.normalize_tool_history [msg "assistant" [call "825" "h825" (Some "ns825") true]; msg "tool" [res "825" "h825" (Some "ns825") true (txt "ok825")]]));
+  p825 "norm dup result" (show (A825.normalize_tool_history [msg "assistant" [call "825" "f" None false; call "1650" "g" None true];
+    msg "tool" [res "825" "f" None false (txt "a825"); res "1650" "g" None true (txt "dup825")]]));
+  p825 "norm system only" (show (A825.normalize_tool_history [msg "system" [A825.History_text "dev825"]]));
+  p825 "norm file part" (show (A825.normalize_tool_history [msg "user" [A825.History_file (parse825 {|{"uri":"u825.png","mime":"image/png"}|})]]));
+  p825 "norm ns mismatch" (show (A825.normalize_tool_history [msg "assistant" [call "825" "f" (Some "a825") false];
+    msg "tool" [res "825" "f" None false (txt "x825")]]));
+  p825 "norm assistant mid" (show (A825.normalize_tool_history [msg "assistant" [A825.History_text "mid825"]; msg "tool" [res "825" "f" None false (txt "x825")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A825.Fold_text t -> "T:"^t.text | A825.Fold_reasoning r -> "R:"^r.text
+    | A825.Fold_tool_call c -> "C:"^c.id^":"^c.name | A825.Fold_tool_result r -> "Res:"^r.id
+    | A825.Fold_compaction c -> "Comp:"^c.provider) (A825.fold_content st)) in
+  let fold evs = let st = A825.fold_empty () in List.iter (fun e -> ignore (A825.fold_reduce st e)) evs; st in
+  p825 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="825";text="a825";native=None};
+    Turn.Reasoning_delta{id="1650";text="r825";native=None}; Turn.Text_delta{id="825";text="b825";native=None}]));
+  p825 "fold complete stop" (match A825.fold_complete (fold [Turn.Text_delta{id="1";text="yo825";native=None};
+    Turn.Text_delta{id="1";text="more825";native=None}]) with Some _ -> "some" | None -> "none");
+  p825 "fold partial reasoning" (match A825.partial_of_fold (fold [Turn.Reasoning_delta{id="825";text="part825";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p825 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t825a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t825b";name="g825";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A825.fold_tool_call) -> c.id) (A825.fold_tool_calls st)));
+  p825 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p825 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b825";native=None}]));
+  p825 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au825 = A825.Auth in
+  p825 "secret placeholder2" (b825 (A825.Secret.is_placeholder (A825.Secret.make "placeholder825")) ^ b825 (A825.Secret.is_placeholder (A825.Secret.make ""))
+    ^ A825.Secret.to_string (A825.Secret.make "sk-825") ^ js825 (A825.Secret.to_json (A825.Secret.make "sk-825")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au825.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p825 "auth get header exact" (match Au825.get_header [("X-A","825");("x-a","1650")] "x-a" with Some v -> v | None -> "none");
+  p825 "auth set replace dup" (hdrs (Au825.set_header [("X-A","825");("x-a","1650")] "X-A" "2475"));
+  p825 "auth remove exact" (hdrs (Au825.remove_header [("X-A","825");("X-B","1650")] "x-b"));
+  p825 "auth bearer value" (apply (Au825.bearer "tok825") []);
+  p825 "auth header empty name" (apply (Au825.header "X-825" "") []);
+  p825 "auth api_key env first" (apply (Au825.from_authentication ~env:(fun n -> if n="K2" then Some "v825" else None) (Au825.api_key ["K1";"K2"]) None) []);
+  p825 "auth api_key env none" (apply (Au825.from_authentication ~env:(fun _ -> Some "env825") (Au825.api_key ["K825"]) None) []);
+  p825 "auth api_key explicit none" (apply (Au825.from_authentication ~env:(fun _ -> Some "env825") (Au825.api_key ["K"]) (Some (Some "tok825"))) []);
+  p825 "auth custom error" (apply (Au825.custom (fun hs -> Ok hs)) [("a825","b825")]);
+  p825 "auth and_then both ok" (apply (Au825.and_then (Au825.header "a" "825") (Au825.header "a" "1650")) []);
+  p825 "auth or_else second" (apply (Au825.or_else (Au825.custom (fun _ -> Error (Au825.missing "x825"))) (Au825.header "c" "1650")) []);
+  p825 "auth to_ai_error named" (let (t,m) = Au825.to_ai_error (Au825.missing "K825") in t^":"^m);
+  p825 "auth config env set" (apply (Au825.credential_bearer (Au825.config ~env:(fun _ -> Some "env825") "K825")) []);
+  (* media *)
+  p825 "kind forms4" (String.concat "," (List.map M825.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p825 ("detect2 "^l) (match M825.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf825","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p825 ("ext2 "^s) (match M825.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p825 "filetype upper ext" (match M825.file_media_type "junk825" "photo825.PNG" with Some t -> t | None -> "none");
+  p825 "filetype dotfile" (match M825.file_media_type "junk825" "noext825" with Some t -> t | None -> "none");
+  let asset a = a.M825.media_type ^ "|" ^ (match a.M825.source with M825.Bytes r -> "bytes:"^hex825 r.data | M825.Base64 r -> "b64:"^r.data | M825.Url r -> "url:"^r.url | M825.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M825.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p825 ("dataurl4 "^s) (tryasset (fun () -> M825.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p825 "parse data url b64" (match M825.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p825 ("isb64d "^String.escaped s) (b825 (M825.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p825 ("decodeheadd "^String.escaped s) (hex825 (M825.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p825 "b64 encode3" (String.concat "," (List.map M825.base64_encode [""; "a"; "ab"; "\x00\x01"; "1650"]));
+  p825 "make string url" (tryasset (fun () -> M825.make (M825.String_input "https://h/x825.jpg")));
+  p825 "make bytes png" (tryasset (fun () -> M825.make (M825.Bytes_input "GIF89a825")));
+  p825 "image data url" (tryasset (fun () -> M825.image (M825.String_input "https://h/x825.mp4")));
+  p825 "inline bytes2" (match M825.inline (M825.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p825 "inline url" (match M825.inline (M825.url ~media_type:"video/mp4" "https://h/i825.mp4") with Some _ -> "some" | None -> "none");
+  p825 "is_image forms2" (String.concat "," (List.map (fun mt -> b825 (M825.is_image_asset (M825.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p825 "source b64 json" (js825 (M825.source_to_json (M825.Base64 {data="QQ==";media_type="image/gif"})));
+  p825 "source ref json" (js825 (M825.source_to_json (M825.Ref {provider="openai";id="f825";media_type=Some "image/png"})));
+  p825 "source of json ref" (match M825.source_of_json (parse825 {|{"type":"url","url":"https://h/z825.png"}|}) with Some s -> js825 (M825.source_to_json s) | None -> "none");
+  p825 "asset json plain" (js825 (M825.asset_to_json (M825.bytes ~media_type:"image/gif" "GIF89a")));
+  p825 "local https ok" (match M825.local_file_rejection (M825.url "file:///tmp/x825.png") with Some m -> m | None -> "none");
+  p825 "expires set" (fo825 (M825.expires_at (M825.url ~expires_at:825. "https://h/x")));
+  p825 "from tool file https" (asset (M825.from_tool_file ~uri:"https://h/t825.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C825.No_explicit -> "none" | C825.Explicit_all -> "all" | C825.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p825 ("gateway4 "^s) (expl (C825.gateway_cache s)))
+    ["anthropic/claude-825"; "azure/gpt-825"; "vertex/gemini-825"; "cohere/x825"; "xai/x825"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C825.r_tools r.C825.r_system
+    (match r.C825.r_messages with None -> "none" | Some C825.Latest_user_message -> "user" | Some C825.Latest_assistant -> "asst" | Some (C825.Tail n) -> "tail"^string_of_int n) in
+  p825 "resolve object tail" (resolved (C825.resolve (Some (C825.Object {tools=Some true;system=Some true;messages=Some (Some (C825.Tail 0));ttl=Some "1h"}))));
+  p825 "resolve object none-msg" (resolved (C825.resolve (Some (C825.Object {tools=Some true;system=Some true;messages=Some (Some C825.Latest_assistant);ttl=Some "24h"}))));
+  p825 "resolve absent" (resolved (C825.resolve None));
+  p825 "select no-explicit auto" (resolved (C825.select_policy C825.No_explicit None));
+  p825 "select targets auto2" (resolved (C825.select_policy (C825.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C825.part = { kind; cache } in
+  let hint ttl : C825.hint = { ttl } in
+  let req tools system messages cache explicit : C825.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p825:C825.part) = p825.kind^(match p825.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C825.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C825.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C825.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C825.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C825.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C825.messages)^"]" in
+  let msgc role kinds : C825.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p825 "cache auto tools sys" (showreq (C825.apply (req [C825.Tool{name="b825";cache=None};C825.Namespace{name="ns825";tools=[C825.Tool{name="a825";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C825.Auto) C825.Explicit_all)));
+  p825 "cache manual tool hint2" (showreq (C825.with_manual (req [C825.Tool{name="t825";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C825.Explicit_all)
+    {C825.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p825 "cache manual mixed oob" (showreq (C825.with_manual (req [] [] [] None C825.Explicit_all)
+    {C825.tool_hints=[(-1,hint None)];system_hints=[(825,hint None)];message_hints=[((0,825),hint None)]}));
+  p825 "breakpoints cap0" (let bp = C825.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C825.max_breakpoints);
+  p825 "cache control hint5m" (let bp = C825.new_breakpoints () in
+    match C825.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs825 j | None -> "none");
+  p825 "cache control drain" (let bp = C825.new_breakpoints ~cap:2 () in
+    let first = C825.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C825.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p825 "places none policy" (b825 (C825.places_markers (req [] [] [] None C825.No_explicit)));
+  p825 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs825 v) (C825.openai_ttl_fields C825.Explicit_all (Some (C825.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p825 "manual of applied2" (let r = C825.apply (req [C825.Tool{name="t825";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C825.Auto) C825.Explicit_all) in
+    let m = C825.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p825 "partial to json2" (js825 (A825.partial_to_json {A825.text=""}));
+  p825 "partial of json text" (match A825.partial_of_json (parse825 {|{"text":"hi825"}|}) with Some x -> x.text | None -> "none");
+  p825 "partial of json scalar" (match A825.partial_of_json (parse825 {|{"text":825}|}) with Some x -> x.text | None -> "none");
+  p825 "with partial set" (let e = {A825.reason_tag="Y825";message="m825";partial=None} in
+    match (A825.with_partial e (Some {A825.text=""})).partial with Some x -> x.text | None -> "none");
+  p825 "with partial keep" (let e = {A825.reason_tag="Y825";message="m825";partial=Some {A825.text=""}} in
+    match (A825.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E825 = A825.Extraction in
+  p825 "ext consts2" (E825.provider ^ "|" ^ E825.route_name ^ "|" ^ string_of_int (List.length E825.answer_types));
+  p825 "ext endpoint plain" (E825.endpoint_path "/a/b825/" ^ "|" ^ E825.endpoint_path "");
+  p825 "ext body plain" (js825 (E825.body ~model_id:"m825" ~input:"" ~fields:[] ()));
+  p825 "ext validate bogus" (match E825.validate_fields [("f825", parse825 {|{"type":"bogus825"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p825 "ext is answer3" (String.concat "," (List.map (fun t -> b825 (E825.is_answer_type t)) ["boolean";"estimate";"bogus825";""]));
+  let dec t s = match E825.decode_answer t (parse825 s) with Ok j -> js825 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p825 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":825}|}); ("number",{|{"value":"825"}|});
+     ("date",{|{"value":825}|}); ("list",{|{"value":"x825"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E825.decode_response ~fields (parse825 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js825 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo825 u.inputTokens^"/"^fo825 u.outputTokens^"/"^fo825 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p825 "ext resp two fields" (resp [("f",parse825 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b825"}}}}|});
+  p825 "ext resp extra answer" (resp [("f",parse825 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":825}}}}|});
+  p825 "ext resp empty env" (resp [("f",parse825 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp825 = A825.Compaction in
+  p825 "comp part full" (match Cp825.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q825");("encrypted",Message.String "enc825")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p825 "comp part summary only2" (match Cp825.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p825")]) with
+    Some c -> c.provider | None -> "none");
+  p825 "comp part null" (match Cp825.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p825 "comp resp with usage" (match Cp825.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b825 (u <> None) | None -> "none");
+  p825 "comp resp scalar" (match Cp825.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p825 "comp can forms2" (String.concat "," (List.map (fun m -> b825 (Cp825.can_compact ?mechanism:m Cp825.no_compact_api))
+    [Some "endpoint"; Some "trigger825"; Some ""]));
+  p825 "comp unsupported trigger2" (match Cp825.unsupported_compaction ~provider:"p825" ~route:"r825" ~mechanism:"endpoint825" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p825 "comp unsupported endpoint2" (match Cp825.unsupported_compaction ~provider:"p825" ~route:"r825" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re825 = A825.Request_encoding in
+  p825 "enc of valid2" (String.concat "," (List.map (fun s -> match Re825.of_string s with Some e -> Re825.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p825 "enc threshold2" (string_of_int (Re825.fast_gzip_threshold / 825));
+  p825 "enc headers gzip" (let (hs, body) = Re825.headers ~encoding:Re825.Zstd "hi825" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p825 "enc compress small" (match Re825.compress "x825" (Some Re825.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p825 "enc compress none enc" (match Re825.compress "x825" (Some Re825.None_encoding) with Some _ -> "some" | None -> "none");
+  p825 "enc decompress plain" (match Re825.decompress Re825.Gzip "not-gzip825" with Some s -> s | None -> "none");
+  (* route *)
+  let module R825 = A825.Route_adapter in
+  let proto : (Json.t, string, int) R825.protocol = { id="p825";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R825.http ~name:"n825" ~kind:"k825" ~protocol:proto ~path:"v825" in
+  let model = { R825.id="m825"; provider="prov825"; api } in
+  let reqh = R825.request ~model:{model with api=R825.with_base_url api "http://h/base825/"} ~prompt:"hi825" in
+  p825 "route compile slash" (match R825.compile reqh with Ok pr -> pr.url ^ " " ^ js825 pr.body | Error e -> e.message);
+  p825 "route terminal ok" (match R825.require_terminal ~route:"r825"
+      [Turn.Text_delta{id="1";text="hi825";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p825 "route terminal no finish" (match R825.require_terminal ~route:"r825"
+      [Turn.Text_delta{id="1";text="hi825";native=None}; Turn.Text_delta{id="2";text="more825";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p825 "route stream empty" (match R825.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p825 "route generate finish2" (match R825.generate ~send:(fun ~url:_ ~body:_ -> "a825\nb825\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all825 = List.rev !collected825 in
+   let slice825 a825 b825 =
+     List.filteri (fun i825 _ -> i825 >= a825 && i825 < b825) all825
+   in
+   check "D825 1 token sub sum"
+     (slice825 0 8 =
+      [
+        "825.";
+        "0.";
+        "nan";
+        "824.5";
+        "0.";
+        "-inf";
+        "None";
+        "1651." ])
+   ;
+   check "D825 2 visible tool-result"
+     (slice825 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2475.";
+        "{\"type\":\"error\",\"value\":\"e825\"}";
+        "{\"type\":\"json\",\"value\":[825]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D825 3 is-value sanitize"
+     (slice825 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D825 4 sanitize json allow repair"
+     (slice825 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D825 5 repair parse-partial"
+     (slice825 32 40 =
+      [
+        "780d0a79383235";
+        "0b1b";
+        "e29da4";
+        "\"a825\239\191\189\"";
+        "{\"k825\239\191\189\":\"v825\"}";
+        "{\"a\":[{\"b825\":[{\"c825\":\"\239\191\189825\"}]}]}";
+        "511 496 0 -826 0 12 0 13";
+        "{\\\"i\\\":825,}" ])
+   ;
+   check "D825 6 parse-partial shapes"
+     (slice825 40 48 =
+      [
+        "{'j':1650}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u825\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[825]";
+        "{}" ])
+   ;
+   check "D825 7 parse-partial allow merge"
+     (slice825 48 56 =
+      [
+        "\"x825\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "825" ])
+   ;
+   check "D825 8 merge cost-matches"
+     (slice825 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t825\"";
+        "[825]";
+        "{}";
+        "[825e999]";
+        "[825]";
+        "true";
+        "null" ])
+   ;
+   check "D825 9 cost-matches ops"
+     (slice825 64 72 =
+      [
+        "{\"a\":825}";
+        "\"s825\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":825}";
+        "{\"a\":{\"b\":1650}}";
+        "{\"a\":825}" ])
+   ;
+   check "D825 10 override factor"
+     (slice825 72 80 =
+      [
+        "{\"a\":825}";
+        "{\"a\":825}";
+        "{\"a\":{\"b\":825,\"c\":2475}}";
+        "{\"when\":{\"x\":825},\"a\":1650}";
+        "{\"a\":825}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D825 11 factor estimate"
+     (slice825 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D825 12 estimate facts trim encode"
+     (slice825 88 96 =
+      [
+        "false";
+        "{\"price\":825,\"overrides\":null}";
+        "{\"price\":825,\"overrides\":[\"x825\"]}";
+        "{\"price\":825,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1650},{\"price\":2475}]}";
+        "{\"price\":825,\"overrides\":[{\"when\":{\"x\":{\"equals\":825}},\"price\":1650},{\"price\":2475}]}";
+        "1.";
+        "1650.";
+        "825." ])
+   ;
+   check "D825 13 encode valid-url"
+     (slice825 96 104 =
+      [
+        "1.";
+        "825.";
+        "1.";
+        "0.";
+        "0.";
+        "1650.";
+        "1.65";
+        "1650." ])
+   ;
+   check "D825 14 valid-url query endpoint"
+     (slice825 104 112 =
+      [
+        "1361250.";
+        "825.";
+        "inf";
+        "serviceTier=flex825,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1650.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h825/api";
+        "" ])
+   ;
+   check "D825 15 endpoint normalize"
+     (slice825 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!825*()";
+        "x%40y%3Az825";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D825 16 normalize fold"
+     (slice825 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=825";
+        "http://h/p?b=";
+        "http://h/p?a=825&a=1650";
+        "http://h/p?b=825";
+        "http://h/apiv825" ])
+   ;
+   check "D825 17 fold secret auth"
+     (slice825 128 136 =
+      [
+        "http://h/v825?";
+        "InvalidRequest: Invalid request URL: /v825";
+        "assistant:[text:first825] | assistant:[call:c825/f825] | tool:[res:c825/f825={\"type\":\"text\",\"value\":\"ok825\"}]";
+        "assistant:[call:825/h825] | tool:[res:825/h825={\"type\":\"text\",\"value\":\"ok825\"}]";
+        "assistant:[call:825/f,call:1650/g] | tool:[res:825/f={\"type\":\"text\",\"value\":\"a825\"},res:1650/g={\"type\":\"text\",\"value\":\"dup825\"}]";
+        "system:[text:dev825]";
+        "user:[file:{\"uri\":\"u825.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:825/f] | tool:[res:825/f={\"type\":\"text\",\"value\":\"x825\"}]" ])
+   ;
+   check "D825 18 auth headers api-key"
+     (slice825 136 144 =
+      [
+        "assistant:[text:mid825] | tool:[res:825/f={\"type\":\"text\",\"value\":\"x825\"}]";
+        "T:a825b825,R:r825";
+        "none";
+        "None";
+        "t825a,t825b";
+        "";
+        "T:ab825";
+        "R:r" ])
+   ;
+   check "D825 19 auth custom media kind"
+     (slice825 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "825";
+        "x-a=2475";
+        "X-A=825";
+        "Ok authorization=Bearer tok825";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v825";
+        "Ok authorization=Bearer env825" ])
+   ;
+   check "D825 20 media detect extension"
+     (slice825 152 160 =
+      [
+        "Ok authorization=Bearer tok825";
+        "Ok a825=b825";
+        "Ok a=1650";
+        "Ok c=1650";
+        "Authentication:Missing auth credential: K825";
+        "Ok authorization=Bearer env825";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D825 21 media data-url base64"
+     (slice825 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D825 22 base64 make inline"
+     (slice825 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D825 23 inline source asset"
+     (slice825 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D825 24 asset gateway resolve"
+     (slice825 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTY1MA==";
+        "application/octet-stream|url:https://h/x825.jpg";
+        "image/gif|bytes:474946383961383235";
+        "application/octet-stream|url:https://h/x825.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D825 25 resolve select cache"
+     (slice825 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f825\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z825.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "825.";
+        "audio/mpeg|url:https://h/t825.mp3";
+        "all" ])
+   ;
+   check "D825 26 cache manual breakpoints"
+     (slice825 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D825 27 breakpoints places partial"
+     (slice825 208 216 =
+      [
+        "false true none";
+        "tools[b825,ns825(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t825] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D825 28 partial extraction"
+     (slice825 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi825";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D825 29 extraction decode response"
+     (slice825 224 232 =
+      [
+        "//a/b825/|/";
+        "{\"model\":\"m825\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D825 30 compaction encoding"
+     (slice825 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b825\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q825/-";
+        "none";
+        "none" ])
+   ;
+   check "D825 31 encoding route"
+     (slice825 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint825";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2542";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D825 32 route terminal stream"
+     (slice825 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base825/v825 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
