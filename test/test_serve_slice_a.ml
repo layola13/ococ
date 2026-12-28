@@ -284805,5 +284805,806 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D664 Provider_openai fifty-first deep boundary
+     remainder (self-select): rotation D661 openai
+     fiftieth/D662 gemini fiftieth/D663 ai_core
+     fifty-first, next openai fifty-first;
+     explore measured Provider_openai 2004 lines
+     with fifty prior faces still has a full
+     remainder (159/256 values differ from D661
+     after rotation numeric normalization,
+     generic-numeric 136/256), so Provider_openai
+     fifty-first is taken. Pins flipped
+     spellings/shapes with 664/1328 values
+     (255/255 gen573 shapes flipped reverse b->a,
+     opposite D661 direction, same as D658): consts order and
+     model body, json float, message_of_json,
+     json_of_message, opt/int field, native header,
+     audio, media, lower_user_content, wrap,
+     assistant, tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body664.inc /
+     labels664.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P664 = Provider_openai in
+  let js664 = P664.json_to_string in
+  let obj664 f664 = Message.Object f664 in
+  let str664 s664 = Message.String s664 in
+  let so664 = function None -> "None" | Some s664 -> "Some " ^ s664 in
+  let fo664 = function
+    | None -> "None" | Some f664 -> "Some " ^ string_of_float f664 in
+  let io664 = function
+    | None -> "None" | Some i664 -> "Some " ^ string_of_int i664 in
+  let b664 = string_of_bool in
+  let req664 ?(provider664 = "openai") ?(base_url664 = "")
+      ?(model664 = "m664") msgs664 =
+    { (P664.default_request ~provider:provider664 ~model:model664 msgs664)
+      with P664.base_url = base_url664 } in
+  let err664 (e664 : P664.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e664.problem e664.message (io664 e664.status) (so664 e664.code)
+      (so664 e664.body)
+      (match e664.http with
+       | None -> "None"
+       | Some h664 ->
+           h664.Provider_error.url ^ "/" ^ string_of_int h664.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k664, v664) -> k664 ^ "=" ^ v664) h664.headers))
+      (io664 e664.retry_after_ms) (so664 e664.cause) in
+  let usage664 = function
+    | None -> "None"
+    | Some (u664 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo664 u664.inputTokens) (fo664 u664.outputTokens)
+          (fo664 u664.nonCachedInputTokens) (fo664 u664.cacheReadInputTokens)
+          (fo664 u664.cacheWriteInputTokens) (fo664 u664.reasoningTokens)
+          (fo664 u664.totalTokens) (fo664 u664.cost_usd)
+          (match u664.cost_source with None -> "-" | Some s664 -> s664) in
+  let ev664 = function
+    | Turn.Text_start t664 -> "Text_start " ^ t664.id
+    | Turn.Text_delta t664 -> "Text_delta " ^ t664.id ^ " " ^ t664.text
+    | Turn.Text_end t664 -> "Text_end " ^ t664.id
+    | Turn.Reasoning_start t664 -> "Reasoning_start " ^ t664.id
+    | Turn.Reasoning_delta t664 ->
+        "Reasoning_delta " ^ t664.id ^ " " ^ t664.text
+    | Turn.Reasoning_end t664 -> "Reasoning_end " ^ t664.id
+    | Turn.Tool_input_start t664 -> "Tool_input_start " ^ t664.id ^ " " ^ t664.name
+    | Turn.Tool_input_delta t664 ->
+        "Tool_input_delta " ^ t664.id ^ " " ^ t664.name ^ " " ^ t664.text
+    | Turn.Tool_input_end t664 -> "Tool_input_end " ^ t664.id ^ " " ^ t664.name
+    | Turn.Tool_input_error t664 ->
+        "Tool_input_error " ^ t664.id ^ " " ^ t664.name ^ " raw=" ^ t664.raw
+    | Turn.Tool_call t664 ->
+        "Tool_call " ^ t664.id ^ " " ^ t664.name ^ " " ^ js664 t664.input
+        ^ " pe=" ^ (match t664.providerExecuted with
+                    | None -> "-" | Some x664 -> b664 x664)
+        ^ " nat=" ^ (match t664.native with
+                     | None -> "-" | Some ns664 -> js664 (obj664 ns664))
+    | Turn.Finish t664 ->
+        "Finish " ^ Turn.finish_reason_to_string t664.finish.Turn.reason
+        ^ " raw=" ^ Option.value t664.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage664 t664.usage
+    | Turn.Raw r664 -> "Raw " ^ js664 r664
+    | _ -> "Other" in
+  let evs664 = function
+    | Ok es664 ->
+        "Ok[" ^ string_of_int (List.length es664) ^ "] "
+        ^ String.concat " | " (List.map ev664 es664)
+    | Error e664 -> "Error " ^ err664 e664 in
+  let seq664 ?(require664 = true) ?(raw664 = false) payloads664 =
+    let parser664 =
+      P664.create_parser ~require_finish_reason:require664
+        ~include_raw:raw664 () in
+    let steps664 =
+      List.map (fun p664 -> evs664 (P664.step parser664 p664)) payloads664 in
+    String.concat " ;; " steps664
+    ^ " ;; finish: " ^ evs664 (P664.finish_events parser664) in
+  let sse664 ?(require664 = true) ?(raw664 = false) body664 =
+    evs664
+      (P664.parse_sse ~require_finish_reason:require664 ~include_raw:raw664
+         body664) in
+  let expl664 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t664 ->
+        "targets[" ^ String.concat "," t664.targets ^ "]cap="
+        ^ io664 t664.max_breakpoints in
+  let asset664 source664 mt664 : Ai_core.Media.asset =
+    { source = source664; media_type = mt664 } in
+  let bytes664 mt664 data664 =
+    asset664 (Ai_core.Media.Bytes { data = data664; media_type = mt664 }) mt664 in
+  let b64_664 mt664 data664 =
+    asset664 (Ai_core.Media.Base64 { data = data664; media_type = mt664 }) mt664 in
+  let url664 mt664 u664 =
+    asset664
+      (Ai_core.Media.Url { url = u664; media_type = Some mt664; expires_at = None })
+      mt664 in
+  let ref664 mt664 =
+    asset664
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt664 })
+      mt664 in
+  let try664 f664 = try js664 (f664 ()) with Failure m664 -> "Failure:" ^ m664 in
+  let text664 t664 = Ai_core.Content_part.Text t664 in
+  let med664 ?filename664 a664 =
+    Ai_core.Content_part.Media { asset = a664; filename = filename664; native = None } in
+  let marker664 = Some (obj664 [ ("type", str664 "ephemeral") ]) in
+  let asst664 ?(text664 = "") ?reasoning664 ?(parts664 = []) ?(calls664 = []) () =
+    P664.Assistant
+      { text = text664; reasoning = reasoning664; reasoning_parts = parts664;
+        tool_calls = calls664 } in
+  let call664 id664 name664 input664 : P664.tool_call =
+    { id = id664; name = name664; input = input664; native = None } in
+  let tool664 name664 =
+    P664.make_tool ~name:name664 ~description:"d" ~input_schema:(obj664 []) () in
+  let body664 r664 = try664 (fun () -> P664.body r664) in
+  let schema664 =
+    obj664
+      [ ("type", str664 "object");
+        ("properties", obj664 [ ("input", obj664 [ ("type", str664 "string") ]) ]);
+        ("required", Message.Array [ str664 "input" ]) ] in
+  let ff664 name664 =
+    P664.make_tool ~name:name664 ~description:"d" ~input_schema:schema664
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl664 r664 = expl664 (P664.explicit_of_request r664) in
+  let fr664 r664 =
+    match P664.map_finish_reason r664 with
+    | Ok f664 -> Turn.finish_reason_to_string f664
+    | Error e664 -> "Error:" ^ e664.problem ^ ":" ^ e664.message in
+   let collected664 = ref [] in
+   let p664 _label664 value664 = collected664 := value664 :: !collected664 in
+  (
+  p664 "consts rev" (P664.adapter ^ "|" ^ P664.path ^ "|" ^ P664.default_base_url);
+  p664 "body empty model slash" (body664 (req664 ~model664:"664~Model?664&z=1328" []));
+  p664 "js float 0" (js664 (Message.Float (664.875)));
+  p664 "js float 1" (js664 (Message.Float (-664.664)));
+  p664 "js float 2" (js664 (Message.Float (-6.64e12)));
+  p664 "js float 3" (js664 (Message.Float (1.328e13)));
+  p664 "js float 4" (js664 (Message.Float (1328.664)));
+  p664 "js float 5" (js664 (Message.Float (3e-323)));
+  p664 "js float 6" (js664 (Message.Float (-6.64e-308)));
+  p664 "js float 7" (js664 (Message.Float (1.7976931348623157e308)));
+  p664 "mj '00'" (js664 (P664.message_of_json (Json.Number "00664")));
+  p664 "mj '-00'" (js664 (P664.message_of_json (Json.Number "-664.5")));
+  p664 "mj '+2'" (js664 (P664.message_of_json (Json.Number "664e-3")));
+  p664 "mj '007'" (js664 (P664.message_of_json (Json.Number "664__664")));
+  p664 "mj '2.'" (js664 (P664.message_of_json (Json.Number ".664e2")));
+  p664 "mj '.25'" (js664 (P664.message_of_json (Json.Number "+.664")));
+  p664 "mj '2e'" (js664 (P664.message_of_json (Json.Number "664E")));
+  p664 "mj '2e-'" (js664 (P664.message_of_json (Json.Number "664E-")));
+  p664 "mj '0x1f'" (js664 (P664.message_of_json (Json.Number "0o17")));
+  p664 "mj '2_000'" (js664 (P664.message_of_json (Json.Number "_664")));
+  p664 "jom 0.2" (Json.to_string (P664.json_of_message (Message.Float (-0.))));
+  p664 "jom 2e6" (Json.to_string (P664.json_of_message (Message.Float (6.64e6))));
+  p664 "jom 2e7" (Json.to_string (P664.json_of_message (Message.Float (-6.64e7))));
+  p664 "jom -2e-7" (Json.to_string (P664.json_of_message (Message.Float (3.141592653589793))));
+  p664 "jom 5.491234664890123" (Json.to_string (P664.json_of_message (Message.Float (-. nan))));
+  p664 "jom nan" (Json.to_string (P664.json_of_message (Message.Float (infinity))));
+  p664 "jom infinity" (Json.to_string (P664.json_of_message (Message.Float (664664.664))));
+  p664 "jom neg_infinity" (Json.to_string (P664.json_of_message (Message.Float (664664664664664664.))));
+  p664 "field shape" (js664 (obj664 (P664.opt_field "zz664" (Some (Message.Array [])) [("yy664", Message.Bool true)])));
+  p664 "field shape" (io664 (P664.int_field "mm664" (obj664 [("mm664", str664 "664")])));
+  p664 "native header" ((match P664.native_header (Some [("a", obj664 [("header", Message.Bool true)])]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "native header" ((match P664.native_header (Some [("a", Message.Int 664)]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "native header" ((match P664.native_header (Some [("a", obj664 [("header", Message.Float 6.64)]); ("b", obj664 [("header", Message.Array [str664 "h664"])])]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "native header" ((match P664.native_header (Some [("a", obj664 [("HEADER", str664 "cap664")])]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "native header" ((match P664.native_header (Some [("a", obj664 [("header", obj664 [("y664", Message.Int 1328)])])]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "native header" ((match P664.native_header (Some [("k664", obj664 [("header", obj664 [("header", str664 "1328")])])]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "native header" ((match P664.native_header (Some [("a", obj664 [("header", str664 "first664"); ("header", str664 "second664")])]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "native header" ((match P664.native_header (Some [("header", str664 "bare664")]) with None -> "None" | Some j664 -> Json.to_string j664));
+  p664 "audio audio/aac664" (P664.audio_format "audio/wav664");
+  p664 "audio audio/x-aac664" (P664.audio_format "audio/x-wav664");
+  p664 "audio audio/xx-aac664" (P664.audio_format "audio/vnd.wav664");
+  p664 "audio audio/X-AAC664" (P664.audio_format "Audio/Wav664");
+  p664 "audio aac" (P664.audio_format "wav");
+  p664 "audio x-flac" (P664.audio_format "x-wav");
+  p664 "audio audio/vnd.wave;codecs=664" (P664.audio_format "audio/webm;codecs=664");
+  p664 "audio audio/" (P664.audio_format "audio/664");
+  p664 "audio /" (P664.audio_format "/664");
+  p664 "audio " (P664.audio_format "");
+  p664 "media" (try664 (fun () -> P664.lower_media_part (bytes664 "image/avif664" "zz664") None));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (b64_664 "image/tiff664" "SUkq") (Some "x664.tiff")));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (url664 "video/mkv664" "http://v664") None));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (bytes664 "video/avi664" "zz664") None));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (ref664 "audio/wav664") None));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (ref664 "image/png664") (Some "n664.png")));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (bytes664 "text/md664" "#664") None));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (url664 "audio/wav" "http://j664") None));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (bytes664 "audio/flac664" "zz664") (Some "a664.flac")));
+  p664 "media" (try664 (fun () -> P664.lower_media_part (b64_664 "audio/aac664" "RklG") None));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content None [text664 "c664"; text664 "d664"; text664 "e664"]));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content marker664 [med664 (bytes664 "image/png" "zz"); text664 "m664"]));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content None [med664 (url664 "image/jpeg" "http://j"); med664 (url664 "image/png" "http://i")]));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content marker664 [med664 (url664 "image/gif" "http://g")]));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content None [text664 " "]));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content None [med664 (url664 "image/png" "http://i"); med664 (url664 "image/gif" "http://g"); text664 "after664"]));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content marker664 [text664 "y664"; text664 "z664"]));
+  p664 "luc" (try664 (fun () -> P664.lower_user_content (Some (obj664 [("type", str664 "ephemeral"); ("ttl", Message.Int 664)])) [text664 "b664"]));
+  p664 "wrap lower" (P664.wrap_system_update "&amp;664;");
+  p664 "wrap lower" (P664.wrap_system_update "'664' & \"x\"");
+  p664 "wrap lower" (P664.wrap_system_update "&lt;664&gt;");
+  p664 "wrap lower" (try664 (fun () -> P664.lower_message (P664.System "\n664")));
+  p664 "wrap lower" (try664 (fun () -> P664.lower_message (P664.User "  u664  ")));
+  p664 "wrap lower" (try664 (fun () -> P664.lower_message (P664.System_update "\t")));
+  p664 "wrap lower" (try664 (fun () -> P664.lower_message ~groq:true (P664.System_update "")));
+  p664 "wrap lower" (try664 (fun () -> P664.lower_message (P664.User_content [text664 ""])));
+  p664 "wrap lower" (try664 (fun () -> P664.lower_message (P664.User_content [text664 "h664"])));
+  p664 "wrap lower" (try664 (fun () -> P664.lower_message ~custom:(P664.custom_tools [ff664 "g664"] ["text"]) (P664.User "u664")));
+  p664 "assistant" (try664 (fun () -> P664.lower_message (asst664 ~reasoning664:"r664" ~text664:"" ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message (asst664 ~text664:"" ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message ~groq:true (asst664 ~text664:"t664" ~reasoning664:"r664" ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message (asst664 ~calls664:[call664 "664" "f664" (Message.Array [])] ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message (asst664 ~text664:"t" ~calls664:[call664 "1" "f" (str664 "raw664")] ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message (asst664 ~calls664:[call664 "1" "f" (Message.Bool true); call664 "22" "g" (Message.Float (-6.64))] ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message ~custom:(P664.custom_tools [ff664 "f664"] ["text"]) (asst664 ~calls664:[call664 "1" "f" (obj664 [("input", str664 "")])] ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message ~custom:(P664.custom_tools [ff664 "f664"] ["text"]) (asst664 ~calls664:[call664 "1" "f" (obj664 [("input", Message.Int 664)])] ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message ~custom:(P664.custom_tools [ff664 "f664"] ["text"]) (asst664 ~calls664:[call664 "1" "g" (obj664 [("input", Message.Array [])])] ())));
+  p664 "assistant" (try664 (fun () -> P664.lower_message (asst664 ~parts664:[("q664", Some [("openai", obj664 [("k664", str664 "v664")])]); ("p664", None)] ~text664:"t664" ())));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Tool_result {id="y664"; content="s664"})));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Tool_result {id=""; content=""})));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Tool_result_content {id="1"; content=[text664 "cap664 head"; med664 (url664 "image/png" "http://i")]})));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Tool_result_content {id="1"; content=[text664 "only664"; text664 "more664"]})));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Assistant_content [text664 ""])));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Assistant_content [med664 (url664 "image/png" "http://i"); text664 "a664"])));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Assistant_compaction {provider="r664"; id=Some "i664"; encrypted=None; text=Some "t664"})));
+  p664 "toolcontent" (try664 (fun () -> P664.lower_message (P664.Effort_update (Some "high664"))));
+  p664 "cached" (try664 (fun () -> P664.lower_message_cached None (P664.System "s664")));
+  p664 "cached" (try664 (fun () -> P664.lower_message_cached marker664 (P664.User_content [text664 "c664"])));
+  p664 "cached" (try664 (fun () -> P664.lower_message_cached None (P664.User "u664")));
+  p664 "cached" (try664 (fun () -> P664.lower_message_cached marker664 (P664.User_content [text664 "b664"; text664 "a664"])));
+  p664 "cached" (try664 (fun () -> P664.lower_message_cached None (asst664 ~text664:"t664" ~reasoning664:"r664" ())));
+  p664 "cached" (try664 (fun () -> P664.lower_message_cached None (P664.Tool_result {id="1"; content="r664"})));
+  p664 "cached" (js664 (Message.Array (P664.lower_messages_cached None (P664.User "u664"))));
+  p664 "cached" (js664 (Message.Array (P664.lower_messages_cached marker664 (P664.Tool_result_content {id="1"; content=[text664 "a664"; text664 "b664"]}))));
+  p664 "cached" (js664 (Message.Array (P664.lower_messages_cached marker664 (P664.User_content [med664 (url664 "image/png" "http://i")]))));
+  p664 "cached" (try664 (fun () -> P664.lower_message_cached None (P664.System_update "x664")));
+  p664 "has tool" (b664 (P664.has_tool_history [P664.User "u664"; P664.Tool_result {id="1"; content="r664"}]));
+  p664 "has tool" (b664 (P664.has_tool_history [asst664 ~text664:"t664" ()]));
+  p664 "has tool" (b664 (P664.has_tool_history [P664.System "s664"]));
+  p664 "has tool" (b664 (P664.has_tool_history [P664.Assistant_content [text664 "a664"]]));
+  p664 "has tool" (b664 (P664.has_tool_history [asst664 ~reasoning664:"r664" ()]));
+  p664 "has tool" (b664 (P664.has_tool_history [P664.Tool_result_content {id="1"; content=[text664 "r664"]}; P664.User "u664"]));
+  p664 "contains" (b664 (P664.contains_sub "6645" "05"));
+  p664 "contains" (b664 (P664.contains_sub "abc664" "c5"));
+  p664 "contains" (b664 (P664.contains_sub "664" ""));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"groq-664" ~base_url664:"" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"groq664" ~base_url664:"" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"groq664" ~base_url664:"" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"openrouter-664" ~base_url664:"" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"openrouter664" ~base_url664:"" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"openrouter664" ~base_url664:"" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"together-664" ~base_url664:"" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"together664" ~base_url664:"" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"together664" ~base_url664:"" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"fireworks-664" ~base_url664:"" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"fireworks664" ~base_url664:"" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"fireworks664" ~base_url664:"" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"cerebras-664" ~base_url664:"" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"cerebras664" ~base_url664:"" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"cerebras664" ~base_url664:"" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"xai-664" ~base_url664:"" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"xai664" ~base_url664:"" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"xai664" ~base_url664:"" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"perplexity-664" ~base_url664:"" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"perplexity664" ~base_url664:"" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"perplexity664" ~base_url664:"" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"x" ~base_url664:"https://api.deepseek.com/v1" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"x" ~base_url664:"https://api.deepseek.com/v1" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"x" ~base_url664:"https://api.deepseek.com/v1" [])));
+  p664 "detect" (P664.max_tokens_field (req664 ~provider664:"x" ~base_url664:"https://api.moonshot.ai/v1" []) ^ "/" ^ b664 (P664.supports_store (req664 ~provider664:"x" ~base_url664:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b664 (P664.supports_strict_mode (req664 ~provider664:"x" ~base_url664:"https://api.z.ai/api/paas/v4" [])));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"openai" ~base_url664:"" ~model664:"gpt-664-mini" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"digitalocean" ~base_url664:"" ~model664:"claude-664" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"openrouter" ~base_url664:"" ~model664:"anthropic/claude-664-sonnet" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"openrouter" ~base_url664:"" ~model664:"openai/gpt-664" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"alibaba" ~base_url664:"" ~model664:"qwen3-664" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"alibaba" ~base_url664:"" ~model664:"qwq-664-max" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"alibaba" ~base_url664:"" ~model664:"glm-664-air" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"x" ~base_url664:"https://openrouter.ai/api/v1" ~model664:"google/gemini-664-pro" []));
+  p664 "explicit" (show_expl664 (req664 ~provider664:"x" ~base_url664:"https://inference.do-ai.run/v1" ~model664:"m664" []));
+  p664 "split" ((let (s664,o664,r664)=P664.split_system [P664.System "a664"; P664.System "b664"] in String.concat "+" s664 ^ "@" ^ string_of_int o664 ^ "/" ^ string_of_int (List.length r664)));
+  p664 "split" ((let (s664,o664,r664)=P664.split_system [P664.User "u"; P664.System "a664"; P664.System_update "x664"] in String.concat "+" s664 ^ "@" ^ string_of_int o664 ^ "/" ^ string_of_int (List.length r664)));
+  p664 "split" ((let (s664,o664,r664)=P664.split_system [P664.System_update "x664"; P664.User "u"] in String.concat "+" s664 ^ "@" ^ string_of_int o664 ^ "/" ^ string_of_int (List.length r664)));
+  p664 "split" ((let (s664,o664,r664)=P664.split_system [P664.System "d664"; P664.User "u"; P664.System ""] in String.concat "+" s664 ^ "@" ^ string_of_int o664 ^ "/" ^ string_of_int (List.length r664)));
+  p664 "abstract" ((let a664=P664.abstract_message (P664.System_update "s664") in a664.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt664 -> pt664.Ai_core.Cache_policy.kind) a664.content)));
+  p664 "abstract" ((let a664=P664.abstract_message (P664.User_content [text664 "u664"]) in a664.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt664 -> pt664.Ai_core.Cache_policy.kind) a664.content)));
+  p664 "abstract" ((let a664=P664.abstract_message (P664.Tool_result_content {id="1"; content=[text664 "r664"]}) in a664.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt664 -> pt664.Ai_core.Cache_policy.kind) a664.content)));
+  p664 "abstract" ((let a664=P664.abstract_message (asst664 ~text664:"a664" ()) in a664.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt664 -> pt664.Ai_core.Cache_policy.kind) a664.content)));
+  p664 "abstract" ((let a664=P664.abstract_message (P664.Effort_update (Some "low664")) in a664.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt664 -> pt664.Ai_core.Cache_policy.kind) a664.content)));
+  p664 "cache" ((let (mm664,tm664)=P664.cache_markers (req664 [P664.System "s664"; P664.User "u664"]) in string_of_int (List.length mm664) ^ "/" ^ string_of_int (List.length tm664)));
+  p664 "cache" ((let (mm664,tm664)=P664.cache_markers { (req664 ~provider664:"openrouter" [P664.User "u"; P664.System "s"]) with P664.tools=[tool664 "f664"; tool664 "g664"] } in String.concat "," (List.map (fun (i664,m664)->string_of_int i664 ^ "=" ^ (match m664 with None->"-"|Some v664->js664 v664)) mm664) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v664->js664 v664) tm664)));
+  p664 "cache" ((let p664=P664.cache_placement { (req664 ~provider664:"digitalocean" [P664.User "u"]) with P664.tools=[tool664 "f664"] } in string_of_int (List.length p664.system_hints) ^ "/" ^ string_of_int (List.length p664.message_hints) ^ "/" ^ string_of_int (List.length p664.tool_hints)));
+  p664 "cache" (body664 { (req664 ~provider664:"openrouter" [P664.User "u"]) with P664.tools=[tool664 "f664"; tool664 "g664"] });
+  p664 "cache" (body664 { (req664 [P664.System "s"; P664.User "u"]) with P664.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p664 "cache" (body664 { (req664 [P664.System "s"; P664.User "u"]) with P664.cache=None; cache_marker_writer=Some true });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.max_tokens=Some 0 });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.temperature=Some 1.664 });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.top_p=Some 1.664; frequency_penalty=Some (-0.664); presence_penalty=Some 0.664 });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.seed=Some (-664); stop=Some ["b664"; "c664"] });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.reasoning_effort=Some "high664" });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.store=Some false });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.parallel_tool_calls=Some true });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex664"; verbosity=Some "high664" });
+  p664 "body opts" (body664 { (req664 [P664.User "u"]) with P664.stream_usage=false });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tools=[] });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tools=[tool664 "g664"; tool664 "f664"]; tool_choice=Some P664.Required });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tools=[tool664 "g664"]; tool_choice=Some P664.Auto });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tools=[tool664 "f664"; tool664 "g664"]; tool_choice=Some P664.None_choice });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tools=[tool664 "f664"]; tool_choice=Some (P664.Function "f664") });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tool_choice=Some P664.Required });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tool_choice=Some (P664.Function "z664") });
+  p664 "body tools" (body664 { (req664 [P664.User "u"]) with P664.tools=[P664.make_tool ~name:"n664" ~description:"d664" ~input_schema:(obj664 []) ()] });
+  p664 "body tools" (body664 { (req664 ~provider664:"groq" [P664.User "u"]) with P664.groq=false; tools=[tool664 "f664"] });
+  p664 "body msgs" (body664 (req664 [P664.User "u664"; asst664 ~text664:"a664" (); P664.System "s664"]));
+  p664 "body msgs" (body664 (req664 [P664.System_update "x664"; P664.User "u"]));
+  p664 "body msgs" (body664 (req664 [P664.System_update "x664"; P664.System "s664"; P664.User "u"]));
+  p664 "body msgs" (body664 (req664 [P664.System "s664"; P664.System ""; P664.User "u"]));
+  p664 "body msgs" (body664 { (req664 [P664.User "u"]) with P664.groq=true; reasoning_format=Some "parsed664"; include_reasoning=Some true; user=None });
+  p664 "body msgs" (body664 { (req664 ~model664:"gpt-oss-664" [P664.User "u"]) with P664.groq=true });
+  p664 "body msgs" (body664 { (req664 [asst664 ~reasoning664:"r664" ()]) with P664.groq=true });
+  p664 "body msgs" (body664 (req664 [P664.User "u664"; P664.Tool_result {id="1"; content="r664"}]));
+  p664 "classify" (err664 (P664.classify ~message:"" ()));
+  p664 "classify" (err664 (P664.classify ~message:"m664" ~status:0 ()));
+  p664 "classify" (err664 (P664.classify ~message:"rate_limit664" ~status:429 ()));
+  p664 "classify" (err664 (P664.classify ~message:"quota664" ~status:403 ()));
+  p664 "classify" (err664 (P664.classify ~message:"m" ~status:664 ~code:"invalid_api_key664" ()));
+  p664 "classify" (err664 (P664.classify ~message:"m" ~status:664 ~code:"model_not_found664" ()));
+  p664 "classify" (err664 (P664.classify ~message:"m" ~status:664 ~retry_after_ms:0 ()));
+  p664 "classify" (err664 (P664.classify ~message:"m" ~status:664 ~headers:[("Retry-After","664")] ~url:"https://api.openai.com/v664" ()));
+  p664 "classify" (err664 (P664.classify ~message:"context_length664" ~status:400 ()));
+  p664 "http ci" (err664 (P664.with_http (P664.classify ~message:"m664" ()) ~url:"https://c664/x" ~status:0 ~headers:[]));
+  p664 "http ci" (err664 (P664.with_http (P664.classify ~message:"m664b" ~status:664 ()) ~url:"https://d664" ~status:664 ~headers:[("Z664","w")]));
+  p664 "http ci" (b664 (P664.contains_ci "World664" "WOR"));
+  p664 "http ci" (b664 (P664.contains_ci "World664" "664x"));
+  p664 "http ci" (b664 (P664.contains_ci "a" "A"));
+  p664 "http ci" (b664 (P664.contains_ci "" ""));
+  p664 "finish stop" (fr664 "Stop");
+  p664 "finish length" (fr664 "LENGTH");
+  p664 "finish tool_calls" (fr664 "tool_calls664");
+  p664 "finish content_filter" (fr664 "content_filter664");
+  p664 "finish function_call" (fr664 "function_call664");
+  p664 "finish eos" (fr664 "eos");
+  p664 "finish end_turn" (fr664 "end_turn664");
+  p664 "finish max_tokens" (fr664 "max_tokens664");
+  p664 "finish refusal" (fr664 "refusal664");
+  p664 "usage" (fo664 (P664.sum_tokens [Some 6.64; Some 664.]));
+  p664 "usage" (fo664 (P664.sum_tokens [Some 664.; Some (-664.)]));
+  p664 "usage" (usage664 (P664.map_usage (Some (obj664 [("prompt_tokens",Message.Int 0)]))));
+  p664 "usage" (usage664 (P664.map_usage None));
+  p664 "usage" (usage664 (P664.map_usage (Some (obj664 [("prompt_tokens",Message.Int 1328);("completion_tokens",Message.Int 664);("total_tokens",Message.Int 664)]))));
+  p664 "usage" (usage664 (P664.map_usage (Some (obj664 [("prompt_tokens",Message.Int 664);("prompt_tokens_details",obj664 [("cached_tokens",Message.Int 1328)])]))));
+  p664 "usage" (usage664 (P664.map_usage (Some (obj664 [("completion_tokens",Message.Int 664);("completion_tokens_details",obj664 [("reasoning_tokens",Message.Int 0)])]))));
+  p664 "usage" (usage664 (P664.map_usage (Some (obj664 [("prompt_tokens",str664 "664");("completion_tokens",Message.Float 664.9)]))));
+  p664 "usage" (usage664 (P664.map_usage (Some (obj664 [("cost",Message.Float (-0.664))]))));
+  p664 "reasoning" ((match P664.reasoning_delta (obj664 [("reasoning_content",str664 "")]) with None->"None"|Some (k664,t664)->k664^"="^t664));
+  p664 "reasoning" ((match P664.reasoning_delta (obj664 [("reasoning_text",str664 "r664")]) with None->"None"|Some (k664,t664)->k664^"="^t664));
+  p664 "reasoning" ((match P664.reasoning_delta (obj664 [("reasoning",str664 "r664");("reasoning_text",str664 "r664b")]) with None->"None"|Some (k664,t664)->k664^"="^t664));
+  p664 "reasoning" ((match P664.reasoning_delta (obj664 [("reasoning",Message.Int 664)]) with None->"None"|Some (k664,t664)->k664^"="^t664));
+  p664 "reasoning" (so664 (P664.reasoning_detail_text (obj664 [("reasoning_details",Message.Array [obj664 [("type",str664 "reasoning.summary");("summary",str664 "S664")]])]) ~hide_summary:false));
+  p664 "reasoning" (so664 (P664.reasoning_detail_text (obj664 [("reasoning_details",Message.Array [obj664 [("type",str664 "reasoning.text");("text",str664 "T664")]])]) ~hide_summary:true));
+  p664 "reasoning" (so664 (P664.reasoning_detail_text (obj664 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p664 "reasoning" (so664 (P664.reasoning_detail_text (obj664 [("reasoning_details",Message.Array [obj664 [("type",str664 "reasoning.encrypted664")]])]) ~hide_summary:false));
+  p664 "step" (seq664 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c664\",\"function\":{\"name\":\"f664\",\"arguments\":\"{\\\"x\\\":664}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p664 "step" (seq664 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p664 "step" (seq664 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p664 "step" (seq664 ["{\"error\":{\"message\":\"boom664\",\"code\":664}}"]);
+  p664 "step" (seq664 ["664garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a664\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p664 "step" (seq664 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p664 "step" (seq664 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p664 "step" (seq664 ["{\"choices\":[{\"delta\":\"x664\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p664 "step" (seq664 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r664\",\"content\":\"a664\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p664 "step usage" (seq664 ["{\"usage\":{\"completion_tokens\":664,\"completion_tokens_details\":{\"reasoning_tokens\":664}}}"; "[DONE]"]);
+  p664 "step usage" (seq664 ["{\"choices\":[{\"delta\":{\"content\":\"a664\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":664}}"; "[DONE]"]);
+  p664 "step usage" (seq664 ~raw664:false ["{\"choices\":[{\"delta\":{\"content\":\"a664\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p664 "step usage" (seq664 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r664\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p664 "step usage" (seq664 ["{\"choices\":[{\"delta\":{\"content\":\"x664\"},\"finish_reason\":\"stop664\"}]}"; "[DONE]"]);
+  p664 "step usage" (seq664 ["{\"choices\":[{\"delta\":{\"content\":\"a664\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.664}}"; "[DONE]"]);
+  p664 "step tools" (seq664 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d664\",\"function\":{\"name\":\"g664\",\"arguments\":\"{\\\"y\\\":664}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p664 "step tools" (seq664 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c664\",\"function\":{\"name\":\"f664\",\"arguments\":\"[664\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"664\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p664 "step tools" (seq664 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c664\",\"function\":{\"name\":\"f664\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c664\",\"function\":{\"name\":\"f664\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p664 "step tools" (seq664 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c664\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p664 "step tools" (seq664 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f664\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p664 "step tools" (seq664 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c664\",\"function\":{\"name\":\"f664\",\"arguments\":\"[664\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p664 "sse" (sse664 "id:664\ndata: {\"choices\":[{\"delta\":{\"content\":\"a664\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p664 "sse" (sse664 "retry:664\ndata: {\"choices\":[{\"delta\":{\"content\":\"b664\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p664 "sse" (sse664 "data:[DONE]\n\n");
+  p664 "sse" (sse664 "\n\n");
+  p664 "sse" (sse664 ~require664:true "data: {\"choices\":[{\"delta\":{\"content\":\"a664\"},\"finish_reason\":\"length\"}]}\n\n");
+  p664 "sse" (sse664 "event:error664\ndata: {\"error\":{\"message\":\"boom664\"}}\n\n");
+  p664 "sse" (sse664 "data: {\"choices\":[{\"delta\":{\"content\":\"a664\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p664 "sse" (sse664 "data: {\"choices\":[{\"delta\":{\"content\":\"a664\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p664 "custom" (String.concat "," (List.map fst (P664.custom_tools [ff664 "f664"] ["grammar664"; "text"])));
+  p664 "custom" (String.concat "," (List.map fst (P664.custom_tools [ff664 "g664"] ["text"; "grammar664"])));
+  p664 "custom" (String.concat "," (List.map fst (P664.custom_tools [] ["text"])));
+  p664 "custom" (body664 { (req664 [P664.User "u"]) with P664.tools=[ff664 "f664"]; freeform_formats=["text"; "grammar664"] });
+  p664 "custom" (body664 { (req664 [P664.User "u"]) with P664.tools=[ff664 "f664"; tool664 "g664"]; freeform_formats=["grammar664"] });
+  p664 "custom" (body664 { (req664 [P664.User "u"; asst664 ~calls664:[call664 "c1" "f664" (obj664 [("input",str664 "bye664")])] ()]) with P664.tools=[ff664 "f664"]; freeform_formats=["text"] });
+  p664 "tail" (body664 (req664 ~provider664:"openrouter" ~base_url664:"https://example.org" ~model664:"m664" [P664.User "u"]));
+  p664 "tail" (js664 (Message.Array [Message.Object [("a664", Message.Int 1328)]; str664 "y664"]));
+  p664 "tail" (seq664 ["{\"choices\":[{\"delta\":{\"content\":\"a664\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1328\"}}"]);
+  p664 "tail" (usage664 (P664.map_usage (Some (obj664 [("cost",Message.Float 6.64);("completion_tokens",Message.Int 664)]))));
+  p664 "tail" (fr664 "stop664");
+  p664 "tail" (P664.audio_format "audio/ogg;codecs=opus");
+  p664 "tail" (try664 (fun () -> P664.lower_message (P664.User_content [text664 "cap664"; med664 (url664 "image/png" "http://i")])));
+  p664 "tail" (body664 { (req664 [P664.User "u"]) with P664.tools=[tool664 "f664"]; parallel_tool_calls=Some true; tool_choice=Some P664.Auto })
+   );
+   let all664 = List.rev !collected664 in
+   let slice664 a664 b664 =
+     List.filteri (fun i664 _ -> i664 >= a664 && i664 < b664) all664
+   in
+   check "D664 1 consts rev"
+     (slice664 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"664~Model?664&z=1328\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "664.875";
+        "-664.664";
+        "-6640000000000.0";
+        "13280000000000.0";
+        "1328.66";
+        "2.96439e-323" ])
+   ;
+   check "D664 2 js float 6"
+     (slice664 8 16 =
+      [
+        "-6.64e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "664";
+        "-664.5";
+        "0.664";
+        "664664";
+        "66.4";
+        "0.664" ])
+   ;
+   check "D664 3 mj '2e'"
+     (slice664 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "664.0";
+        "-0";
+        "6.64e+06";
+        "-6.64e+07";
+        "3.14159" ])
+   ;
+   check "D664 4 jom 5.491234664890123"
+     (slice664 24 32 =
+      [
+        "-nan";
+        "inf";
+        "664665";
+        "6.64665e+17";
+        "{\"yy664\":true,\"zz664\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D664 5 native header"
+     (slice664 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first664\"";
+        "None";
+        "wav664";
+        "wav664" ])
+   ;
+   check "D664 6 audio audio/xx-aac664"
+     (slice664 40 48 =
+      [
+        "vnd.wav664";
+        "Wav664";
+        "wav";
+        "wav";
+        "webm;codecs=664";
+        "664";
+        "664";
+        "" ])
+   ;
+   check "D664 7 media"
+     (slice664 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif664;base64,eno2NjQ=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff664;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v664\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi664;base64,eno2NjQ=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md664";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D664 8 media"
+     (slice664 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno2NjQ=\",\"format\":\"flac664\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac664\"}}";
+        "\"c664d664e664\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m664\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after664\"}]" ])
+   ;
+   check "D664 9 luc"
+     (slice664 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y664\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z664\"}]";
+        "[{\"type\":\"text\",\"text\":\"b664\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":664}}]";
+        "<system-update>\010&amp;amp;664;\010</system-update>";
+        "<system-update>\010'664' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;664&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n664\"}";
+        "{\"role\":\"user\",\"content\":\"  u664  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D664 10 wrap lower"
+     (slice664 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h664\"}";
+        "{\"role\":\"user\",\"content\":\"u664\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r664\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t664\",\"reasoning\":\"r664\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"664\",\"type\":\"function\",\"function\":{\"name\":\"f664\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D664 11 assistant"
+     (slice664 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw664\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-6.64\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":664}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t664\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y664\",\"content\":\"s664\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D664 12 toolcontent"
+     (slice664 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap664 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only664\\nmore664\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s664\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c664\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D664 13 cached"
+     (slice664 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u664\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b664\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a664\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t664\",\"reasoning_content\":\"r664\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r664\"}";
+        "[{\"role\":\"user\",\"content\":\"u664\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a664\\nb664\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx664\\n</system-update>\"}" ])
+   ;
+   check "D664 14 has tool"
+     (slice664 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D664 15 contains"
+     (slice664 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D664 16 detect"
+     (slice664 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D664 17 explicit"
+     (slice664 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a664+b664@2/0";
+        "@0/3";
+        "@0/2";
+        "d664@1/2";
+        "user:text" ])
+   ;
+   check "D664 18 abstract"
+     (slice664 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D664 19 cache"
+     (slice664 144 152 =
+      [
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.664,\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.664,\"frequency_penalty\":-0.664,\"presence_penalty\":0.664,\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-664,\"stop\":[\"b664\",\"c664\"],\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high664\",\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D664 20 body opts"
+     (slice664 152 160 =
+      [
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high664\",\"service_tier\":\"flex664\",\"metadata\":{}}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f664\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D664 21 body tools"
+     (slice664 160 168 =
+      [
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z664\", which is not one of the request's tools";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n664\",\"description\":\"d664\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u664\"},{\"role\":\"assistant\",\"content\":\"a664\"},{\"role\":\"system\",\"content\":\"s664\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx664\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx664\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s664\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"system\",\"content\":\"s664\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D664 22 body msgs"
+     (slice664 168 176 =
+      [
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed664\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r664\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u664\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r664\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m664 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit664 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota664 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D664 23 classify"
+     (slice664 176 184 =
+      [
+        "problem=internal msg=m status=Some 664 code=Some invalid_api_key664 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 664 code=Some model_not_found664 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 664 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 664 code=None body=None http=https://api.openai.com/v664/664/retry-after=664 retry=None cause=None";
+        "problem=invalid-request msg=context_length664 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m664 status=Some 0 code=None body=None http=https://c664/x/0/ retry=None cause=None";
+        "problem=internal msg=m664b status=Some 664 code=None body=None http=https://d664/664/z664=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D664 24 http ci"
+     (slice664 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D664 25 finish eos"
+     (slice664 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 670.64";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D664 26 usage"
+     (slice664 200 208 =
+      [
+        "in=Some 1328. out=Some 664. nonc=Some 1328. cr=None cw=None rs=None tot=Some 664. cost=None src=-";
+        "in=Some 664. out=None nonc=Some 0. cr=Some 1328. cw=None rs=None tot=Some 664. cost=None src=-";
+        "in=None out=Some 664. nonc=None cr=None cw=None rs=Some 0. tot=Some 664. cost=None src=-";
+        "in=None out=Some 664.9 nonc=None cr=None cw=None rs=None tot=Some 664.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r664";
+        "reasoning=r664" ])
+   ;
+   check "D664 27 reasoning"
+     (slice664 208 216 =
+      [
+        "None";
+        "Some S664";
+        "Some T664";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c664 f664 | Tool_input_delta c664 f664 {\"x\":664} ;; Ok[3] Tool_input_end c664 f664 | Tool_call c664 f664 {\"x\":664} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D664 28 step"
+     (slice664 216 224 =
+      [
+        "Error problem=internal msg=boom664 status=Some 664 code=None body=Some {\"error\":{\"message\":\"boom664\",\"code\":664}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a664 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r664 | Text_start text-0 | Text_delta text-0 a664 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a664 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 664. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 664. cost=None src=-" ])
+   ;
+   check "D664 29 step usage"
+     (slice664 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a664 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r664 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x664 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop664 usage=None ;; finish: Ok[1] Finish unknown raw=stop664 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a664 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.664 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.664 src=provider";
+        "Ok[2] Tool_input_start d664 g664 | Tool_input_delta d664 g664 {\"y\":664} ;; Ok[3] Tool_input_end d664 g664 | Tool_call d664 g664 {\"y\":664} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c664 f664 | Tool_input_delta c664 f664 {} | Tool_input_delta c664 f664 {} ;; Ok[3] Tool_input_end c664 f664 | Tool_input_error c664 f664 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D664 30 step tools"
+     (slice664 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c664 f664 | Tool_input_delta c664 f664 [664 ;; Ok[3] Tool_input_end c664 f664 | Tool_input_error c664 f664 raw=[664 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a664 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b664 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a664 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom664 status=None code=None body=Some {\"error\":{\"message\":\"boom664\"}} http=None retry=None cause=None" ])
+   ;
+   check "D664 31 sse"
+     (slice664 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a664 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a664 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f664";
+        "g664";
+        "";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f664\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f664\",\"input\":\"bye664\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f664\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D664 32 tail"
+     (slice664 248 256 =
+      [
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a664\":1328},\"y664\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a664 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1328 status=None code=None body=Some {\"error\":{\"message\":\"late1328\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 664. nonc=None cr=None cw=None rs=None tot=Some 664. cost=Some 6.64 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap664\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m664\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f664\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
