@@ -399199,5 +399199,813 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D808 Provider_openai ninety-ninth deep
+     boundary remainder: rotation D808 openai
+     ninety-eighth/D806 gemini ninety-eighth/
+     D807 ai_core ninety-ninth, next openai
+     ninety-ninth; self-take continuation,
+     D804-D807 delivered awaiting muse
+     booking, member msgs record-only.
+     explore measured Provider_openai 2004
+     lines with ninety-eight prior faces still
+     has a full remainder (160/256 values
+     differ from D808 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai ninety-ninth is taken.
+     Pins flipped spellings/shapes with
+     808/1616 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D802
+     direction, opposite D808, no exceptions;
+     e literal measured clear of ren targets,
+     see gen808.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body808.inc /
+     labels808.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P808 = Provider_openai in
+  let js808 = P808.json_to_string in
+  let obj808 f808 = Message.Object f808 in
+  let str808 s808 = Message.String s808 in
+  let so808 = function None -> "None" | Some s808 -> "Some " ^ s808 in
+  let fo808 = function
+    | None -> "None" | Some f808 -> "Some " ^ string_of_float f808 in
+  let io808 = function
+    | None -> "None" | Some i808 -> "Some " ^ string_of_int i808 in
+  let b808 = string_of_bool in
+  let req808 ?(provider808 = "openai") ?(base_url808 = "")
+      ?(model808 = "m808") msgs808 =
+    { (P808.default_request ~provider:provider808 ~model:model808 msgs808)
+      with P808.base_url = base_url808 } in
+  let err808 (e808 : P808.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e808.problem e808.message (io808 e808.status) (so808 e808.code)
+      (so808 e808.body)
+      (match e808.http with
+       | None -> "None"
+       | Some h808 ->
+           h808.Provider_error.url ^ "/" ^ string_of_int h808.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k808, v808) -> k808 ^ "=" ^ v808) h808.headers))
+      (io808 e808.retry_after_ms) (so808 e808.cause) in
+  let usage808 = function
+    | None -> "None"
+    | Some (u808 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo808 u808.inputTokens) (fo808 u808.outputTokens)
+          (fo808 u808.nonCachedInputTokens) (fo808 u808.cacheReadInputTokens)
+          (fo808 u808.cacheWriteInputTokens) (fo808 u808.reasoningTokens)
+          (fo808 u808.totalTokens) (fo808 u808.cost_usd)
+          (match u808.cost_source with None -> "-" | Some s808 -> s808) in
+  let ev808 = function
+    | Turn.Text_start t808 -> "Text_start " ^ t808.id
+    | Turn.Text_delta t808 -> "Text_delta " ^ t808.id ^ " " ^ t808.text
+    | Turn.Text_end t808 -> "Text_end " ^ t808.id
+    | Turn.Reasoning_start t808 -> "Reasoning_start " ^ t808.id
+    | Turn.Reasoning_delta t808 ->
+        "Reasoning_delta " ^ t808.id ^ " " ^ t808.text
+    | Turn.Reasoning_end t808 -> "Reasoning_end " ^ t808.id
+    | Turn.Tool_input_start t808 -> "Tool_input_start " ^ t808.id ^ " " ^ t808.name
+    | Turn.Tool_input_delta t808 ->
+        "Tool_input_delta " ^ t808.id ^ " " ^ t808.name ^ " " ^ t808.text
+    | Turn.Tool_input_end t808 -> "Tool_input_end " ^ t808.id ^ " " ^ t808.name
+    | Turn.Tool_input_error t808 ->
+        "Tool_input_error " ^ t808.id ^ " " ^ t808.name ^ " raw=" ^ t808.raw
+    | Turn.Tool_call t808 ->
+        "Tool_call " ^ t808.id ^ " " ^ t808.name ^ " " ^ js808 t808.input
+        ^ " pe=" ^ (match t808.providerExecuted with
+                    | None -> "-" | Some x808 -> b808 x808)
+        ^ " nat=" ^ (match t808.native with
+                     | None -> "-" | Some ns808 -> js808 (obj808 ns808))
+    | Turn.Finish t808 ->
+        "Finish " ^ Turn.finish_reason_to_string t808.finish.Turn.reason
+        ^ " raw=" ^ Option.value t808.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage808 t808.usage
+    | Turn.Raw r808 -> "Raw " ^ js808 r808
+    | _ -> "Other" in
+  let evs808 = function
+    | Ok es808 ->
+        "Ok[" ^ string_of_int (List.length es808) ^ "] "
+        ^ String.concat " | " (List.map ev808 es808)
+    | Error e808 -> "Error " ^ err808 e808 in
+  let seq808 ?(require808 = true) ?(raw808 = false) payloads808 =
+    let parser808 =
+      P808.create_parser ~require_finish_reason:require808
+        ~include_raw:raw808 () in
+    let steps808 =
+      List.map (fun p808 -> evs808 (P808.step parser808 p808)) payloads808 in
+    String.concat " ;; " steps808
+    ^ " ;; finish: " ^ evs808 (P808.finish_events parser808) in
+  let sse808 ?(require808 = true) ?(raw808 = false) body808 =
+    evs808
+      (P808.parse_sse ~require_finish_reason:require808 ~include_raw:raw808
+         body808) in
+  let expl808 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t808 ->
+        "targets[" ^ String.concat "," t808.targets ^ "]cap="
+        ^ io808 t808.max_breakpoints in
+  let asset808 source808 mt808 : Ai_core.Media.asset =
+    { source = source808; media_type = mt808 } in
+  let bytes808 mt808 data808 =
+    asset808 (Ai_core.Media.Bytes { data = data808; media_type = mt808 }) mt808 in
+  let b64_808 mt808 data808 =
+    asset808 (Ai_core.Media.Base64 { data = data808; media_type = mt808 }) mt808 in
+  let url808 mt808 u808 =
+    asset808
+      (Ai_core.Media.Url { url = u808; media_type = Some mt808; expires_at = None })
+      mt808 in
+  let ref808 mt808 =
+    asset808
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt808 })
+      mt808 in
+  let try808 f808 = try js808 (f808 ()) with Failure m808 -> "Failure:" ^ m808 in
+  let text808 t808 = Ai_core.Content_part.Text t808 in
+  let med808 ?filename808 a808 =
+    Ai_core.Content_part.Media { asset = a808; filename = filename808; native = None } in
+  let marker808 = Some (obj808 [ ("type", str808 "ephemeral") ]) in
+  let asst808 ?(text808 = "") ?reasoning808 ?(parts808 = []) ?(calls808 = []) () =
+    P808.Assistant
+      { text = text808; reasoning = reasoning808; reasoning_parts = parts808;
+        tool_calls = calls808 } in
+  let call808 id808 name808 input808 : P808.tool_call =
+    { id = id808; name = name808; input = input808; native = None } in
+  let tool808 name808 =
+    P808.make_tool ~name:name808 ~description:"d" ~input_schema:(obj808 []) () in
+  let body808 r808 = try808 (fun () -> P808.body r808) in
+  let schema808 =
+    obj808
+      [ ("type", str808 "object");
+        ("properties", obj808 [ ("input", obj808 [ ("type", str808 "string") ]) ]);
+        ("required", Message.Array [ str808 "input" ]) ] in
+  let ff808 name808 =
+    P808.make_tool ~name:name808 ~description:"d" ~input_schema:schema808
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl808 r808 = expl808 (P808.explicit_of_request r808) in
+  let fr808 r808 =
+    match P808.map_finish_reason r808 with
+    | Ok f808 -> Turn.finish_reason_to_string f808
+    | Error e808 -> "Error:" ^ e808.problem ^ ":" ^ e808.message in
+   let collected808 = ref [] in
+   let p808 _label808 value808 = collected808 := value808 :: !collected808 in
+  (
+  p808 "consts rev" (P808.adapter ^ "|" ^ P808.path ^ "|" ^ P808.default_base_url);
+  p808 "body empty model slash" (body808 (req808 ~model808:"808~Model?808&z=1616" []));
+  p808 "js float 0" (js808 (Message.Float (808.875)));
+  p808 "js float 1" (js808 (Message.Float (-808.808)));
+  p808 "js float 2" (js808 (Message.Float (-8.08e12)));
+  p808 "js float 3" (js808 (Message.Float (1.616e13)));
+  p808 "js float 4" (js808 (Message.Float (1616.808)));
+  p808 "js float 5" (js808 (Message.Float (3e-323)));
+  p808 "js float 6" (js808 (Message.Float (-8.08e-308)));
+  p808 "js float 7" (js808 (Message.Float (1.7976931348623157e308)));
+  p808 "mj '00'" (js808 (P808.message_of_json (Json.Number "00808")));
+  p808 "mj '-00'" (js808 (P808.message_of_json (Json.Number "-808.5")));
+  p808 "mj '+2'" (js808 (P808.message_of_json (Json.Number "808e-3")));
+  p808 "mj '007'" (js808 (P808.message_of_json (Json.Number "808__808")));
+  p808 "mj '2.'" (js808 (P808.message_of_json (Json.Number ".808e2")));
+  p808 "mj '.25'" (js808 (P808.message_of_json (Json.Number "+.808")));
+  p808 "mj '2e'" (js808 (P808.message_of_json (Json.Number "808E")));
+  p808 "mj '2e-'" (js808 (P808.message_of_json (Json.Number "808E-")));
+  p808 "mj '0x1f'" (js808 (P808.message_of_json (Json.Number "0o17")));
+  p808 "mj '2_000'" (js808 (P808.message_of_json (Json.Number "_808")));
+  p808 "jom 0.2" (Json.to_string (P808.json_of_message (Message.Float (-0.))));
+  p808 "jom 2e6" (Json.to_string (P808.json_of_message (Message.Float (8.08e6))));
+  p808 "jom 2e7" (Json.to_string (P808.json_of_message (Message.Float (-8.08e7))));
+  p808 "jom -2e-7" (Json.to_string (P808.json_of_message (Message.Float (3.141592653589793))));
+  p808 "jom 5.491234808890123" (Json.to_string (P808.json_of_message (Message.Float (-. nan))));
+  p808 "jom nan" (Json.to_string (P808.json_of_message (Message.Float (infinity))));
+  p808 "jom infinity" (Json.to_string (P808.json_of_message (Message.Float (808808.808))));
+  p808 "jom neg_infinity" (Json.to_string (P808.json_of_message (Message.Float (808808808808808808.))));
+  p808 "field shape" (js808 (obj808 (P808.opt_field "zz808" (Some (Message.Array [])) [("yy808", Message.Bool true)])));
+  p808 "field shape" (io808 (P808.int_field "mm808" (obj808 [("mm808", str808 "808")])));
+  p808 "native header" ((match P808.native_header (Some [("a", obj808 [("header", Message.Bool true)])]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "native header" ((match P808.native_header (Some [("a", Message.Int 808)]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "native header" ((match P808.native_header (Some [("a", obj808 [("header", Message.Float 8.08)]); ("b", obj808 [("header", Message.Array [str808 "h808"])])]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "native header" ((match P808.native_header (Some [("a", obj808 [("HEADER", str808 "cap808")])]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "native header" ((match P808.native_header (Some [("a", obj808 [("header", obj808 [("y808", Message.Int 1616)])])]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "native header" ((match P808.native_header (Some [("k808", obj808 [("header", obj808 [("header", str808 "1616")])])]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "native header" ((match P808.native_header (Some [("a", obj808 [("header", str808 "first808"); ("header", str808 "second808")])]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "native header" ((match P808.native_header (Some [("header", str808 "bare808")]) with None -> "None" | Some j808 -> Json.to_string j808));
+  p808 "audio audio/aac808" (P808.audio_format "audio/wav808");
+  p808 "audio audio/x-aac808" (P808.audio_format "audio/x-wav808");
+  p808 "audio audio/xx-aac808" (P808.audio_format "audio/vnd.wav808");
+  p808 "audio audio/X-AAC808" (P808.audio_format "Audio/Wav808");
+  p808 "audio aac" (P808.audio_format "wav");
+  p808 "audio x-flac" (P808.audio_format "x-wav");
+  p808 "audio audio/vnd.wave;codecs=808" (P808.audio_format "audio/webm;codecs=808");
+  p808 "audio audio/" (P808.audio_format "audio/808");
+  p808 "audio /" (P808.audio_format "/808");
+  p808 "audio " (P808.audio_format "");
+  p808 "media" (try808 (fun () -> P808.lower_media_part (bytes808 "image/avif808" "zz808") None));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (b64_808 "image/tiff808" "SUkq") (Some "x808.tiff")));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (url808 "video/mkv808" "http://v808") None));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (bytes808 "video/avi808" "zz808") None));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (ref808 "audio/wav808") None));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (ref808 "image/png808") (Some "n808.png")));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (bytes808 "text/md808" "#808") None));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (url808 "audio/wav" "http://j808") None));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (bytes808 "audio/flac808" "zz808") (Some "a808.flac")));
+  p808 "media" (try808 (fun () -> P808.lower_media_part (b64_808 "audio/aac808" "RklG") None));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content None [text808 "c808"; text808 "d808"; text808 "e808"]));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content marker808 [med808 (bytes808 "image/png" "zz"); text808 "m808"]));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content None [med808 (url808 "image/jpeg" "http://j"); med808 (url808 "image/png" "http://i")]));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content marker808 [med808 (url808 "image/gif" "http://g")]));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content None [text808 " "]));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content None [med808 (url808 "image/png" "http://i"); med808 (url808 "image/gif" "http://g"); text808 "after808"]));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content marker808 [text808 "y808"; text808 "z808"]));
+  p808 "luc" (try808 (fun () -> P808.lower_user_content (Some (obj808 [("type", str808 "ephemeral"); ("ttl", Message.Int 808)])) [text808 "b808"]));
+  p808 "wrap lower" (P808.wrap_system_update "&amp;808;");
+  p808 "wrap lower" (P808.wrap_system_update "'808' & \"x\"");
+  p808 "wrap lower" (P808.wrap_system_update "&lt;808&gt;");
+  p808 "wrap lower" (try808 (fun () -> P808.lower_message (P808.System "\n808")));
+  p808 "wrap lower" (try808 (fun () -> P808.lower_message (P808.User "  u808  ")));
+  p808 "wrap lower" (try808 (fun () -> P808.lower_message (P808.System_update "\t")));
+  p808 "wrap lower" (try808 (fun () -> P808.lower_message ~groq:true (P808.System_update "")));
+  p808 "wrap lower" (try808 (fun () -> P808.lower_message (P808.User_content [text808 ""])));
+  p808 "wrap lower" (try808 (fun () -> P808.lower_message (P808.User_content [text808 "h808"])));
+  p808 "wrap lower" (try808 (fun () -> P808.lower_message ~custom:(P808.custom_tools [ff808 "g808"] ["text"]) (P808.User "u808")));
+  p808 "assistant" (try808 (fun () -> P808.lower_message (asst808 ~reasoning808:"r808" ~text808:"" ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message (asst808 ~text808:"" ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message ~groq:true (asst808 ~text808:"t808" ~reasoning808:"r808" ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message (asst808 ~calls808:[call808 "808" "f808" (Message.Array [])] ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message (asst808 ~text808:"t" ~calls808:[call808 "1" "f" (str808 "raw808")] ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message (asst808 ~calls808:[call808 "1" "f" (Message.Bool true); call808 "22" "g" (Message.Float (-8.08))] ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message ~custom:(P808.custom_tools [ff808 "f808"] ["text"]) (asst808 ~calls808:[call808 "1" "f" (obj808 [("input", str808 "")])] ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message ~custom:(P808.custom_tools [ff808 "f808"] ["text"]) (asst808 ~calls808:[call808 "1" "f" (obj808 [("input", Message.Int 808)])] ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message ~custom:(P808.custom_tools [ff808 "f808"] ["text"]) (asst808 ~calls808:[call808 "1" "g" (obj808 [("input", Message.Array [])])] ())));
+  p808 "assistant" (try808 (fun () -> P808.lower_message (asst808 ~parts808:[("q808", Some [("openai", obj808 [("k808", str808 "v808")])]); ("p808", None)] ~text808:"t808" ())));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Tool_result {id="y808"; content="s808"})));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Tool_result {id=""; content=""})));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Tool_result_content {id="1"; content=[text808 "cap808 head"; med808 (url808 "image/png" "http://i")]})));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Tool_result_content {id="1"; content=[text808 "only808"; text808 "more808"]})));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Assistant_content [text808 ""])));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Assistant_content [med808 (url808 "image/png" "http://i"); text808 "a808"])));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Assistant_compaction {provider="r808"; id=Some "i808"; encrypted=None; text=Some "t808"})));
+  p808 "toolcontent" (try808 (fun () -> P808.lower_message (P808.Effort_update (Some "high808"))));
+  p808 "cached" (try808 (fun () -> P808.lower_message_cached None (P808.System "s808")));
+  p808 "cached" (try808 (fun () -> P808.lower_message_cached marker808 (P808.User_content [text808 "c808"])));
+  p808 "cached" (try808 (fun () -> P808.lower_message_cached None (P808.User "u808")));
+  p808 "cached" (try808 (fun () -> P808.lower_message_cached marker808 (P808.User_content [text808 "b808"; text808 "a808"])));
+  p808 "cached" (try808 (fun () -> P808.lower_message_cached None (asst808 ~text808:"t808" ~reasoning808:"r808" ())));
+  p808 "cached" (try808 (fun () -> P808.lower_message_cached None (P808.Tool_result {id="1"; content="r808"})));
+  p808 "cached" (js808 (Message.Array (P808.lower_messages_cached None (P808.User "u808"))));
+  p808 "cached" (js808 (Message.Array (P808.lower_messages_cached marker808 (P808.Tool_result_content {id="1"; content=[text808 "a808"; text808 "b808"]}))));
+  p808 "cached" (js808 (Message.Array (P808.lower_messages_cached marker808 (P808.User_content [med808 (url808 "image/png" "http://i")]))));
+  p808 "cached" (try808 (fun () -> P808.lower_message_cached None (P808.System_update "x808")));
+  p808 "has tool" (b808 (P808.has_tool_history [P808.User "u808"; P808.Tool_result {id="1"; content="r808"}]));
+  p808 "has tool" (b808 (P808.has_tool_history [asst808 ~text808:"t808" ()]));
+  p808 "has tool" (b808 (P808.has_tool_history [P808.System "s808"]));
+  p808 "has tool" (b808 (P808.has_tool_history [P808.Assistant_content [text808 "a808"]]));
+  p808 "has tool" (b808 (P808.has_tool_history [asst808 ~reasoning808:"r808" ()]));
+  p808 "has tool" (b808 (P808.has_tool_history [P808.Tool_result_content {id="1"; content=[text808 "r808"]}; P808.User "u808"]));
+  p808 "contains" (b808 (P808.contains_sub "8085" "05"));
+  p808 "contains" (b808 (P808.contains_sub "abc808" "c5"));
+  p808 "contains" (b808 (P808.contains_sub "808" ""));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"groq-808" ~base_url808:"" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"groq808" ~base_url808:"" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"groq808" ~base_url808:"" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"openrouter-808" ~base_url808:"" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"openrouter808" ~base_url808:"" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"openrouter808" ~base_url808:"" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"together-808" ~base_url808:"" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"together808" ~base_url808:"" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"together808" ~base_url808:"" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"fireworks-808" ~base_url808:"" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"fireworks808" ~base_url808:"" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"fireworks808" ~base_url808:"" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"cerebras-808" ~base_url808:"" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"cerebras808" ~base_url808:"" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"cerebras808" ~base_url808:"" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"xai-808" ~base_url808:"" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"xai808" ~base_url808:"" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"xai808" ~base_url808:"" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"perplexity-808" ~base_url808:"" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"perplexity808" ~base_url808:"" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"perplexity808" ~base_url808:"" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"x" ~base_url808:"https://api.deepseek.com/v1" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"x" ~base_url808:"https://api.deepseek.com/v1" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"x" ~base_url808:"https://api.deepseek.com/v1" [])));
+  p808 "detect" (P808.max_tokens_field (req808 ~provider808:"x" ~base_url808:"https://api.moonshot.ai/v1" []) ^ "/" ^ b808 (P808.supports_store (req808 ~provider808:"x" ~base_url808:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b808 (P808.supports_strict_mode (req808 ~provider808:"x" ~base_url808:"https://api.z.ai/api/paas/v4" [])));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"openai" ~base_url808:"" ~model808:"gpt-808-mini" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"digitalocean" ~base_url808:"" ~model808:"claude-808" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"openrouter" ~base_url808:"" ~model808:"anthropic/claude-808-sonnet" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"openrouter" ~base_url808:"" ~model808:"openai/gpt-808" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"alibaba" ~base_url808:"" ~model808:"qwen3-808" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"alibaba" ~base_url808:"" ~model808:"qwq-808-max" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"alibaba" ~base_url808:"" ~model808:"glm-808-air" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"x" ~base_url808:"https://openrouter.ai/api/v1" ~model808:"google/gemini-808-pro" []));
+  p808 "explicit" (show_expl808 (req808 ~provider808:"x" ~base_url808:"https://inference.do-ai.run/v1" ~model808:"m808" []));
+  p808 "split" ((let (s808,o808,r808)=P808.split_system [P808.System "a808"; P808.System "b808"] in String.concat "+" s808 ^ "@" ^ string_of_int o808 ^ "/" ^ string_of_int (List.length r808)));
+  p808 "split" ((let (s808,o808,r808)=P808.split_system [P808.User "u"; P808.System "a808"; P808.System_update "x808"] in String.concat "+" s808 ^ "@" ^ string_of_int o808 ^ "/" ^ string_of_int (List.length r808)));
+  p808 "split" ((let (s808,o808,r808)=P808.split_system [P808.System_update "x808"; P808.User "u"] in String.concat "+" s808 ^ "@" ^ string_of_int o808 ^ "/" ^ string_of_int (List.length r808)));
+  p808 "split" ((let (s808,o808,r808)=P808.split_system [P808.System "d808"; P808.User "u"; P808.System ""] in String.concat "+" s808 ^ "@" ^ string_of_int o808 ^ "/" ^ string_of_int (List.length r808)));
+  p808 "abstract" ((let a808=P808.abstract_message (P808.System_update "s808") in a808.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt808 -> pt808.Ai_core.Cache_policy.kind) a808.content)));
+  p808 "abstract" ((let a808=P808.abstract_message (P808.User_content [text808 "u808"]) in a808.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt808 -> pt808.Ai_core.Cache_policy.kind) a808.content)));
+  p808 "abstract" ((let a808=P808.abstract_message (P808.Tool_result_content {id="1"; content=[text808 "r808"]}) in a808.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt808 -> pt808.Ai_core.Cache_policy.kind) a808.content)));
+  p808 "abstract" ((let a808=P808.abstract_message (asst808 ~text808:"a808" ()) in a808.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt808 -> pt808.Ai_core.Cache_policy.kind) a808.content)));
+  p808 "abstract" ((let a808=P808.abstract_message (P808.Effort_update (Some "low808")) in a808.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt808 -> pt808.Ai_core.Cache_policy.kind) a808.content)));
+  p808 "cache" ((let (mm808,tm808)=P808.cache_markers (req808 [P808.System "s808"; P808.User "u808"]) in string_of_int (List.length mm808) ^ "/" ^ string_of_int (List.length tm808)));
+  p808 "cache" ((let (mm808,tm808)=P808.cache_markers { (req808 ~provider808:"openrouter" [P808.User "u"; P808.System "s"]) with P808.tools=[tool808 "f808"; tool808 "g808"] } in String.concat "," (List.map (fun (i808,m808)->string_of_int i808 ^ "=" ^ (match m808 with None->"-"|Some v808->js808 v808)) mm808) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v808->js808 v808) tm808)));
+  p808 "cache" ((let p808=P808.cache_placement { (req808 ~provider808:"digitalocean" [P808.User "u"]) with P808.tools=[tool808 "f808"] } in string_of_int (List.length p808.system_hints) ^ "/" ^ string_of_int (List.length p808.message_hints) ^ "/" ^ string_of_int (List.length p808.tool_hints)));
+  p808 "cache" (body808 { (req808 ~provider808:"openrouter" [P808.User "u"]) with P808.tools=[tool808 "f808"; tool808 "g808"] });
+  p808 "cache" (body808 { (req808 [P808.System "s"; P808.User "u"]) with P808.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p808 "cache" (body808 { (req808 [P808.System "s"; P808.User "u"]) with P808.cache=None; cache_marker_writer=Some true });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.max_tokens=Some 0 });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.temperature=Some 1.808 });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.top_p=Some 1.808; frequency_penalty=Some (-0.808); presence_penalty=Some 0.808 });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.seed=Some (-808); stop=Some ["b808"; "c808"] });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.reasoning_effort=Some "high808" });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.store=Some false });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.parallel_tool_calls=Some true });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex808"; verbosity=Some "high808" });
+  p808 "body opts" (body808 { (req808 [P808.User "u"]) with P808.stream_usage=false });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tools=[] });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tools=[tool808 "g808"; tool808 "f808"]; tool_choice=Some P808.Required });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tools=[tool808 "g808"]; tool_choice=Some P808.Auto });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tools=[tool808 "f808"; tool808 "g808"]; tool_choice=Some P808.None_choice });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tools=[tool808 "f808"]; tool_choice=Some (P808.Function "f808") });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tool_choice=Some P808.Required });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tool_choice=Some (P808.Function "z808") });
+  p808 "body tools" (body808 { (req808 [P808.User "u"]) with P808.tools=[P808.make_tool ~name:"n808" ~description:"d808" ~input_schema:(obj808 []) ()] });
+  p808 "body tools" (body808 { (req808 ~provider808:"groq" [P808.User "u"]) with P808.groq=false; tools=[tool808 "f808"] });
+  p808 "body msgs" (body808 (req808 [P808.User "u808"; asst808 ~text808:"a808" (); P808.System "s808"]));
+  p808 "body msgs" (body808 (req808 [P808.System_update "x808"; P808.User "u"]));
+  p808 "body msgs" (body808 (req808 [P808.System_update "x808"; P808.System "s808"; P808.User "u"]));
+  p808 "body msgs" (body808 (req808 [P808.System "s808"; P808.System ""; P808.User "u"]));
+  p808 "body msgs" (body808 { (req808 [P808.User "u"]) with P808.groq=true; reasoning_format=Some "parsed808"; include_reasoning=Some true; user=None });
+  p808 "body msgs" (body808 { (req808 ~model808:"gpt-oss-808" [P808.User "u"]) with P808.groq=true });
+  p808 "body msgs" (body808 { (req808 [asst808 ~reasoning808:"r808" ()]) with P808.groq=true });
+  p808 "body msgs" (body808 (req808 [P808.User "u808"; P808.Tool_result {id="1"; content="r808"}]));
+  p808 "classify" (err808 (P808.classify ~message:"" ()));
+  p808 "classify" (err808 (P808.classify ~message:"m808" ~status:0 ()));
+  p808 "classify" (err808 (P808.classify ~message:"rate_limit808" ~status:429 ()));
+  p808 "classify" (err808 (P808.classify ~message:"quota808" ~status:403 ()));
+  p808 "classify" (err808 (P808.classify ~message:"m" ~status:808 ~code:"invalid_api_key808" ()));
+  p808 "classify" (err808 (P808.classify ~message:"m" ~status:808 ~code:"model_not_found808" ()));
+  p808 "classify" (err808 (P808.classify ~message:"m" ~status:808 ~retry_after_ms:0 ()));
+  p808 "classify" (err808 (P808.classify ~message:"m" ~status:808 ~headers:[("Retry-After","808")] ~url:"https://api.openai.com/v808" ()));
+  p808 "classify" (err808 (P808.classify ~message:"context_length808" ~status:400 ()));
+  p808 "http ci" (err808 (P808.with_http (P808.classify ~message:"m808" ()) ~url:"https://c808/x" ~status:0 ~headers:[]));
+  p808 "http ci" (err808 (P808.with_http (P808.classify ~message:"m808b" ~status:808 ()) ~url:"https://d808" ~status:808 ~headers:[("Z808","w")]));
+  p808 "http ci" (b808 (P808.contains_ci "World808" "WOR"));
+  p808 "http ci" (b808 (P808.contains_ci "World808" "808x"));
+  p808 "http ci" (b808 (P808.contains_ci "a" "A"));
+  p808 "http ci" (b808 (P808.contains_ci "" ""));
+  p808 "finish stop" (fr808 "Stop");
+  p808 "finish length" (fr808 "LENGTH");
+  p808 "finish tool_calls" (fr808 "tool_calls808");
+  p808 "finish content_filter" (fr808 "content_filter808");
+  p808 "finish function_call" (fr808 "function_call808");
+  p808 "finish eos" (fr808 "eos");
+  p808 "finish end_turn" (fr808 "end_turn808");
+  p808 "finish max_tokens" (fr808 "max_tokens808");
+  p808 "finish refusal" (fr808 "refusal808");
+  p808 "usage" (fo808 (P808.sum_tokens [Some 8.08; Some 808.]));
+  p808 "usage" (fo808 (P808.sum_tokens [Some 808.; Some (-808.)]));
+  p808 "usage" (usage808 (P808.map_usage (Some (obj808 [("prompt_tokens",Message.Int 0)]))));
+  p808 "usage" (usage808 (P808.map_usage None));
+  p808 "usage" (usage808 (P808.map_usage (Some (obj808 [("prompt_tokens",Message.Int 1616);("completion_tokens",Message.Int 808);("total_tokens",Message.Int 808)]))));
+  p808 "usage" (usage808 (P808.map_usage (Some (obj808 [("prompt_tokens",Message.Int 808);("prompt_tokens_details",obj808 [("cached_tokens",Message.Int 1616)])]))));
+  p808 "usage" (usage808 (P808.map_usage (Some (obj808 [("completion_tokens",Message.Int 808);("completion_tokens_details",obj808 [("reasoning_tokens",Message.Int 0)])]))));
+  p808 "usage" (usage808 (P808.map_usage (Some (obj808 [("prompt_tokens",str808 "808");("completion_tokens",Message.Float 808.9)]))));
+  p808 "usage" (usage808 (P808.map_usage (Some (obj808 [("cost",Message.Float (-0.808))]))));
+  p808 "reasoning" ((match P808.reasoning_delta (obj808 [("reasoning_content",str808 "")]) with None->"None"|Some (k808,t808)->k808^"="^t808));
+  p808 "reasoning" ((match P808.reasoning_delta (obj808 [("reasoning_text",str808 "r808")]) with None->"None"|Some (k808,t808)->k808^"="^t808));
+  p808 "reasoning" ((match P808.reasoning_delta (obj808 [("reasoning",str808 "r808");("reasoning_text",str808 "r808b")]) with None->"None"|Some (k808,t808)->k808^"="^t808));
+  p808 "reasoning" ((match P808.reasoning_delta (obj808 [("reasoning",Message.Int 808)]) with None->"None"|Some (k808,t808)->k808^"="^t808));
+  p808 "reasoning" (so808 (P808.reasoning_detail_text (obj808 [("reasoning_details",Message.Array [obj808 [("type",str808 "reasoning.summary");("summary",str808 "S808")]])]) ~hide_summary:false));
+  p808 "reasoning" (so808 (P808.reasoning_detail_text (obj808 [("reasoning_details",Message.Array [obj808 [("type",str808 "reasoning.text");("text",str808 "T808")]])]) ~hide_summary:true));
+  p808 "reasoning" (so808 (P808.reasoning_detail_text (obj808 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p808 "reasoning" (so808 (P808.reasoning_detail_text (obj808 [("reasoning_details",Message.Array [obj808 [("type",str808 "reasoning.encrypted808")]])]) ~hide_summary:false));
+  p808 "step" (seq808 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c808\",\"function\":{\"name\":\"f808\",\"arguments\":\"{\\\"x\\\":808}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p808 "step" (seq808 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p808 "step" (seq808 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p808 "step" (seq808 ["{\"error\":{\"message\":\"boom808\",\"code\":808}}"]);
+  p808 "step" (seq808 ["808garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a808\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p808 "step" (seq808 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p808 "step" (seq808 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p808 "step" (seq808 ["{\"choices\":[{\"delta\":\"x808\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p808 "step" (seq808 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r808\",\"content\":\"a808\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p808 "step usage" (seq808 ["{\"usage\":{\"completion_tokens\":808,\"completion_tokens_details\":{\"reasoning_tokens\":808}}}"; "[DONE]"]);
+  p808 "step usage" (seq808 ["{\"choices\":[{\"delta\":{\"content\":\"a808\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":808}}"; "[DONE]"]);
+  p808 "step usage" (seq808 ~raw808:false ["{\"choices\":[{\"delta\":{\"content\":\"a808\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p808 "step usage" (seq808 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r808\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p808 "step usage" (seq808 ["{\"choices\":[{\"delta\":{\"content\":\"x808\"},\"finish_reason\":\"stop808\"}]}"; "[DONE]"]);
+  p808 "step usage" (seq808 ["{\"choices\":[{\"delta\":{\"content\":\"a808\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.808}}"; "[DONE]"]);
+  p808 "step tools" (seq808 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d808\",\"function\":{\"name\":\"g808\",\"arguments\":\"{\\\"y\\\":808}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p808 "step tools" (seq808 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c808\",\"function\":{\"name\":\"f808\",\"arguments\":\"[808\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"808\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p808 "step tools" (seq808 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c808\",\"function\":{\"name\":\"f808\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c808\",\"function\":{\"name\":\"f808\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p808 "step tools" (seq808 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c808\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p808 "step tools" (seq808 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f808\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p808 "step tools" (seq808 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c808\",\"function\":{\"name\":\"f808\",\"arguments\":\"[808\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p808 "sse" (sse808 "id:808\ndata: {\"choices\":[{\"delta\":{\"content\":\"a808\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p808 "sse" (sse808 "retry:808\ndata: {\"choices\":[{\"delta\":{\"content\":\"b808\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p808 "sse" (sse808 "data:[DONE]\n\n");
+  p808 "sse" (sse808 "\n\n");
+  p808 "sse" (sse808 ~require808:true "data: {\"choices\":[{\"delta\":{\"content\":\"a808\"},\"finish_reason\":\"length\"}]}\n\n");
+  p808 "sse" (sse808 "event:error808\ndata: {\"error\":{\"message\":\"boom808\"}}\n\n");
+  p808 "sse" (sse808 "data: {\"choices\":[{\"delta\":{\"content\":\"a808\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p808 "sse" (sse808 "data: {\"choices\":[{\"delta\":{\"content\":\"a808\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p808 "custom" (String.concat "," (List.map fst (P808.custom_tools [ff808 "f808"] ["grammar808"; "text"])));
+  p808 "custom" (String.concat "," (List.map fst (P808.custom_tools [ff808 "g808"] ["text"; "grammar808"])));
+  p808 "custom" (String.concat "," (List.map fst (P808.custom_tools [] ["text"])));
+  p808 "custom" (body808 { (req808 [P808.User "u"]) with P808.tools=[ff808 "f808"]; freeform_formats=["text"; "grammar808"] });
+  p808 "custom" (body808 { (req808 [P808.User "u"]) with P808.tools=[ff808 "f808"; tool808 "g808"]; freeform_formats=["grammar808"] });
+  p808 "custom" (body808 { (req808 [P808.User "u"; asst808 ~calls808:[call808 "c1" "f808" (obj808 [("input",str808 "bye808")])] ()]) with P808.tools=[ff808 "f808"]; freeform_formats=["text"] });
+  p808 "tail" (body808 (req808 ~provider808:"openrouter" ~base_url808:"https://example.org" ~model808:"m808" [P808.User "u"]));
+  p808 "tail" (js808 (Message.Array [Message.Object [("a808", Message.Int 1616)]; str808 "y808"]));
+  p808 "tail" (seq808 ["{\"choices\":[{\"delta\":{\"content\":\"a808\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1616\"}}"]);
+  p808 "tail" (usage808 (P808.map_usage (Some (obj808 [("cost",Message.Float 8.08);("completion_tokens",Message.Int 808)]))));
+  p808 "tail" (fr808 "stop808");
+  p808 "tail" (P808.audio_format "audio/ogg;codecs=opus");
+  p808 "tail" (try808 (fun () -> P808.lower_message (P808.User_content [text808 "cap808"; med808 (url808 "image/png" "http://i")])));
+  p808 "tail" (body808 { (req808 [P808.User "u"]) with P808.tools=[tool808 "f808"]; parallel_tool_calls=Some true; tool_choice=Some P808.Auto })
+   );
+   let all808 = List.rev !collected808 in
+   let slice808 a808 b808 =
+     List.filteri (fun i808 _ -> i808 >= a808 && i808 < b808) all808
+   in
+   check "D808 1 consts rev"
+     (slice808 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"808~Model?808&z=1616\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "808.875";
+        "-808.808";
+        "-8080000000000.0";
+        "16160000000000.0";
+        "1616.81";
+        "2.96439e-323" ])
+   ;
+   check "D808 2 js float 6"
+     (slice808 8 16 =
+      [
+        "-8.08e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "808";
+        "-808.5";
+        "0.808";
+        "808808";
+        "80.8";
+        "0.808" ])
+   ;
+   check "D808 3 mj '2e'"
+     (slice808 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "808.0";
+        "-0";
+        "8.08e+06";
+        "-8.08e+07";
+        "3.14159" ])
+   ;
+   check "D808 4 jom 5.491234808890123"
+     (slice808 24 32 =
+      [
+        "-nan";
+        "inf";
+        "808809";
+        "8.08809e+17";
+        "{\"yy808\":true,\"zz808\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D808 5 native header"
+     (slice808 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first808\"";
+        "None";
+        "wav808";
+        "wav808" ])
+   ;
+   check "D808 6 audio audio/xx-aac808"
+     (slice808 40 48 =
+      [
+        "vnd.wav808";
+        "Wav808";
+        "wav";
+        "wav";
+        "webm;codecs=808";
+        "808";
+        "808";
+        "" ])
+   ;
+   check "D808 7 media"
+     (slice808 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif808;base64,eno4MDg=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff808;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v808\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi808;base64,eno4MDg=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md808";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D808 8 media"
+     (slice808 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4MDg=\",\"format\":\"flac808\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac808\"}}";
+        "\"c808d808e808\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m808\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after808\"}]" ])
+   ;
+   check "D808 9 luc"
+     (slice808 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y808\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z808\"}]";
+        "[{\"type\":\"text\",\"text\":\"b808\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":808}}]";
+        "<system-update>\010&amp;amp;808;\010</system-update>";
+        "<system-update>\010'808' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;808&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n808\"}";
+        "{\"role\":\"user\",\"content\":\"  u808  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D808 10 wrap lower"
+     (slice808 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h808\"}";
+        "{\"role\":\"user\",\"content\":\"u808\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r808\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t808\",\"reasoning\":\"r808\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"808\",\"type\":\"function\",\"function\":{\"name\":\"f808\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D808 11 assistant"
+     (slice808 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw808\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.08\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":808}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t808\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y808\",\"content\":\"s808\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D808 12 toolcontent"
+     (slice808 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap808 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only808\\nmore808\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s808\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c808\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D808 13 cached"
+     (slice808 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u808\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b808\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a808\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t808\",\"reasoning_content\":\"r808\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r808\"}";
+        "[{\"role\":\"user\",\"content\":\"u808\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a808\\nb808\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx808\\n</system-update>\"}" ])
+   ;
+   check "D808 14 has tool"
+     (slice808 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D808 15 contains"
+     (slice808 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D808 16 detect"
+     (slice808 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D808 17 explicit"
+     (slice808 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a808+b808@2/0";
+        "@0/3";
+        "@0/2";
+        "d808@1/2";
+        "user:text" ])
+   ;
+   check "D808 18 abstract"
+     (slice808 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D808 19 cache"
+     (slice808 144 152 =
+      [
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.808,\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.808,\"frequency_penalty\":-0.808,\"presence_penalty\":0.808,\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-808,\"stop\":[\"b808\",\"c808\"],\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high808\",\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D808 20 body opts"
+     (slice808 152 160 =
+      [
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high808\",\"service_tier\":\"flex808\",\"metadata\":{}}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f808\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D808 21 body tools"
+     (slice808 160 168 =
+      [
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z808\", which is not one of the request's tools";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n808\",\"description\":\"d808\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u808\"},{\"role\":\"assistant\",\"content\":\"a808\"},{\"role\":\"system\",\"content\":\"s808\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx808\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx808\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s808\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"system\",\"content\":\"s808\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D808 22 body msgs"
+     (slice808 168 176 =
+      [
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed808\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r808\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u808\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r808\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m808 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit808 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota808 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D808 23 classify"
+     (slice808 176 184 =
+      [
+        "problem=internal msg=m status=Some 808 code=Some invalid_api_key808 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 808 code=Some model_not_found808 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 808 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 808 code=None body=None http=https://api.openai.com/v808/808/retry-after=808 retry=None cause=None";
+        "problem=invalid-request msg=context_length808 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m808 status=Some 0 code=None body=None http=https://c808/x/0/ retry=None cause=None";
+        "problem=internal msg=m808b status=Some 808 code=None body=None http=https://d808/808/z808=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D808 24 http ci"
+     (slice808 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D808 25 finish eos"
+     (slice808 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 816.08";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D808 26 usage"
+     (slice808 200 208 =
+      [
+        "in=Some 1616. out=Some 808. nonc=Some 1616. cr=None cw=None rs=None tot=Some 808. cost=None src=-";
+        "in=Some 808. out=None nonc=Some 0. cr=Some 1616. cw=None rs=None tot=Some 808. cost=None src=-";
+        "in=None out=Some 808. nonc=None cr=None cw=None rs=Some 0. tot=Some 808. cost=None src=-";
+        "in=None out=Some 808.9 nonc=None cr=None cw=None rs=None tot=Some 808.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r808";
+        "reasoning=r808" ])
+   ;
+   check "D808 27 reasoning"
+     (slice808 208 216 =
+      [
+        "None";
+        "Some S808";
+        "Some T808";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c808 f808 | Tool_input_delta c808 f808 {\"x\":808} ;; Ok[3] Tool_input_end c808 f808 | Tool_call c808 f808 {\"x\":808} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D808 28 step"
+     (slice808 216 224 =
+      [
+        "Error problem=internal msg=boom808 status=Some 808 code=None body=Some {\"error\":{\"message\":\"boom808\",\"code\":808}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a808 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r808 | Text_start text-0 | Text_delta text-0 a808 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a808 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 808. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 808. cost=None src=-" ])
+   ;
+   check "D808 29 step usage"
+     (slice808 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a808 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r808 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x808 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop808 usage=None ;; finish: Ok[1] Finish unknown raw=stop808 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a808 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.808 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.808 src=provider";
+        "Ok[2] Tool_input_start d808 g808 | Tool_input_delta d808 g808 {\"y\":808} ;; Ok[3] Tool_input_end d808 g808 | Tool_call d808 g808 {\"y\":808} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c808 f808 | Tool_input_delta c808 f808 {} | Tool_input_delta c808 f808 {} ;; Ok[3] Tool_input_end c808 f808 | Tool_input_error c808 f808 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D808 30 step tools"
+     (slice808 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c808 f808 | Tool_input_delta c808 f808 [808 ;; Ok[3] Tool_input_end c808 f808 | Tool_input_error c808 f808 raw=[808 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a808 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b808 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a808 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom808 status=None code=None body=Some {\"error\":{\"message\":\"boom808\"}} http=None retry=None cause=None" ])
+   ;
+   check "D808 31 sse"
+     (slice808 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a808 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a808 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f808";
+        "g808";
+        "";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f808\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f808\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f808\",\"input\":\"bye808\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f808\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D808 32 tail"
+     (slice808 248 256 =
+      [
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a808\":1616},\"y808\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a808 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1616 status=None code=None body=Some {\"error\":{\"message\":\"late1616\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 808. nonc=None cr=None cw=None rs=None tot=Some 808. cost=Some 8.08 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap808\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m808\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f808\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
