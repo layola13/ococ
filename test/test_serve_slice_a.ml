@@ -330780,5 +330780,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap721\"}]}";
         "{\"model\":\"m721\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f721\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D722 Provider_gemini seventieth deep
+     boundary remainder: rotation
+     D719 gemini sixty-ninth/D720 ai_core
+     seventieth/D721 openai seventieth;
+     D721 delivered remote 85d5855a.
+     explore measured Provider_gemini 1117 lines
+     with sixty-nine prior faces still has a
+     full remainder (180/256 values differ from
+     D719 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     seventieth is taken. Pins flipped
+     spellings/shapes (722/1444 numerics, gen722
+     flips 215/215 gen574 pairs reverse b->a,
+     opposite D719 direction, same as D716):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D719 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M722 = struct
+   module G722 = Provider_gemini let js722 = Provider_openai.json_to_string let obj722 f722 = Message.Object f722
+   let str722 s722 = Message.String s722 let b722 = string_of_bool
+   let asset722 source722 media_type722 : Ai_core.Media.asset = { source = source722; media_type = media_type722 }
+   let url722 url media_type722 = asset722 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type722 let ref722 provider id media_type722 =
+   asset722 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type722 let b64_722 data media_type722 =
+   asset722 (Ai_core.Media.Base64 { data; media_type = media_type722 }) media_type722
+   let bytes722 data media_type722 = asset722 (Ai_core.Media.Bytes { data; media_type = media_type722 })
+   media_type722 let try722 f722 = try js722 (f722 ()) with Failure m722 -> "Failure: " ^ m722
+   let req722 ?(model722 = "gemini-3-pro") msgs722 =
+   G722.default_request ~provider:"google" ~model:model722 msgs722 let contents722 ?model722 msgs722 =
+   js722 (Message.Array (G722.lower_contents (req722 ?model722 msgs722))) let call722 id722 name722 ?signature722
+   ?(input722 = obj722 [ ("a", Message.Int 1) ]) () : G722.tool_call =
+   { id = id722; name = name722; input = input722; signature = signature722 }
+   let asst722 ?(text722 = "") ?text_signature722 ?reasoning722 ?reasoning_signature722 ?(tool_calls722 = []) () =
+   G722.Assistant { text = text722; text_signature = text_signature722;
+   reasoning = reasoning722; reasoning_signature = reasoning_signature722; tool_calls = tool_calls722 }
+   let mcp722 asset722 = Ai_core.Content_part.Media { asset = asset722; filename = None; native = None }
+   let tcp722 t722 = Ai_core.Content_part.Text t722 let tool722 name722 : G722.tool =
+   Provider_openai.make_tool ~name:name722 ~description:("d-" ^ name722)
+   ~input_schema:(obj722 [ ("type", str722 "object") ]) () let err722 (e722 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e722.problem e722.message
+   (match e722.status with None -> "-" | Some i722 -> string_of_int i722) (Option.value e722.code ~default:"-")
+   (Option.value e722.body ~default:"-") (Option.value e722.cause ~default:"-") let native722 = function
+   | None -> "None" | Some l722 -> String.concat "," (List.map (fun (k722, v722) -> k722 ^ "=" ^ js722 v722) l722)
+   let usage722 = function | None -> "None" | Some u722 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u722.Turn.inputTokens with
+   | None -> "-" | Some f722 -> string_of_float f722) (match u722.outputTokens with
+   | None -> "-" | Some f722 -> string_of_float f722) (match u722.nonCachedInputTokens with
+   | None -> "-" | Some f722 -> string_of_float f722) (match u722.cacheReadInputTokens with
+   | None -> "-" | Some f722 -> string_of_float f722) (match u722.reasoningTokens with
+   | None -> "-" | Some f722 -> string_of_float f722) (match u722.totalTokens with
+   | None -> "-" | Some f722 -> string_of_float f722) (match u722.cost_usd with
+   | None -> "-" | Some f722 -> string_of_float f722) (Option.value u722.cost_source ~default:"-")
+   let norm_id722 id722 = if String.length id722 > 5 && String.sub id722 0 5 = "tool_" then "tool_GEN" else id722
+   let ev722 = function | Turn.Text_start t722 -> "Text_start " ^ t722.id | Turn.Text_delta t722 ->
+   "Text_delta " ^ t722.id ^ " " ^ t722.text ^ " native=" ^ native722 t722.native
+   | Turn.Text_end t722 -> "Text_end " ^ t722.id ^ " native=" ^ native722 t722.native
+   | Turn.Reasoning_start t722 -> "Reasoning_start " ^ t722.id | Turn.Reasoning_delta t722 ->
+   "Reasoning_delta " ^ t722.id ^ " " ^ t722.text ^ " native=" ^ native722 t722.native | Turn.Reasoning_end t722 ->
+   "Reasoning_end " ^ t722.id ^ " native=" ^ native722 t722.native | Turn.Tool_call t722 ->
+   "Tool_call " ^ norm_id722 t722.id ^ " " ^ t722.name ^ " " ^ js722 t722.input
+   ^ " native=" ^ native722 t722.native | Turn.Finish t722 ->
+   "Finish " ^ Turn.finish_reason_to_string t722.finish.reason
+   ^ " raw=" ^ Option.value t722.finish.raw ~default:"-" ^ " usage=" ^ usage722 t722.usage
+   ^ " native=" ^ native722 t722.native | Turn.Raw r722 -> "Raw " ^ js722 r722 | _ -> "Other" let evs722 = function
+   | Error e722 -> "Error " ^ err722 e722 | Ok es722 -> Printf.sprintf "Ok[%d] %s" (List.length es722)
+   (String.concat " | " (List.map ev722 es722))
+   let step1_722 payload722 = evs722 (G722.step (G722.create_parser ()) payload722) let seq722 payloads722 =
+   let parser722 = G722.create_parser () in
+   let steps722 = List.map (fun p722 -> evs722 (G722.step parser722 p722)) payloads722 in
+   String.concat " ;; " steps722 ^ " ;; finish: " ^ evs722 (Ok (G722.finish_events parser722))
+   let seqnr722 items722 = let parser722 = G722.create_parser () in let steps722 = List.map (fun item722 ->
+   match item722 with | `S s722 -> evs722 (G722.step parser722 s722)
+   | `N -> "next:" ^ evs722 (Ok (G722.next_request parser722))) items722 in String.concat " ;; " steps722
+   ^ " ;; finish: " ^ evs722 (Ok (G722.finish_events parser722)) let cand722 parts722 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts722 let gen722 r722 =
+   js722 (Option.value (G722.generation_config r722) ~default:Message.Null)
+   let body722 r722 = js722 (G722.body r722) let contains722 needle722 hay722 =
+   let n722 = String.length needle722 and h722 = String.length hay722 in let rec go722 i722 = i722 + n722 <= h722
+   && (String.sub hay722 i722 n722 = needle722 || go722 (i722 + 1)) in go722 0 let collected722 = ref []
+   let p722 _label722 value722 = let buf722 = Buffer.create (String.length value722) in String.iter (function
+   | '\n' -> Buffer.add_string buf722 "\\n" | '\t' -> Buffer.add_string buf722 "\\t"
+   | '\r' -> Buffer.add_string buf722 "\\r" | c722 -> Buffer.add_char buf722 c722) value722;
+   collected722 := Buffer.contents buf722 :: !collected722
+   let () =
+   (* A path consts (8) *)
+   p722 "path slash" (G722.path "m722:x"); p722 "path paren" (G722.path "m722{y}");
+   p722 "path star" (G722.path "m722@x"); p722 "path dquote" (G722.path "m722~q");
+   p722 "path models nested" (G722.path "models/m722/");
+   p722 "consts base sentinel min" (G722.default_base_url ^ "@" ^ string_of_int (G722.min_thinking_budget - 722)
+   ^ "@" ^ G722.skip_thought_signature_validator);
+   p722 "native keys order" (String.concat "|" G722.native_keys);
+   p722 "lower starts edges" (G722.lower "722GeMiNi" ^ " " ^ b722 (G722.starts_with "gemini" "gemini-722")
+   ^ " " ^ b722 (G722.starts_with "g" "") ^ " " ^ b722 (G722.starts_with "g" "g722"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p722 ("routes " ^ m) (b722 (G722.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-722x"; "gemini-2.5-pro722x"; "gemini-2.5_flash-722"; "gemini-2.5@722";
+   "gemini-2.5#722"; "gemini-2.5$722"; "gemini-2.5*722"; "gemini-2.5!722";
+   "gemini-2.5.7220"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash722"; "gemini-722-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r722" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p722 ("omits " ^ m) (b722 (G722.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-722-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-722-flash"; "gemma-5"; "gemini-1444-pro"; " gemini-722";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash722"; "gemini-live-3-flash-722" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p722 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G722.fit_thinking_budget b m)))
+   [ (1444, Some 563); (722, Some 1145); (722, Some 573); (722, Some 563);
+   (16384, None); (16383, None); (-722, Some 1444); (4, Some 722);
+   (722, Some (-722)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p722 "escape quotes" (G722.escape_system_update_text "'722'&");
+   p722 "escape double amp" (G722.escape_system_update_text "&lt;722&gt;");
+   p722 "wrap space only" (String.escaped (G722.wrap_system_update "\t"));
+   p722 "wrap crlf" (String.escaped (G722.wrap_system_update "a722\tb722\t"));
+   p722 "text part sig empty" (js722 (G722.text_part ~signature:"\n" "v722"));
+   p722 "text part empty sig" (js722 (G722.text_part ~signature:"" "x722"));
+   p722 "lower tool schema string" (js722 (G722.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj722 [ ("n722", Message.Int 722) ]) ())));
+   p722 "lower tool schema null" (js722 (G722.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p722 "lower tool schema float" (js722 (G722.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-7.22)) ())));
+   p722 "tool config required" (js722 (G722.lower_tool_config (G722.Function "")));
+   p722 "tool config none" (js722 (G722.lower_tool_config G722.None_choice));
+   p722 "tool config function spaces" (js722 (G722.lower_tool_config G722.Required));
+   p722 "escape unicode lt" (G722.escape_system_update_text "722>\240\159\152\128");
+   p722 "wrap nested tags" (G722.wrap_system_update "</system-update>722<system-update>");
+   p722 "lower tool desc empty" (js722 (G722.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d722" ~input_schema:(obj722 [ ("type", str722 "722") ]) ())));
+   p722 "lower content part text" (js722 (G722.lower_content_part (tcp722 "x722")));
+   (* F media part (16) *)
+   p722 "media video Gs mixed" (try722 (fun () -> G722.media_part (url722 "gs://b722/v722.mov" "video/quicktime")));
+   p722 "media image https url" (try722 (fun () -> G722.media_part (url722 "https://h722/i722.png#722" "image/png")));
+   p722 "media pdf http url" (try722 (fun () -> G722.media_part (url722 "http://h722/a722.flac" "audio/flac")));
+   p722 "media data uri video" (try722 (fun () -> G722.media_part (url722 "data:video/mp4;base64,AA722" "video/mp4")));
+   p722 "media ref google video" (try722 (fun () -> G722.media_part (ref722 "google" "files/722" "video/mp4")));
+   p722 "media bytes wav" (try722 (fun () -> G722.media_part (bytes722 "GIF722" "image/gif")));
+   p722 "media b64 pdf" (try722 (fun () -> G722.media_part (b64_722 "BB722" "application/pdf")));
+   p722 "media url audio mp3" (try722 (fun () -> G722.media_part (url722 "gs://b722/a722.ogg" "audio/ogg")));
+   p722 "media type svg" (try722 (fun () -> G722.media_part (b64_722 "AA722" "image/svg+xml")));
+   p722 "media type empty" (try722 (fun () -> G722.media_part (b64_722 "" "image/png")));
+   p722 "media type slash only" (try722 (fun () -> G722.media_part (b64_722 "AA722" "image/")));
+   p722 "media bytes empty video" (try722 (fun () -> G722.media_part (bytes722 "x722" "audio/wav")));
+   p722 "media ref other provider" (try722 (fun () -> G722.media_part (ref722 "openai" "file-722" "image/png")));
+   p722 "media gs pdf url" (try722 (fun () -> G722.media_part (url722 "gs://b722/d722.txt" "text/plain")));
+   p722 "media b64 webp" (try722 (fun () -> G722.media_part (b64_722 "AA722" "image/webp")));
+   p722 "media video gs query" (try722 (fun () -> G722.media_part (url722 "gs://b722/v722.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p722 "contents system only" (contents722 [ G722.System "s722"; G722.User "u722"; G722.System "t722" ]);
+   p722 "contents user assistant" (contents722 [ G722.User "u722"; asst722 ~text722:"a722" () ]);
+   p722 "contents reasoning sig" (contents722 [ asst722 ~reasoning722:"r722" ~reasoning_signature722:"rs722" () ]);
+   p722 "contents text sig reasoning sig" (contents722 [ asst722 ~text722:"t722" ~text_signature722:"ts722" () ]);
+   p722 "contents user content media only" (contents722
+   [ G722.User_content [ tcp722 "x722"; mcp722 (b64_722 "AA722" "image/png") ] ]);
+   p722 "contents assistant content text only" ((try contents722 [ G722.Assistant_content [ tcp722 "a722"; mcp722 (b64_722 "AA722" "image/png") ] ] with Failure m722 -> "Failure: " ^ m722));
+   p722 "contents result then assistant" (contents722
+   [ G722.User "u722"; G722.Tool_result { id = "c722"; name = "f"; content = "r722" } ]);
+   p722 "contents system user system user" (contents722
+   [ asst722 ~text722:"a722" (); G722.System "s722"; G722.User "u722" ]);
+   p722 "contents reasoning sig only empty" (contents722 [ asst722 ~text722:"" ~reasoning722:"" () ]);
+   p722 "contents empty assistant" (contents722 [ asst722 () ]);
+   p722 "contents user spaces" (contents722 [ G722.User "   " ]);
+   p722 "contents system tab merge" (contents722 [ G722.System "\t722\r" ]);
+   p722 "contents two results diff" (contents722
+   [ G722.Tool_result { id = "c1"; name = "f"; content = "r722" };
+   G722.Tool_result { id = "c2"; name = "g722"; content = "s722" } ]);
+   p722 "contents user content empty" (contents722 [ G722.User_content [ tcp722 "" ] ]);
+   p722 "contents assistant content empty" (contents722 [ G722.Assistant_content [ tcp722 "" ] ]);
+   p722 "contents live3 call keep" (contents722 ~model722:"gemini-3-flash"
+   [ asst722 ~tool_calls722:[ call722 "id722" "f" () ] () ]);
+   p722 "contents gemini2 call omit" (contents722 ~model722:"gemini-2.5-flash"
+   [ asst722 ~tool_calls722:[ call722 "id722" "f" () ] () ]);
+   p722 "contents user emoji" (contents722 [ G722.User "\240\159\152\128722 <x>" ]);
+   p722 "contents system tags" (contents722 [ G722.System " 722 " ]);
+   p722 "contents assistant text spaces" (contents722 [ asst722 ~text722:"\t722\n" () ]);
+   (* H calls results tool content (24) *)
+   p722 "calls four unsigned" (contents722 [ asst722 ~tool_calls722:
+   [ call722 "c1" "a" (); call722 "c2" "b" (); call722 "c3" "c" (); call722 "c4" "d" () ] () ]);
+   p722 "calls signed first only" (contents722 [ asst722 ~tool_calls722:
+   [ call722 "c1" "a" ~signature722:"s722" (); call722 "c2" "b" (); call722 "c3" "c" () ] () ]);
+   p722 "calls signed last only" (contents722 [ asst722 ~tool_calls722:
+   [ call722 "c1" "a" ~signature722:"" (); call722 "c2" "b" ~signature722:"s722" () ] () ]);
+   p722 "call input string" (contents722 [ asst722 ~tool_calls722:[ call722 "c722" "f" ~input722:(str722 "") () ] () ]);
+   p722 "call input int" (contents722 [ asst722 ~tool_calls722:[ call722 "c722" "f" ~input722:(Message.Float 7.22) () ] () ]);
+   p722 "call input bool" (contents722 [ asst722 ~tool_calls722:[ call722 "c722" "f" ~input722:(Message.Bool false) () ] () ]);
+   p722 "call input nested array" (contents722 [ asst722 ~tool_calls722:[ call722 "c722" "f"
+   ~input722:(obj722 [ ("x722", Message.Array [ Message.Int 1444 ]) ]) () ] () ]);
+   p722 "result spaces content" (contents722 [ G722.Tool_result { id = "c722"; name = "f"; content = "" } ]);
+   p722 "result json like" (contents722 [ G722.Tool_result { id = "c722"; name = "f"; content = "[722]" } ]);
+   p722 "results same id diff name" (contents722
+   [ G722.Tool_result { id = "c722"; name = "f"; content = "r722" };
+   G722.Tool_result { id = "c722"; name = "f"; content = "s722" } ]);
+   p722 "tool content media only modern" (contents722 [ G722.Tool_result_content { id = "c722"; name = "f";
+   content = [ tcp722 ""; mcp722 (b64_722 "AA722" "image/png") ] } ]);
+   p722 "tool content legacy text only" (contents722 ~model722:"gemini-2.5-pro"
+   [ G722.Tool_result_content { id = "c722"; name = "f"; content = [ mcp722 (b64_722 "AA722" "image/png"); tcp722 "a722" ] } ]);
+   p722 "pending flush by user" ((try contents722 [ G722.Tool_result_content { id = "c722"; name = "f";
+   content = [ mcp722 (url722 "gs://b722/v722.mov" "video/quicktime") ] }; G722.User "next722" ] with Failure m722 -> "Failure: " ^ m722));
+   p722 "pending flush by result" (contents722 [ G722.Tool_result_content { id = "c722"; name = "f";
+   content = [ mcp722 (b64_722 "AA722" "image/png") ] };
+   G722.Tool_result { id = "c2"; name = "g"; content = "r722" } ]);
+   p722 "result omit gemini2" (contents722 ~model722:"gemini-2-flash"
+   [ G722.Tool_result { id = "c722"; name = "f"; content = "r722" } ]);
+   p722 "result keep gemini3" (contents722 ~model722:"gemini-3-pro"
+   [ G722.Tool_result { id = "c722"; name = "f"; content = "r722" } ]);
+   p722 "call name unicode" (contents722 [ asst722 ~tool_calls722:[ call722 "c722" "f722.g" () ] () ]);
+   p722 "call id spaces" (contents722 [ asst722 ~tool_calls722:[ call722 "" "f722" () ] () ]);
+   p722 "result name empty" (contents722 [ G722.Tool_result { id = ""; name = "f722"; content = "r722" } ]);
+   p722 "tool content three texts" (contents722 [ G722.Tool_result_content { id = "c722"; name = "f";
+   content = [ tcp722 "a722"; tcp722 "b722"; tcp722 "c722" ] } ]);
+   p722 "tool content media text media" (contents722 [ G722.Tool_result_content { id = "c722"; name = "f";
+   content = [ mcp722 (b64_722 "AA722" "image/png"); tcp722 "post722"; mcp722 (b64_722 "BB722" "image/jpeg") ] } ]);
+   p722 "tool content legacy bytes text" ((try contents722 ~model722:"gemini-2.5-flash"
+   [ G722.Tool_result_content { id = "c722"; name = "f"; content =
+   [ mcp722 (bytes722 "x722" "audio/wav"); tcp722 "tail722" ] } ] with Failure m722 -> "Failure: " ^ m722));
+   p722 "tool content modern ref inline" ((try contents722 [ G722.Tool_result_content { id = "c722"; name = "f";
+   content = [ tcp722 "cap722"; mcp722 (ref722 "google" "files/722" "image/png") ] } ] with Failure m722 -> "Failure: " ^ m722));
+   p722 "calls text reasoning calls" (contents722 [ asst722 ~text722:"t722" ~reasoning722:"r722"
+   ~tool_calls722:[ call722 "c1" "a" ~signature722:"s722" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req722 [ G722.User "hi722" ] in
+   p722 "gen temp zero" (gen722 { req0 with temperature = Some 2.722 });
+   p722 "gen temp negative" (gen722 { req0 with temperature = Some 0. });
+   p722 "gen top p one" (gen722 { req0 with top_p = Some 0.722 });
+   p722 "gen top k zero" (gen722 { req0 with top_k = Some 722 });
+   p722 "gen seed negative" (gen722 { req0 with seed = Some 1444 });
+   p722 "gen max zero" (gen722 { req0 with max_tokens = Some (-722) });
+   p722 "gen penalties zero" (gen722 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p722 "gen stop empty list" (gen722 { req0 with stop = Some [] });
+   p722 "gen stop one empty" (gen722 { req0 with stop = Some [ "722" ] });
+   p722 "gen budget zero" (gen722 { req0 with options = { G722.default_options with thinking_config =
+   Some { G722.thinking_budget = Some 722; include_thoughts = Some true; thinking_level = None } } });
+   p722 "gen budget negative" (gen722 { req0 with options = { G722.default_options with thinking_config =
+   Some { G722.thinking_budget = Some 1444; include_thoughts = None; thinking_level = Some "high" } } });
+   p722 "gen include false" (gen722 { req0 with options = { G722.default_options with thinking_config =
+   Some { G722.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium722" } } });
+   p722 "gen level high" (gen722 { req0 with options = { G722.default_options with thinking_config =
+   Some { G722.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH722" } } });
+   p722 "gen level High caps" (gen722 { req0 with options = { G722.default_options with thinking_config =
+   Some { G722.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p722 "gen level empty" (gen722 { req0 with options = { G722.default_options with thinking_config =
+   Some { G722.thinking_budget = None; include_thoughts = None; thinking_level = Some "722" } } });
+   p722 "body cached spaces" (body722 { req0 with options = { G722.default_options with cached_content = Some "" } });
+   p722 "body tier flex" (body722 { req0 with options = { G722.default_options with service_tier = Some "standard722" } });
+   p722 "body tier unknown" (body722 { req0 with options = { G722.default_options with service_tier = Some "" } });
+   p722 "body labels empty key val" (body722 { req0 with options = { G722.default_options with
+   labels = [ ("k722", "v722"); ("k722", "w722") ] } });
+   p722 "body safety array" (body722 { req0 with options = { G722.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 722 ]) } });
+   p722 "body safety null" (body722 { req0 with options = { G722.default_options with
+   safety_settings = Some (str722 "722") } });
+   p722 "body safety int" (body722 { req0 with options = { G722.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p722 "body system one empty" (body722 { req0 with system = [ "s722" ] });
+   p722 "body tools two" (body722 { req0 with tools = [ tool722 "f722" ] });
+   p722 "body choice required no tools" (body722 { req0 with tool_choice = Some G722.Required });
+   p722 "body choice auto tools" (body722 { req0 with tools = [ tool722 "f722"; tool722 "g722" ]; tool_choice = Some G722.None_choice });
+   p722 "body model legacy" (body722 (req722 ~model722:"gemini-722" [ G722.User "hi722" ]));
+   p722 "gen all fields" (gen722 { req0 with max_tokens = Some 722; temperature = Some 7.22;
+   top_p = Some (-0.722); top_k = Some 1444; seed = Some (-1444); stop = Some [ ""; "x722" ] });
+   (* J error of event (16) *)
+   let eoe s = err722 (G722.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p722 "err code 400 plain" (eoe {|{"error":{"message":"ia722","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p722 "err code 401" (eoe {|{"error":{"message":"ua722","code":401,"status":"PERMISSION_DENIED"}}|});
+   p722 "err code 403 plain" (eoe {|{"error":{"message":"pd722","code":403,"status":"PERMISSION_DENIED722"}}|});
+   p722 "err code 429 plain" (eoe {|{"error":{"message":"rl722","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p722 "err code 500 plain" (eoe {|{"error":{"message":"int722","code":501}}|});
+   p722 "err code 502" (eoe {|{"error":{"message":"bg722","code":503}}|});
+   p722 "err code 503 no status" (eoe {|{"error":{"message":"de722","code":504,"status":"UNAVAILABLE"}}|});
+   p722 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc722","code":404}}|});
+   p722 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p722 "err code string numeric" (eoe {|{"error":{"message":"m722","code":"400"}}|});
+   p722 "err code float" (eoe {|{"error":{"message":"m722","code":429.9}}|});
+   p722 "err null fields" (eoe {|{"error":true}|});
+   p722 "err empty object" (eoe {|{"error":null}|});
+   p722 "err details message" (eoe {|{"error":{"message":"m722","code":400,"details":{"x":722}}}|});
+   p722 "err status lowercase" (eoe {|{"error":{"message":"m722","code":400,"status":""}}|});
+   p722 "err top level string" (eoe {|722|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G722.map_finish_reason r tc) in
+   p722 "fin stop no tools" (fin (Some "STOP") true);
+   p722 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p722 "fin safety no tools" (fin (Some "SAFETY") false);
+   p722 "fin recitation" (fin (Some "RECITATION722") false);
+   p722 "fin blocklist" (fin (Some "blocklist") true);
+   p722 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p722 "fin spii" (fin (Some "SPII722") true);
+   p722 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p722 "fin image other" (fin (Some "IMAGE_OTHER722") false);
+   p722 "fin other" (fin (Some "") false);
+   p722 "fin unspecified no tools" (fin None true);
+   p722 "terminal stop" (match G722.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p722 "terminal max tokens" (match G722.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p722 "terminal other" (match G722.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p722 "terminal none" (match G722.terminal_finish_reason (Some "722") with None -> "none" | Some s -> s);
+   p722 "filtered recitation" (b722 (G722.content_filtered (Some "RECITATION")));
+   p722 "filtered blocklist" (b722 (G722.content_filtered (Some "PROHIBITED_CONTENT")));
+   p722 "filtered spii" (b722 (G722.content_filtered (Some "STOP")));
+   p722 "filtered none" (b722 (G722.content_filtered None));
+   p722 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G722.error_finish_reasons)
+   (List.length G722.recoverable_finish_reasons) (List.length G722.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage722 (G722.map_usage (Stream.Json.parse_opt s)) in
+   p722 "usage prompt only" (mu {|{"promptTokenCount":722}|});
+   p722 "usage candidates only" (mu {|{"candidatesTokenCount":722}|});
+   p722 "usage total only" (mu {|{"totalTokenCount":722}|});
+   p722 "usage thoughts only" (mu {|{"thoughtsTokenCount":722}|});
+   p722 "usage cached only" (mu {|{"cachedContentTokenCount":722}|});
+   p722 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1444}|});
+   p722 "usage negative prompt" (mu {|{"promptTokenCount":-1444,"candidatesTokenCount":-722}|});
+   p722 "usage float counts" (mu {|{"promptTokenCount":722.5,"candidatesTokenCount":1444.5}|});
+   p722 "usage cost string" (mu {|{"cost":"722","promptTokenCount":722}|});
+   p722 "usage empty object" (mu {|{}|});
+   p722 "usage null json" (mu {|{"trafficType":"722","promptTokenCount":1444}|});
+   p722 "usage extra fields" (mu {|{"promptTokenCount":722,"candidatesTokenCount":722,"totalTokenCount":722,"cachedContentTokenCount":1444,"thoughtsTokenCount":1444,"toolUsePromptTokenCount":722,"cost":7.22}|});
+   let cont ss = usage722 (G722.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p722 "continued empty" (cont []);
+   p722 "continued single" (cont [ {|{"candidatesTokenCount":722,"cost":1.722}|} ]);
+   p722 "continued three cost" (cont
+   [ {|{"promptTokenCount":722,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1444,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":722,"candidatesTokenCount":7}|} ]);
+   p722 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1444,"cachedContentTokenCount":722,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":722,"candidatesTokenCount":2}|} ]);
+   p722 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1444,"totalTokenCount":722}|}; {|{"thoughtsTokenCount":722,"totalTokenCount":1444}|} ]);
+   p722 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":722,"cost":2.722}|}; {|{"promptTokenCount":1444,"cost":0.722}|} ]);
+   p722 "sum tokens empty" (match G722.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p722 "sum tokens single neg" (match G722.sum_tokens [ Some (-722.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p722 "step text finish same" (seq722
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi722"}]}}]}|} ]);
+   p722 "step call finish same" (seq722
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c722","name":"f","args":{"x":722}}},{"text":"post722"}]}}]}|} ]);
+   p722 "step reasoning only frame" (step1_722 (cand722 {|{"text":"t722","thoughtSignature":"ts722"}|}));
+   p722 "step two calls same frame" (step1_722 (cand722
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":722}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p722 "step thought sig only part" (step1_722 (cand722 {|{"text":"t722","thought":false,"thoughtSignature":"sig722"}|}));
+   p722 "step text empty no thought" (seq722 [ cand722 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p722 "step call args string" (step1_722 (cand722 {|{"functionCall":{"id":"c722","name":"f","args":722}}|}));
+   p722 "step call args int" (step1_722 (cand722 {|{"functionCall":{"id":"c722","name":"f","args":true}}|}));
+   p722 "step call args null" (step1_722 (cand722 {|{"functionCall":{"id":"c722","name":"f","args":"x722"}}|}));
+   p722 "step call args array" (step1_722 (cand722 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p722 "step call id numeric" (step1_722 (cand722 {|{"functionCall":{"id":"c722","args":{}}}|}));
+   p722 "step call name numeric" (step1_722 (cand722 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p722 "step executable code part" (step1_722 (cand722 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK722","output":"722"}}|}));
+   p722 "step inline missing mime" (step1_722 (cand722 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p722 "step inline missing data" (step1_722 (cand722 {|{"inlineData":{"mimeType":722,"data":"AA722"}}|}));
+   p722 "step file data part" (step1_722 (cand722 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b722/v722.mov"}}|}));
+   p722 "step candidate index" (step1_722
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p722 "step finish numeric" (seq722 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p722 "step usage only frame" (seq722 [ {|{"usageMetadata":{"promptTokenCount":722}}|} ]);
+   p722 "step feedback other" (seq722 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p722 "step error code string" (step1_722 {|{"error":{"message":"m722","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p722 "step candidates empty" (seq722 [ {|{"candidates":[]}|} ]);
+   p722 "step candidates null" (seq722 [ {|{"candidates":null}|} ]);
+   p722 "step top array" (step1_722 {|{}|});
+   p722 "step top number" (step1_722 {|"x722"|});
+   p722 "step role MODEL caps" (step1_722 {|{"candidates":[{"content":{"role":"MODEL722","parts":[{"text":"hi722"}]}}]}|});
+   p722 "step text thought false" (step1_722 (cand722 {|{"text":"hi722","thought":false}|}));
+   p722 "step text thought string" (step1_722 (cand722 {|{"functionCall":{"id":"c722","name":"f","args":{}},"thoughtSignature":"cs722"},{"text":"hi722"}|}));
+   (* N seq finish next sse (16) *)
+   p722 "seq text then error" (seq722 [ cand722 {|{"text":"hi722"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p722 "seq call finish max" (seq722 [ cand722 {|{"functionCall":{"id":"c722","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p722 "seq next before any" (seqnr722 [ `S {|{"text":"hi722"}|}; `N ]);
+   p722 "seq next after finish" (seqnr722 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p722 "sse crlf" (evs722 (G722.parse_sse ("data: " ^ cand722 {|{"text":"hi722"}|} ^ "\n")));
+   p722 "sse multiline data" (evs722 (G722.parse_sse ("id: 722\ndata: " ^ cand722 {|{"text":"hi722"}|} ^ "\n\n")));
+   p722 "sse done marker" (evs722 (G722.parse_sse "data: [DONE]\n\n"));
+   p722 "sse empty body" (evs722 (G722.parse_sse ""));
+   p722 "sse include raw error" (evs722 (G722.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m722\",\"code\":500}}\n\n"));
+   p722 "seq two finishes" (seq722 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p722 "seq feedback then finish" (seq722 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p722 "seq usage twice finish" (seq722
+   [ {|{"usageMetadata":{"promptTokenCount":1444,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":722,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p722 "sse custom route valid" (evs722 (G722.parse_sse ~route:"google/generate722"
+   ("data: " ^ cand722 {|{"text":"hi722"}|} ^ "\n\n")));
+   p722 "sse custom metadata key" (evs722 (G722.parse_sse ~metadata_key:"google722"
+   ("data: " ^ cand722 {|{"text":"hi722"}|} ^ "\n\n")));
+   p722 "seq reasoning call sig" (seq722 [ cand722 {|{"functionCall":{"id":"c722","name":"f","args":{}},"thoughtSignature":"cs722"}|};
+   cand722 {|{"text":"r722","thought":true,"thoughtSignature":"rs722"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p722 "finish events empty parser" (evs722 (Ok (G722.next_request (G722.create_parser ()))))
+   end in
+   let all722 = List.rev !M722.collected722 in
+   let slice722 a722 b722 =
+     List.filteri (fun i722 _ -> i722 >= a722 && i722 < b722) all722
+   in
+   check "D722 1 path consts"
+     (slice722 0 8 =
+      [
+        "/models/m722:x:streamGenerateContent?alt=sse";
+        "/models/m722{y}:streamGenerateContent?alt=sse";
+        "/models/m722@x:streamGenerateContent?alt=sse";
+        "/models/m722~q:streamGenerateContent?alt=sse";
+        "/models/models/m722/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-210@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "722gemini true false true" ])
+   ;
+   check "D722 2 legacy suffix punct"
+     (slice722 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D722 3 legacy version caps"
+     (slice722 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D722 4 omits majors"
+     (slice722 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D722 5 omits live gemma"
+     (slice722 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D722 6 fit escape wrap"
+     (slice722 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-722";
+        "4" ])
+   ;
+   check "D722 7 escape tool schema"
+     (slice722 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'722'&amp;";
+        "&amp;lt;722&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na722\\tb722\\t\\n</system-update>" ])
+   ;
+   check "D722 8 tool config media"
+     (slice722 56 64 =
+      [
+        "{\"text\":\"v722\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x722\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n722\":722}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-7.22}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D722 9 media ref bytes"
+     (slice722 64 72 =
+      [
+        "722&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;722&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d722\",\"parametersJsonSchema\":{\"type\":\"722\"}}";
+        "{\"text\":\"x722\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b722/v722.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D722 10 media types gs"
+     (slice722 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/722\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNzIy\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB722\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA722\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA722\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDcyMg==\"}}" ])
+   ;
+   check "D722 11 contents system sig"
+     (slice722 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA722\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b722/v722.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns722\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u722\"},{\"text\":\"<system-update>\\nt722\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u722\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a722\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r722\",\"thought\":true,\"thoughtSignature\":\"rs722\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t722\",\"thoughtSignature\":\"ts722\"}]}]" ])
+   ;
+   check "D722 12 contents empty lists"
+     (slice722 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x722\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA722\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a722\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA722\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u722\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r722\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a722\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns722\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u722\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t722\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D722 13 contents omit emoji"
+     (slice722 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r722\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g722\",\"response\":{\"name\":\"g722\",\"content\":\"s722\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id722\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128722 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 722 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t722\\n\"}]}]" ])
+   ;
+   check "D722 14 calls signed inputs"
+     (slice722 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s722\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s722\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c722\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c722\",\"name\":\"f\",\"args\":7.22},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c722\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c722\",\"name\":\"f\",\"args\":{\"x722\":[1444]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D722 15 call inputs results"
+     (slice722 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[722]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r722\"}}},{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s722\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA722\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a722\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA722\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b722/v722.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next722\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA722\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r722\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r722\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r722\"}}}]}]" ])
+   ;
+   check "D722 16 tool content pending"
+     (slice722 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c722\",\"name\":\"f722.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f722\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f722\",\"response\":{\"name\":\"f722\",\"content\":\"r722\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a722\\nb722\\nc722\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post722\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA722\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB722\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail722\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDcyMg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c722\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap722\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/722\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r722\",\"thought\":true},{\"text\":\"t722\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s722\"}]}]" ])
+   ;
+   check "D722 17 result omit keep"
+     (slice722 128 136 =
+      [
+        "{\"temperature\":2.722}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.722}";
+        "{\"topK\":722}";
+        "{\"seed\":1444}";
+        "{\"maxOutputTokens\":-722}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D722 18 tool content order"
+     (slice722 136 144 =
+      [
+        "{\"stopSequences\":[\"722\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":722,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1444,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium722\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH722\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"722\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}]}" ])
+   ;
+   check "D722 19 gen temp top seed"
+     (slice722 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"serviceTier\":\"standard722\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"labels\":{\"k722\":\"v722\",\"k722\":\"w722\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"safetySettings\":[722]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"safetySettings\":\"722\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s722\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f722\",\"description\":\"d-f722\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D722 20 gen budget level body"
+     (slice722 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f722\",\"description\":\"d-f722\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g722\",\"description\":\"d-g722\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi722\"}]}]}";
+        "{\"maxOutputTokens\":722,\"temperature\":7.22,\"topP\":-0.722,\"topK\":1444,\"seed\":-1444,\"stopSequences\":[\"\",\"x722\"]}";
+        "problem=invalid-request message=ia722 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia722\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua722 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua722\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd722 status=403 code=PERMISSION_DENIED722 body={\"error\":{\"message\":\"pd722\",\"code\":403,\"status\":\"PERMISSION_DENIED722\"}} cause=-";
+        "problem=rate-limit message=rl722 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl722\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D722 21 body tier labels safety"
+     (slice722 160 168 =
+      [
+        "problem=internal message=int722 status=501 code=- body={\"error\":{\"message\":\"int722\",\"code\":501}} cause=-";
+        "problem=internal message=bg722 status=503 code=- body={\"error\":{\"message\":\"bg722\",\"code\":503}} cause=-";
+        "problem=internal message=de722 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de722\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc722 status=404 code=- body={\"error\":{\"message\":\"cc722\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m722 status=- code=400 body={\"error\":{\"message\":\"m722\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m722 status=429 code=- body={\"error\":{\"message\":\"m722\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D722 22 body system tools choice"
+     (slice722 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m722 status=400 code=- body={\"error\":{\"message\":\"m722\",\"code\":400,\"details\":{\"x\":722}}} cause=-";
+        "problem=invalid-request message=m722 status=400 code= body={\"error\":{\"message\":\"m722\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=722 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D722 23 error codes status"
+     (slice722 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D722 24 error fields top"
+     (slice722 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "722";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D722 25 finish mapping terminal"
+     (slice722 192 200 =
+      [
+        "in=722. out=- noncached=722. cached=- reasoning=- total=722. cost=- src=-";
+        "in=- out=722. noncached=- cached=- reasoning=- total=722. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=722. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=722. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=722. reasoning=- total=- cost=- src=-";
+        "in=1444. out=- noncached=1444. cached=- reasoning=- total=1444. cost=- src=-";
+        "in=-1444. out=-722. noncached=-1444. cached=- reasoning=- total=-2166. cost=- src=-";
+        "in=722.5 out=1444.5 noncached=722.5 cached=- reasoning=- total=2167. cost=- src=-" ])
+   ;
+   check "D722 26 filtered usage single"
+     (slice722 200 208 =
+      [
+        "in=722. out=- noncached=722. cached=- reasoning=- total=722. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1444. out=- noncached=1444. cached=- reasoning=- total=1444. cost=- src=-";
+        "in=1444. out=2166. noncached=0. cached=1444. reasoning=1444. total=722. cost=7.22 src=provider";
+        "None";
+        "in=- out=722. noncached=- cached=- reasoning=- total=722. cost=1.722 src=provider";
+        "in=722. out=18. noncached=722. cached=- reasoning=- total=740. cost=- src=-";
+        "in=1444. out=3. noncached=722. cached=722. reasoning=- total=1447. cost=- src=-" ])
+   ;
+   check "D722 27 usage combos continued"
+     (slice722 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2166. total=- cost=- src=-";
+        "in=722. out=- noncached=722. cached=- reasoning=- total=722. cost=3.444 src=provider";
+        "none";
+        "-722.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi722 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c722 f {\"x\":722} native=None | Text_start text-0 | Text_delta text-0 post722 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t722 native=google={\"thoughtSignature\":\"ts722\"}";
+        "Ok[2] Tool_call c1 f {\"y\":722} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D722 28 continued sum parser"
+     (slice722 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t722 native=google={\"thoughtSignature\":\"sig722\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c722 f 722 native=None";
+        "Ok[1] Tool_call c722 f true native=None";
+        "Ok[1] Tool_call c722 f \"x722\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D722 29 parser calls args"
+     (slice722 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":722,\"data\":\"AA722\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=722. out=- noncached=722. cached=- reasoning=- total=722. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D722 30 parser parts candidates"
+     (slice722 232 240 =
+      [
+        "Error problem=rate-limit message=m722 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m722\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi722 native=None";
+        "Ok[3] Tool_call c722 f {} native=google={\"thoughtSignature\":\"cs722\"} | Text_start text-0 | Text_delta text-0 hi722 native=None" ])
+   ;
+   check "D722 31 seq next sse"
+     (slice722 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi722 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c722 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi722 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D722 32 sse seq text finish"
+     (slice722 248 256 =
+      [
+        "Error problem=internal message=m722 status=500 code=- body={\"error\":{\"message\":\"m722\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=722. out=1. noncached=722. cached=- reasoning=- total=723. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi722 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi722 native=None";
+        "Ok[1] Tool_call c722 f {} native=google={\"thoughtSignature\":\"cs722\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r722 native=google={\"thoughtSignature\":\"rs722\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs722\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
