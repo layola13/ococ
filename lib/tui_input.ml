@@ -2079,6 +2079,7 @@ let known_plugin_slash name =
       "cxu-lang";
       "cxu-splitview";
       "cxu-access";
+      "cxu-save";
       "cxu-logo";
       "cxu-tips";
       "cxu-savmtool";

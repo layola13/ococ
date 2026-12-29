@@ -404,6 +404,39 @@ let quota_handler_slot :
 
 let set_quota_handler handler = quota_handler_slot := Some handler
 
+(* provider.exists: does a provider id resolve anywhere the
+   host can route (catalog / config)? Plugins validating a
+   user-typed provider/model (cxu save mode custom entry)
+   ask instead of guessing; the model name itself is never
+   whitelist-checked. Without a handler the answer is an
+   explicit exists:false/source:"unknown". *)
+let provider_exists_handler_slot :
+    (string -> (Json.t, string) result) option ref =
+  ref None
+
+let set_provider_exists_handler handler =
+  provider_exists_handler_slot := Some handler
+
+let clear_provider_exists_handler () =
+  provider_exists_handler_slot := None
+
+(* model.probe: one minimal real call to provider/model
+   through the host's own routing (credentials and relay
+   gateways live host-side, a plugin cannot reach them).
+   Params {providerID, modelID, sessionID?}; result
+   {ok, latencyMs, error?, errorType?, status?} with the
+   upstream error verbatim. Used as the gate before enabling
+   a cheap compaction model (cxu save mode test button). *)
+let model_probe_handler_slot :
+    (string -> string -> string option -> (Json.t, string) result)
+    option ref =
+  ref None
+
+let set_model_probe_handler handler =
+  model_probe_handler_slot := Some handler
+
+let clear_model_probe_handler () = model_probe_handler_slot := None
+
 let clear_quota_handler () = quota_handler_slot := None
 
 (* ---- param validation ---- *)
@@ -825,6 +858,62 @@ let on_reverse_from (caller : Plugin_js.host option) method_name params =
     wakeup_schedule caller params
   else if method_name = "wakeup.cancel" then wakeup_cancel params
   else if method_name = "quota.query" then quota_query params
+  else if method_name = "provider.exists" then
+    let* params = params_object "provider.exists" params in
+    let* provider_id =
+      required_string "provider.exists" params "providerID"
+        ~max_length:512
+    in
+    (match !provider_exists_handler_slot with
+     | Some handler -> (
+         match
+           (try handler provider_id
+            with exn -> Error (Printexc.to_string exn))
+         with
+         | Ok (Json.Object _ as result) -> Ok result
+         | Ok _ ->
+             Error "provider.exists handler returned a non-object result"
+         | Error message ->
+             Error ("provider.exists handler failed: " ^ message))
+     | None ->
+         Ok
+           (Json.Object
+              [
+                ("exists", Json.Bool false);
+                ("source", Json.String "unknown");
+              ]))
+  else if method_name = "model.probe" then
+    let* params = params_object "model.probe" params in
+    let* provider_id =
+      required_string "model.probe" params "providerID" ~max_length:512
+    in
+    let* model_id =
+      required_string "model.probe" params "modelID" ~max_length:1024
+    in
+    let* session_id =
+      optional_string "model.probe" params "sessionID" ~max_length:512
+    in
+    (match !model_probe_handler_slot with
+     | Some handler -> (
+         match
+           (try handler provider_id model_id session_id
+            with exn -> Error (Printexc.to_string exn))
+         with
+         | Ok (Json.Object _ as result) -> Ok result
+         | Ok _ ->
+             Error "model.probe handler returned a non-object result"
+         | Error message ->
+             Error ("model.probe handler failed: " ^ message))
+     | None ->
+         Ok
+           (Json.Object
+              [
+                ("ok", Json.Bool false);
+                ("latencyMs", Json.Number "0");
+                ( "error",
+                  Json.String
+                    "model probe is not available on this host" );
+              ]))
   else if method_name = "session.spawn" then session_spawn params
   else if method_name = "session.status" then session_status params
   else if method_name = "session.abort" then session_abort params
