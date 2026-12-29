@@ -99,6 +99,12 @@ type config = {
   project_id : string option;
   parent_session_id : string option;
   fork_session_id : string option;
+  (* cxu save call limit, rotate switch (user 2026-12-29):
+     a fresh upstream session id for this session's requests
+     (headers + affinity + prompt_cache_key), while the UI
+     session/conversation stays the same. None sends the
+     real session id, as the original. *)
+  upstream_session_id : string option;
   on_event : Turn.event -> unit;
   (* connection.resolve environment: when present, an expiring
      stored OAuth credential is refreshed through
@@ -159,6 +165,12 @@ type config = {
   directory : string;
   claude_storage : Claude_agent.storage option;
 }
+
+(* The session id sent upstream in identity headers: the
+   rotated id when the save-limit rotate switch produced
+   one, else the real session id. *)
+let upstream_session_id config (request : Session_runner.request) =
+  Option.value config.upstream_session_id ~default:request.session_id
 
 (* ---------- tool definitions ---------- *)
 
@@ -2367,7 +2379,7 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
     ?configured_model ?recent_model ?(tools = Lazy.force default_tools) ?timeouts
     ?(curl_path = "curl") ?(app_name = "opencode") ?(app_version = "unknown")
     ?(app_channel = "unknown") ?project_id ?parent_session_id
-    ?fork_session_id ?(on_event = fun _ -> ()) ?oauth_env
+    ?fork_session_id ?upstream_session_id ?(on_event = fun _ -> ()) ?oauth_env
     ?credential_lock_dir ?persist_credential ?identity_service
     ?config_entries ?attachment_paths
     ?(catalog_gates =
@@ -2399,6 +2411,7 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
     project_id;
     parent_session_id;
     fork_session_id;
+    upstream_session_id;
     on_event;
     oauth_env;
     credential_lock_dir;
@@ -4028,14 +4041,14 @@ let resolve config (request : Session_runner.request) =
                                      headers
                                  in
                                  let headers =
-                                   add "X-Interaction-Id" request.session_id
+                                   add "X-Interaction-Id" (upstream_session_id config request)
                                      headers
                                  in
                                  (* model.request hook: Auto session
                                     token only for the picked model. *)
                                  (match
                                     Subscription_models.Copilot_auto
-                                    .session_token_header request.session_id
+                                    .session_token_header (upstream_session_id config request)
                                       model.model_id
                                   with
                                   | Some (name, value) ->
@@ -5124,9 +5137,13 @@ let affinity_of config (request : Session_runner.request) =
   match config.parent_session_id with
   | Some parent -> parent
   | None -> (
-      match config.fork_session_id with
-      | Some fork -> fork
-      | None -> request.session_id)
+      match config.upstream_session_id with
+      | Some upstream -> upstream
+      | None -> (
+          match config.fork_session_id with
+          | Some fork -> fork
+          | None -> request.session_id))
+
 
 (* model-request.ts: request.affinity strips ses_ only for the
    ses_ + 64 hex form. *)
@@ -5214,7 +5231,7 @@ let session_headers config (request : Session_runner.request) =
     | None -> ""
   in
   [
-    ("x-opencode-session-id", request.session_id);
+    ("x-opencode-session-id", upstream_session_id config request);
   ]
   @ (match config.parent_session_id with
      | Some _ -> [ ("x-opencode-parent-session-id", parent) ]
@@ -5242,8 +5259,8 @@ let session_headers config (request : Session_runner.request) =
   | Some ("chatgpt-token-sharing", _) ->
       [
         ("session-id", affinity);
-        ("thread-id", request.session_id);
-        ("x-client-request-id", request.session_id);
+        ("thread-id", upstream_session_id config request);
+        ("x-client-request-id", upstream_session_id config request);
       ]
   | _ -> []
 

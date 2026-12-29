@@ -500,6 +500,49 @@ let model_probe ~provider_id ~model_id ?session_id () =
        | Some id when id <> "" -> [ ("sessionID", Json.String id) ]
        | _ -> []))
 
+(* save.status {sessionID} -> {count, limit, rotate,
+   saveModel, model}: host truth for the cxu save call limit
+   (per-session per-model count, limit switch/value, rotate
+   switch, cheap summary model). The plugin mirrors it for
+   the indicator/panel; the host registry is authoritative. *)
+let save_status ~session_id () =
+  call_host "save.status"
+    (Json.Object [ ("sessionID", Json.String session_id) ])
+
+(* Upstream session id override hook: replace the session
+   id sent upstream (identity headers, affinity,
+   prompt_cache_key) while the UI session/conversation stay
+   the same. Memory only, never persisted; clearing (or
+   closing/deleting the session) restores the real id.
+   [set_upstream_session_id] installs a caller-chosen id,
+   [rotate_upstream_session_id] mints a fresh one (same
+   shape as a real session id) and returns it,
+   [clear_upstream_session_id] removes the override. *)
+let set_upstream_session_id ~session_id ~upstream_id () =
+  call_host "session.upstream_id"
+    (Json.Object
+       [
+         ("sessionID", Json.String session_id);
+         ("action", Json.String "set");
+         ("upstreamID", Json.String upstream_id);
+       ])
+
+let clear_upstream_session_id ~session_id () =
+  call_host "session.upstream_id"
+    (Json.Object
+       [
+         ("sessionID", Json.String session_id);
+         ("action", Json.String "clear");
+       ])
+
+let rotate_upstream_session_id ~session_id () =
+  call_host "session.upstream_id"
+    (Json.Object
+       [
+         ("sessionID", Json.String session_id);
+         ("action", Json.String "rotate");
+       ])
+
 let session_spawn ~directory ~prompt ?agent ?model ?title ?background () =
   let optional name = function
     | Some value -> [ (name, Json.String value) ]
@@ -959,6 +1002,16 @@ type tui_command = {
   run_permission : string option -> string option;
   run_model : string option -> string option;
   run_compaction_model : string option -> string option;
+  run_call_limit : string option -> string option;
+  (* optional per-session call-limit request for
+     dispatch_result: "<n>" enables the cxu save dialogue
+     call limit at n for the dispatching session, "off"
+     disables it. Host memory only, never persisted. *)
+  run_rotate_upstream : string option -> string option;
+  (* optional rotate switch for dispatch_result: "on"
+     rotates the upstream session id after a limit
+     compaction (UI session unchanged), "off" compacts in
+     place under the same upstream id. Default off. *)
   (* optional per-session compaction-model override request
      for dispatch_result: "providerID/modelID" sets the cheap
      summary model for the dispatching session only (cxu save
@@ -1010,6 +1063,8 @@ let default_tui_command ~key =
     run_permission = (fun _ -> None);
     run_model = (fun _ -> None);
     run_compaction_model = (fun _ -> None);
+    run_call_limit = (fun _ -> None);
+    run_rotate_upstream = (fun _ -> None);
     context_menu = None;
     run_layout = (fun _ -> None);
     run_mode = (fun _ -> None);
@@ -1841,6 +1896,22 @@ let serve_tui (plugin : tui_plugin) =
                                with
                                | Some model ->
                                    [ ("compactionModel", Json.String model) ]
+                               | None -> [])
+                              @
+                              (match
+                                 (try command.run_call_limit input
+                                  with _ -> None)
+                               with
+                               | Some limit ->
+                                   [ ("callLimit", Json.String limit) ]
+                               | None -> [])
+                              @
+                              (match
+                                 (try command.run_rotate_upstream input
+                                  with _ -> None)
+                               with
+                               | Some rotate ->
+                                   [ ("rotateUpstream", Json.String rotate) ]
                                | None -> [])
                               @
                               (match !open_session_request with
