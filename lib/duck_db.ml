@@ -20657,6 +20657,46 @@ let fsync_dirname dir =
 
 let fsync_dir path = fsync_dirname (Filename.dirname path)
 
+(* Phase 297: rename-based writes to a database's own
+   path must follow a symlinked destination the way
+   append/open (and sqlite) do.  Before this,
+   [save_snapshot] and the daemon checkpoint swap
+   renamed their temp over the symlink itself: the link
+   became a regular file, the target froze at its
+   pre-snapshot state, and later writes diverged into
+   the copy at the link path while readers of the
+   target silently missed acked rows.  Resolve the
+   symlink chain (relative targets against their
+   directory, dangling final target included) and
+   rename over the resolved path instead, with the
+   temp beside it so the rename stays on one
+   filesystem.  A chain that does not settle within
+   the depth cap is ELOOP, matching open(2).
+   Explicit destination arguments (dump/backup/seal
+   dst, derived .bak/intent/sidecar names) keep the
+   phase193 rule: the rename replaces the link itself
+   and never clobbers its target, so a planted symlink
+   cannot redirect an export.  Callers opt in with
+   [~follow_symlink:true] only for a db's own path. *)
+let resolve_symlink_path path =
+  let rec go depth p =
+    match
+      try Some (Unix.lstat p) with Unix.Unix_error _ -> None
+    with
+    | Some st when st.Unix.st_kind = Unix.S_LNK ->
+        if depth <= 0 then
+          raise (Unix.Unix_error (Unix.ELOOP, "resolve_symlink_path", path));
+        let target = Unix.readlink p in
+        let target =
+          if Filename.is_relative target then
+            Filename.concat (Filename.dirname p) target
+          else target
+        in
+        go (depth - 1) target
+    | _ -> p
+  in
+  go 40 path
+
 (* Atomic snapshot rewrite (also the compaction and migration
    path). *)
 (* Atomic whole-file write (unique temp in same directory,
@@ -20707,7 +20747,7 @@ let write_atomic path data =
    the temp/fsync/rename discipline is identical, and
    on any error the temp is removed and [path] is
    untouched. *)
-let write_atomic_with path produce =
+let write_atomic_with ?(follow_symlink = false) path produce =
   match validate_write_path ~headroom:27 path with
   | Error _ as e -> e
   | Ok () ->
@@ -20718,6 +20758,9 @@ let write_atomic_with path produce =
     | None -> ()
   in
   try
+    let path =
+      if follow_symlink then resolve_symlink_path path else path
+    in
     let tmp_name, fd = open_unique_tmp path in
     tmp := Some tmp_name;
     let result =
@@ -21791,11 +21834,14 @@ let txn_parse_intent intent =
             ^ "; files left untouched"))
   | Sys_error msg -> Error (classified Io_error msg)
 
-let txn_copy_atomic src dst =
+let txn_copy_atomic ?(follow_symlink = false) src dst =
   (* streamed copy to a unique temp beside [dst], fsync,
      rename -- a crash never leaves a partial [dst] *)
   let tmp = ref None in
   try
+    let dst =
+      if follow_symlink then resolve_symlink_path dst else dst
+    in
     let tmp_name, out_fd = open_unique_tmp dst in
     tmp := Some tmp_name;
     let in_fd = Unix.openfile src [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
@@ -21913,7 +21959,10 @@ let txn_restore_participant p =
       (classified Corrupt_file
          ("cross-file transaction recovery: backup digest mismatch for "
           ^ p.tp_path ^ "; intent left in place"))
-  else txn_copy_atomic p.tp_backup p.tp_path
+  else
+    (* restore onto the participant's own path: follow
+       a symlinked db path (phase297) *)
+    txn_copy_atomic ~follow_symlink:true p.tp_backup p.tp_path
 
 let txn_recover_intent intent =
   match txn_parse_intent intent with
@@ -22072,7 +22121,7 @@ let txn_abort handle = txn_cleanup handle
 let release_plan plan =
   List.iter (fun tp -> tp.tp_release ()) plan.pl_tables
 
-let save_snapshot db path =
+let save_snapshot ?(follow_symlink = true) db path =
   if savepoint_active db then persist_refused "save"
   else if !txn_in_progress = 0 && txn_recovery_pending path then
     Error (classified Other_error ("save: cross-file transaction recovery pending for " ^ path ^ "; reopen the database to recover"))
@@ -22172,7 +22221,14 @@ let save_snapshot db path =
     in
     plan_ref := Some plan;
     let preserving = plan.pl_reused_bytes > 0 in
-    let tmp_name, fd = open_unique_tmp path in
+    (* phase 297: temp beside the resolved target and
+       rename over it, so a symlinked db path keeps its
+       link; [path] itself stays the binding name below
+       (stat follows the link to the new inode) *)
+    let write_path =
+      if follow_symlink then resolve_symlink_path path else path
+    in
+    let tmp_name, fd = open_unique_tmp write_path in
     tmp := Some tmp_name;
     let snapshot_end = ref 0 in
     let kernel_copied = ref false in
@@ -22981,8 +23037,8 @@ let save_snapshot db path =
         end;
         (try Unix.fchmod fd 0o600 with Unix.Unix_error _ -> ());
         Unix.fsync fd);
-    Unix.rename tmp_name path;
-    fsync_dir path;
+    Unix.rename tmp_name write_path;
+    fsync_dir write_path;
     clear_journal db;
     db.journal_base_frames <- 0;
     db.journal_base_real_frames <- 0;
@@ -26740,7 +26796,9 @@ let backup_db db dst =
                       ki_sorted = None;
                       ki_cache_streamed_bytes = 0; ki_overlay = None })
                   db.indexes;
-              match save_snapshot fresh dst with
+              match
+                save_snapshot ~follow_symlink:false fresh dst
+              with
               | Error e ->
                   (* save_snapshot already classified the
                      failure; only the verb changes *)
@@ -30435,10 +30493,10 @@ let stale_refused () =
     (classified Other_error
        "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry")
 
-let save_snapshot db a1 =
+let save_snapshot ?follow_symlink db a1 =
   with_db_lock db (fun () ->
       if stale_base db a1 then stale_refused ()
-      else save_snapshot db a1)
+      else save_snapshot ?follow_symlink db a1)
 
 
 let save_append_inner db a1 =

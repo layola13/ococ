@@ -2355,7 +2355,8 @@ let reseal_work s db_path =
      record, not the whole database several times. *)
   let produced = ref None in
   match
-    D.write_atomic_with db_path (fun out_fd ->
+    D.write_atomic_with ~follow_symlink:true db_path
+      (fun out_fd ->
         match
           seal_stream ~mode:s.s_mode
             ~passphrase:s.s_passphrase

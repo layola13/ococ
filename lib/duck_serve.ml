@@ -3587,10 +3587,22 @@ let group_write srv op args =
                      | None -> false
                      | Some (ino, base_len) ->
                          incr ckpt_counter;
+                         (* phase 297: temp beside the
+                            resolved target and rename over
+                            it, so a symlinked db path keeps
+                            its link (ELOOP falls back) *)
+                         let write_path =
+                           try
+                             Some
+                               (D.resolve_symlink_path
+                                  srv.db_path)
+                           with Unix.Unix_error _ -> None
+                         in
                          let tmp =
                            Printf.sprintf "%s.ckpt.%d.%d"
-                             srv.db_path (Unix.getpid ())
-                             !ckpt_counter
+                             (Option.value write_path
+                                ~default:srv.db_path)
+                             (Unix.getpid ()) !ckpt_counter
                          in
                          let cleanup () =
                            try Unix.unlink tmp
@@ -3621,7 +3633,8 @@ let group_write srv op args =
                                   (fun () ->
                                     try
                                       if
-                                        srv.dirty
+                                        write_path = None
+                                        || srv.dirty
                                         || srv.sealed <> None
                                         || D.attached_databases
                                              srv.db
@@ -3765,12 +3778,19 @@ let group_write srv op args =
                                                     Unix.fsync
                                                       dst));
                                             Unix.rename tmp
-                                              srv.db_path;
+                                              (Option.value
+                                                 write_path
+                                                 ~default:
+                                                   srv.db_path);
                                             (try
                                                let dir =
                                                  Filename
                                                    .dirname
-                                                   srv.db_path
+                                                   (Option.value
+                                                      write_path
+                                                      ~default:
+                                                        srv
+                                                          .db_path)
                                                in
                                                let fd =
                                                  Unix.openfile
