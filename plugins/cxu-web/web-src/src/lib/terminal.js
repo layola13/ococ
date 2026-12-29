@@ -3190,21 +3190,60 @@ export function createAlternateScrollGate() {
   };
 }
 
+// Streaming UTF-8 decoder for one PTY session's output.
+// Backend chunks are raw bytes cut at arbitrary boundaries
+// (live Unix.read up to 64KiB, replay in fixed 64KiB
+// slices), so a multi-byte character can straddle two
+// frames -- or a disconnect, since the tab cursor counts
+// raw bytes and reconnect replay resumes mid-character.
+// decode(..., {stream:true}) holds an incomplete trailing
+// sequence instead of emitting U+FFFD for each half, and
+// the held bytes complete when the next frame arrives;
+// truly invalid bytes still yield U+FFFD without swallowing
+// following text. One decoder per tab, kept across
+// same-session reconnects, reset for a fresh session so a
+// stale half-sequence never pollutes it.
+export function createPtyDecoder() {
+  let decoder = new TextDecoder("utf-8");
+  return {
+    decode(bytes) { return decoder.decode(bytes, { stream: true }); },
+    // End-of-stream flush: any held incomplete sequence is
+    // genuinely truncated, so it surfaces as U+FFFD (once)
+    // and the decoder returns to a clean state.
+    flush() { const text = decoder.decode(); decoder = new TextDecoder("utf-8"); return text; },
+    reset() { decoder = new TextDecoder("utf-8"); },
+  };
+}
 // WS frame -> {kind:"output",text,bytes} | {kind:"meta",cursor}.
 // Accepts string, ArrayBuffer, or Uint8Array (tests). [bytes]
 // is the frame's UTF-8 byte length: the backend cursor counts
 // bytes, so a tab advances its cursor by bytes displayed even
 // if the trailing meta frame is lost in a disconnect; the meta
 // frame that follows each chunk then confirms it exactly.
-export function parsePtyFrame(data) {
-  if (typeof data === "string")
-    return { kind: "output", text: data, bytes: new TextEncoder().encode(data).length };
+// [stream] is the tab's createPtyDecoder() state: binary
+// output decodes through it so split characters reassemble;
+// meta frames (leading 0) never enter it, so a meta frame
+// between the two halves of a character is harmless. A
+// string frame is already decoded text (legacy/text-frame
+// peers): it passes through verbatim, flushing any held
+// half-sequence first as U+FFFD since that sequence can no
+// longer complete; its byte count is its own UTF-8 length
+// (held bytes were counted by the frame that carried them).
+// Without [stream] decoding is one-shot, as before.
+export function parsePtyFrame(data, stream) {
+  if (typeof data === "string") {
+    const held = stream ? stream.flush() : "";
+    return { kind: "output", text: held + data,
+      bytes: new TextEncoder().encode(data).length };
+  }
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (bytes[0] === 0) {
     try { return { kind: "meta", cursor: JSON.parse(new TextDecoder().decode(bytes.slice(1))).cursor }; }
     catch { return { kind: "meta", cursor: null }; }
   }
-  return { kind: "output", text: new TextDecoder().decode(bytes), bytes: bytes.length };
+  return { kind: "output",
+    text: stream ? stream.decode(bytes) : new TextDecoder().decode(bytes),
+    bytes: bytes.length };
 }
 export function ptyConnectUrl(loc, id, ticket, cursor) {
   const scheme = loc.protocol === "https:" ? "wss:" : "ws:";
@@ -3236,6 +3275,7 @@ export function addTermTab(state, size) {
     key: "term-" + seq, seq, id: null,
     term: createTerm(size && size.cols, size && size.rows),
     status: "starting", error: null, cursor: 0, size: size || null,
+    decoder: createPtyDecoder(),
     attempts: 0, dead: false,
     cwd: "", command: "", title: "",
   };
@@ -3250,6 +3290,12 @@ export const isTabLive = (tab) => !!tab && (tab.status === "starting"
 export function setTabSession(state, key, session) {
   const tab = findTermTab(state, key);
   if (!tab || !session) return null;
+  // A different session id is a fresh byte stream: drop any
+  // half-character held from the previous session. Same id
+  // (reattach) keeps it, so replay from the byte cursor can
+  // complete a character split by the disconnect.
+  if (tab.id && session.id && tab.id !== session.id && tab.decoder)
+    tab.decoder.reset();
   tab.id = session.id || null; tab.dead = false;
   tab.cwd = session.cwd || "";
   tab.command = session.command || "";
@@ -3282,6 +3328,7 @@ export function restartTermTab(state, key, size) {
   tab.size = size || null;
   tab.status = "starting"; tab.error = null;
   tab.id = null; tab.cursor = 0; tab.cwd = ""; tab.command = ""; tab.title = "";
+  tab.decoder = createPtyDecoder();
   tab.attempts = 0; tab.dead = false;
   state.activeKey = tab.key;
   return tab;
@@ -3307,6 +3354,18 @@ export function tabFrame(state, key, frame, now) {
       : new TextEncoder().encode(frame.text || "").length;
   }
   return tab;
+}
+// Raw WS message -> tab: parse through the tab's own
+// streaming decoder (created on demand for hand-built tabs),
+// then apply. Frames for a closed tab drop before decoding.
+// The decoder lives on the tab, so it survives socket
+// reconnects to the same session and is reset only by
+// restart / a different session id (see above).
+export function tabPtyFrame(state, key, data, now) {
+  const tab = findTermTab(state, key);
+  if (!tab) return null;
+  if (!tab.decoder) tab.decoder = createPtyDecoder();
+  return tabFrame(state, key, parsePtyFrame(data, tab.decoder), now);
 }
 // --- Same-session reconnect planning (pure) ---
 // A dropped socket keeps the tab's session id, buffer and byte

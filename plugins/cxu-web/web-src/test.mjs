@@ -7,7 +7,7 @@ import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummar
 import { asArray, unwrap } from "./src/lib/api.js";
 import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentioned } from "./src/lib/mention.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, KITTY_SERIAL_MAX, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, KITTY_SERIAL_MAX, parsePtyFrame, createPtyDecoder, tabPtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -3714,5 +3714,126 @@ feedTab(atTabs, atTB.key, "B");
 ok(styleCss(termLines(atTA.term)[0][0].style)?.backgroundColor === TERM_FG
   && styleCss(termLines(atTB.term)[0][0].style) === undefined,
   "attributes: per-tab isolation");
+
+
+// --- PTY UTF-8 split across frames / reconnect ---
+// Backend chunks cut at arbitrary byte offsets (live read /
+// 64KiB replay slices); a character straddling frames, a
+// meta frame, or a disconnect (cursor resumes mid-character)
+// must reassemble, never U+FFFD per half.
+{
+  const enc = new TextEncoder();
+  for (const [ch, label] of [["\u00e9", "2-byte"], ["\u4e2d", "3-byte"],
+      ["\u{1f600}", "4-byte"]]) {
+    const b = enc.encode(ch);
+    for (let i = 1; i < b.length; i++) {
+      const d = createPtyDecoder();
+      const f1 = parsePtyFrame(b.slice(0, i), d);
+      const f2 = parsePtyFrame(b.slice(i), d);
+      ok(f1.text === "" && f2.text === ch
+        && f1.bytes === i && f2.bytes === b.length - i,
+        `utf8 split ${label} at ${i}: held, reassembled, bytes raw`);
+    }
+  }
+  // byte-by-byte whole string, ArrayBuffer frames included
+  const whole = "a\u4e2d\u6587b\u{1f600}c";
+  const wb = enc.encode(whole);
+  const d1 = createPtyDecoder();
+  let joined = "";
+  for (let i = 0; i < wb.length; i++)
+    joined += parsePtyFrame(wb.slice(i, i + 1).buffer, d1).text;
+  ok(joined === whole, "utf8 split: byte-by-byte reassembles");
+  // meta frame between the halves does not enter the decoder
+  const d2 = createPtyDecoder();
+  const cb = enc.encode("\u4e2d");
+  const m1 = parsePtyFrame(cb.slice(0, 2), d2);
+  const mm = parsePtyFrame(new Uint8Array([0, ...enc.encode('{"cursor":2}')]), d2);
+  const m2 = parsePtyFrame(cb.slice(2), d2);
+  ok(m1.text === "" && mm.kind === "meta" && mm.cursor === 2 && m2.text === "\u4e2d",
+    "utf8 split: meta between halves harmless");
+  // empty binary frame neither flushes nor emits
+  const d3 = createPtyDecoder();
+  parsePtyFrame(cb.slice(0, 1), d3);
+  ok(parsePtyFrame(new Uint8Array(0), d3).text === ""
+    && parsePtyFrame(cb.slice(1), d3).text === "\u4e2d",
+    "utf8 split: empty frame keeps held bytes");
+  // truly invalid bytes: U+FFFD, following text not swallowed
+  const d4 = createPtyDecoder();
+  ok(parsePtyFrame(new Uint8Array([0xff, 0xfe, 0x61]), d4).text === "\ufffd\ufffda",
+    "utf8 invalid: 0xff 0xfe become FFFD, text survives");
+  const d5 = createPtyDecoder();
+  parsePtyFrame(new Uint8Array([0xe4, 0xb8]), d5);
+  ok(parsePtyFrame(new Uint8Array([0x41]), d5).text === "\ufffdA",
+    "utf8 invalid: bad continuation FFFD then ASCII");
+  const d6 = createPtyDecoder();
+  ok(parsePtyFrame(new Uint8Array([0xc0, 0xaf, 0x62]), d6).text === "\ufffd\ufffdb",
+    "utf8 invalid: overlong sequence rejected, text survives");
+  // string frames: verbatim + own byte count; a held half
+  // can no longer complete, so it flushes as one FFFD first
+  const d7 = createPtyDecoder();
+  const sf = parsePtyFrame("\u4e2d\u6587", d7);
+  ok(sf.text === "\u4e2d\u6587" && sf.bytes === 6,
+    "utf8 string frame: verbatim, byte count unchanged");
+  parsePtyFrame(cb.slice(0, 2), d7);
+  const sf2 = parsePtyFrame("xy", d7);
+  ok(sf2.text === "\ufffdxy" && sf2.bytes === 2,
+    "utf8 string frame: held half flushes FFFD, bytes own only");
+  // tab level: split, disconnect, reconnect same session,
+  // replay resumes mid-character and completes it
+  const us = createTermTabs();
+  const ua = addTermTab(us); const ub = addTermTab(us);
+  setTabSession(us, ua.key, { id: "pty-ua", cwd: "/w", command: "/bin/sh" });
+  setTabSession(us, ub.key, { id: "pty-ub", cwd: "/w", command: "/bin/sh" });
+  markTabConnected(us, ua.key); markTabConnected(us, ub.key);
+  const ubytes = enc.encode("\u4e2d\u6587\u{1f600}");
+  tabPtyFrame(us, ua.key, ubytes.slice(0, 4)); // 中 + 1 byte of 文
+  ok(termText(ua.term).includes("\u4e2d") && !termText(ua.term).includes("\ufffd")
+    && ua.cursor === 4,
+    "utf8 tab: partial char held, cursor counts raw bytes");
+  const uplan = planTermReconnect(us, ua.key, 1006);
+  ok(uplan.action === "reconnect" && uplan.cursor === 4,
+    "utf8 tab: reconnect resumes at byte cursor mid-character");
+  markTabConnected(us, ua.key); // new socket, same tab/session
+  tabPtyFrame(us, ua.key, new Uint8Array([0, ...enc.encode('{"cursor":4}')]));
+  tabPtyFrame(us, ua.key, ubytes.slice(4));
+  ok(termText(ua.term).includes("\u4e2d\u6587\u{1f600}")
+    && !termText(ua.term).includes("\ufffd") && ua.cursor === ubytes.length,
+    "utf8 tab: character completes across reconnect");
+  // per-tab isolation: B's continuation bytes do not
+  // complete A's held half, and A still completes after
+  tabPtyFrame(us, ua.key, cb.slice(0, 2));
+  tabPtyFrame(us, ub.key, cb.slice(2));
+  ok(termText(ub.term).includes("\ufffd") && !termText(ub.term).includes("\u4e2d"),
+    "utf8 tab: new tab decoder not polluted by other tab half");
+  tabPtyFrame(us, ua.key, cb.slice(2));
+  ok((termText(ua.term).match(/\u4e2d/g) || []).length === 2,
+    "utf8 tab: first tab half still completes after isolation");
+  // restart = fresh session: held half dropped, continuation
+  // alone is invalid, not the old character
+  tabPtyFrame(us, ua.key, cb.slice(0, 2));
+  restartTermTab(us, ua.key);
+  setTabSession(us, ua.key, { id: "pty-ua2", cwd: "/w", command: "/bin/sh" });
+  tabPtyFrame(us, ua.key, cb.slice(2));
+  ok(termText(ua.term).includes("\ufffd") && !termText(ua.term).includes("\u4e2d")
+    && ua.cursor === 1,
+    "utf8 tab: restart resets decoder, no stale half");
+  // different session id without restart also resets
+  tabPtyFrame(us, ub.key, cb.slice(0, 2));
+  setTabSession(us, ub.key, { id: "pty-ub2", cwd: "/w", command: "/bin/sh" });
+  const beforeB = termText(ub.term);
+  tabPtyFrame(us, ub.key, cb.slice(2));
+  ok(!termText(ub.term).includes("\u4e2d")
+    && termText(ub.term).length > beforeB.length,
+    "utf8 tab: new session id resets decoder");
+  // same session id reattach keeps the held half
+  tabPtyFrame(us, ub.key, cb.slice(0, 2));
+  setTabSession(us, ub.key, { id: "pty-ub2", cwd: "/w", command: "/bin/sh" });
+  tabPtyFrame(us, ub.key, cb.slice(2));
+  ok(termText(ub.term).includes("\u4e2d"),
+    "utf8 tab: same session reattach keeps held half");
+  // closed tab frames drop (decoder discarded with tab)
+  ok(tabPtyFrame(us, "nope", cb) === null,
+    "utf8 tab: unknown tab frame dropped");
+}
 
 console.log(`cxu-web web-src tests: ${n} passed`);

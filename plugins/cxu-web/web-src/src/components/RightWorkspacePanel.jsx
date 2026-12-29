@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, keyReleaseToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, keyReleaseToPty, tabPtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -329,7 +329,7 @@ async function termAttach(t, key, gen) {
   };
   ws.onmessage = (msg) => {
     if (h.sockets.get(key) !== ws) return; // stale socket, drop
-    const tabNow = tabFrame(h.state, key, parsePtyFrame(msg.data));
+    const tabNow = tabPtyFrame(h.state, key, msg.data);
     if (tabNow) {
       // DSR/DA/DECRQM replies go back on this tab's own
       // socket, the same channel keyboard input uses.
