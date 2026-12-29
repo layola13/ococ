@@ -618746,5 +618746,796 @@ finish") reqh with
         "Ok[1] Tool_call c1082 f {} native=google={\"thoughtSignature\":\"cs1082\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1082 native=google={\"thoughtSignature\":\"rs1082\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1082\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1083 Ai_core hundred-ninety-first deep
+     boundary remainder: rotation D1080 Ai_core
+     hundred-ninetieth/D1081 Provider_openai
+     hundred-ninetieth/D1082 Provider_gemini
+     hundred-ninetieth, next Ai_core
+     hundred-ninety-first, next D1084
+     Provider_openai hundred-ninety-first;
+     self-take continuation, D1080-D1082 delivered
+     awaiting muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred ninety prior faces still has
+     a full remainder (180/256 values differ
+     from D1080 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1080 with
+     1083/2166 values (gen1083 flips 190/190
+     gen572 pairs forward a->b, same as D1077,
+     opposite D1080 direction; pair142 reverse
+     per D1080 state, see gen1083.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1083 = Ai_core in
+   let module M1083 = Ai_core.Media in
+   let module C1083 = Ai_core.Cache_policy in
+   let js1083 = Json.to_string in
+   let parse1083 s1083 =
+     match Json.parse s1083 with Ok j1083 -> j1083 | Error _ -> failwith s1083
+   in
+   let b1083 = string_of_bool in
+   let mjs1083 =
+     let rec go1083 = function
+       | Message.Null -> "null"
+       | Message.Bool x1083 -> string_of_bool x1083
+       | Message.Int i1083 -> string_of_int i1083
+       | Message.Float f1083 -> string_of_float f1083
+       | Message.String s1083 -> "\"" ^ s1083 ^ "\""
+       | Message.Array xs1083 ->
+           "[" ^ String.concat "," (List.map go1083 xs1083) ^ "]"
+       | Message.Object fs1083 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1083, v1083) -> "\"" ^ k1083 ^ "\":" ^ go1083 v1083) fs1083)
+           ^ "}"
+     in
+     go1083
+   in
+   let fo1083 = function None -> "None" | Some f1083 -> string_of_float f1083 in
+   let hex1083 s1083 =
+     String.concat ""
+       (List.init (String.length s1083)
+          (fun i1083 -> Printf.sprintf "%02x" (Char.code s1083.[i1083])))
+   in
+   let collected1083 = ref [] in
+   let p1083 _label1083 v1083 = collected1083 := v1083 :: !collected1083 in
+  (
+  (* token *)
+  p1083 "sub zero neg" (fo1083 (A1083.subtract_tokens (Some 0.) (Some (-1083.))));
+  p1083 "sub inf neginf" (fo1083 (A1083.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1083 "sub nan" (fo1083 (A1083.subtract_tokens (Some nan) (Some nan)));
+  p1083 "sub tiny" (fo1083 (A1083.subtract_tokens (Some 2166.) (Some 1083.5)));
+  p1083 "sum frac pair" (fo1083 (A1083.sum_tokens [Some 1083.5; Some (-1083.5); None]));
+  p1083 "sum big" (fo1083 (A1083.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1083 "sum two none" (fo1083 (A1083.sum_tokens [None; None]));
+  p1083 "sum cancel" (fo1083 (A1083.sum_tokens [Some 2.083; Some (-1.083); Some 2166.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1083 "visible neg o" (string_of_float (A1083.visible_output_tokens (usage (Some 2166.) (Some 2166.))));
+  p1083 "visible r half" (string_of_float (A1083.visible_output_tokens (usage (Some (-1083.)) (Some 0.))));
+  p1083 "visible neg pos r" (string_of_float (A1083.visible_output_tokens (usage None None)));
+  p1083 "visible none r" (string_of_float (A1083.visible_output_tokens (usage (Some 1083.) (Some (-2166.)))));
+  (* tool result *)
+  p1083 "trv text type" (js1083 (A1083.tool_result_value ~result_type:"error" (Json.String "e1083")));
+  p1083 "trv default type" (js1083 (A1083.tool_result_value (Json.Array [Json.Number "1083"])));
+  p1083 "trv empty type" (js1083 (A1083.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1083 "trv caps error" (js1083 (A1083.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1083 ("is_trv2 "^s) (b1083 (A1083.is_tool_result_value (parse1083 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1083"}|};
+     {|{"type":"content","value":1083}|}; {|{"type":"content","value":[{"type":"file","uri":"u1083"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1083|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1083 ("san2 "^l) (hex1083 (A1083.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1083");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1083 "sanjson str top" (js1083 (A1083.sanitize_json (Json.String "a1083\xed\xb0\x80")));
+  p1083 "sanjson key surrogate" (js1083 (A1083.sanitize_json (Json.Object [("k1083\xed\xa0\x80",Json.String "v1083")])));
+  p1083 "sanjson nested arr" (js1083 (A1083.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1083",Json.Array [Json.Object [("c1083",Json.String "\xed\xb0\x801083")]])]])])));
+  (* allow *)
+  p1083 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1083.Allow.atom lor A1083.Allow.collection) (A1083.Allow.all land A1083.Allow.special) (A1083.Allow.bool land A1083.Allow.str) (lnot 1083) (A1083.Allow.infinity land A1083.Allow.neg_infinity) (A1083.Allow.arr lor A1083.Allow.obj) (A1083.Allow.num land A1083.Allow.bool) (A1083.Allow.str lor A1083.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1083 ("repair2 "^String.escaped s) (String.escaped (A1083.repair_json s)))
+    [{|{"i":1083,}|}; "{'j':2166}"; {|"\udc00\ud800"|}; {|"\u1083"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1083 (match allow with None -> A1083.parse_partial s | Some a -> A1083.parse_partial ~allow:a s)
+    with A1083.Partial_json m -> "Partial:"^m | A1083.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1083 ("pp2 "^String.escaped s) (pp s))
+    ["0x1083"; "[1083,2166)"; {|{"a":1083)}|}; "\"x1083\"z"; "[1083:2166]"; "null1083"; "true1083"; "false1083";
+     "[.1083]"; "+1083"; "1083e+"; ".1083"; "\"t1083"; "[1083,2166;]"; {|{'a':1083}|};
+     "[1083e999]"; "\t[1083]\r"];
+  p1083 "pp allow num str2" (pp ~allow:A1083.Allow.num "true");
+  p1083 "pp allow str num2" (pp ~allow:A1083.Allow.str "null");
+  p1083 "pp allow arr obj2" (pp ~allow:A1083.Allow.arr "{\"a\":1083}");
+  p1083 "pp allow obj arr2" (pp ~allow:A1083.Allow.obj "\"s1083\"");
+  p1083 "pp allow inf neg2" (pp ~allow:A1083.Allow.infinity "-Infinity");
+  p1083 "pp allow neginf pos2" (pp ~allow:A1083.Allow.neg_infinity "Infinity");
+  p1083 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1083 "pp allow atom arr2" (pp ~allow:A1083.Allow.atom "{\"a\":1083}");
+  (* merge *)
+  p1083 "merge patch scalar over obj" (js1083 (A1083.merge_json (parse1083 {|{"a":1083}|}) (parse1083 {|{"a":{"b":2166}}|})));
+  p1083 "merge arr over arr" (js1083 (A1083.merge_json (parse1083 {|{"a":[1083]}|}) (parse1083 {|{"a":1083}|})));
+  p1083 "merge empty obj patch" (js1083 (A1083.merge_json (parse1083 {|{"a":1083}|}) (parse1083 {|{}|})));
+  p1083 "merge null base" (js1083 (A1083.merge_json Json.Null (parse1083 {|{"a":1083}|})));
+  p1083 "merge deep keep sibling" (js1083 (A1083.merge_json (parse1083 {|{"a":{"b":1083,"c":2166}}|}) (parse1083 {|{"a":{"c":3249}}|})));
+  p1083 "merge when in patch only" (js1083 (A1083.merge_json (parse1083 {|{"when":{"x":1083},"a":1083}|}) (parse1083 {|{"a":2166}|})));
+  p1083 "merge num base obj patch" (js1083 (A1083.merge_json (Json.String "s1083") (parse1083 {|{"a":1083}|})));
+  (* cost_matches *)
+  let cm w facts = match A1083.cost_matches (parse1083 w) facts with None -> "None" | Some v -> b1083 v in
+  p1083 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1083 "cm all both true" (cm {|{"all":[{"x":{"equals":1083}},{"y":{"equals":2166}}]}|} [("x",A1083.Fact_number 1083.);("y",A1083.Fact_number 1083.)]);
+  p1083 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1083}},{"y":{"equals":2166}}]}|} [("y",A1083.Fact_number 2166.)]);
+  p1083 "cm not missing" (cm {|{"not":{"x":{"equals":1083}}}|} [("x",A1083.Fact_number 1083.)]);
+  p1083 "cm not scalar" (cm {|{"not":"x1083"}|} []);
+  p1083 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1083.Fact_number 1083.)]);
+  p1083 "cm equals num vs str" (cm {|{"x":{"equals":1083}}|} [("x",A1083.Fact_string "1083")]);
+  p1083 "cm in nums" (cm {|{"x":{"in":[1083,2166]}}|} [("x",A1083.Fact_number 2166.)]);
+  p1083 "cm lt str bound" (cm {|{"x":{"lt":1083}}|} [("x",A1083.Fact_number 1083.)]);
+  p1083 "cm gte eq bound" (cm {|{"x":{"gte":2166}}|} [("x",A1083.Fact_number 1083.)]);
+  p1083 "cm lte over" (cm {|{"x":{"lte":2166}}|} [("x",A1083.Fact_number 2166.)]);
+  p1083 "cm unknown key cond" (cm {|{"x":{"neq":1083}}|} [("x",A1083.Fact_number 2166.)]);
+  (* override/factor *)
+  p1083 "override overrides null" (js1083 (A1083.cost_override (parse1083 {|{"price":1083,"overrides":null}|}) []));
+  p1083 "override string item" (js1083 (A1083.cost_override (parse1083 {|{"price":1083,"overrides":["x1083"]}|}) []));
+  p1083 "override no when match" (js1083 (A1083.cost_override (parse1083 {|{"price":1083,"overrides":[{"when":{"x":{"equals":1}},"price":2166},{"price":3249}]}|}) []));
+  p1083 "override when missing fact" (js1083 (A1083.cost_override (parse1083 {|{"price":1083,"overrides":[{"when":{"x":{"equals":1083}},"price":2166},{"price":3249}]}|}) []));
+  let cf f path = string_of_float (A1083.cost_factor_at (parse1083 f) path) in
+  p1083 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1083 "cf deep num" (cf {|{"a":{"b":2166}}|} ["a";"b"]);
+  p1083 "cf scalar mid path" (cf {|{"a":1083}|} ["a";"b"]);
+  p1083 "cf numeric string" (cf {|{"a":"x1083"}|} ["a"]);
+  p1083 "cf empty path obj" (cf {|1083|} []);
+  p1083 "cf arr leaf" (cf {|{"a":[1083,2166]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1083.estimate_cost (parse1083 cost) u facts) in
+  let u = A1083.empty_cost_usage in
+  p1083 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2166.; cache_read_input_tokens=Some 2166.} []);
+  p1083 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1083 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1083.; reasoning_tokens=Some 2166.} []);
+  p1083 "est websearch zero" (est {|{"webSearch":{"price":1083}}|} {u with web_searches=Some 2.} []);
+  p1083 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1083}]}|}
+    {u with input_tokens=Some 1083.} [("x",A1083.Fact_number 1.)]);
+  p1083 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1083}}}|} {u with media=[("audio","input",[("seconds",2166.)])]} []);
+  p1083 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1083000.; input_tokens=Some 2166.} []);
+  p1083 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1083.Fact_string s->s|A1083.Fact_number n->string_of_float n|A1083.Fact_bool x->b1083 x))
+    (A1083.cost_facts ~usage:usg ~body:(parse1083 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1083 "facts tier string" (facts {|{"service_tier":"flex1083","speed":"fast1083"}|} Turn.empty_usage None);
+  p1083 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1083 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2166.; cacheReadInputTokens=Some 2166.} None);
+  p1083 "trim no slash" (String.escaped (A1083.trim_base_url "http://h1083/api/"));
+  p1083 "trim empty" (String.escaped (A1083.trim_base_url "/"));
+  p1083 "encode reserved" (A1083.encode_uri_component "a+b=c&d");
+  p1083 "encode tilde bang" (A1083.encode_uri_component "!1083*()");
+  p1083 "encode space pct" (A1083.encode_uri_component "x@y:z1083");
+  List.iter (fun s -> p1083 ("valid2 "^s) (b1083 (A1083.valid_url s)))
+    ["http://h1083:80/x"; "wss://h/x1083"; "https://h/%2"; "http://h1083-";
+     "https://h/p#1083"; "http://[::1]"; "http://h:0"; "http://.h1083"];
+  p1083 "query append second" (A1083.apply_query "http://h/p#frag" [("z",["1083"])]);
+  p1083 "query empty val" (A1083.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1083 "query dup keys list" (A1083.apply_query "http://h/p?a=0" [("a",["1083";"2166"])]);
+  p1083 "query multi vals2" (A1083.apply_query "http://h/p" [("a",[]);("b",["1083"])]);
+  p1083 "render slash path" (match A1083.endpoint_render ~base_url:"http://h/api/" ~path:"v1083" () with Ok s->s|Error e->e);
+  p1083 "render query list" (match A1083.endpoint_render ~base_url:"http://h/" ~path:"/v1083" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1083 "render no base path" (match A1083.endpoint_render ~base_url:"" ~path:"/v1083" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1083.history_message = { role; content } in
+  let call id name ns pe = A1083.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1083.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1083.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1083.History_text t -> "text:"^t | A1083.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1083.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1083 r.result | A1083.History_file j -> "file:"^js1083 j) m.content)^"]") msgs) in
+  let txt v = parse1083 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1083 "norm call result same msg" (show (A1083.normalize_tool_history [msg "assistant" [A1083.History_text "first1083"]; msg "assistant" [call "c1083" "f1083" None false];
+    msg "tool" [res "c1083" "f1083" None false (txt "ok1083")]]));
+  p1083 "norm pe call only" (show (A1083.normalize_tool_history [msg "assistant" [call "1083" "h1083" (Some "ns1083") true]; msg "tool" [res "1083" "h1083" (Some "ns1083") true (txt "ok1083")]]));
+  p1083 "norm dup result" (show (A1083.normalize_tool_history [msg "assistant" [call "1083" "f" None false; call "2166" "g" None true];
+    msg "tool" [res "1083" "f" None false (txt "a1083"); res "2166" "g" None true (txt "dup1083")]]));
+  p1083 "norm system only" (show (A1083.normalize_tool_history [msg "system" [A1083.History_text "dev1083"]]));
+  p1083 "norm file part" (show (A1083.normalize_tool_history [msg "user" [A1083.History_file (parse1083 {|{"uri":"u1083.png","mime":"image/png"}|})]]));
+  p1083 "norm ns mismatch" (show (A1083.normalize_tool_history [msg "assistant" [call "1083" "f" (Some "a1083") false];
+    msg "tool" [res "1083" "f" None false (txt "x1083")]]));
+  p1083 "norm assistant mid" (show (A1083.normalize_tool_history [msg "assistant" [A1083.History_text "mid1083"]; msg "tool" [res "1083" "f" None false (txt "x1083")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1083.Fold_text t -> "T:"^t.text | A1083.Fold_reasoning r -> "R:"^r.text
+    | A1083.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1083.Fold_tool_result r -> "Res:"^r.id
+    | A1083.Fold_compaction c -> "Comp:"^c.provider) (A1083.fold_content st)) in
+  let fold evs = let st = A1083.fold_empty () in List.iter (fun e -> ignore (A1083.fold_reduce st e)) evs; st in
+  p1083 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1083";text="a1083";native=None};
+    Turn.Reasoning_delta{id="2166";text="r1083";native=None}; Turn.Text_delta{id="1083";text="b1083";native=None}]));
+  p1083 "fold complete stop" (match A1083.fold_complete (fold [Turn.Text_delta{id="1";text="yo1083";native=None};
+    Turn.Text_delta{id="1";text="more1083";native=None}]) with Some _ -> "some" | None -> "none");
+  p1083 "fold partial reasoning" (match A1083.partial_of_fold (fold [Turn.Reasoning_delta{id="1083";text="part1083";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1083 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1083a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1083b";name="g1083";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1083.fold_tool_call) -> c.id) (A1083.fold_tool_calls st)));
+  p1083 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1083 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1083";native=None}]));
+  p1083 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1083 = A1083.Auth in
+  p1083 "secret placeholder2" (b1083 (A1083.Secret.is_placeholder (A1083.Secret.make "placeholder1083")) ^ b1083 (A1083.Secret.is_placeholder (A1083.Secret.make ""))
+    ^ A1083.Secret.to_string (A1083.Secret.make "sk-1083") ^ js1083 (A1083.Secret.to_json (A1083.Secret.make "sk-1083")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1083.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1083 "auth get header exact" (match Au1083.get_header [("X-A","1083");("x-a","2166")] "x-a" with Some v -> v | None -> "none");
+  p1083 "auth set replace dup" (hdrs (Au1083.set_header [("X-A","1083");("x-a","2166")] "X-A" "3249"));
+  p1083 "auth remove exact" (hdrs (Au1083.remove_header [("X-A","1083");("X-B","2166")] "x-b"));
+  p1083 "auth bearer value" (apply (Au1083.bearer "tok1083") []);
+  p1083 "auth header empty name" (apply (Au1083.header "X-1083" "") []);
+  p1083 "auth api_key env first" (apply (Au1083.from_authentication ~env:(fun n -> if n="K2" then Some "v1083" else None) (Au1083.api_key ["K1";"K2"]) None) []);
+  p1083 "auth api_key env none" (apply (Au1083.from_authentication ~env:(fun _ -> Some "env1083") (Au1083.api_key ["K1083"]) None) []);
+  p1083 "auth api_key explicit none" (apply (Au1083.from_authentication ~env:(fun _ -> Some "env1083") (Au1083.api_key ["K"]) (Some (Some "tok1083"))) []);
+  p1083 "auth custom error" (apply (Au1083.custom (fun hs -> Ok hs)) [("a1083","b1083")]);
+  p1083 "auth and_then both ok" (apply (Au1083.and_then (Au1083.header "a" "1083") (Au1083.header "a" "2166")) []);
+  p1083 "auth or_else second" (apply (Au1083.or_else (Au1083.custom (fun _ -> Error (Au1083.missing "x1083"))) (Au1083.header "c" "2166")) []);
+  p1083 "auth to_ai_error named" (let (t,m) = Au1083.to_ai_error (Au1083.missing "K1083") in t^":"^m);
+  p1083 "auth config env set" (apply (Au1083.credential_bearer (Au1083.config ~env:(fun _ -> Some "env1083") "K1083")) []);
+  (* media *)
+  p1083 "kind forms4" (String.concat "," (List.map M1083.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1083 ("detect2 "^l) (match M1083.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1083","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1083 ("ext2 "^s) (match M1083.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1083 "filetype upper ext" (match M1083.file_media_type "junk1083" "photo1083.PNG" with Some t -> t | None -> "none");
+  p1083 "filetype dotfile" (match M1083.file_media_type "junk1083" "noext1083" with Some t -> t | None -> "none");
+  let asset a = a.M1083.media_type ^ "|" ^ (match a.M1083.source with M1083.Bytes r -> "bytes:"^hex1083 r.data | M1083.Base64 r -> "b64:"^r.data | M1083.Url r -> "url:"^r.url | M1083.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1083.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1083 ("dataurl4 "^s) (tryasset (fun () -> M1083.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1083 "parse data url b64" (match M1083.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1083 ("isb64d "^String.escaped s) (b1083 (M1083.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1083 ("decodeheadd "^String.escaped s) (hex1083 (M1083.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1083 "b64 encode3" (String.concat "," (List.map M1083.base64_encode [""; "a"; "ab"; "\x00\x01"; "2166"]));
+  p1083 "make string url" (tryasset (fun () -> M1083.make (M1083.String_input "https://h/x1083.jpg")));
+  p1083 "make bytes png" (tryasset (fun () -> M1083.make (M1083.Bytes_input "GIF89a1083")));
+  p1083 "image data url" (tryasset (fun () -> M1083.image (M1083.String_input "https://h/x1083.mp4")));
+  p1083 "inline bytes2" (match M1083.inline (M1083.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1083 "inline url" (match M1083.inline (M1083.url ~media_type:"video/mp4" "https://h/i1083.mp4") with Some _ -> "some" | None -> "none");
+  p1083 "is_image forms2" (String.concat "," (List.map (fun mt -> b1083 (M1083.is_image_asset (M1083.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1083 "source b64 json" (js1083 (M1083.source_to_json (M1083.Base64 {data="QQ==";media_type="image/gif"})));
+  p1083 "source ref json" (js1083 (M1083.source_to_json (M1083.Ref {provider="openai";id="f1083";media_type=Some "image/png"})));
+  p1083 "source of json ref" (match M1083.source_of_json (parse1083 {|{"type":"url","url":"https://h/z1083.png"}|}) with Some s -> js1083 (M1083.source_to_json s) | None -> "none");
+  p1083 "asset json plain" (js1083 (M1083.asset_to_json (M1083.bytes ~media_type:"image/gif" "GIF89a")));
+  p1083 "local https ok" (match M1083.local_file_rejection (M1083.url "file:///tmp/x1083.png") with Some m -> m | None -> "none");
+  p1083 "expires set" (fo1083 (M1083.expires_at (M1083.url ~expires_at:1083. "https://h/x")));
+  p1083 "from tool file https" (asset (M1083.from_tool_file ~uri:"https://h/t1083.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1083.No_explicit -> "none" | C1083.Explicit_all -> "all" | C1083.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1083 ("gateway4 "^s) (expl (C1083.gateway_cache s)))
+    ["anthropic/claude-1083"; "azure/gpt-1083"; "vertex/gemini-1083"; "cohere/x1083"; "xai/x1083"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1083.r_tools r.C1083.r_system
+    (match r.C1083.r_messages with None -> "none" | Some C1083.Latest_user_message -> "user" | Some C1083.Latest_assistant -> "asst" | Some (C1083.Tail n) -> "tail"^string_of_int n) in
+  p1083 "resolve object tail" (resolved (C1083.resolve (Some (C1083.Object {tools=Some true;system=Some true;messages=Some (Some (C1083.Tail 0));ttl=Some "1h"}))));
+  p1083 "resolve object none-msg" (resolved (C1083.resolve (Some (C1083.Object {tools=Some true;system=Some true;messages=Some (Some C1083.Latest_assistant);ttl=Some "24h"}))));
+  p1083 "resolve absent" (resolved (C1083.resolve None));
+  p1083 "select no-explicit auto" (resolved (C1083.select_policy C1083.No_explicit None));
+  p1083 "select targets auto2" (resolved (C1083.select_policy (C1083.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1083.part = { kind; cache } in
+  let hint ttl : C1083.hint = { ttl } in
+  let req tools system messages cache explicit : C1083.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1083:C1083.part) = p1083.kind^(match p1083.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1083.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1083.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1083.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1083.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1083.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1083.messages)^"]" in
+  let msgc role kinds : C1083.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1083 "cache auto tools sys" (showreq (C1083.apply (req [C1083.Tool{name="b1083";cache=None};C1083.Namespace{name="ns1083";tools=[C1083.Tool{name="a1083";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1083.Auto) C1083.Explicit_all)));
+  p1083 "cache manual tool hint2" (showreq (C1083.with_manual (req [C1083.Tool{name="t1083";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1083.Explicit_all)
+    {C1083.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1083 "cache manual mixed oob" (showreq (C1083.with_manual (req [] [] [] None C1083.Explicit_all)
+    {C1083.tool_hints=[(-1,hint None)];system_hints=[(1083,hint None)];message_hints=[((0,1083),hint None)]}));
+  p1083 "breakpoints cap0" (let bp = C1083.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1083.max_breakpoints);
+  p1083 "cache control hint5m" (let bp = C1083.new_breakpoints () in
+    match C1083.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1083 j | None -> "none");
+  p1083 "cache control drain" (let bp = C1083.new_breakpoints ~cap:2 () in
+    let first = C1083.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1083.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1083 "places none policy" (b1083 (C1083.places_markers (req [] [] [] None C1083.No_explicit)));
+  p1083 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1083 v) (C1083.openai_ttl_fields C1083.Explicit_all (Some (C1083.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1083 "manual of applied2" (let r = C1083.apply (req [C1083.Tool{name="t1083";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1083.Auto) C1083.Explicit_all) in
+    let m = C1083.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1083 "partial to json2" (js1083 (A1083.partial_to_json {A1083.text=""}));
+  p1083 "partial of json text" (match A1083.partial_of_json (parse1083 {|{"text":"hi1083"}|}) with Some x -> x.text | None -> "none");
+  p1083 "partial of json scalar" (match A1083.partial_of_json (parse1083 {|{"text":1083}|}) with Some x -> x.text | None -> "none");
+  p1083 "with partial set" (let e = {A1083.reason_tag="Y1083";message="m1083";partial=None} in
+    match (A1083.with_partial e (Some {A1083.text=""})).partial with Some x -> x.text | None -> "none");
+  p1083 "with partial keep" (let e = {A1083.reason_tag="Y1083";message="m1083";partial=Some {A1083.text=""}} in
+    match (A1083.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1083 = A1083.Extraction in
+  p1083 "ext consts2" (E1083.provider ^ "|" ^ E1083.route_name ^ "|" ^ string_of_int (List.length E1083.answer_types));
+  p1083 "ext endpoint plain" (E1083.endpoint_path "/a/b1083/" ^ "|" ^ E1083.endpoint_path "");
+  p1083 "ext body plain" (js1083 (E1083.body ~model_id:"m1083" ~input:"" ~fields:[] ()));
+  p1083 "ext validate bogus" (match E1083.validate_fields [("f1083", parse1083 {|{"type":"bogus1083"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1083 "ext is answer3" (String.concat "," (List.map (fun t -> b1083 (E1083.is_answer_type t)) ["boolean";"estimate";"bogus1083";""]));
+  let dec t s = match E1083.decode_answer t (parse1083 s) with Ok j -> js1083 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1083 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1083}|}); ("number",{|{"value":"1083"}|});
+     ("date",{|{"value":1083}|}); ("list",{|{"value":"x1083"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1083.decode_response ~fields (parse1083 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1083 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1083 u.inputTokens^"/"^fo1083 u.outputTokens^"/"^fo1083 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1083 "ext resp two fields" (resp [("f",parse1083 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1083"}}}}|});
+  p1083 "ext resp extra answer" (resp [("f",parse1083 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1083}}}}|});
+  p1083 "ext resp empty env" (resp [("f",parse1083 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1083 = A1083.Compaction in
+  p1083 "comp part full" (match Cp1083.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1083");("encrypted",Message.String "enc1083")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1083 "comp part summary only2" (match Cp1083.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1083")]) with
+    Some c -> c.provider | None -> "none");
+  p1083 "comp part null" (match Cp1083.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1083 "comp resp with usage" (match Cp1083.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1083 (u <> None) | None -> "none");
+  p1083 "comp resp scalar" (match Cp1083.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1083 "comp can forms2" (String.concat "," (List.map (fun m -> b1083 (Cp1083.can_compact ?mechanism:m Cp1083.no_compact_api))
+    [Some "endpoint"; Some "trigger1083"; Some ""]));
+  p1083 "comp unsupported trigger2" (match Cp1083.unsupported_compaction ~provider:"p1083" ~route:"r1083" ~mechanism:"endpoint1083" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1083 "comp unsupported endpoint2" (match Cp1083.unsupported_compaction ~provider:"p1083" ~route:"r1083" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1083 = A1083.Request_encoding in
+  p1083 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1083.of_string s with Some e -> Re1083.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1083 "enc threshold2" (string_of_int (Re1083.fast_gzip_threshold / 1083));
+  p1083 "enc headers gzip" (let (hs, body) = Re1083.headers ~encoding:Re1083.Zstd "hi1083" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1083 "enc compress small" (match Re1083.compress "x1083" (Some Re1083.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1083 "enc compress none enc" (match Re1083.compress "x1083" (Some Re1083.None_encoding) with Some _ -> "some" | None -> "none");
+  p1083 "enc decompress plain" (match Re1083.decompress Re1083.Gzip "not-gzip1083" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1083 = A1083.Route_adapter in
+  let proto : (Json.t, string, int) R1083.protocol = { id="p1083";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1083.http ~name:"n1083" ~kind:"k1083" ~protocol:proto ~path:"v1083" in
+  let model = { R1083.id="m1083"; provider="prov1083"; api } in
+  let reqh = R1083.request ~model:{model with api=R1083.with_base_url api "http://h/base1083/"} ~prompt:"hi1083" in
+  p1083 "route compile slash" (match R1083.compile reqh with Ok pr -> pr.url ^ " " ^ js1083 pr.body | Error e -> e.message);
+  p1083 "route terminal ok" (match R1083.require_terminal ~route:"r1083"
+      [Turn.Text_delta{id="1";text="hi1083";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1083 "route terminal no finish" (match R1083.require_terminal ~route:"r1083"
+      [Turn.Text_delta{id="1";text="hi1083";native=None}; Turn.Text_delta{id="2";text="more1083";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1083 "route stream empty" (match R1083.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1083 "route generate finish2" (match R1083.generate ~send:(fun ~url:_ ~body:_ -> "a1083\nb1083\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1083 = List.rev !collected1083 in
+   let slice1083 a1083 b1083 =
+     List.filteri (fun i1083 _ -> i1083 >= a1083 && i1083 < b1083) all1083
+   in
+   check "D1083 1 token sub sum"
+     (slice1083 0 8 =
+      [
+        "1083.";
+        "0.";
+        "nan";
+        "1082.5";
+        "0.";
+        "-inf";
+        "None";
+        "2167." ])
+   ;
+   check "D1083 2 visible tool-result"
+     (slice1083 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3249.";
+        "{\"type\":\"error\",\"value\":\"e1083\"}";
+        "{\"type\":\"json\",\"value\":[1083]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1083 3 is-value sanitize"
+     (slice1083 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1083 4 sanitize json allow repair"
+     (slice1083 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1083 5 repair parse-partial"
+     (slice1083 32 40 =
+      [
+        "780d0a7931303833";
+        "0b1b";
+        "e29da4";
+        "\"a1083\239\191\189\"";
+        "{\"k1083\239\191\189\":\"v1083\"}";
+        "{\"a\":[{\"b1083\":[{\"c1083\":\"\239\191\1891083\"}]}]}";
+        "511 496 0 -1084 0 12 0 13";
+        "{\\\"i\\\":1083,}" ])
+   ;
+   check "D1083 6 parse-partial shapes"
+     (slice1083 40 48 =
+      [
+        "{'j':2166}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1083\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1083]";
+        "{}" ])
+   ;
+   check "D1083 7 parse-partial allow merge"
+     (slice1083 48 56 =
+      [
+        "\"x1083\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1083" ])
+   ;
+   check "D1083 8 merge cost-matches"
+     (slice1083 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1083\"";
+        "[1083]";
+        "{}";
+        "[1083e999]";
+        "[1083]";
+        "true";
+        "null" ])
+   ;
+   check "D1083 9 cost-matches ops"
+     (slice1083 64 72 =
+      [
+        "{\"a\":1083}";
+        "\"s1083\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1083}";
+        "{\"a\":{\"b\":2166}}";
+        "{\"a\":1083}" ])
+   ;
+   check "D1083 10 override factor"
+     (slice1083 72 80 =
+      [
+        "{\"a\":1083}";
+        "{\"a\":1083}";
+        "{\"a\":{\"b\":1083,\"c\":3249}}";
+        "{\"when\":{\"x\":1083},\"a\":2166}";
+        "{\"a\":1083}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1083 11 factor estimate"
+     (slice1083 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1083 12 estimate facts trim encode"
+     (slice1083 88 96 =
+      [
+        "false";
+        "{\"price\":1083,\"overrides\":null}";
+        "{\"price\":1083,\"overrides\":[\"x1083\"]}";
+        "{\"price\":1083,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2166},{\"price\":3249}]}";
+        "{\"price\":1083,\"overrides\":[{\"when\":{\"x\":{\"equals\":1083}},\"price\":2166},{\"price\":3249}]}";
+        "1.";
+        "2166.";
+        "1083." ])
+   ;
+   check "D1083 13 encode valid-url"
+     (slice1083 96 104 =
+      [
+        "1.";
+        "1083.";
+        "1.";
+        "0.";
+        "0.";
+        "2166.";
+        "2.166";
+        "2166." ])
+   ;
+   check "D1083 14 valid-url query endpoint"
+     (slice1083 104 112 =
+      [
+        "2345778.";
+        "1083.";
+        "inf";
+        "serviceTier=flex1083,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2166.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1083/api";
+        "" ])
+   ;
+   check "D1083 15 endpoint normalize"
+     (slice1083 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1083*()";
+        "x%40y%3Az1083";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1083 16 normalize fold"
+     (slice1083 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1083";
+        "http://h/p?b=";
+        "http://h/p?a=1083&a=2166";
+        "http://h/p?b=1083";
+        "http://h/apiv1083" ])
+   ;
+   check "D1083 17 fold secret auth"
+     (slice1083 128 136 =
+      [
+        "http://h/v1083?";
+        "InvalidRequest: Invalid request URL: /v1083";
+        "assistant:[text:first1083] | assistant:[call:c1083/f1083] | tool:[res:c1083/f1083={\"type\":\"text\",\"value\":\"ok1083\"}]";
+        "assistant:[call:1083/h1083] | tool:[res:1083/h1083={\"type\":\"text\",\"value\":\"ok1083\"}]";
+        "assistant:[call:1083/f,call:2166/g] | tool:[res:1083/f={\"type\":\"text\",\"value\":\"a1083\"},res:2166/g={\"type\":\"text\",\"value\":\"dup1083\"}]";
+        "system:[text:dev1083]";
+        "user:[file:{\"uri\":\"u1083.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1083/f] | tool:[res:1083/f={\"type\":\"text\",\"value\":\"x1083\"}]" ])
+   ;
+   check "D1083 18 auth headers api-key"
+     (slice1083 136 144 =
+      [
+        "assistant:[text:mid1083] | tool:[res:1083/f={\"type\":\"text\",\"value\":\"x1083\"}]";
+        "T:a1083b1083,R:r1083";
+        "none";
+        "None";
+        "t1083a,t1083b";
+        "";
+        "T:ab1083";
+        "R:r" ])
+   ;
+   check "D1083 19 auth custom media kind"
+     (slice1083 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1083";
+        "x-a=3249";
+        "X-A=1083";
+        "Ok authorization=Bearer tok1083";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1083";
+        "Ok authorization=Bearer env1083" ])
+   ;
+   check "D1083 20 media detect extension"
+     (slice1083 152 160 =
+      [
+        "Ok authorization=Bearer tok1083";
+        "Ok a1083=b1083";
+        "Ok a=2166";
+        "Ok c=2166";
+        "Authentication:Missing auth credential: K1083";
+        "Ok authorization=Bearer env1083";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1083 21 media data-url base64"
+     (slice1083 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1083 22 base64 make inline"
+     (slice1083 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1083 23 inline source asset"
+     (slice1083 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1083 24 asset gateway resolve"
+     (slice1083 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjE2Ng==";
+        "application/octet-stream|url:https://h/x1083.jpg";
+        "image/gif|bytes:47494638396131303833";
+        "application/octet-stream|url:https://h/x1083.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1083 25 resolve select cache"
+     (slice1083 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1083\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1083.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1083.";
+        "audio/mpeg|url:https://h/t1083.mp3";
+        "all" ])
+   ;
+   check "D1083 26 cache manual breakpoints"
+     (slice1083 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1083 27 breakpoints places partial"
+     (slice1083 208 216 =
+      [
+        "false true none";
+        "tools[b1083,ns1083(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1083] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1083 28 partial extraction"
+     (slice1083 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1083";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1083 29 extraction decode response"
+     (slice1083 224 232 =
+      [
+        "//a/b1083/|/";
+        "{\"model\":\"m1083\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1083 30 compaction encoding"
+     (slice1083 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1083\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1083/-";
+        "none";
+        "none" ])
+   ;
+   check "D1083 31 encoding route"
+     (slice1083 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1083";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1936";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1083 32 route terminal stream"
+     (slice1083 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1083/v1083 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
