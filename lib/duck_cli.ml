@@ -864,13 +864,15 @@ let fts_serve ~db_path ~socket_path =
     in
     go ()
   in
-  (try Unix.unlink socket_path with Unix.Unix_error _ -> ());
+  match D.unlink_stale_socket socket_path with
+  | Error _ as e -> e
+  | Ok () ->
   let listen_fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
   Unix.set_close_on_exec listen_fd;
   Fun.protect
     ~finally:(fun () ->
       (try Unix.close listen_fd with Unix.Unix_error _ -> ());
-      try Unix.unlink socket_path with Unix.Unix_error _ -> ())
+      ignore (D.unlink_stale_socket socket_path))
     (fun () ->
       Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
       Unix.listen listen_fd 16;

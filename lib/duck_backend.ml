@@ -328,7 +328,18 @@ let take_lock lock_path fd =
 let with_file_lock path f =
   let lock_path = path ^ ".lock" in
   match
-    try Ok (Unix.openfile lock_path [ Unix.O_CLOEXEC; Unix.O_CREAT; Unix.O_RDWR ] 0o600)
+    try
+      let fd =
+        Unix.openfile lock_path
+          [ Unix.O_CLOEXEC; Unix.O_CREAT; Unix.O_RDWR ] 0o600
+      in
+      (* phase 298: lockf on a FIFO/device lock name
+         fails unclassified-as-busy; name it instead *)
+      match (Unix.fstat fd).Unix.st_kind with
+      | Unix.S_REG -> Ok fd
+      | kind ->
+          Unix.close fd;
+          Error (Duck_db.not_regular_error lock_path kind)
     with Unix.Unix_error (e, _, _) ->
       Error
         (Duck_db.classified Duck_db.Io_error

@@ -1596,6 +1596,117 @@ let classified kind message = { kind; message }
 
 exception Classified_error of classified_error
 
+(* ---- Phase 298: non-regular file objects ----
+   A db path (or a derived intent/ptr/sidecar/lock/log
+   name, or an explicit destination) can name a FIFO,
+   device, socket or directory instead of a regular
+   file.  Plain [openfile] on a FIFO blocks forever
+   (load/open/integrity/attach/daemon startup hung with
+   no classified error; [/dev/zero] read unbounded),
+   and a rename-based write silently replaced the
+   FIFO/device node with a regular file.  sqlite hangs
+   on a FIFO database too; duck refuses classified
+   instead.  Opens below use [O_NONBLOCK] so the open
+   itself never waits for a FIFO peer, then [fstat]
+   proves a regular file before any read/write (the
+   flag is cleared again; it is a no-op on regular
+   files).  Rename targets are lstat-checked: an
+   absent, regular or symlink target keeps the
+   phase193/297 rules, anything else is refused
+   untouched.  A zero-byte file stays [Corrupt_file]
+   bad magic (sqlite opens it as an empty database;
+   duck will not silently empty a truncated file --
+   divergence pinned, phase298). *)
+let file_kind_name = function
+  | Unix.S_REG -> "regular file"
+  | Unix.S_DIR -> "directory"
+  | Unix.S_CHR -> "character device"
+  | Unix.S_BLK -> "block device"
+  | Unix.S_LNK -> "symlink"
+  | Unix.S_FIFO -> "fifo"
+  | Unix.S_SOCK -> "socket"
+
+let not_regular_error path kind =
+  classified Io_error
+    (Printf.sprintf "not a regular file: %s (%s); refusing" path
+       (file_kind_name kind))
+
+let nonblock_flag = if Sys.win32 then [] else [ Unix.O_NONBLOCK ]
+
+let open_regular path flags =
+  let fd = Unix.openfile path (Unix.O_CLOEXEC :: flags @ nonblock_flag) 0o600 in
+  match (Unix.fstat fd).Unix.st_kind with
+  | Unix.S_REG ->
+      if not Sys.win32 then Unix.clear_nonblock fd;
+      fd
+  | kind ->
+      Unix.close fd;
+      raise (Classified_error (not_regular_error path kind))
+  | exception e ->
+      Unix.close fd;
+      raise e
+
+let open_read_regular path = open_regular path [ Unix.O_RDONLY ]
+
+let open_write_regular path = open_regular path [ Unix.O_WRONLY ]
+
+let read_file_regular path =
+  let fd = open_read_regular path in
+  Fun.protect
+    ~finally:(fun () -> Unix.close fd)
+    (fun () ->
+      let size = (Unix.fstat fd).Unix.st_size in
+      let buf = Buffer.create (max 4096 (min size (1024 * 1024))) in
+      let chunk = Bytes.create 65536 in
+      let rec go () =
+        match Unix.read fd chunk 0 (Bytes.length chunk) with
+        | 0 -> Buffer.contents buf
+        | n ->
+            Buffer.add_subbytes buf chunk 0 n;
+            go ()
+      in
+      go ())
+
+(* [Ok] when a rename may land on [path]: absent,
+   regular file, or symlink (phase193/297 decide what
+   the link means).  Directory/FIFO/device/socket
+   targets are refused before any temp is written. *)
+let check_rename_target path =
+  match Unix.lstat path with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+  | exception Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error (Unix.error_message e))
+  | st -> (
+      match st.Unix.st_kind with
+      | Unix.S_REG | Unix.S_LNK -> Ok ()
+      | kind -> Error (not_regular_error path kind))
+
+(* Stale-socket cleanup that never deletes a stranger's
+   file: only an actual socket inode is unlinked.
+   A regular file/FIFO/symlink/directory at the socket
+   path is a classified refusal, left untouched --
+   before phase298 [serve] unlinked whatever was
+   there (and died raw on a directory). *)
+let unlink_stale_socket path =
+  match Unix.lstat path with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+  | exception Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error (Unix.error_message e))
+  | st -> (
+      match st.Unix.st_kind with
+      | Unix.S_SOCK -> (
+          try
+            Unix.unlink path;
+            Ok ()
+          with Unix.Unix_error (e, _, _) ->
+            Error (classified Io_error (Unix.error_message e)))
+      | kind ->
+          Error
+            (classified Io_error
+               (Printf.sprintf
+                  "socket path is not a socket: %s (%s); refusing                    to unlink"
+                  path (file_kind_name kind))))
+
 (* ---- Phase 217: Windows path guard ----
 
    Duck files move between POSIX and Windows (the daemon
@@ -2637,7 +2748,7 @@ let ov_open t =
         if st.st_path <> "" then (st.st_path, st.st_ino)
         else (t.ov_inserted.ov_ref_path, t.ov_inserted.ov_ref_ino)
       in
-      let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+      let fd = open_read_regular path in
       (match ino with
        | Some ino ->
            let found = (Unix.fstat fd).Unix.st_ino in
@@ -3985,12 +4096,12 @@ let base_region_digest_fd ?reuse fd len =
 let base_region_digest ?reuse _db path len =
   try
     let fd =
-      Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+      open_read_regular path
     in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () -> base_region_digest_fd ?reuse fd len)
-  with Unix.Unix_error _ -> None
+  with Unix.Unix_error _ | Classified_error _ -> None
 
 let base_stat_of path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
@@ -4147,7 +4258,7 @@ let rebind_identical_base db path st =
             <> Some "off" -> (
       try
         let fd =
-          Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+          open_read_regular path
         in
         let before = Unix.fstat fd in
         if
@@ -4306,7 +4417,7 @@ let seg_chunk_table db seg =
                         with Unix.Unix_error _ -> ())
                    | _ -> ());
                   let fd =
-                    Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+                    open_read_regular path
                   in
                   (match db.base_ino with
                    | Some ino ->
@@ -10988,7 +11099,7 @@ let materialize_impl t =
           Error (classified Corrupt_file ("corrupt db file: " ^ msg)))
   | Some st -> (
       try
-        let fd = Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+        let fd = open_read_regular st.st_path in
         (match st.st_ino with
          | Some ino ->
              let found = (Unix.fstat fd).Unix.st_ino in
@@ -12154,11 +12265,12 @@ let refresh_snapshot_classified ?stat db path =
       else begin
         let start = db.base_len in
         let growth = st.Unix.st_size - start in
-        match Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 with
+        match open_read_regular path with
         | exception Unix.Unix_error (e, _, _) ->
             Error
               (classified Io_error
                  ("load: " ^ Unix.error_message e))
+        | exception Classified_error e -> Error e
         | fd ->
             Fun.protect
               ~finally:(fun () -> Unix.close fd)
@@ -12418,7 +12530,7 @@ let base_fd db path =
          never read through it.  Close our copy and open
          our own below. *)
       after_fork db;
-      let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+      let fd = open_read_regular path in
       (* Phase 82: a cached fd keeps reading the inode this
          db loaded even after a concurrent rename, which is
          correct; but a first open after such a rename would
@@ -15942,7 +16054,7 @@ let fold_table_rows_gen ~streaming t init f =
       ov_iter t (fun row -> acc := f !acc row);
       !acc
   | Some st ->
-      let fd = Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+      let fd = open_read_regular st.st_path in
       (match st.st_ino with
        | Some ino ->
            let found = (Unix.fstat fd).Unix.st_ino in
@@ -16423,7 +16535,7 @@ let fold_matching_rows t col matcher init f =
           | _ -> ());
       !acc
   | Some st ->
-      let fd = Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+      let fd = open_read_regular st.st_path in
       (match st.st_ino with
        | Some ino ->
            let found = (Unix.fstat fd).Unix.st_ino in
@@ -16647,7 +16759,7 @@ let rows_at_ordinals_classified db table ords =
            | Some st
              when st.st_format >= 4 && not (snap_is_fresh st) ->
                let fd =
-                 Unix.openfile st.st_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+                 open_read_regular st.st_path
                in
                (match st.st_ino with
                 | Some ino ->
@@ -20703,7 +20815,10 @@ let resolve_symlink_path path =
    fsync, rename, 0600); on failure the temp is removed and
    any existing file at [path] is untouched. *)
 let write_atomic path data =
-  match validate_write_path ~headroom:27 path with
+  match
+    Result.bind (validate_write_path ~headroom:27 path) (fun () ->
+        check_rename_target path)
+  with
   | Error _ as e -> e
   | Ok () ->
   let tmp = ref None in
@@ -20761,6 +20876,9 @@ let write_atomic_with ?(follow_symlink = false) path produce =
     let path =
       if follow_symlink then resolve_symlink_path path else path
     in
+    (match check_rename_target path with
+     | Ok () -> ()
+     | Error e -> raise (Classified_error e));
     let tmp_name, fd = open_unique_tmp path in
     tmp := Some tmp_name;
     let result =
@@ -20793,6 +20911,9 @@ let write_atomic_with ?(follow_symlink = false) path produce =
   | Corrupt msg ->
       unlink_tmp ();
       Error (classified Other_error msg)
+  | Classified_error e ->
+      unlink_tmp ();
+      Error e
 
 (* Phase 140: record the base file's stat fingerprint
    after this db value wrote its snapshot (every frame
@@ -20809,7 +20930,7 @@ let write_atomic_with ?(follow_symlink = false) path produce =
 let record_verified_base db path =
   db.verified_base <-
     (try
-       let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+       let fd = open_read_regular path in
        Fun.protect
          ~finally:(fun () -> Unix.close fd)
          (fun () ->
@@ -20830,7 +20951,7 @@ let record_verified_base db path =
                  st.Unix.st_mtime,
                  st.Unix.st_ctime )
            else None)
-     with Unix.Unix_error _ -> None)
+     with Unix.Unix_error _ | Classified_error _ -> None)
 
 (* Phase 143: index incremental merge for an append-only
    (phase 142 prefix-reuse) table.  The old index blocks
@@ -21354,7 +21475,7 @@ let reuse_candidates db path =
     | Some ino -> (
         let fd_ref = ref None in
         try
-          let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+          let fd = open_read_regular path in
           fd_ref := Some fd;
           let st = Unix.fstat fd in
           if
@@ -21747,12 +21868,7 @@ let txn_intent_contents state txid participants =
 
 let txn_parse_intent intent =
   try
-    let ic = open_in_bin intent in
-    let data =
-      Fun.protect
-        ~finally:(fun () -> close_in_noerr ic)
-        (fun () -> In_channel.input_all ic)
-    in
+    let data = read_file_regular intent in
     match String.split_on_char '\n' data with
     | "DUCKTXN1" :: rest ->
         let state = ref None in
@@ -21833,6 +21949,9 @@ let txn_parse_intent intent =
            ("cross-file transaction intent " ^ intent ^ ": " ^ msg
             ^ "; files left untouched"))
   | Sys_error msg -> Error (classified Io_error msg)
+  | Classified_error e -> Error e
+  | Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error (Unix.error_message e))
 
 let txn_copy_atomic ?(follow_symlink = false) src dst =
   (* streamed copy to a unique temp beside [dst], fsync,
@@ -21842,9 +21961,12 @@ let txn_copy_atomic ?(follow_symlink = false) src dst =
     let dst =
       if follow_symlink then resolve_symlink_path dst else dst
     in
+    (match check_rename_target dst with
+     | Ok () -> ()
+     | Error e -> raise (Classified_error e));
     let tmp_name, out_fd = open_unique_tmp dst in
     tmp := Some tmp_name;
-    let in_fd = Unix.openfile src [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let in_fd = open_read_regular src in
     Fun.protect
       ~finally:(fun () -> Unix.close in_fd)
       (fun () ->
@@ -21875,6 +21997,11 @@ let txn_copy_atomic ?(follow_symlink = false) src dst =
        | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
        | None -> ());
       Error (classified Io_error "short write")
+  | Classified_error e ->
+      (match !tmp with
+       | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
+       | None -> ());
+      Error e
 
 let txn_unlink path =
   try Unix.unlink path with Unix.Unix_error _ -> ()
@@ -21924,7 +22051,7 @@ let txn_restore_participant p =
   end
   else if p.tp_truncate then
     try
-      let fd = Unix.openfile p.tp_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0 in
+      let fd = open_write_regular p.tp_path in
       Fun.protect
         ~finally:(fun () -> Unix.close fd)
         (fun () ->
@@ -22002,14 +22129,9 @@ let recover_txn_for_path path =
       else
         let pointed =
           try
-            let ic = open_in_bin ptr in
-            let data =
-              Fun.protect
-                ~finally:(fun () -> close_in_noerr ic)
-                (fun () -> In_channel.input_all ic)
-            in
-            Some (String.trim data)
-          with Sys_error _ -> None
+            Some (String.trim (read_file_regular ptr))
+          with Sys_error _ | Unix.Unix_error _ | Classified_error _ ->
+            None
         in
         match pointed with
         | Some intent when Sys.file_exists intent ->
@@ -22228,6 +22350,9 @@ let save_snapshot ?(follow_symlink = true) db path =
     let write_path =
       if follow_symlink then resolve_symlink_path path else path
     in
+    (match check_rename_target write_path with
+     | Ok () -> ()
+     | Error e -> raise (Classified_error e));
     let tmp_name, fd = open_unique_tmp write_path in
     tmp := Some tmp_name;
     let snapshot_end = ref 0 in
@@ -23539,7 +23664,7 @@ let save_append_inner db path =
   in
   let frames_len = streamed + (12 * frame_count) in
   try
-    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 in
+    let fd = open_write_regular path in
     (* Phase 82: re-verify the opened file is still the
        base this db loaded (inode + size) before writing
        at [base_len].  [appendable_base]'s stat-by-path
@@ -23972,14 +24097,12 @@ let save_classified db path =
         if Sys.file_exists backup then Ok ()
         else
           try
-            let ic = open_in_bin path in
-            let bytes =
-              Fun.protect
-                ~finally:(fun () -> close_in_noerr ic)
-                (fun () -> In_channel.input_all ic)
-            in
-            write_atomic backup bytes
-          with Sys_error msg -> Error (classified Io_error msg)
+            write_atomic backup (read_file_regular path)
+          with
+          | Sys_error msg -> Error (classified Io_error msg)
+          | Classified_error e -> Error e
+          | Unix.Unix_error (e, _, _) ->
+              Error (classified Io_error (Unix.error_message e))
       end
       else Ok ()
     in
@@ -24405,12 +24528,9 @@ let migrate_file db path original_bytes =
          costs nothing on any hot path. *)
       let current_bytes =
         try
-          let ic = open_in_bin path in
-          Some
-            (Fun.protect
-               ~finally:(fun () -> close_in_noerr ic)
-               (fun () -> In_channel.input_all ic))
-        with Sys_error _ -> None
+          Some (read_file_regular path)
+        with Sys_error _ | Unix.Unix_error _ | Classified_error _ ->
+          None
       in
       if current_bytes <> Some original_bytes then
         Error
@@ -24455,7 +24575,7 @@ let migrate_file db path original_bytes =
 
 let load_classified_inner path =
   try
-    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = open_read_regular path in
     let file_size = (Unix.fstat fd).Unix.st_size in
     let prefix =
       if file_size = 0 then ""
@@ -24481,24 +24601,13 @@ let load_classified_inner path =
       if db.schema_version < current_schema_version then begin
         (* migration keeps the original bytes as rollback copy;
            read them only on this rare path *)
-        let ic = open_in_bin path in
-        let data =
-          Fun.protect
-            ~finally:(fun () -> close_in_noerr ic)
-            (fun () -> In_channel.input_all ic)
-        in
-        migrate_file db path data
+        migrate_file db path (read_file_regular path)
       end
       else Ok db
     end
     else begin
       Unix.close fd;
-      let ic = open_in_bin path in
-      let data =
-        Fun.protect
-          ~finally:(fun () -> close_in_noerr ic)
-          (fun () -> In_channel.input_all ic)
-      in
+      let data = read_file_regular path in
       let loaded =
         if String.length data >= String.length magic
            && String.sub data 0 (String.length magic) = magic
@@ -24699,7 +24808,7 @@ let integrity_check_file path =
       ir_issues = issues }
   in
   try
-    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = open_read_regular path in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -25068,6 +25177,7 @@ let integrity_check_file path =
                   ir_issues = issues }
         end)
   with
+  | Classified_error e -> Error e
   | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
   | Unix.Unix_error (e, _, _) ->
       Error (classified Io_error ("load: " ^ Unix.error_message e))
@@ -25278,7 +25388,7 @@ let recover_file src dst =
                        ~finally:(fun () -> Unix.close out_fd)
                        (fun () ->
                          let in_fd =
-                           Unix.openfile src [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+                           open_read_regular src
                          in
                          Fun.protect
                            ~finally:(fun () -> Unix.close in_fd)
@@ -25366,7 +25476,7 @@ let recover_file src dst =
                  let journal_dropped = ref 0 in
                  let torn_bytes = ref 0 in
                  let salvage () =
-                   let fd = Unix.openfile src [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+                   let fd = open_read_regular src in
                    Fun.protect
                      ~finally:(fun () -> Unix.close fd)
                      (fun () ->
@@ -25999,7 +26109,7 @@ let dump_db db =
    being reconciled and persisted first. *)
 let load_no_migrate_inner path =
   try
-    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = open_read_regular path in
     let file_size = (Unix.fstat fd).Unix.st_size in
     let prefix =
       if file_size = 0 then ""
@@ -26024,12 +26134,7 @@ let load_no_migrate_inner path =
     end
     else begin
       Unix.close fd;
-      let ic = open_in_bin path in
-      let data =
-        Fun.protect
-          ~finally:(fun () -> close_in_noerr ic)
-          (fun () -> In_channel.input_all ic)
-      in
+      let data = read_file_regular path in
       if
         String.length data >= String.length magic
         && String.sub data 0 (String.length magic) = magic
@@ -26584,13 +26689,15 @@ let import_dump_file dump_path dst =
   | `Absent -> (
       let text_result =
         try
-          let ic = open_in_bin dump_path in
-          Ok
-            (Fun.protect
-               ~finally:(fun () -> close_in_noerr ic)
-               (fun () -> In_channel.input_all ic))
-        with Sys_error msg ->
-          Error (classified Io_error ("import: " ^ msg))
+          Ok (read_file_regular dump_path)
+        with
+        | Sys_error msg ->
+            Error (classified Io_error ("import: " ^ msg))
+        | Classified_error e -> Error e
+        | Unix.Unix_error (e, _, _) ->
+            Error
+              (classified Io_error
+                 ("import: " ^ Unix.error_message e))
       in
       match text_result with
       | Error e -> Error e
@@ -27413,7 +27520,7 @@ let fk_violations_classified db only_table =
    an unreadable path is an [Error]. *)
 let quick_check_file path =
   try
-    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = open_read_regular path in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -27477,6 +27584,7 @@ let quick_check_file path =
               Ok
                 [ error_kind_to_string e.kind ^ ": " ^ e.message ])
   with
+  | Classified_error e -> Error e
   | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
   | Unix.Unix_error (e, _, _) ->
       Error (classified Io_error ("load: " ^ Unix.error_message e))

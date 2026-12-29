@@ -167,6 +167,41 @@ let socket () =
    the host (same discipline as Http_engine/Mcp). *)
 let () = Sys.set_signal Sys.sigpipe Sys.Signal_ignore
 
+(* Phase 298: derived log names ([<db>.daemon.log],
+   [<db>.reader.log]) are append-opened at spawn/route
+   time; a planted FIFO there blocked the spawn forever
+   and a device swallowed or errored the log.  Logs are
+   best-effort: anything but a regular file falls back
+   to the null device, never a hang. *)
+let open_log_append path =
+  let null_fd () =
+    Unix.openfile
+      (if Sys.win32 then "NUL" else "/dev/null")
+      [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0
+  in
+  match
+    try
+      Ok
+        (Unix.openfile path
+           ([ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT;
+              Unix.O_APPEND ]
+            @ Duck_db.nonblock_flag)
+           0o600)
+    with Unix.Unix_error _ -> Error ()
+  with
+  | Error () -> null_fd ()
+  | Ok fd -> (
+      match (Unix.fstat fd).Unix.st_kind with
+      | Unix.S_REG ->
+          if not Sys.win32 then Unix.clear_nonblock fd;
+          fd
+      | _ ->
+          Unix.close fd;
+          null_fd ()
+      | exception Unix.Unix_error _ ->
+          Unix.close fd;
+          null_fd ())
+
 let mutex = Mutex.create ()
 
 let conn : (string * string option * Duck_serve.client) option ref =
@@ -437,10 +472,7 @@ let spawn_default duck_file sock =
         (if Sys.win32 then "NUL" else "/dev/null")
         [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
     in
-    let log =
-      Unix.openfile (duck_file ^ ".daemon.log")
-        [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
-    in
+    let log = open_log_append (duck_file ^ ".daemon.log") in
     (* Phase 198: record the executable choice in the
        daemon log before exec -- in particular a
        self-fallback (no standalone [duck] beside this
@@ -559,9 +591,19 @@ let ensure_auto db_path =
           let lock_path = sock ^ ".spawn.lock" in
           let lock_fd =
             try
-              Some
-                (Unix.openfile lock_path
-                   [ Unix.O_CLOEXEC; Unix.O_RDWR; Unix.O_CREAT ] 0o600)
+              let fd =
+                Unix.openfile lock_path
+                  [ Unix.O_CLOEXEC; Unix.O_RDWR; Unix.O_CREAT ] 0o600
+              in
+              (* phase 298: a FIFO/device spawn lock would
+                 fail lockf forever as "busy"; refuse it as
+                 unopenable instead *)
+              if (Unix.fstat fd).Unix.st_kind = Unix.S_REG then
+                Some fd
+              else begin
+                Unix.close fd;
+                None
+              end
             with Unix.Unix_error _ -> None
           in
           match lock_fd with
@@ -841,7 +883,7 @@ let file_generation file =
   | Some st ->
       let digest =
         try
-          let fd = Unix.openfile file [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+          let fd = Duck_db.open_read_regular file in
           Fun.protect
             ~finally:(fun () -> Unix.close fd)
             (fun () ->
@@ -864,7 +906,7 @@ let file_generation file =
                 else read_at (size - 64) 64
               in
               Digest.to_hex (Digest.string (head ^ tail)))
-        with Unix.Unix_error _ -> "unreadable"
+        with Unix.Unix_error _ | Duck_db.Classified_error _ -> "unreadable"
       in
       (* ctime deliberately excluded: reading head/tail
          can bump atime under relatime, which bumps
@@ -911,10 +953,7 @@ let record_reader_route file decision =
   if !reader_route_record <> decision then begin
     reader_route_record := decision;
     (try
-       let fd =
-         Unix.openfile (file ^ ".reader.log")
-           [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
-       in
+       let fd = open_log_append (file ^ ".reader.log") in
        let line =
          Printf.sprintf "duck reader route: %s\n" decision
        in
@@ -933,7 +972,7 @@ let stop_reader_worker_locked () =
       (try Unix.kill w.rw_pid Sys.sigterm
        with Unix.Unix_error _ -> ());
       reap w.rw_pid;
-      (try Unix.unlink w.rw_sock with Unix.Unix_error _ -> ())
+      ignore (Duck_db.unlink_stale_socket w.rw_sock)
 
 let () = at_exit (fun () -> stop_reader_worker_locked ())
 
@@ -957,7 +996,7 @@ let reader_worker_dead w =
 
 let file_is_sealed file =
   try
-    let fd = Unix.openfile file [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = Duck_db.open_read_regular file in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -970,7 +1009,7 @@ let file_is_sealed file =
             | r -> go (got + r)
         in
         go 0 = 8 && Bytes.to_string buf = "DUCKDB8\n")
-  with Unix.Unix_error _ -> false
+  with Unix.Unix_error _ | Duck_db.Classified_error _ -> false
 
 (* Caller holds [mutex].  Spawn (or reuse) the worker
    for [file] at the current generation; [Error reason]
@@ -1066,20 +1105,14 @@ and ensure_reader_spawn_locked file generation = (
                 else
                   let spawned =
                     try
-                      (try Unix.unlink sock
-                       with Unix.Unix_error _ -> ());
+                      ignore (Duck_db.unlink_stale_socket sock);
                       let devnull =
                         Unix.openfile
                           (if Sys.win32 then "NUL"
                            else "/dev/null")
                           [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
                       in
-                      let log =
-                        Unix.openfile (file ^ ".reader.log")
-                          [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT;
-                            Unix.O_APPEND ]
-                          0o600
-                      in
+                      let log = open_log_append (file ^ ".reader.log") in
                       let pid =
                         Unix.create_process_env exe
                           [| exe; "serve"; file; sock |]
@@ -1149,8 +1182,7 @@ and ensure_reader_spawn_locked file generation = (
                           (try Unix.kill pid Sys.sigterm
                            with Unix.Unix_error _ -> ());
                           reap pid;
-                          (try Unix.unlink sock
-                           with Unix.Unix_error _ -> ());
+                          ignore (Duck_db.unlink_stale_socket sock);
                           reader_disabled :=
                             Some (file, exe, generation);
                           record_reader_route file

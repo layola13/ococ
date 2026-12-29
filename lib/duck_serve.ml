@@ -3676,10 +3676,8 @@ let group_write srv op args =
                                                [base_len, size)
                                                onto temp *)
                                             let src =
-                                              Unix.openfile
+                                              D.open_read_regular
                                                 srv.db_path
-                                                [ Unix.O_CLOEXEC; Unix.O_RDONLY ]
-                                                0
                                             in
                                             Fun.protect
                                               ~finally:(fun () ->
@@ -3777,6 +3775,16 @@ let group_write srv op args =
                                                     done;
                                                     Unix.fsync
                                                       dst));
+                                            (match
+                                               D.check_rename_target
+                                                 (Option.value
+                                                    write_path
+                                                    ~default:
+                                                      srv.db_path)
+                                             with
+                                             | Ok () -> ()
+                                             | Error _ ->
+                                                 raise Exit);
                                             Unix.rename tmp
                                               (Option.value
                                                  write_path
@@ -5021,7 +5029,7 @@ let try_acquire db_path =
   let held = Hashtbl.mem registry db_path in
   if not held then Hashtbl.add registry db_path ();
   Mutex.unlock registry_mutex;
-  if held then None
+  if held then `Busy
   else
     let lock_path = db_path ^ ".serve.lock" in
     match
@@ -5031,8 +5039,14 @@ let try_acquire db_path =
         Mutex.lock registry_mutex;
         Hashtbl.remove registry db_path;
         Mutex.unlock registry_mutex;
-        None
+        `Busy
     | fd -> (
+        (* phase 298: a FIFO/device serve.lock fails
+           lockf as if busy until the timeout; refuse
+           classified at once instead *)
+        match (Unix.fstat fd).Unix.st_kind with
+        | Unix.S_REG -> (
+        (* phase 277 comment below *)
         (* Phase 277: the FTS helper is spawned from
            the daemon and inherited this fd, so after
            a kill-9 the lock stayed held by the
@@ -5043,13 +5057,19 @@ let try_acquire db_path =
            alone; listen/accept fds below likewise. *)
         Unix.set_close_on_exec fd;
         match Unix.lockf fd Unix.F_TLOCK 0 with
-        | () -> Some fd
+        | () -> `Acquired fd
         | exception Unix.Unix_error _ ->
             Unix.close fd;
             Mutex.lock registry_mutex;
             Hashtbl.remove registry db_path;
             Mutex.unlock registry_mutex;
-            None)
+            `Busy)
+        | kind ->
+            Unix.close fd;
+            Mutex.lock registry_mutex;
+            Hashtbl.remove registry db_path;
+            Mutex.unlock registry_mutex;
+            `Refused (D.not_regular_error lock_path kind))
 
 let release db_path fd =
   (try Unix.lockf fd Unix.F_ULOCK 0 with Unix.Unix_error _ -> ());
@@ -5065,8 +5085,9 @@ let acquire ~db_path ~busy_timeout_ms =
   in
   let rec go () =
     match try_acquire db_path with
-    | Some fd -> Ok fd
-    | None ->
+    | `Acquired fd -> Ok fd
+    | `Refused e -> Error e
+    | `Busy ->
         if Unix.gettimeofday () >= deadline then
           err D.Lock_timeout "database is locked"
         else begin
@@ -6099,8 +6120,7 @@ let handle_client srv fd =
                    [ id; "err"; D.error_kind_to_string e.kind;
                      e.message ]);
             if shutdown then begin
-              (try Unix.unlink srv.socket_path
-               with Unix.Unix_error _ -> ());
+              ignore (D.unlink_stale_socket srv.socket_path);
               D.drop_attachments srv.db;
               (match srv.sealed with
                | Some session ->
@@ -6255,8 +6275,9 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                  as in [commit]. *)
               if (Gc.stat ()).Gc.heap_words < 4_194_304 then
                 Gc.compact ();
-              if Sys.file_exists socket_path then
-                Unix.unlink socket_path;
+              match D.unlink_stale_socket socket_path with
+              | Error _ as e -> e
+              | Ok () ->
               let listen_fd =
                 Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0
               in
@@ -6264,8 +6285,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               Fun.protect
                 ~finally:(fun () ->
                   Unix.close listen_fd;
-                  if Sys.file_exists socket_path then
-                    Unix.unlink socket_path)
+                  ignore (D.unlink_stale_socket socket_path))
                 (fun () ->
                   Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
                   Unix.listen listen_fd 128;
@@ -6277,8 +6297,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                      never hijack the host process signals. *)
                   if install_signal_handlers then begin
                     let on_signal _ =
-                      (try Unix.unlink socket_path
-                       with Unix.Unix_error _ -> ());
+                      ignore (D.unlink_stale_socket socket_path);
                       D.drop_attachments srv.db;
                       (match sealed with
                        | Some session ->

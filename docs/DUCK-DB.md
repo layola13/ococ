@@ -30081,7 +30081,14 @@ fsync 语义未改。
   dangling/loop ELOOP 亲测），不再把链接
   本身替换成分叉副本；显式 dst（dump/
   backup/seal）保持 phase193 替换链接不
-  碰目标。
+  碰目标；phase298 非普通文件对象全入口
+  分类拒绝（FIFO/设备/socket/目录：
+  O_NONBLOCK 打开+fstat 证明普通文件、
+  rename 目标 lstat 检查、stale socket 只
+  删 socket inode、lock/log 派生名拒绝或
+  回退），不再挂死或静默替换节点；零字节
+  文件保持 corrupt bad magic（sqlite 当空
+  库打开，偏离明列不静默清空截断文件）。
 
 挂着（已知落后未清，如实列）：
 - resolve miss 双 hash（find_opt+add）：
@@ -32836,7 +32843,7 @@ checkpoint 尾界 16x 不变；含 CJK 叶查询
 超集偏离在；fts_create/build 口径未摘挂
 （本轮 107.9 对 133.2、历轮互有高低不报
 稳定反超）；大 base load 全区哈希约
-+4.6ms/20MiB、指纹失配比对 O(base)；
++3.6ms/20MiB、指纹失配比对 O(base)；
 粗粒度 fs 年轻 base 每 save 一遍比对、
 亚毫秒同 tick 与未 msync mmap 翻转、
 sealed 同尺寸原地翻转（unseal 认证拒绝）
@@ -33688,3 +33695,158 @@ DAEMON=off）280 pass/0 fail（运行时
 155 文件无 FAIL、续段 phase248 起 125
 文件全过，合成为单次顺序口径披露）。
 TMPDIR 钉 .tmp297 并清理。
+
+## 第二百九十八阶段（2026-12-29，lion 维护排序正确性维度：非普通文件对象全入口分类拒绝（FIFO/设备/socket/目录不再挂死或被 rename 静默替换）；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段自选正确性维度：路径指向非
+普通文件对象（FIFO、字符/块设备、
+socket、目录）时各入口语义，对照
+sqlite。两真阻塞（真实 opencode.db
+本体差分、Win/mac CI 实跑）等用户裁定，
+不触发 CI、不碰真实库。合成数据；ack 前
+fsync 语义未降；phase296 待 lion 裁定两界
+（complete-invalid 尾拒绝、目录 fsync
+best-effort）未反转，前者本阶段复钉。
+
+真洞一族已修：普通 open 在 FIFO 上无限
+阻塞——load/open_file/integrity/quick/
+vacuum/dump/recover/attach、daemon 启动、
+sealed 前缀读、FTS sidecar 读、txn intent
+读、client 路由探测（file_generation/
+file_is_sealed）全部挂死无分类错误，
+/dev/zero 则无界读；rename 型写
+（snapshot/save/backup/seal dst/FTS
+sidecar/daemon checkpoint swap）把 temp
+rename 到 FIFO/设备节点本身，节点被静默
+替换成普通文件；serve 启动 unlink 掉
+socket 路径上任何东西（普通文件被删、
+目录则裸异常死）；派生 lock 名是 FIFO 时
+lockf 假装 busy 直到超时，daemon/reader
+log 名是 FIFO 时 spawn 挂死。sqlite 对照：
+FIFO 库同样挂（oracle 亲测 timeout），
+duck 改为分类拒绝、优于 oracle 不算偏离。
+修复：Duck_db.open_read_regular/
+open_write_regular/open_regular 以
+O_NONBLOCK 打开（不等待 FIFO 对端）+
+fstat 证明普通文件后清 flag（普通文件
+上为 no-op），用户/派生读与 append 写
+全入口接线；check_rename_target 在
+write_atomic/write_atomic_with/
+save_snapshot/txn_copy/FTS persist/
+daemon swap rename 前 lstat 目标，
+absent/普通文件/symlink 保持 phase193/
+297 口径，其余分类拒绝不动；
+unlink_stale_socket 只删 socket inode，
+serve/reader/FTS helper/client 清理全接，
+socket 路径是普通文件/symlink/目录/FIFO
+时分类拒绝且原物完好，stale socket 仍
+清理照常服务；serve.lock/.lock/spawn
+lock 是非普通文件时即刻分类拒绝不再
+假 busy；daemon/reader log 非普通文件
+回退 null device 不挂 spawn。零字节文件
+保持 corrupt bad magic：sqlite 当空库
+打开（oracle 亲测），duck 不静默清空被
+截断文件，偏离明列；save onto 空文件
+照常落地。缺父目录/父为文件仍分类
+拒绝不建物。
+
+亲测钉（挂死面 fork 子进程带 5s 期限，
+挂死即杀并判红）：FIFO load/open/
+integrity/quick/vacuum/dump/recover/
+attach/save/snapshot/backup dst 全分类
+拒绝且 FIFO 完好；/dev/null、/dev/zero
+字符设备拒绝；目录 load/snapshot 拒绝；
+symlink-to-FIFO load/snapshot 拒绝双完好；
+空文件 bad magic + save 落地 exact；
+缺父目录拒绝不建物；txn intent FIFO
+load 拒绝、删后 exact；seal src/dst FIFO、
+sealed info FIFO 拒绝；FTS sidecar FIFO
+refresh+search exact 且不替换；backend
+.lock FIFO 分类拒绝；daemon log FIFO
+回退不挂；daemon serve FIFO 库/空库
+分类退出不建 socket；socket 路径普通
+文件/symlink/目录/FIFO 拒绝原物完好；
+serve.lock FIFO 即刻拒绝；stale socket
+清理后照常服务；hardlink 界复钉
+（append 共享、snapshot 断链）与 sqlite
+oracle（空文件开空库、FIFO 挂、hardlink
+保 inode）。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25846KiB（约 25.2MiB），create 中位
+114.6ms、first 约 5.5ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB
+粗回归界（loadavg 约 0.6）。
+fts_create 委托中位 114.6ms 对 sqlite
+external-content FTS5 rebuild 中位
+104.7ms（WAL+synchronous=FULL 含 commit
+fsync）：本轮 duck 高，历轮互有高低，
+不报稳定反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 18.2/70.3/326.2ms、
+checkpoints 13、file 5413574B、reload
+2.1ms，默认 16 不变（单 rep 不作趋势）。CJK 小样本同 phase279-297：含
+CJK 叶查询 duck 21,7,19,22,17,20 为
+sqlite 22,17,7,20 超集，database 序
+两侧一致（17,19,20,0），偏离未清
+（有意设计）。大 base load 全区哈希：
+load 中位 off 0.32ms / on 3.94ms
+（20MiB 一次性约 +3.6ms），append save
+off 25.60 / on 25.19ms（fsync 方差内）。
+指纹失配比对 O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变；非
+普通文件对象分类拒绝入守成耐久行；
+零字节文件偏离明列；lion 维护模式不
+开新性能 phase；热态峰幅度、checkpoint
+16x、含 CJK 叶查询超集、fts_create/
+build 口径仍挂；其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.2MiB、历轮至约
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 18.2ms）；
+含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮
+114.6 对 104.7、历轮互有高低不报稳定
+反超）；大 base load 全区哈希约
++4.6ms/20MiB、指纹失配比对 O(base)；
+complete-but-invalid 尾帧拒绝打开
+（sqlite 丢尾，本阶段复钉）与目录
+fsync best-effort ack 两界待裁定；
+零字节文件拒绝（sqlite 开空库）偏离
+明列；hardlink snapshot 断链界明列；
+identical rename 重绑定界（off 臂/torn/
+表级内部 fold）明列；其余挂着项同
+phase275 清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（O_NONBLOCK/fstat 形为 POSIX，Windows
+设备名已有 phase217 路径守卫、真机未
+验）；粗粒度时间戳 fs 真机未验；真断电
+介质未验（kill-9 与 fault injection
+亲测，ack 前 fsync 未改，complete-
+invalid 尾与目录 fsync 两界如上）；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase298 50/50
+（docs/PIE、非普通文件维度四十钉、
+sqlite 空文件/FIFO/hardlink oracle、
+phase296 complete-invalid 复钉、热峰/
+fts_create 对照/checkpoint/CJK/大 base
+load 守成）。相关 phase193 36/36、292 45/45、
+293 57/57、294 76/76、295 78/78、
+296 58/58、297 33/33。顺序全量
+test_duck_* 281 文件（非并行、
+OPENCODE_DUCK_DAEMON=off）281 pass/
+0 fail，单次顺序亲跑。TMPDIR 钉
+.tmp298 并清理。

@@ -207,11 +207,7 @@ let other message = Error (D.classified D.Other_error message)
 let is_sealed_bytes data =
   String.length data >= 8 && String.sub data 0 8 = magic8
 
-let read_file path =
-  let ic = open_in_bin path in
-  Fun.protect
-    ~finally:(fun () -> close_in_noerr ic)
-    (fun () -> In_channel.input_all ic)
+let read_file path = D.read_file_regular path
 
 let machine_code () =
   match Sys.getenv_opt "DUCK_MACHINE_ID" with
@@ -1012,7 +1008,7 @@ let write_string_fd fd s =
 let unseal_stream ~passphrase ~machine_id ?pinned_mode
     ?declared_mode src_path out_fd =
   try
-    let fd = Unix.openfile src_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = D.open_read_regular src_path in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -1413,6 +1409,7 @@ let unseal_stream ~passphrase ~machine_id ?pinned_mode
                                     jm_plain_bytes = !plain_len },
                                   key, Some hdr, n )))
   with
+  | D.Classified_error e -> Error e
   | Unix.Unix_error (e, _, _) ->
       Error (D.classified D.Io_error (Unix.error_message e))
   | Sys_error msg -> Error (D.classified D.Io_error msg)
@@ -1424,7 +1421,7 @@ let unseal_stream ~passphrase ~machine_id ?pinned_mode
 let seal_stream ~mode ~passphrase ~machine_id
     ?(iters = default_iters) src_path out_fd =
   try
-    let fd = Unix.openfile src_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = D.open_read_regular src_path in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -1692,6 +1689,7 @@ let seal_stream ~mode ~passphrase ~machine_id
                         end))
         | _ -> other "not a duck database file")
   with
+  | D.Classified_error e -> Error e
   | Unix.Unix_error (e, _, _) ->
       Error (D.classified D.Io_error (Unix.error_message e))
   | Sys_error msg -> Error (D.classified D.Io_error msg)
@@ -1700,7 +1698,7 @@ let seal_stream ~mode ~passphrase ~machine_id
    payloads skipped by offset arithmetic. *)
 let info_file path =
   try
-    let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+    let fd = D.open_read_regular path in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
@@ -1836,6 +1834,7 @@ let info_file path =
                           n - !torn - base_bytes;
                         info_torn_bytes = !torn })
   with
+  | D.Classified_error e -> Error e
   | Unix.Unix_error (e, _, _) ->
       Error (D.classified D.Io_error (Unix.error_message e))
   | Sys_error msg -> Error (D.classified D.Io_error msg)
@@ -1921,7 +1920,7 @@ let config_of_env () =
               (Printf.sprintf
                  "OPENCODE_DUCK_KEY_FILE %s is empty" path)
           else Ok (Some trimmed)
-        with Sys_error _ ->
+        with Sys_error _ | Unix.Unix_error _ | D.Classified_error _ ->
           other
             (Printf.sprintf
                "OPENCODE_DUCK_KEY_FILE %s cannot be read" path))
@@ -2115,15 +2114,17 @@ let unseal_to_work s ~passphrase ~machine_id ?pinned_mode
    after the torn bytes and corrupt the frame chain. *)
 let truncate_sealed db_path len =
   try
-    let fd = Unix.openfile db_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 in
+    let fd = D.open_write_regular db_path in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
         Unix.ftruncate fd len;
         Unix.fsync fd);
     Ok ()
-  with Unix.Unix_error (e, _, _) ->
-    Error (D.classified D.Io_error (Unix.error_message e))
+  with
+  | D.Classified_error e -> Error e
+  | Unix.Unix_error (e, _, _) ->
+      Error (D.classified D.Io_error (Unix.error_message e))
 
 (* Adopt the state an unseal just verified: key,
    iters, journal statistics, committed plaintext
@@ -2207,27 +2208,36 @@ let open_session_with factors ~read_only db_path =
          file is never read here at all, and a sealed
          file is read whole only on the sealed path
          below, where unsealing needs every byte. *)
-      let existing =
-        if Sys.file_exists db_path then begin
-          let ic = open_in_bin db_path in
-          let prefix =
-            Fun.protect
-              ~finally:(fun () -> close_in_noerr ic)
-              (fun () ->
-                let buf = Bytes.create 8 in
-                let rec go got =
-                  if got = 8 then got
-                  else
-                    match In_channel.input ic buf got (8 - got) with
-                    | 0 -> got
-                    | n -> go (got + n)
-                in
-                Bytes.sub_string buf 0 (go 0))
-          in
-          Some prefix
-        end
-        else None
+      let existing_result =
+        try
+          Ok
+            (if Sys.file_exists db_path then begin
+               let fd = D.open_read_regular db_path in
+               let prefix =
+                 Fun.protect
+                   ~finally:(fun () -> Unix.close fd)
+                   (fun () ->
+                     let buf = Bytes.create 8 in
+                     let rec go got =
+                       if got = 8 then got
+                       else
+                         match Unix.read fd buf got (8 - got) with
+                         | 0 -> got
+                         | n -> go (got + n)
+                     in
+                     Bytes.sub_string buf 0 (go 0))
+               in
+               Some prefix
+             end
+             else None)
+        with
+        | D.Classified_error e -> Error e
+        | Unix.Unix_error (e, _, _) ->
+            Error (D.classified D.Io_error (Unix.error_message e))
       in
+      match existing_result with
+      | Error _ as e -> e
+      | Ok existing -> (
       match existing with
       | Some prefix when is_sealed_bytes prefix -> (
           (* Phase 220: stream-unseal into the private
@@ -2313,7 +2323,7 @@ let open_session_with factors ~read_only db_path =
                          (fresh_session ~mode
                             ~passphrase:cfg.cfg_passphrase
                             ~machine_id:cfg.cfg_machine_id
-                            ~tmp_dir))))
+                            ~tmp_dir)))))
 
 (* Re-unseal the sealed file into the work file (the
    daemon's reload / rollback path), replaying the
@@ -2459,8 +2469,7 @@ let append_journal_frame s db_path delta =
   | Some (header, pieces, frame_len) -> (
       try
         let fd =
-          Unix.openfile db_path
-            [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_APPEND ] 0o600
+          D.open_regular db_path [ Unix.O_WRONLY; Unix.O_APPEND ]
         in
         let result =
           try
@@ -2498,8 +2507,10 @@ let append_journal_frame s db_path delta =
                s.s_committed_len + String.length delta;
              Ok ()
          | Error _ as e -> e)
-      with Unix.Unix_error (e, _, _) ->
-        Error (D.classified D.Io_error (Unix.error_message e)))
+      with
+      | D.Classified_error e -> Error e
+      | Unix.Unix_error (e, _, _) ->
+          Error (D.classified D.Io_error (Unix.error_message e)))
 
 let read_work_range s offset len =
   let fd = Unix.openfile s.s_work_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in

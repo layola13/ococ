@@ -263,7 +263,11 @@ let serve db_path socket_path =
         1
     | Ok db0 -> (
         let db = ref db0 in
-        (try Unix.unlink socket_path with Unix.Unix_error _ -> ());
+        (match D.unlink_stale_socket socket_path with
+         | Ok () -> ()
+         | Error e ->
+             print_error e;
+             exit 1);
         let listen_fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
         Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
         Unix.listen listen_fd 16;
@@ -420,7 +424,7 @@ let serve db_path socket_path =
            with Unix.Unix_error _ | Failure _ -> ());
           (try Unix.close fd with Unix.Unix_error _ -> ())
         done;
-        (try Unix.unlink socket_path with Unix.Unix_error _ -> ());
+        ignore (D.unlink_stale_socket socket_path);
         0)
 
 let one_shot_open path =

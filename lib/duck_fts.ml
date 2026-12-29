@@ -5869,11 +5869,12 @@ let load_sidecar mgr =
     mgr.sidecar_loaded <- true;
     let path = sidecar_path mgr.db_path in
     (try
-       let ic = open_in_bin path in
+       let fd = D.open_read_regular path in
        Fun.protect
-         ~finally:(fun () -> close_in_noerr ic)
+         ~finally:(fun () -> Unix.close fd)
          (fun () ->
-           let len = in_channel_length ic in
+           let len = (Unix.fstat fd).Unix.st_size in
+           let ic = Unix.in_channel_of_descr fd in
            if len <= max_sidecar_bytes then begin
              let raw = really_input_string ic len in
              let header_len =
@@ -6079,6 +6080,9 @@ let persist mgr =
              parts;
            (try Unix.fchmod fd 0o600
             with Unix.Unix_error _ -> ()));
+       (match D.check_rename_target path with
+        | Ok () -> ()
+        | Error _ -> raise Exit);
        Unix.rename tmp_name path;
        tmp := None;
        (* Phase 259: no fsync of the sidecar file or
@@ -8060,7 +8064,7 @@ let packed_create mgr name expect =
       when size > String.length sidecar_magic + 33
            && size <= max_sidecar_bytes -> (
         try
-          let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in
+          let fd = D.open_read_regular path in
           let map =
             Fun.protect
               ~finally:(fun () -> Unix.close fd)
