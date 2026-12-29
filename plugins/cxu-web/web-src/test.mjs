@@ -7,6 +7,7 @@ import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummar
 import { asArray, unwrap } from "./src/lib/api.js";
 import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentioned } from "./src/lib/mention.js";
 import { createPendingTracker, normPendingForms, normPendingPerms } from "./src/lib/pending.js";
+import { HISTORY_PAGE_SIZE, historyPath, parseHistoryPage } from "./src/lib/history.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
 import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, KITTY_SERIAL_MAX, parsePtyFrame, createPtyDecoder, tabPtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
@@ -4245,6 +4246,50 @@ ok(styleCss(termLines(atTA.term)[0][0].style)?.backgroundColor === TERM_FG
   ok((appSrc.match(/\.note\(/g) || []).length >= 6,
     "pending wiring: SSE add/done + local reply note touches");
   ok(/pendingFailed/.test(appSrc), "pending wiring: fetch failure toasts on select path");
+}
+
+// History pagination: backend cursor.next is a string on every
+// non-empty page (null only when empty), so a short page must
+// report hasOlder=false despite the cursor, a full page may
+// have older history, and continuation keeps the page size.
+{
+  const page = (count, next) => ({
+    data: Array.from({ length: count }, (_, i) => ({ id: "m" + (count - i) })),
+    cursor: { previous: count ? "prev" : null, next },
+  });
+  ok(HISTORY_PAGE_SIZE === 200, "history page size 200");
+  ok(historyPath("ses 1", null) === "/api/session/ses%201/message?order=desc&limit=200",
+    "history first page path");
+  ok(historyPath("ses1", "a+b/c=") ===
+    "/api/session/ses1/message?cursor=a%2Bb%2Fc%3D&limit=200",
+    "history continuation keeps limit=200 (no drop to backend default 50)");
+  for (const count of [1, 3, 50, 199]) {
+    const r = parseHistoryPage(page(count, "next-cursor"));
+    ok(r.items.length === count && r.hasOlder === false && r.cursor === null,
+      `history short page ${count} hasOlder false despite cursor.next`);
+  }
+  const full = parseHistoryPage(page(200, "next-cursor"));
+  ok(full.hasOlder === true && full.cursor === "next-cursor",
+    "history full page hasOlder true");
+  ok(full.items[0].id === "m1" && full.items[199].id === "m200",
+    "history page reversed to oldest-first display order");
+  const empty = parseHistoryPage(page(0, null), "next-cursor");
+  ok(empty.items.length === 0 && empty.hasOlder === false && empty.cursor === null,
+    "history empty continuation page ends pagination");
+  const exact = parseHistoryPage(page(200, "same"), "same");
+  ok(exact.hasOlder === false && exact.cursor === null,
+    "history repeated cursor ends pagination (no loop)");
+  const noCursor = parseHistoryPage(page(200, null));
+  ok(noCursor.hasOlder === false && noCursor.cursor === null,
+    "history full page without cursor hasOlder false");
+  const bare = parseHistoryPage([{ id: "a" }, { id: "b" }]);
+  ok(bare.items[0].id === "b" && bare.hasOlder === false,
+    "history bare array tolerated");
+  const appSrc2 = readFileSync(new URL("./src/App.jsx", import.meta.url), "utf8");
+  ok(/parseHistoryPage\(data, prevCursor\)/.test(appSrc2)
+    && /historyPath\(pane\.sessionId, prevCursor\)/.test(appSrc2)
+    && !/hasOlder: !!cursor/.test(appSrc2),
+    "history wiring: App.jsx uses lib/history, no cursor-presence hasOlder");
 }
 
 console.log(`cxu-web web-src tests: ${n} passed`);

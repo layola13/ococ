@@ -10,6 +10,7 @@ import { THEMES, applyTheme, themeById } from "./lib/theme.js";
 import { classifyEvent, normModels, normSession } from "./lib/normalize.js";
 import { mentionFiles, mergeMentioned } from "./lib/mention.js";
 import { createPendingTracker, normPendingForms, normPendingPerms } from "./lib/pending.js";
+import { historyPath, parseHistoryPage } from "./lib/history.js";
 
 // Workbench composition mirroring cxu shell/: top bar,
 // history sidebar, conversation panes (split), right
@@ -100,16 +101,15 @@ export default function App() {
 
   const loadHistory = useCallback(async (pane, older) => {
     if (!pane.sessionId) return;
-    const base = "/api/session/" + encodeURIComponent(pane.sessionId) + "/message";
-    const path = older && pane.cursor ? base + "?cursor=" + encodeURIComponent(pane.cursor) : base + "?order=desc&limit=200";
+    const prevCursor = older ? pane.cursor : null;
     try {
-      const data = await api(path);
-      const raw = unwrap(data);
-      const items = [...asArray(data, ["messages"])].reverse();
-      const cursorRaw = (raw && raw.cursor && (raw.cursor.next || raw.cursor)) || (data && data.cursor && (data.cursor.next || data.cursor)) || null;
-      const cursor = typeof cursorRaw === "string" ? cursorRaw : null;
+      const data = await api(historyPath(pane.sessionId, prevCursor));
+      // Backend cursor.next is non-empty on every non-empty
+      // page, so hasOlder must come from page fullness, not
+      // cursor presence (lib/history.js).
+      const { items, cursor, hasOlder } = parseHistoryPage(data, prevCursor);
       updatePane(pane.idx, (p) => ({ ...p, messages: older ? [...items, ...p.messages] : items,
-        cursor, hasOlder: !!cursor && items.length > 0 }));
+        cursor, hasOlder }));
     } catch (e) { toast(t("historyFailed") + ": " + errText(e), "error"); }
   }, [t, toast, updatePane]);
 
