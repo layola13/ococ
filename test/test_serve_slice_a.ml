@@ -490935,5 +490935,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap922\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m922\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f922\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D923 Provider_gemini hundred-thirty-seventh deep
+     boundary remainder: rotation
+     D920 gemini hundred-thirty-sixth/D921 ai_core
+     hundred-thirty-seventh/D922 openai
+     hundred-thirty-seventh; self-take continuation,
+     D920-D922 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred thirty-six prior
+     faces still has a full remainder (180/256
+     values differ from D920 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-thirty-seventh is taken. Pins flipped
+     spellings/shapes (923/1846 numerics, gen923
+     flips 215/215 gen574 pairs forward a->b,
+     same as D917 direction, opposite D920):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D920 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M923 = struct
+   module G923 = Provider_gemini let js923 = Provider_openai.json_to_string let obj923 f923 = Message.Object f923
+   let str923 s923 = Message.String s923 let b923 = string_of_bool
+   let asset923 source923 media_type923 : Ai_core.Media.asset = { source = source923; media_type = media_type923 }
+   let url923 url media_type923 = asset923 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type923 let ref923 provider id media_type923 =
+   asset923 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type923 let b64_923 data media_type923 =
+   asset923 (Ai_core.Media.Base64 { data; media_type = media_type923 }) media_type923
+   let bytes923 data media_type923 = asset923 (Ai_core.Media.Bytes { data; media_type = media_type923 })
+   media_type923 let try923 f923 = try js923 (f923 ()) with Failure m923 -> "Failure: " ^ m923
+   let req923 ?(model923 = "gemini-3-pro") msgs923 =
+   G923.default_request ~provider:"google" ~model:model923 msgs923 let contents923 ?model923 msgs923 =
+   js923 (Message.Array (G923.lower_contents (req923 ?model923 msgs923))) let call923 id923 name923 ?signature923
+   ?(input923 = obj923 [ ("a", Message.Int 1) ]) () : G923.tool_call =
+   { id = id923; name = name923; input = input923; signature = signature923 }
+   let asst923 ?(text923 = "") ?text_signature923 ?reasoning923 ?reasoning_signature923 ?(tool_calls923 = []) () =
+   G923.Assistant { text = text923; text_signature = text_signature923;
+   reasoning = reasoning923; reasoning_signature = reasoning_signature923; tool_calls = tool_calls923 }
+   let mcp923 asset923 = Ai_core.Content_part.Media { asset = asset923; filename = None; native = None }
+   let tcp923 t923 = Ai_core.Content_part.Text t923 let tool923 name923 : G923.tool =
+   Provider_openai.make_tool ~name:name923 ~description:("d-" ^ name923)
+   ~input_schema:(obj923 [ ("type", str923 "object") ]) () let err923 (e923 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e923.problem e923.message
+   (match e923.status with None -> "-" | Some i923 -> string_of_int i923) (Option.value e923.code ~default:"-")
+   (Option.value e923.body ~default:"-") (Option.value e923.cause ~default:"-") let native923 = function
+   | None -> "None" | Some l923 -> String.concat "," (List.map (fun (k923, v923) -> k923 ^ "=" ^ js923 v923) l923)
+   let usage923 = function | None -> "None" | Some u923 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u923.Turn.inputTokens with
+   | None -> "-" | Some f923 -> string_of_float f923) (match u923.outputTokens with
+   | None -> "-" | Some f923 -> string_of_float f923) (match u923.nonCachedInputTokens with
+   | None -> "-" | Some f923 -> string_of_float f923) (match u923.cacheReadInputTokens with
+   | None -> "-" | Some f923 -> string_of_float f923) (match u923.reasoningTokens with
+   | None -> "-" | Some f923 -> string_of_float f923) (match u923.totalTokens with
+   | None -> "-" | Some f923 -> string_of_float f923) (match u923.cost_usd with
+   | None -> "-" | Some f923 -> string_of_float f923) (Option.value u923.cost_source ~default:"-")
+   let norm_id923 id923 = if String.length id923 > 5 && String.sub id923 0 5 = "tool_" then "tool_GEN" else id923
+   let ev923 = function | Turn.Text_start t923 -> "Text_start " ^ t923.id | Turn.Text_delta t923 ->
+   "Text_delta " ^ t923.id ^ " " ^ t923.text ^ " native=" ^ native923 t923.native
+   | Turn.Text_end t923 -> "Text_end " ^ t923.id ^ " native=" ^ native923 t923.native
+   | Turn.Reasoning_start t923 -> "Reasoning_start " ^ t923.id | Turn.Reasoning_delta t923 ->
+   "Reasoning_delta " ^ t923.id ^ " " ^ t923.text ^ " native=" ^ native923 t923.native | Turn.Reasoning_end t923 ->
+   "Reasoning_end " ^ t923.id ^ " native=" ^ native923 t923.native | Turn.Tool_call t923 ->
+   "Tool_call " ^ norm_id923 t923.id ^ " " ^ t923.name ^ " " ^ js923 t923.input
+   ^ " native=" ^ native923 t923.native | Turn.Finish t923 ->
+   "Finish " ^ Turn.finish_reason_to_string t923.finish.reason
+   ^ " raw=" ^ Option.value t923.finish.raw ~default:"-" ^ " usage=" ^ usage923 t923.usage
+   ^ " native=" ^ native923 t923.native | Turn.Raw r923 -> "Raw " ^ js923 r923 | _ -> "Other" let evs923 = function
+   | Error e923 -> "Error " ^ err923 e923 | Ok es923 -> Printf.sprintf "Ok[%d] %s" (List.length es923)
+   (String.concat " | " (List.map ev923 es923))
+   let step1_923 payload923 = evs923 (G923.step (G923.create_parser ()) payload923) let seq923 payloads923 =
+   let parser923 = G923.create_parser () in
+   let steps923 = List.map (fun p923 -> evs923 (G923.step parser923 p923)) payloads923 in
+   String.concat " ;; " steps923 ^ " ;; finish: " ^ evs923 (Ok (G923.finish_events parser923))
+   let seqnr923 items923 = let parser923 = G923.create_parser () in let steps923 = List.map (fun item923 ->
+   match item923 with | `S s923 -> evs923 (G923.step parser923 s923)
+   | `N -> "next:" ^ evs923 (Ok (G923.next_request parser923))) items923 in String.concat " ;; " steps923
+   ^ " ;; finish: " ^ evs923 (Ok (G923.finish_events parser923)) let cand923 parts923 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts923 let gen923 r923 =
+   js923 (Option.value (G923.generation_config r923) ~default:Message.Null)
+   let body923 r923 = js923 (G923.body r923) let contains923 needle923 hay923 =
+   let n923 = String.length needle923 and h923 = String.length hay923 in let rec go923 i923 = i923 + n923 <= h923
+   && (String.sub hay923 i923 n923 = needle923 || go923 (i923 + 1)) in go923 0 let collected923 = ref []
+   let p923 _label923 value923 = let buf923 = Buffer.create (String.length value923) in String.iter (function
+   | '\n' -> Buffer.add_string buf923 "\\n" | '\t' -> Buffer.add_string buf923 "\\t"
+   | '\r' -> Buffer.add_string buf923 "\\r" | c923 -> Buffer.add_char buf923 c923) value923;
+   collected923 := Buffer.contents buf923 :: !collected923
+   let () =
+   (* A path consts (8) *)
+   p923 "path slash" (G923.path "m923;x"); p923 "path paren" (G923.path "m923(y)");
+   p923 "path star" (G923.path "m923&x"); p923 "path dquote" (G923.path "m923%q");
+   p923 "path models nested" (G923.path "models//m923");
+   p923 "consts base sentinel min" (G923.skip_thought_signature_validator ^ "|" ^ string_of_int (G923.min_thinking_budget + 1846)
+   ^ "|" ^ G923.default_base_url);
+   p923 "native keys order" (String.concat ";" (List.rev G923.native_keys));
+   p923 "lower starts edges" (G923.lower "GeMiNi923" ^ " " ^ b923 (G923.starts_with "gemini-923" "gemini")
+   ^ " " ^ b923 (G923.starts_with "" "") ^ " " ^ b923 (G923.starts_with "g923" "g923x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p923 ("routes " ^ m) (b923 (G923.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.923"; "gemini-2.5-pro-923x"; "gemini-2.5-flash_923"; "gemini-2.5;923";
+   "gemini-2.5,923"; "gemini-2.5(923)"; "gemini-2.5[923]"; "gemini-2.5<923>";
+   "gemini-2.5.9231"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash923"; "gemini-live923-2.5"; "Gemini-2.5-Pro923"; "gemini-2.5\t923" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p923 ("omits " ^ m) (b923 (G923.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-923x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-923-pro"; "gemma-6"; "gemini-1846"; "gemini-923 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro923"; "gemini-live-3-pro-923" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p923 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G923.fit_thinking_budget b m)))
+   [ (1846, Some 923); (923, Some 1846); (923, Some 576); (923, Some 566);
+   (32768, None); (32767, None); (-923, Some 923); (5, Some 923);
+   (923, Some (-1846)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p923 "escape quotes" (G923.escape_system_update_text "\"923\"&<>");
+   p923 "escape double amp" (G923.escape_system_update_text "&quot;923&quot;");
+   p923 "wrap space only" (String.escaped (G923.wrap_system_update " \t "));
+   p923 "wrap crlf" (String.escaped (G923.wrap_system_update "\ra923\nb923"));
+   p923 "text part sig empty" (js923 (G923.text_part ~signature:" " "v923 "));
+   p923 "text part empty sig" (js923 (G923.text_part ~signature:"s923" ""));
+   p923 "lower tool schema string" (js923 (G923.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str923 "923" ]) ())));
+   p923 "lower tool schema null" (js923 (G923.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p923 "lower tool schema float" (js923 (G923.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str923 "923") ())));
+   p923 "tool config required" (js923 (G923.lower_tool_config (G923.Function "f923 ")));
+   p923 "tool config none" (js923 (G923.lower_tool_config G923.Auto));
+   p923 "tool config function spaces" (js923 (G923.lower_tool_config (G923.Function " f923")));
+   p923 "escape unicode lt" (G923.escape_system_update_text "\240\159\152\128&923");
+   p923 "wrap nested tags" (G923.wrap_system_update "<<923>>");
+   p923 "lower tool desc empty" (js923 (G923.lower_tool
+   (Provider_openai.make_tool ~name:"f923" ~description:"" ~input_schema:(obj923 [ ("type", str923 "string923") ]) ())));
+   p923 "lower content part text" (js923 (G923.lower_content_part (tcp923 " ")));
+   (* F media part (16) *)
+   p923 "media video Gs mixed" (try923 (fun () -> G923.media_part (url923 "gs://b923/v923.avi" "video/x-msvideo")));
+   p923 "media image https url" (try923 (fun () -> G923.media_part (url923 "https://h923/i923.gif?x=923" "image/gif")));
+   p923 "media pdf http url" (try923 (fun () -> G923.media_part (url923 "http://h923/a923.wav" "audio/wav")));
+   p923 "media data uri video" (try923 (fun () -> G923.media_part (url923 "data:audio/mpeg;base64,AA923" "audio/mpeg")));
+   p923 "media ref google video" (try923 (fun () -> G923.media_part (ref923 "google" "files/923" "image/png")));
+   p923 "media bytes wav" (try923 (fun () -> G923.media_part (bytes923 "\137PNG923" "image/png")));
+   p923 "media b64 pdf" (try923 (fun () -> G923.media_part (b64_923 "AA923" "application/json")));
+   p923 "media url audio mp3" (try923 (fun () -> G923.media_part (url923 "gs://b923/a923.mp3" "audio/mpeg")));
+   p923 "media type svg" (try923 (fun () -> G923.media_part (b64_923 "AA923" "image/bmp")));
+   p923 "media type empty" (try923 (fun () -> G923.media_part (b64_923 "====" "image/png")));
+   p923 "media type slash only" (try923 (fun () -> G923.media_part (b64_923 "AA923" "/png")));
+   p923 "media bytes empty video" (try923 (fun () -> G923.media_part (bytes923 "" "audio/ogg")));
+   p923 "media ref other provider" (try923 (fun () -> G923.media_part (ref923 "anthropic" "file-923" "application/pdf")));
+   p923 "media gs pdf url" (try923 (fun () -> G923.media_part (url923 "gs://b923/d923.csv" "text/csv")));
+   p923 "media b64 webp" (try923 (fun () -> G923.media_part (b64_923 "AA923" "image/x-icon")));
+   p923 "media video gs query" (try923 (fun () -> G923.media_part (url923 "gs://b923/v923.mp4?x=923#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p923 "contents system only" (contents923 [ G923.System "s923"; G923.System "t923"; G923.System "u923" ]);
+   p923 "contents user assistant" (contents923 [ G923.User "u923"; G923.User "v923" ]);
+   p923 "contents reasoning sig" (contents923 [ asst923 ~reasoning923:"r923" () ]);
+   p923 "contents text sig reasoning sig" (contents923 [ asst923 ~text923:"t923" ~reasoning923:"r923" () ]);
+   p923 "contents user content media only" (contents923
+   [ G923.User_content [ mcp923 (b64_923 "AA923" "image/png"); tcp923 "x923" ] ]);
+   p923 "contents assistant content text only" ((try contents923 [ G923.Assistant_content [ mcp923 (b64_923 "AA923" "image/png") ] ] with Failure m923 -> "Failure: " ^ m923));
+   p923 "contents result then assistant" (contents923
+   [ G923.Tool_result { id = "c923"; name = "f"; content = "r923" }; asst923 ~text923:"a923" () ]);
+   p923 "contents system user system user" (contents923
+   [ G923.System "s923"; asst923 ~text923:"a923" (); G923.System "t923" ]);
+   p923 "contents reasoning sig only empty" (contents923 [ asst923 ~text_signature923:"ts923" ~reasoning_signature923:"rs923" () ]);
+   p923 "contents empty assistant" (contents923 [ G923.User "" ]);
+   p923 "contents user spaces" (contents923 [ G923.System "" ]);
+   p923 "contents system tab merge" (contents923 [ G923.User "\r923\t" ]);
+   p923 "contents two results diff" (contents923
+   [ G923.Tool_result { id = "c1"; name = "f"; content = "r923" };
+   G923.Tool_result { id = "c2"; name = "f"; content = "s923" } ]);
+   p923 "contents user content empty" (contents923 [ G923.User_content [] ]);
+   p923 "contents assistant content empty" (contents923 [ G923.Assistant_content [] ]);
+   p923 "contents live3 call keep" (contents923 ~model923:"gemini-4-pro"
+   [ asst923 ~tool_calls923:[ call923 "id923" "f" () ] () ]);
+   p923 "contents gemini2 call omit" (contents923 ~model923:"gemini-2-flash"
+   [ asst923 ~tool_calls923:[ call923 "id923" "f" () ] () ]);
+   p923 "contents user emoji" (contents923 [ G923.System "\240\159\152\128923 & \"q\"" ]);
+   p923 "contents system tags" (contents923 [ G923.User " 923 " ]);
+   p923 "contents assistant text spaces" (contents923 [ asst923 ~reasoning923:"\n923\t" () ]);
+   (* H calls results tool content (24) *)
+   p923 "calls four unsigned" (contents923 [ asst923 ~tool_calls923:
+   [ call923 "c1" "a" ~signature923:"s1" (); call923 "c2" "b" ~signature923:"s2" () ] () ]);
+   p923 "calls signed first only" (contents923 [ asst923 ~tool_calls923:
+   [ call923 "c1" "a" (); call923 "c2" "b" (); call923 "c3" "c" ~signature923:"s923" () ] () ]);
+   p923 "calls signed last only" (contents923 [ asst923 ~tool_calls923:
+   [ call923 "c1" "a" ~signature923:" " (); call923 "c2" "b" ~signature923:"\t" () ] () ]);
+   p923 "call input string" (contents923 [ asst923 ~tool_calls923:[ call923 "c923" "f" ~input923:(str923 "923") () ] () ]);
+   p923 "call input int" (contents923 [ asst923 ~tool_calls923:[ call923 "c923" "f" ~input923:(Message.Int 923) () ] () ]);
+   p923 "call input bool" (contents923 [ asst923 ~tool_calls923:[ call923 "c923" "f" ~input923:(Message.Bool true) () ] () ]);
+   p923 "call input nested array" (contents923 [ asst923 ~tool_calls923:[ call923 "c923" "f"
+   ~input923:(Message.Array [ Message.Int 923; str923 "x923" ]) () ] () ]);
+   p923 "result spaces content" (contents923 [ G923.Tool_result { id = "c923"; name = "f"; content = " " } ]);
+   p923 "result json like" (contents923 [ G923.Tool_result { id = "c923"; name = "f"; content = "{\"x\":923}" } ]);
+   p923 "results same id diff name" (contents923
+   [ G923.Tool_result { id = "c923"; name = "f"; content = "r923" };
+   G923.Tool_result { id = "c923"; name = "g"; content = "r923" } ]);
+   p923 "tool content media only modern" (contents923 [ G923.Tool_result_content { id = "c923"; name = "f";
+   content = [ mcp923 (b64_923 "AA923" "image/png") ] } ]);
+   p923 "tool content legacy text only" (contents923 ~model923:"gemini-2.5-pro"
+   [ G923.Tool_result_content { id = "c923"; name = "f"; content = [ tcp923 "a923"; mcp923 (b64_923 "AA923" "image/png") ] } ]);
+   p923 "pending flush by user" ((try contents923 [ G923.Tool_result_content { id = "c923"; name = "f";
+   content = [ mcp923 (url923 "gs://b923/v923.mp4" "video/mp4") ] }; asst923 ~text923:"next923" () ] with Failure m923 -> "Failure: " ^ m923));
+   p923 "pending flush by result" (contents923 [ G923.Tool_result_content { id = "c923"; name = "f";
+   content = [ mcp923 (b64_923 "AA923" "image/png") ] };
+   G923.User "u923" ]);
+   p923 "result omit gemini2" (contents923 ~model923:"gemini-2.5-flash"
+   [ G923.Tool_result { id = "c923"; name = "f"; content = "r923" } ]);
+   p923 "result keep gemini3" (contents923 ~model923:"gemini-4-pro"
+   [ G923.Tool_result { id = "c923"; name = "f"; content = "r923" } ]);
+   p923 "call name unicode" (contents923 [ asst923 ~tool_calls923:[ call923 "c923" "f923/g" () ] () ]);
+   p923 "call id spaces" (contents923 [ asst923 ~tool_calls923:[ call923 " c923 " "f923" () ] () ]);
+   p923 "result name empty" (contents923 [ G923.Tool_result { id = "c923"; name = ""; content = "r923" } ]);
+   p923 "tool content three texts" (contents923 [ G923.Tool_result_content { id = "c923"; name = "f";
+   content = [ mcp923 (b64_923 "AA923" "image/png"); mcp923 (b64_923 "BB923" "image/jpeg") ] } ]);
+   p923 "tool content media text media" (contents923 [ G923.Tool_result_content { id = "c923"; name = "f";
+   content = [ tcp923 "pre923"; mcp923 (b64_923 "AA923" "image/png") ] } ]);
+   p923 "tool content legacy bytes text" ((try contents923 ~model923:"gemini-2.5-flash"
+   [ G923.Tool_result_content { id = "c923"; name = "f"; content =
+   [ tcp923 "head923"; mcp923 (url923 "gs://b923/a923.mp3" "audio/mpeg") ] } ] with Failure m923 -> "Failure: " ^ m923));
+   p923 "tool content modern ref inline" ((try contents923 [ G923.Tool_result_content { id = "c923"; name = "f";
+   content = [ mcp923 (ref923 "google" "files/923" "image/png"); tcp923 "cap923" ] } ] with Failure m923 -> "Failure: " ^ m923));
+   p923 "calls text reasoning calls" (contents923 [ asst923 ~text923:"t923"
+   ~tool_calls923:[ call923 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req923 [ G923.User "hi923" ] in
+   p923 "gen temp zero" (gen923 { req0 with temperature = Some 0.923 });
+   p923 "gen temp negative" (gen923 { req0 with temperature = Some (-1.) });
+   p923 "gen top p one" (gen923 { req0 with top_p = Some 1. });
+   p923 "gen top k zero" (gen923 { req0 with top_k = Some 0 });
+   p923 "gen seed negative" (gen923 { req0 with seed = Some (-923) });
+   p923 "gen max zero" (gen923 { req0 with max_tokens = Some 0 });
+   p923 "gen penalties zero" (gen923 { req0 with frequency_penalty = Some (-0.923); presence_penalty = Some 0.923 });
+   p923 "gen stop empty list" (gen923 { req0 with stop = Some [ ""; "" ] });
+   p923 "gen stop one empty" (gen923 { req0 with stop = Some [ "a923"; "a923"; "b923" ] });
+   p923 "gen budget zero" (gen923 { req0 with options = { G923.default_options with thinking_config =
+   Some { G923.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p923 "gen budget negative" (gen923 { req0 with options = { G923.default_options with thinking_config =
+   Some { G923.thinking_budget = Some (-923); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p923 "gen include false" (gen923 { req0 with options = { G923.default_options with thinking_config =
+   Some { G923.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p923 "gen level high" (gen923 { req0 with options = { G923.default_options with thinking_config =
+   Some { G923.thinking_budget = None; include_thoughts = None; thinking_level = Some "low923" } } });
+   p923 "gen level High caps" (gen923 { req0 with options = { G923.default_options with thinking_config =
+   Some { G923.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p923 "gen level empty" (gen923 { req0 with options = { G923.default_options with thinking_config =
+   Some { G923.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p923 "body cached spaces" (body923 { req0 with options = { G923.default_options with cached_content = Some "cachedContents/abc923" } });
+   p923 "body tier flex" (body923 { req0 with options = { G923.default_options with service_tier = Some "flex923" } });
+   p923 "body tier unknown" (body923 { req0 with options = { G923.default_options with service_tier = Some "priority" } });
+   p923 "body labels empty key val" (body923 { req0 with options = { G923.default_options with
+   labels = [ ("", "v923"); ("k923", "") ] } });
+   p923 "body safety array" (body923 { req0 with options = { G923.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p923 "body safety null" (body923 { req0 with options = { G923.default_options with
+   safety_settings = Some Message.Null } });
+   p923 "body safety int" (body923 { req0 with options = { G923.default_options with
+   safety_settings = Some (Message.Int 923) } });
+   p923 "body system one empty" (body923 { req0 with system = [ ""; "" ] });
+   p923 "body tools two" (body923 { req0 with tools = [ tool923 "f923"; tool923 "g923" ] });
+   p923 "body choice required no tools" (body923 { req0 with tool_choice = Some G923.Auto });
+   p923 "body choice auto tools" (body923 { req0 with tools = [ tool923 "f923" ]; tool_choice = Some (G923.Function "f923") });
+   p923 "body model legacy" (body923 (req923 ~model923:"gemini-2.0-flash" [ G923.User "hi923" ]));
+   p923 "gen all fields" (gen923 { req0 with max_tokens = Some 1846; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 923; stop = Some [ "x923" ] });
+   (* J error of event (16) *)
+   let eoe s = err923 (G923.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p923 "err code 400 plain" (eoe {|{"error":{"message":"ia923","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p923 "err code 401" (eoe {|{"error":{"message":"ua923","code":401,"status":"UNAUTHENTICATED"}}|});
+   p923 "err code 403 plain" (eoe {|{"error":{"message":"pd923","code":403}}|});
+   p923 "err code 429 plain" (eoe {|{"error":{"message":"rl923","code":429}}|});
+   p923 "err code 500 plain" (eoe {|{"error":{"message":"int923","code":500}}|});
+   p923 "err code 502" (eoe {|{"error":{"message":"bg923","code":502}}|});
+   p923 "err code 503 no status" (eoe {|{"error":{"message":"de923","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p923 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc923","code":499}}|});
+   p923 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p923 "err code string numeric" (eoe {|{"error":{"message":"m923","code":"429"}}|});
+   p923 "err code float" (eoe {|{"error":{"message":"m923","code":400.5}}|});
+   p923 "err null fields" (eoe {|{"error":[]}|});
+   p923 "err empty object" (eoe {|{"error":923}|});
+   p923 "err details message" (eoe {|{"error":{"message":"m923","code":400,"details":[{"x":923}]}}|});
+   p923 "err status lowercase" (eoe {|{"error":{"message":"m923","code":400,"status":"invalid_argument"}}|});
+   p923 "err top level string" (eoe {|"e923"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G923.map_finish_reason r tc) in
+   p923 "fin stop no tools" (fin (Some "STOP") false);
+   p923 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p923 "fin safety no tools" (fin (Some "SAFETY") true);
+   p923 "fin recitation" (fin (Some "RECITATION") false);
+   p923 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p923 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p923 "fin spii" (fin (Some "SPII") false);
+   p923 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p923 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p923 "fin other" (fin (Some "OTHER") false);
+   p923 "fin unspecified no tools" (fin None false);
+   p923 "terminal stop" (match G923.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p923 "terminal max tokens" (match G923.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p923 "terminal other" (match G923.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p923 "terminal none" (match G923.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p923 "filtered recitation" (b923 (G923.content_filtered (Some "IMAGE_SAFETY")));
+   p923 "filtered blocklist" (b923 (G923.content_filtered (Some "SPII")));
+   p923 "filtered spii" (b923 (G923.content_filtered (Some "BLOCKLIST")));
+   p923 "filtered none" (b923 (G923.content_filtered (Some "MAX_TOKENS")));
+   p923 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G923.content_filter_reasons)
+   (List.length G923.error_finish_reasons) (List.length G923.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage923 (G923.map_usage (Stream.Json.parse_opt s)) in
+   p923 "usage prompt only" (mu {|{"promptTokenCount":1846,"candidatesTokenCount":923}|});
+   p923 "usage candidates only" (mu {|{"candidatesTokenCount":1846,"thoughtsTokenCount":923}|});
+   p923 "usage total only" (mu {|{"totalTokenCount":1846,"promptTokenCount":923}|});
+   p923 "usage thoughts only" (mu {|{"promptTokenCount":923,"cachedContentTokenCount":1846,"thoughtsTokenCount":923}|});
+   p923 "usage cached only" (mu {|{"toolUsePromptTokenCount":923,"thoughtsTokenCount":923,"candidatesTokenCount":923}|});
+   p923 "usage tooluse only" (mu {|{"promptTokenCount":-923,"candidatesTokenCount":923}|});
+   p923 "usage negative prompt" (mu {|{"totalTokenCount":923.9,"promptTokenCount":1846.5}|});
+   p923 "usage float counts" (mu {|{"promptTokenCount":923,"cost":923}|});
+   p923 "usage cost string" (mu {|{"trafficType":"ON_DEMAND923","promptTokenCount":923}|});
+   p923 "usage empty object" (mu {|null|});
+   p923 "usage null json" (mu {|{"promptTokenCount":923,"candidatesTokenCount":923,"totalTokenCount":1846,"cachedContentTokenCount":923,"thoughtsTokenCount":923,"toolUsePromptTokenCount":923,"cost":0.923}|});
+   p923 "usage extra fields" (mu {|{"candidatesTokenCount":923,"totalTokenCount":923}|});
+   let cont ss = usage923 (G923.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p923 "continued empty" (cont [ {|{"candidatesTokenCount":923,"cost":1.923}|} ]);
+   p923 "continued single" (cont [ {|{"promptTokenCount":923,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1846,"candidatesTokenCount":6}|}; {|{"promptTokenCount":923,"candidatesTokenCount":7}|} ]);
+   p923 "continued three cost" (cont
+   [ {|{"promptTokenCount":923,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p923 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":923,"totalTokenCount":1846}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":923}|} ]);
+   p923 "continued cached sum" (cont
+   [ {|{"promptTokenCount":923,"cost":0.923}|}; {|{"promptTokenCount":1846,"cost":0.444}|} ]);
+   p923 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":923}|}; {|{"candidatesTokenCount":1846}|} ]);
+   p923 "sum tokens empty" (match G923.sum_tokens [ Some 1846.; Some (-923.) ] with None -> "none" | Some f -> string_of_float f);
+   p923 "sum tokens single neg" (match G923.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p923 "step text finish same" (seq923
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi923","thought":true}]}}]}|} ]);
+   p923 "step call finish same" (seq923
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre923"},{"functionCall":{"id":"c923","name":"f","args":{"x":923}}}]}}]}|} ]);
+   p923 "step reasoning only frame" (step1_923 (cand923 {|{"thoughtSignature":"ts923"}|}));
+   p923 "step two calls same frame" (step1_923 (cand923
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":923}}}|}));
+   p923 "step thought sig only part" (step1_923 (cand923 {|{"text":"t923","thought":true,"thoughtSignature":"sig923"}|}));
+   p923 "step text empty no thought" (seq923 [ cand923 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p923 "step call args string" (step1_923 (cand923 {|{"functionCall":{"id":"c923","name":"f","args":"923"}}|}));
+   p923 "step call args int" (step1_923 (cand923 {|{"functionCall":{"id":"c923","name":"f","args":[923]}}|}));
+   p923 "step call args null" (step1_923 (cand923 {|{"functionCall":{"id":"c923","name":"f","args":null}}|}));
+   p923 "step call args array" (step1_923 (cand923 {|{"functionCall":{"id":923,"name":"f","args":{}}}|}));
+   p923 "step call id numeric" (step1_923 (cand923 {|{"functionCall":{"id":"c923","name":923,"args":{}}}|}));
+   p923 "step call name numeric" (step1_923 (cand923 {|{"functionCall":{"id":"c923","name":"f"}}|}));
+   p923 "step executable code part" (step1_923 (cand923 {|{"executableCode":{"language":"PYTHON","code":"x=923"}}|}));
+   p923 "step inline missing mime" (step1_923 (cand923 {|{"inlineData":{"data":"AA923"}}|}));
+   p923 "step inline missing data" (step1_923 (cand923 {|{"inlineData":{"mimeType":"image/png","data":923}}|}));
+   p923 "step file data part" (step1_923 (cand923 {|{"fileData":{"fileUri":"gs://b923/v923.mp4"}}|}));
+   p923 "step candidate index" (step1_923
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p923 "step finish numeric" (seq923 [ {|{"candidates":[{"finishReason":923}]}|} ]);
+   p923 "step usage only frame" (seq923 [ {|{"usageMetadata":"u923"}|} ]);
+   p923 "step feedback other" (seq923 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p923 "step error code string" (step1_923 {|{"error":{"message":"m923","code":503,"status":"UNAVAILABLE"}}|});
+   p923 "step candidates empty" (seq923 [ {|{"candidates":[{}]}|} ]);
+   p923 "step candidates null" (seq923 [ {|{"candidates":[923]}|} ]);
+   p923 "step top array" (step1_923 {|[]|});
+   p923 "step top number" (step1_923 {|923|});
+   p923 "step role MODEL caps" (step1_923 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi923"}]}}]}|});
+   p923 "step text thought false" (step1_923 (cand923 {|{"text":"hi923","thought":"true"}|}));
+   p923 "step text thought string" (step1_923 (cand923 {|{"text":"hi923"},{"functionCall":{"id":"c923","name":"f","args":{}},"thoughtSignature":"cs923"}|}));
+   (* N seq finish next sse (16) *)
+   p923 "seq text then error" (seq923 [ cand923 {|{"text":"hi923","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p923 "seq call finish max" (seq923 [ cand923 {|{"functionCall":{"id":"c923","name":"f","args":{}}}|};
+   {|{"error":{"message":"m923","code":500}}|} ]);
+   p923 "seq next before any" (seqnr923 [ `N; `S {|{"text":"hi923"}|}; `N ]);
+   p923 "seq next after finish" (seqnr923 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late923"}|} ]);
+   p923 "sse crlf" (evs923 (G923.parse_sse ("data: " ^ cand923 {|{"text":"hi923"}|} ^ "\r\n\r\n")));
+   p923 "sse multiline data" (evs923 (G923.parse_sse ("event: message923\ndata: " ^ cand923 {|{"text":"hi923"}|} ^ "\n\n")));
+   p923 "sse done marker" (evs923 (G923.parse_sse "data: [DONE] \n\n"));
+   p923 "sse empty body" (evs923 (G923.parse_sse ": only923\n\n"));
+   p923 "sse include raw error" (evs923 (G923.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m923\",\"code\":503}}\n\n"));
+   p923 "seq two finishes" (seq923 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p923 "seq feedback then finish" (seq923 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p923 "seq usage twice finish" (seq923
+   [ {|{"usageMetadata":{"promptTokenCount":923,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1846,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p923 "sse custom route valid" (evs923 (G923.parse_sse ~route:"vertex/generate923"
+   ("data: " ^ cand923 {|{"text":"hi923"}|} ^ "\n\n")));
+   p923 "sse custom metadata key" (evs923 (G923.parse_sse ~metadata_key:"vertex923"
+   ("data: " ^ cand923 {|{"text":"hi923"}|} ^ "\n\n")));
+   p923 "seq reasoning call sig" (seq923 [ cand923 {|{"text":"r923","thought":true,"thoughtSignature":"rs923"}|};
+   cand923 {|{"functionCall":{"id":"c923","name":"f","args":{}},"thoughtSignature":"cs923"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p923 "finish events empty parser" (evs923 (Ok (G923.finish_events (G923.create_parser ()))))
+   end in
+   let all923 = List.rev !M923.collected923 in
+   let slice923 a923 b923 =
+     List.filteri (fun i923 _ -> i923 >= a923 && i923 < b923) all923
+   in
+   check "D923 1 path consts"
+     (slice923 0 8 =
+      [
+        "/models/m923;x:streamGenerateContent?alt=sse";
+        "/models/m923(y):streamGenerateContent?alt=sse";
+        "/models/m923&x:streamGenerateContent?alt=sse";
+        "/models/m923%q:streamGenerateContent?alt=sse";
+        "/models/models//m923:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2358|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini923 false true true" ])
+   ;
+   check "D923 2 legacy suffix punct"
+     (slice923 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D923 3 legacy version caps"
+     (slice923 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D923 4 omits majors"
+     (slice923 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D923 5 omits live gemma"
+     (slice923 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D923 6 fit escape wrap"
+     (slice923 40 48 =
+      [
+        "512";
+        "923";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-923";
+        "5" ])
+   ;
+   check "D923 7 escape tool schema"
+     (slice923 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"923\"&amp;&lt;&gt;";
+        "&amp;quot;923&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra923\\nb923\\n</system-update>" ])
+   ;
+   check "D923 8 tool config media"
+     (slice923 56 64 =
+      [
+        "{\"text\":\"v923 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s923\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"923\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"923\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f923 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f923\"]}}" ])
+   ;
+   check "D923 9 media ref bytes"
+     (slice923 64 72 =
+      [
+        "\240\159\152\128&amp;923";
+        "<system-update>\\n&lt;&lt;923&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f923\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string923\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b923/v923.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D923 10 media types gs"
+     (slice923 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/923\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzkyMw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA923\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA923\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA923\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D923 11 contents system sig"
+     (slice923 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA923\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b923/v923.mp4?x=923#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns923\\n</system-update>\"},{\"text\":\"<system-update>\\nt923\\n</system-update>\"},{\"text\":\"<system-update>\\nu923\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u923\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v923\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r923\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r923\",\"thought\":true},{\"text\":\"t923\"}]}]" ])
+   ;
+   check "D923 12 contents empty lists"
+     (slice923 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA923\"}},{\"text\":\"x923\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA923\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r923\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a923\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns923\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a923\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt923\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r923\\t\"}]}]" ])
+   ;
+   check "D923 13 contents omit emoji"
+     (slice923 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r923\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s923\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id923\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128923 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 923 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n923\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D923 14 calls signed inputs"
+     (slice923 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s923\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c923\",\"name\":\"f\",\"args\":\"923\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c923\",\"name\":\"f\",\"args\":923},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c923\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c923\",\"name\":\"f\",\"args\":[923,\"x923\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D923 15 call inputs results"
+     (slice923 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":923}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r923\"}}},{\"functionResponse\":{\"id\":\"c923\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r923\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA923\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a923\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA923\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b923/v923.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next923\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA923\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u923\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r923\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r923\"}}}]}]" ])
+   ;
+   check "D923 16 tool content pending"
+     (slice923 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c923\",\"name\":\"f923/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c923 \",\"name\":\"f923\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r923\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA923\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB923\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre923\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA923\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c923\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap923\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/923\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t923\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D923 17 result omit keep"
+     (slice923 128 136 =
+      [
+        "{\"temperature\":0.923}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-923}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.923,\"presencePenalty\":0.923}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D923 18 tool content order"
+     (slice923 136 144 =
+      [
+        "{\"stopSequences\":[\"a923\",\"a923\",\"b923\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-923,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low923\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc923\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}]}" ])
+   ;
+   check "D923 19 gen temp top seed"
+     (slice923 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"serviceTier\":\"flex923\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"labels\":{\"\":\"v923\",\"k923\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"safetySettings\":923}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f923\",\"description\":\"d-f923\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g923\",\"description\":\"d-g923\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D923 20 gen budget level body"
+     (slice923 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f923\",\"description\":\"d-f923\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f923\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi923\"}]}]}";
+        "{\"maxOutputTokens\":1846,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":923,\"stopSequences\":[\"x923\"]}";
+        "problem=invalid-request message=ia923 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia923\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua923 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua923\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd923 status=403 code=- body={\"error\":{\"message\":\"pd923\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl923 status=429 code=- body={\"error\":{\"message\":\"rl923\",\"code\":429}} cause=-" ])
+   ;
+   check "D923 21 body tier labels safety"
+     (slice923 160 168 =
+      [
+        "problem=internal message=int923 status=500 code=- body={\"error\":{\"message\":\"int923\",\"code\":500}} cause=-";
+        "problem=internal message=bg923 status=502 code=- body={\"error\":{\"message\":\"bg923\",\"code\":502}} cause=-";
+        "problem=internal message=de923 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de923\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc923 status=499 code=- body={\"error\":{\"message\":\"cc923\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m923 status=- code=429 body={\"error\":{\"message\":\"m923\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m923 status=400 code=- body={\"error\":{\"message\":\"m923\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D923 22 body system tools choice"
+     (slice923 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":923} cause=-";
+        "problem=invalid-request message=m923 status=400 code=- body={\"error\":{\"message\":\"m923\",\"code\":400,\"details\":[{\"x\":923}]}} cause=-";
+        "problem=invalid-request message=m923 status=400 code=invalid_argument body={\"error\":{\"message\":\"m923\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e923\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D923 23 error codes status"
+     (slice923 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D923 24 error fields top"
+     (slice923 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D923 25 finish mapping terminal"
+     (slice923 192 200 =
+      [
+        "in=1846. out=923. noncached=1846. cached=- reasoning=- total=2769. cost=- src=-";
+        "in=- out=2769. noncached=- cached=- reasoning=923. total=2769. cost=- src=-";
+        "in=923. out=- noncached=923. cached=- reasoning=- total=1846. cost=- src=-";
+        "in=923. out=- noncached=0. cached=1846. reasoning=923. total=923. cost=- src=-";
+        "in=923. out=1846. noncached=923. cached=- reasoning=923. total=2769. cost=- src=-";
+        "in=-923. out=923. noncached=-923. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1846.5 out=- noncached=1846.5 cached=- reasoning=- total=923.9 cost=- src=-";
+        "in=923. out=- noncached=923. cached=- reasoning=- total=923. cost=923. src=provider" ])
+   ;
+   check "D923 26 filtered usage single"
+     (slice923 200 208 =
+      [
+        "in=923. out=- noncached=923. cached=- reasoning=- total=923. cost=- src=-";
+        "None";
+        "in=1846. out=1846. noncached=923. cached=923. reasoning=923. total=1846. cost=0.923 src=provider";
+        "in=- out=923. noncached=- cached=- reasoning=- total=923. cost=- src=-";
+        "in=- out=923. noncached=- cached=- reasoning=- total=923. cost=1.923 src=provider";
+        "in=923. out=18. noncached=923. cached=- reasoning=- total=941. cost=- src=-";
+        "in=923. out=3. noncached=823. cached=100. reasoning=- total=926. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=973. total=- cost=- src=-" ])
+   ;
+   check "D923 27 usage combos continued"
+     (slice923 208 216 =
+      [
+        "in=923. out=- noncached=923. cached=- reasoning=- total=923. cost=1.367 src=provider";
+        "in=- out=2769. noncached=- cached=- reasoning=- total=2769. cost=- src=-";
+        "923.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi923 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre923 native=None | Text_end text-0 native=None | Tool_call c923 f {\"x\":923} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":923} native=None" ])
+   ;
+   check "D923 28 continued sum parser"
+     (slice923 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t923 native=google={\"thoughtSignature\":\"sig923\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c923 f \"923\" native=None";
+        "Ok[1] Tool_call c923 f [923] native=None";
+        "Ok[1] Tool_call c923 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c923 f {} native=None" ])
+   ;
+   check "D923 29 parser calls args"
+     (slice923 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA923\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":923}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D923 30 parser parts candidates"
+     (slice923 232 240 =
+      [
+        "Error problem=internal message=m923 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m923\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi923 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi923 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi923 native=None | Text_end text-0 native=None | Tool_call c923 f {} native=google={\"thoughtSignature\":\"cs923\"}" ])
+   ;
+   check "D923 31 seq next sse"
+     (slice923 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi923 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c923 f {} native=None ;; Error problem=internal message=m923 status=500 code=- body={\"error\":{\"message\":\"m923\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi923 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi923 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D923 32 sse seq text finish"
+     (slice923 248 256 =
+      [
+        "Error problem=internal message=m923 status=503 code=- body={\"error\":{\"message\":\"m923\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1846. out=2. noncached=1846. cached=- reasoning=- total=1848. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi923 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi923 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r923 native=google={\"thoughtSignature\":\"rs923\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs923\"} | Tool_call c923 f {} native=google={\"thoughtSignature\":\"cs923\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
