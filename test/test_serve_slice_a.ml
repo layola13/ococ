@@ -535629,5 +535629,819 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D979 Provider_openai hundred-fifty-sixth
+     deep boundary remainder: rotation D976
+     openai hundred-fifty-fifth/D977 gemini
+     hundred-fifty-fifth/D978 ai_core
+     hundred-fifty-sixth, next openai
+     hundred-fifty-sixth; self-take
+     continuation, D976-D978 delivered
+     awaiting muse booking, member msgs
+     record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-fifty-fifth prior
+     faces still has a full remainder (159/256
+     values differ from D976 after rotation
+     numeric normalization, generic-numeric
+     136/256), so Provider_openai
+     hundred-fifty-sixth is taken.
+     Pins flipped spellings/shapes with
+     979/1958 values (255/255 gen573 shapes
+     flipped forward a->b, same as D973
+     direction, opposite D976, no exceptions;
+     pi/DBL_MAX literals measured in body979,
+     DBL_MAX contains ren target 976 as a
+     substring so ren sentinel-protects it
+     verbatim, forward flip gives e/DBL_MIN,
+     see gen979.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body979.inc /
+     labels979.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P979 = Provider_openai in
+  let js979 = P979.json_to_string in
+  let obj979 f979 = Message.Object f979 in
+  let str979 s979 = Message.String s979 in
+  let so979 = function None -> "None" | Some s979 -> "Some " ^ s979 in
+  let fo979 = function
+    | None -> "None" | Some f979 -> "Some " ^ string_of_float f979 in
+  let io979 = function
+    | None -> "None" | Some i979 -> "Some " ^ string_of_int i979 in
+  let b979 = string_of_bool in
+  let req979 ?(provider979 = "openai") ?(base_url979 = "")
+      ?(model979 = "m979") msgs979 =
+    { (P979.default_request ~provider:provider979 ~model:model979 msgs979)
+      with P979.base_url = base_url979 } in
+  let err979 (e979 : P979.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e979.problem e979.message (io979 e979.status) (so979 e979.code)
+      (so979 e979.body)
+      (match e979.http with
+       | None -> "None"
+       | Some h979 ->
+           h979.Provider_error.url ^ "/" ^ string_of_int h979.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k979, v979) -> k979 ^ "=" ^ v979) h979.headers))
+      (io979 e979.retry_after_ms) (so979 e979.cause) in
+  let usage979 = function
+    | None -> "None"
+    | Some (u979 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo979 u979.inputTokens) (fo979 u979.outputTokens)
+          (fo979 u979.nonCachedInputTokens) (fo979 u979.cacheReadInputTokens)
+          (fo979 u979.cacheWriteInputTokens) (fo979 u979.reasoningTokens)
+          (fo979 u979.totalTokens) (fo979 u979.cost_usd)
+          (match u979.cost_source with None -> "-" | Some s979 -> s979) in
+  let ev979 = function
+    | Turn.Text_start t979 -> "Text_start " ^ t979.id
+    | Turn.Text_delta t979 -> "Text_delta " ^ t979.id ^ " " ^ t979.text
+    | Turn.Text_end t979 -> "Text_end " ^ t979.id
+    | Turn.Reasoning_start t979 -> "Reasoning_start " ^ t979.id
+    | Turn.Reasoning_delta t979 ->
+        "Reasoning_delta " ^ t979.id ^ " " ^ t979.text
+    | Turn.Reasoning_end t979 -> "Reasoning_end " ^ t979.id
+    | Turn.Tool_input_start t979 -> "Tool_input_start " ^ t979.id ^ " " ^ t979.name
+    | Turn.Tool_input_delta t979 ->
+        "Tool_input_delta " ^ t979.id ^ " " ^ t979.name ^ " " ^ t979.text
+    | Turn.Tool_input_end t979 -> "Tool_input_end " ^ t979.id ^ " " ^ t979.name
+    | Turn.Tool_input_error t979 ->
+        "Tool_input_error " ^ t979.id ^ " " ^ t979.name ^ " raw=" ^ t979.raw
+    | Turn.Tool_call t979 ->
+        "Tool_call " ^ t979.id ^ " " ^ t979.name ^ " " ^ js979 t979.input
+        ^ " pe=" ^ (match t979.providerExecuted with
+                    | None -> "-" | Some x979 -> b979 x979)
+        ^ " nat=" ^ (match t979.native with
+                     | None -> "-" | Some ns979 -> js979 (obj979 ns979))
+    | Turn.Finish t979 ->
+        "Finish " ^ Turn.finish_reason_to_string t979.finish.Turn.reason
+        ^ " raw=" ^ Option.value t979.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage979 t979.usage
+    | Turn.Raw r979 -> "Raw " ^ js979 r979
+    | _ -> "Other" in
+  let evs979 = function
+    | Ok es979 ->
+        "Ok[" ^ string_of_int (List.length es979) ^ "] "
+        ^ String.concat " | " (List.map ev979 es979)
+    | Error e979 -> "Error " ^ err979 e979 in
+  let seq979 ?(require979 = true) ?(raw979 = false) payloads979 =
+    let parser979 =
+      P979.create_parser ~require_finish_reason:require979
+        ~include_raw:raw979 () in
+    let steps979 =
+      List.map (fun p979 -> evs979 (P979.step parser979 p979)) payloads979 in
+    String.concat " ;; " steps979
+    ^ " ;; finish: " ^ evs979 (P979.finish_events parser979) in
+  let sse979 ?(require979 = true) ?(raw979 = false) body979 =
+    evs979
+      (P979.parse_sse ~require_finish_reason:require979 ~include_raw:raw979
+         body979) in
+  let expl979 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t979 ->
+        "targets[" ^ String.concat "," t979.targets ^ "]cap="
+        ^ io979 t979.max_breakpoints in
+  let asset979 source979 mt979 : Ai_core.Media.asset =
+    { source = source979; media_type = mt979 } in
+  let bytes979 mt979 data979 =
+    asset979 (Ai_core.Media.Bytes { data = data979; media_type = mt979 }) mt979 in
+  let b64_979 mt979 data979 =
+    asset979 (Ai_core.Media.Base64 { data = data979; media_type = mt979 }) mt979 in
+  let url979 mt979 u979 =
+    asset979
+      (Ai_core.Media.Url { url = u979; media_type = Some mt979; expires_at = None })
+      mt979 in
+  let ref979 mt979 =
+    asset979
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt979 })
+      mt979 in
+  let try979 f979 = try js979 (f979 ()) with Failure m979 -> "Failure:" ^ m979 in
+  let text979 t979 = Ai_core.Content_part.Text t979 in
+  let med979 ?filename979 a979 =
+    Ai_core.Content_part.Media { asset = a979; filename = filename979; native = None } in
+  let marker979 = Some (obj979 [ ("type", str979 "ephemeral") ]) in
+  let asst979 ?(text979 = "") ?reasoning979 ?(parts979 = []) ?(calls979 = []) () =
+    P979.Assistant
+      { text = text979; reasoning = reasoning979; reasoning_parts = parts979;
+        tool_calls = calls979 } in
+  let call979 id979 name979 input979 : P979.tool_call =
+    { id = id979; name = name979; input = input979; native = None } in
+  let tool979 name979 =
+    P979.make_tool ~name:name979 ~description:"d" ~input_schema:(obj979 []) () in
+  let body979 r979 = try979 (fun () -> P979.body r979) in
+  let schema979 =
+    obj979
+      [ ("type", str979 "object");
+        ("properties", obj979 [ ("input", obj979 [ ("type", str979 "string") ]) ]);
+        ("required", Message.Array [ str979 "input" ]) ] in
+  let ff979 name979 =
+    P979.make_tool ~name:name979 ~description:"d" ~input_schema:schema979
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl979 r979 = expl979 (P979.explicit_of_request r979) in
+  let fr979 r979 =
+    match P979.map_finish_reason r979 with
+    | Ok f979 -> Turn.finish_reason_to_string f979
+    | Error e979 -> "Error:" ^ e979.problem ^ ":" ^ e979.message in
+   let collected979 = ref [] in
+   let p979 _label979 value979 = collected979 := value979 :: !collected979 in
+  (
+  p979 "consts rev" (P979.path ^ "|" ^ P979.default_base_url ^ "|" ^ P979.adapter);
+  p979 "body empty model slash" (body979 (req979 ~model979:"979@Model:979;z=1958" []));
+  p979 "js float 0" (js979 (Message.Float (979.375)));
+  p979 "js float 1" (js979 (Message.Float (-0.979)));
+  p979 "js float 2" (js979 (Message.Float (9.79e11)));
+  p979 "js float 3" (js979 (Message.Float (-1.958e14)));
+  p979 "js float 4" (js979 (Message.Float (979.1958)));
+  p979 "js float 5" (js979 (Message.Float (2e-323)));
+  p979 "js float 6" (js979 (Message.Float (9.79e-308)));
+  p979 "js float 7" (js979 (Message.Float (2.2250738585072014e-308)));
+  p979 "mj '00'" (js979 (P979.message_of_json (Json.Number "97900")));
+  p979 "mj '-00'" (js979 (P979.message_of_json (Json.Number "+979.5")));
+  p979 "mj '+2'" (js979 (P979.message_of_json (Json.Number "979E3")));
+  p979 "mj '007'" (js979 (P979.message_of_json (Json.Number "979_000_979")));
+  p979 "mj '2.'" (js979 (P979.message_of_json (Json.Number "979.e2")));
+  p979 "mj '.25'" (js979 (P979.message_of_json (Json.Number "-.979")));
+  p979 "mj '2e'" (js979 (P979.message_of_json (Json.Number "979e")));
+  p979 "mj '2e-'" (js979 (P979.message_of_json (Json.Number "979e+")));
+  p979 "mj '0x1f'" (js979 (P979.message_of_json (Json.Number "0b101")));
+  p979 "mj '2_000'" (js979 (P979.message_of_json (Json.Number "979_")));
+  p979 "jom 0.2" (Json.to_string (P979.json_of_message (Message.Float (0.))));
+  p979 "jom 2e6" (Json.to_string (P979.json_of_message (Message.Float (-9.79e5))));
+  p979 "jom 2e7" (Json.to_string (P979.json_of_message (Message.Float (9.79e-7))));
+  p979 "jom -2e-7" (Json.to_string (P979.json_of_message (Message.Float (2.718281828459045))));
+  p979 "jom 5.491234979897923" (Json.to_string (P979.json_of_message (Message.Float (nan))));
+  p979 "jom nan" (Json.to_string (P979.json_of_message (Message.Float (neg_infinity))));
+  p979 "jom infinity" (Json.to_string (P979.json_of_message (Message.Float (979.979))));
+  p979 "jom neg_infinity" (Json.to_string (P979.json_of_message (Message.Float (-979979979979979979.))));
+  p979 "field shape" (js979 (obj979 (P979.opt_field "aa979" (Some Message.Null) [("bb979", Message.Int 979)])));
+  p979 "field shape" (io979 (P979.int_field "nn979" (obj979 [("nn979", Message.Bool false)])));
+  p979 "native header" ((match P979.native_header (Some [("a", obj979 [("header", Message.Array [])])]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "native header" ((match P979.native_header (Some [("a", str979 "header")]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "native header" ((match P979.native_header (Some [("a", obj979 [("header", Message.Int 1958)]); ("b", obj979 [("header", Message.Array [str979 "h979"])])]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "native header" ((match P979.native_header (Some [("a", obj979 [("Header", str979 "cap979")])]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "native header" ((match P979.native_header (Some [("a", obj979 [("header", obj979 [("z979", str979 "nested979")])])]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "native header" ((match P979.native_header (Some [("k979", obj979 [("header", obj979 [])])]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "native header" ((match P979.native_header (Some [("a", obj979 [("header", Message.Null); ("header", str979 "second979")])]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "native header" ((match P979.native_header (Some [("header", obj979 [("header", str979 "deep979")])]) with None -> "None" | Some j979 -> Json.to_string j979));
+  p979 "audio audio/aac979" (P979.audio_format "audio/opus979");
+  p979 "audio audio/x-aac979" (P979.audio_format "audio/x-opus979");
+  p979 "audio audio/xx-aac979" (P979.audio_format "audio/vnd.opus979");
+  p979 "audio audio/X-AAC979" (P979.audio_format "Audio/Opus979");
+  p979 "audio aac" (P979.audio_format "opus");
+  p979 "audio x-flac" (P979.audio_format "x-opus");
+  p979 "audio audio/vnd.wave;codecs=979" (P979.audio_format "audio/ogg; codecs=979");
+  p979 "audio audio/" (P979.audio_format "audio979");
+  p979 "audio /" (P979.audio_format "979/");
+  p979 "audio " (P979.audio_format " ");
+  p979 "media" (try979 (fun () -> P979.lower_media_part (bytes979 "image/jxl979" "zz979") None));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (b64_979 "image/bmp979" "Qk0=") (Some "x979.bmp")));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (url979 "video/webm979" "http://v979") None));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (bytes979 "video/mov979" "zz979") None));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (ref979 "audio/mpeg979") None));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (ref979 "image/gif979") (Some "n979.gif")));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (bytes979 "text/csv979" "a,979") None));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (url979 "audio/mpeg" "http://j979") None));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (bytes979 "audio/aac979" "zz979") (Some "a979.aac")));
+  p979 "media" (try979 (fun () -> P979.lower_media_part (b64_979 "audio/opus979" "T2dn") None));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content None [text979 "a979"; text979 "b979"]));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content marker979 [text979 "m979"; med979 (bytes979 "image/png" "zz")]));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content None [med979 (url979 "image/png" "http://i"); med979 (url979 "image/jpeg" "http://j")]));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content marker979 []));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content None [text979 ""]));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content None [med979 (url979 "image/png" "http://i"); text979 "after979"]));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content marker979 [text979 "x979"]));
+  p979 "luc" (try979 (fun () -> P979.lower_user_content (Some (obj979 [("type", str979 "ephemeral"); ("ttl", str979 "979")])) [text979 "b979"]));
+  p979 "wrap lower" (P979.wrap_system_update "&979;");
+  p979 "wrap lower" (P979.wrap_system_update "\"979\" & 'x'");
+  p979 "wrap lower" (P979.wrap_system_update "&quot;979&quot;");
+  p979 "wrap lower" (try979 (fun () -> P979.lower_message (P979.System "\r979")));
+  p979 "wrap lower" (try979 (fun () -> P979.lower_message (P979.User "\t u979 \n")));
+  p979 "wrap lower" (try979 (fun () -> P979.lower_message (P979.System_update "  ")));
+  p979 "wrap lower" (try979 (fun () -> P979.lower_message ~groq:true (P979.System_update "x979")));
+  p979 "wrap lower" (try979 (fun () -> P979.lower_message (P979.User_content [])));
+  p979 "wrap lower" (try979 (fun () -> P979.lower_message (P979.User_content [text979 "h979"; text979 "i979"])));
+  p979 "wrap lower" (try979 (fun () -> P979.lower_message ~custom:(P979.custom_tools [ff979 "f979"] ["grammar979"]) (P979.User "u979")));
+  p979 "assistant" (try979 (fun () -> P979.lower_message (asst979 ~text979:"a979" ~reasoning979:"r979" ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message (asst979 ~reasoning979:"" ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message ~groq:true (asst979 ~reasoning979:"r979" ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message (asst979 ~calls979:[call979 "979" "f979" (Message.Array [Message.Int 979])] ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message (asst979 ~text979:"t" ~calls979:[call979 "1" "f" (obj979 [("n979", str979 "v979")])] ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message (asst979 ~calls979:[call979 "1" "f" (Message.Float 9.79); call979 "22" "g" (Message.Bool false)] ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message ~custom:(P979.custom_tools [ff979 "f979"] ["text"]) (asst979 ~calls979:[call979 "1" "f" (obj979 [("input", str979 "hi979")])] ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message ~custom:(P979.custom_tools [ff979 "f979"] ["text"]) (asst979 ~calls979:[call979 "1" "f" (obj979 [("input", Message.Null)])] ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message ~custom:(P979.custom_tools [ff979 "f979"] ["text"]) (asst979 ~calls979:[call979 "1" "g" (obj979 [("input", obj979 [])])] ())));
+  p979 "assistant" (try979 (fun () -> P979.lower_message (asst979 ~parts979:[("p979", None); ("q979", Some [("openai", obj979 [("k979", str979 "v979")])])] ~text979:"t979" ())));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Tool_result {id="x979"; content="r979"})));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Tool_result {id=" "; content=" "})));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Tool_result_content {id="1"; content=[med979 (url979 "image/png" "http://i"); text979 "cap979 tail"]})));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Tool_result_content {id="1"; content=[text979 "only979"]})));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Assistant_content [])));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Assistant_content [text979 "a979"; med979 (url979 "image/png" "http://i")])));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Assistant_compaction {provider="r979"; id=None; encrypted=Some "e979"; text=None})));
+  p979 "toolcontent" (try979 (fun () -> P979.lower_message (P979.Effort_update (Some "low979"))));
+  p979 "cached" (try979 (fun () -> P979.lower_message_cached marker979 (P979.System "s979")));
+  p979 "cached" (try979 (fun () -> P979.lower_message_cached None (P979.User_content [text979 "c979"])));
+  p979 "cached" (try979 (fun () -> P979.lower_message_cached marker979 (P979.User "u979")));
+  p979 "cached" (try979 (fun () -> P979.lower_message_cached marker979 (P979.User_content [text979 "a979"; text979 "b979"])));
+  p979 "cached" (try979 (fun () -> P979.lower_message_cached marker979 (asst979 ~text979:"t979" ~reasoning979:"r979" ())));
+  p979 "cached" (try979 (fun () -> P979.lower_message_cached marker979 (P979.Tool_result {id="1"; content="r979"})));
+  p979 "cached" (js979 (Message.Array (P979.lower_messages_cached marker979 (P979.User "u979"))));
+  p979 "cached" (js979 (Message.Array (P979.lower_messages_cached None (P979.Tool_result_content {id="1"; content=[text979 "a979"; text979 "b979"]}))));
+  p979 "cached" (js979 (Message.Array (P979.lower_messages_cached None (P979.User_content [med979 (url979 "image/png" "http://i")]))));
+  p979 "cached" (try979 (fun () -> P979.lower_message_cached marker979 (P979.System_update "x979")));
+  p979 "has tool" (b979 (P979.has_tool_history [P979.Tool_result {id="1"; content="r979"}]));
+  p979 "has tool" (b979 (P979.has_tool_history [asst979 ~calls979:[call979 "1" "f979" (obj979 [])] ()]));
+  p979 "has tool" (b979 (P979.has_tool_history [P979.System_update "x979"]));
+  p979 "has tool" (b979 (P979.has_tool_history [P979.Assistant_content [med979 (url979 "image/png" "http://i")]]));
+  p979 "has tool" (b979 (P979.has_tool_history [asst979 ~parts979:[("p979", None)] ()]));
+  p979 "has tool" (b979 (P979.has_tool_history [P979.User "u979"; P979.Tool_result_content {id="1"; content=[text979 "r979"]}]));
+  p979 "contains" (b979 (P979.contains_sub "9795" "55"));
+  p979 "contains" (b979 (P979.contains_sub "abc" "c979"));
+  p979 "contains" (b979 (P979.contains_sub "" "979"));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"groq979" ~base_url979:"" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"groq979" ~base_url979:"" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"groq979" ~base_url979:"" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"openrouter979" ~base_url979:"" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"openrouter979" ~base_url979:"" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"openrouter979" ~base_url979:"" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"together979" ~base_url979:"" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"together979" ~base_url979:"" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"together979" ~base_url979:"" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"fireworks979" ~base_url979:"" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"fireworks979" ~base_url979:"" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"fireworks979" ~base_url979:"" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"cerebras979" ~base_url979:"" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"cerebras979" ~base_url979:"" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"cerebras979" ~base_url979:"" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"xai979" ~base_url979:"" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"xai979" ~base_url979:"" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"xai979" ~base_url979:"" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"perplexity979" ~base_url979:"" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"perplexity979" ~base_url979:"" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"perplexity979" ~base_url979:"" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"x" ~base_url979:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"x" ~base_url979:"https://api.deepseek.com/v1" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"x" ~base_url979:"https://api.deepseek.com/v1" [])));
+  p979 "detect" (P979.max_tokens_field (req979 ~provider979:"x" ~base_url979:"https://api.moonshot.cn/v1" []) ^ "/" ^ b979 (P979.supports_store (req979 ~provider979:"x" ~base_url979:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b979 (P979.supports_strict_mode (req979 ~provider979:"x" ~base_url979:"https://api.z.ai/api/paas/v4" [])));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"openai" ~base_url979:"" ~model979:"gpt-979" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"digitalocean" ~base_url979:"" ~model979:"m979" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"openrouter" ~base_url979:"" ~model979:"anthropic/claude-979" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"openrouter" ~base_url979:"" ~model979:"openai/gpt-979-mini" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"alibaba" ~base_url979:"" ~model979:"qwen3-979-max" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"alibaba" ~base_url979:"" ~model979:"qwq-979" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"alibaba" ~base_url979:"" ~model979:"glm-979" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"x" ~base_url979:"https://openrouter.ai/api/v1" ~model979:"google/gemini-979" []));
+  p979 "explicit" (show_expl979 (req979 ~provider979:"x" ~base_url979:"https://inference.do-ai.run/v1" ~model979:"claude979" []));
+  p979 "split" ((let (s979,o979,r979)=P979.split_system [P979.System "a979"] in String.concat "+" s979 ^ "@" ^ string_of_int o979 ^ "/" ^ string_of_int (List.length r979)));
+  p979 "split" ((let (s979,o979,r979)=P979.split_system [P979.System_update "x979"; P979.System "a979"; P979.User "u"] in String.concat "+" s979 ^ "@" ^ string_of_int o979 ^ "/" ^ string_of_int (List.length r979)));
+  p979 "split" ((let (s979,o979,r979)=P979.split_system [P979.User "u"; P979.System_update "x979"] in String.concat "+" s979 ^ "@" ^ string_of_int o979 ^ "/" ^ string_of_int (List.length r979)));
+  p979 "split" ((let (s979,o979,r979)=P979.split_system [P979.System ""; P979.User "u"; P979.System "d979"] in String.concat "+" s979 ^ "@" ^ string_of_int o979 ^ "/" ^ string_of_int (List.length r979)));
+  p979 "abstract" ((let a979=P979.abstract_message (P979.System "s979") in a979.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt979 -> pt979.Ai_core.Cache_policy.kind) a979.content)));
+  p979 "abstract" ((let a979=P979.abstract_message (P979.User "u979") in a979.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt979 -> pt979.Ai_core.Cache_policy.kind) a979.content)));
+  p979 "abstract" ((let a979=P979.abstract_message (P979.Tool_result {id="1"; content="r979"}) in a979.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt979 -> pt979.Ai_core.Cache_policy.kind) a979.content)));
+  p979 "abstract" ((let a979=P979.abstract_message (P979.Assistant_content [text979 "a979"]) in a979.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt979 -> pt979.Ai_core.Cache_policy.kind) a979.content)));
+  p979 "abstract" ((let a979=P979.abstract_message (P979.Effort_update None) in a979.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt979 -> pt979.Ai_core.Cache_policy.kind) a979.content)));
+  p979 "cache" ((let (mm979,tm979)=P979.cache_markers (req979 [P979.User "u979"]) in string_of_int (List.length mm979) ^ "/" ^ string_of_int (List.length tm979)));
+  p979 "cache" ((let (mm979,tm979)=P979.cache_markers { (req979 ~provider979:"openrouter" [P979.System "s"; P979.User "u"]) with P979.tools=[tool979 "f979"] } in String.concat "," (List.map (fun (i979,m979)->string_of_int i979 ^ "=" ^ (match m979 with None->"-"|Some v979->js979 v979)) mm979) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v979->js979 v979) tm979)));
+  p979 "cache" ((let p979=P979.cache_placement { (req979 ~provider979:"digitalocean" [P979.System "s"; P979.User "u"]) with P979.tools=[tool979 "f979"; tool979 "g979"] } in string_of_int (List.length p979.system_hints) ^ "/" ^ string_of_int (List.length p979.message_hints) ^ "/" ^ string_of_int (List.length p979.tool_hints)));
+  p979 "cache" (body979 { (req979 ~provider979:"openrouter" [P979.System "s"; P979.User "u"]) with P979.tools=[tool979 "f979"] });
+  p979 "cache" (body979 { (req979 [P979.System "s"; P979.User "u"]) with P979.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p979 "cache" (body979 { (req979 [P979.System "s"; P979.User "u"]) with P979.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.max_tokens=Some 979 });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.temperature=Some 0.979 });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.top_p=Some 0.979; frequency_penalty=Some 0.979; presence_penalty=Some (-0.979) });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.seed=Some 979; stop=Some ["b979"] });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.reasoning_effort=Some "low979" });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.store=Some true });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.parallel_tool_calls=Some false });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.metadata=Some [("k979","v979")]; safety_identifier=Some "s979"; prompt_cache_key=Some "k979"; service_tier=Some "default979"; verbosity=Some "low979" });
+  p979 "body opts" (body979 { (req979 [P979.User "u"]) with P979.stream_usage=true });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tools=[tool979 "f979"] });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tools=[tool979 "f979"; tool979 "g979"]; tool_choice=Some P979.Auto });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tools=[tool979 "f979"; tool979 "g979"]; tool_choice=Some P979.Required });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tools=[tool979 "f979"]; tool_choice=Some P979.None_choice });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tools=[tool979 "f979"]; tool_choice=Some (P979.Function "g979") });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tool_choice=Some P979.Auto });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tool_choice=Some P979.None_choice });
+  p979 "body tools" (body979 { (req979 [P979.User "u"]) with P979.tools=[P979.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p979 "body tools" (body979 { (req979 ~provider979:"groq" [P979.User "u"]) with P979.groq=true; tools=[tool979 "f979"] });
+  p979 "body msgs" (body979 (req979 [P979.System "s979"; P979.User "u979"; asst979 ~text979:"a979" (); P979.User "v979"]));
+  p979 "body msgs" (body979 (req979 [P979.User "u"; P979.System_update "x979"; P979.User "v979"]));
+  p979 "body msgs" (body979 (req979 [P979.System "s979"; P979.System_update "x979"; P979.User "u"]));
+  p979 "body msgs" (body979 (req979 [P979.System ""; P979.System "s979"; P979.User "u"]));
+  p979 "body msgs" (body979 { (req979 [P979.User "u"]) with P979.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u979" });
+  p979 "body msgs" (body979 { (req979 ~model979:"gpt-oss-979b" [P979.User "u"]) with P979.groq=true });
+  p979 "body msgs" (body979 { (req979 [asst979 ~text979:"t979" ~reasoning979:"r979" ()]) with P979.groq=true });
+  p979 "body msgs" (body979 (req979 [P979.Tool_result {id="1"; content="r979"}; P979.User "u979"]));
+  p979 "classify" (err979 (P979.classify ~message:"m979" ()));
+  p979 "classify" (err979 (P979.classify ~message:"" ~status:979 ()));
+  p979 "classify" (err979 (P979.classify ~message:"Rate limit exceeded979" ()));
+  p979 "classify" (err979 (P979.classify ~message:"insufficient quota979" ~status:402 ()));
+  p979 "classify" (err979 (P979.classify ~message:"m" ~status:979 ~code:"invalid api key979" ()));
+  p979 "classify" (err979 (P979.classify ~message:"m" ~status:979 ~code:"model not found979" ()));
+  p979 "classify" (err979 (P979.classify ~message:"m" ~status:979 ~retry_after_ms:979 ()));
+  p979 "classify" (err979 (P979.classify ~message:"m" ~status:979 ~headers:[("retry-after","979")] ~url:"https://api.openai.com/v979" ()));
+  p979 "classify" (err979 (P979.classify ~message:"Context length exceeded979" ~status:979 ()));
+  p979 "http ci" (err979 (P979.with_http (P979.classify ~message:"m979" ()) ~url:"https://c979" ~status:979 ~headers:[]));
+  p979 "http ci" (err979 (P979.with_http (P979.classify ~message:"m979b" ~status:979 ()) ~url:"https://d979" ~status:(-979) ~headers:[("Z979","w")]));
+  p979 "http ci" (b979 (P979.contains_ci "World979" "ORL"));
+  p979 "http ci" (b979 (P979.contains_ci "World979" "orld979 "));
+  p979 "http ci" (b979 (P979.contains_ci "" "a"));
+  p979 "http ci" (b979 (P979.contains_ci "xyz979" ""));
+  p979 "finish stop" (fr979 "STOP");
+  p979 "finish length" (fr979 "Length");
+  p979 "finish tool_calls" (fr979 "tool-calls");
+  p979 "finish content_filter" (fr979 "content-filter");
+  p979 "finish function_call" (fr979 "function-call");
+  p979 "finish eos" (fr979 "EOS");
+  p979 "finish end_turn" (fr979 "end-turn");
+  p979 "finish max_tokens" (fr979 "max-tokens");
+  p979 "finish refusal" (fr979 "Refusal");
+  p979 "usage" (fo979 (P979.sum_tokens [Some 979.; Some 9.79]));
+  p979 "usage" (fo979 (P979.sum_tokens [Some (-979.); Some 979.]));
+  p979 "usage" (usage979 (P979.map_usage None));
+  p979 "usage" (usage979 (P979.map_usage (Some (obj979 []))));
+  p979 "usage" (usage979 (P979.map_usage (Some (obj979 [("prompt_tokens",Message.Int 979);("completion_tokens",Message.Int 979);("total_tokens",Message.Int 1958)]))));
+  p979 "usage" (usage979 (P979.map_usage (Some (obj979 [("prompt_tokens",Message.Int 979);("prompt_tokens_details",obj979 [("cached_tokens",Message.Int 979)])]))));
+  p979 "usage" (usage979 (P979.map_usage (Some (obj979 [("completion_tokens",Message.Int 979);("completion_tokens_details",obj979 [("reasoning_tokens",Message.Int 979)])]))));
+  p979 "usage" (usage979 (P979.map_usage (Some (obj979 [("prompt_tokens",Message.Float 979.9);("completion_tokens",str979 "979")]))));
+  p979 "usage" (usage979 (P979.map_usage (Some (obj979 [("cost",Message.Float 0.979)]))));
+  p979 "reasoning" ((match P979.reasoning_delta (obj979 [("reasoning_content",str979 "r979")]) with None->"None"|Some (k979,t979)->k979^"="^t979));
+  p979 "reasoning" ((match P979.reasoning_delta (obj979 [("reasoning",str979 "r979")]) with None->"None"|Some (k979,t979)->k979^"="^t979));
+  p979 "reasoning" ((match P979.reasoning_delta (obj979 [("reasoning_text",str979 "r979b");("reasoning",str979 "r979")]) with None->"None"|Some (k979,t979)->k979^"="^t979));
+  p979 "reasoning" ((match P979.reasoning_delta (obj979 []) with None->"None"|Some (k979,t979)->k979^"="^t979));
+  p979 "reasoning" (so979 (P979.reasoning_detail_text (obj979 [("reasoning_details",Message.Array [obj979 [("type",str979 "reasoning.text");("text",str979 "T979")]])]) ~hide_summary:false));
+  p979 "reasoning" (so979 (P979.reasoning_detail_text (obj979 [("reasoning_details",Message.Array [obj979 [("type",str979 "summary");("summary",str979 "S979")]])]) ~hide_summary:true));
+  p979 "reasoning" (so979 (P979.reasoning_detail_text (obj979 [("reasoning_details",str979 "x979")]) ~hide_summary:false));
+  p979 "reasoning" (so979 (P979.reasoning_detail_text (obj979 [("reasoning_details",Message.Array [obj979 [("type",str979 "other979")]])]) ~hide_summary:false));
+  p979 "step" (seq979 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e979\",\"function\":{\"name\":\"g979\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p979 "step" (seq979 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p979 "step" (seq979 ["{\"choices\":[{\"delta\":{\"refusal\":\"no979\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p979 "step" (seq979 ["{\"error\":{\"message\":\"boom979\",\"code\":\"c979\"}}"]);
+  p979 "step" (seq979 ["garbage979"; "{\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p979 "step" (seq979 ["{\"choices\":[{\"delta\":{\"content\":979},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p979 "step" (seq979 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p979 "step" (seq979 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p979 "step" (seq979 ["{\"choices\":[{\"delta\":{\"content\":\"a979\",\"reasoning_content\":\"r979\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p979 "step usage" (seq979 ["{\"usage\":{\"prompt_tokens\":979,\"prompt_tokens_details\":{\"cached_tokens\":979}}}"; "[DONE]"]);
+  p979 "step usage" (seq979 ["{\"choices\":[{\"delta\":{\"content\":\"a979\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1958}}"; "[DONE]"]);
+  p979 "step usage" (seq979 ~raw979:true ["{\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p979 "step usage" (seq979 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r979\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p979 "step usage" (seq979 ["{\"choices\":[{\"delta\":{\"content\":\"x979\"},\"finish_reason\":\"eos979\"}]}"; "[DONE]"]);
+  p979 "step usage" (seq979 ["{\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":9.79}}"; "[DONE]"]);
+  p979 "step tools" (seq979 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d979\",\"function\":{\"name\":\"g979\",\"arguments\":\"{\\\"y\\\":979}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p979 "step tools" (seq979 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c979\",\"function\":{\"name\":\"f979\",\"arguments\":\"{\\\"x979\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"979\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p979 "step tools" (seq979 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c979\",\"function\":{\"name\":\"f979\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c979\",\"function\":{\"name\":\"f979\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p979 "step tools" (seq979 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c979\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p979 "step tools" (seq979 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":979,\"function\":{\"name\":\"f979\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p979 "step tools" (seq979 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c979\",\"function\":{\"name\":\"f979\",\"arguments\":\"not json979\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p979 "sse" (sse979 "id: 979\ndata: {\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p979 "sse" (sse979 "retry: 979\ndata: {\"choices\":[{\"delta\":{\"content\":\"b979\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p979 "sse" (sse979 "data: [DONE] \n\n");
+  p979 "sse" (sse979 "");
+  p979 "sse" (sse979 ~require979:false "data: {\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"length\"}]}\n\n");
+  p979 "sse" (sse979 "event: error979\ndata: {\"error\":{\"message\":\"boom979\"}}\n\n");
+  p979 "sse" (sse979 "data: {\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p979 "sse" (sse979 "data: {\"choices\":[{\"delta\":{\"content\":\"a979\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p979 "custom" (String.concat "," (List.map fst (P979.custom_tools [ff979 "f979"] ["text"; "grammar979"])));
+  p979 "custom" (String.concat "," (List.map fst (P979.custom_tools [ff979 "f979"; ff979 "g979"] ["text"])));
+  p979 "custom" (String.concat "," (List.map fst (P979.custom_tools [ff979 "f979"] [])));
+  p979 "custom" (body979 { (req979 [P979.User "u"]) with P979.tools=[ff979 "f979"]; freeform_formats=["grammar979"; "text"] });
+  p979 "custom" (body979 { (req979 [P979.User "u"]) with P979.tools=[tool979 "g979"; ff979 "f979"]; freeform_formats=["text"] });
+  p979 "custom" (body979 { (req979 [P979.User "u"; asst979 ~calls979:[call979 "c1" "f979" (obj979 [("input",str979 "hi979")])] ()]) with P979.tools=[ff979 "f979"]; freeform_formats=["text"] });
+  p979 "tail" (body979 (req979 ~provider979:"openrouter" ~base_url979:"https://example.org/v979" ~model979:"org979/m979" [P979.User "u"]));
+  p979 "tail" (js979 (Message.Array [Message.Array [Message.Int 979]; Message.Null; str979 "y979"]));
+  p979 "tail" (seq979 ["{\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late979\"}}"]);
+  p979 "tail" (usage979 (P979.map_usage (Some (obj979 [("cost",Message.Float 0.979);("prompt_tokens",Message.Int 1958)]))));
+  p979 "tail" (fr979 "length979");
+  p979 "tail" (P979.audio_format "audio/ogg; codecs=opus979");
+  p979 "tail" (try979 (fun () -> P979.lower_message (P979.User_content [med979 (url979 "image/png" "http://i"); text979 "cap979"])));
+  p979 "tail" (body979 { (req979 [P979.User "u"]) with P979.tools=[tool979 "f979"]; parallel_tool_calls=Some false; tool_choice=Some P979.None_choice })
+   );
+   let all979 = List.rev !collected979 in
+   let slice979 a979 b979 =
+     List.filteri (fun i979 _ -> i979 >= a979 && i979 < b979) all979
+   in
+   check "D979 1 consts rev"
+     (slice979 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"979@Model:979;z=1958\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "979.375";
+        "-0.979";
+        "979000000000.0";
+        "-195800000000000.0";
+        "979.196";
+        "1.97626e-323" ])
+   ;
+   check "D979 2 js float 6"
+     (slice979 8 16 =
+      [
+        "9.79e-308";
+        "2.22507e-308";
+        "97900";
+        "979.5";
+        "979000.0";
+        "979000979";
+        "97900.0";
+        "-0.979" ])
+   ;
+   check "D979 3 mj '2e'"
+     (slice979 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "979";
+        "0";
+        "-979000";
+        "9.79e-07";
+        "2.71828" ])
+   ;
+   check "D979 4 jom 5.491234979897923"
+     (slice979 24 32 =
+      [
+        "nan";
+        "-inf";
+        "979.979";
+        "-9.7998e+17";
+        "{\"bb979\":979,\"aa979\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D979 5 native header"
+     (slice979 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep979\"";
+        "opus979";
+        "opus979" ])
+   ;
+   check "D979 6 audio audio/xx-aac979"
+     (slice979 40 48 =
+      [
+        "vnd.opus979";
+        "Opus979";
+        "opus";
+        "opus";
+        "ogg; codecs=979";
+        "audio979";
+        "";
+        " " ])
+   ;
+   check "D979 7 media"
+     (slice979 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl979;base64,eno5Nzk=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp979;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v979\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov979;base64,eno5Nzk=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv979";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D979 8 media"
+     (slice979 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno5Nzk=\",\"format\":\"aac979\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus979\"}}";
+        "\"a979b979\"";
+        "[{\"type\":\"text\",\"text\":\"m979\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after979\"}]" ])
+   ;
+   check "D979 9 luc"
+     (slice979 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x979\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b979\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"979\"}}]";
+        "<system-update>\010&amp;979;\010</system-update>";
+        "<system-update>\010\"979\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;979&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r979\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u979 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D979 10 wrap lower"
+     (slice979 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx979\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h979i979\"}";
+        "{\"role\":\"user\",\"content\":\"u979\"}";
+        "{\"role\":\"assistant\",\"content\":\"a979\",\"reasoning_content\":\"r979\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r979\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"979\",\"type\":\"function\",\"function\":{\"name\":\"f979\",\"arguments\":\"[979]\"}}]}" ])
+   ;
+   check "D979 11 assistant"
+     (slice979 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n979\\\":\\\"v979\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"9.79\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi979\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t979\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x979\",\"content\":\"r979\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D979 12 toolcontent"
+     (slice979 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap979 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only979\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s979\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c979\"}" ])
+   ;
+   check "D979 13 cached"
+     (slice979 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u979\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a979\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b979\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t979\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r979\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r979\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u979\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a979\\nb979\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx979\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D979 14 has tool"
+     (slice979 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D979 15 contains"
+     (slice979 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D979 16 detect"
+     (slice979 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D979 17 explicit"
+     (slice979 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a979@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D979 18 abstract"
+     (slice979 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D979 19 cache"
+     (slice979 144 152 =
+      [
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":979,\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.979,\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.979,\"frequency_penalty\":0.979,\"presence_penalty\":-0.979,\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":979,\"stop\":[\"b979\"],\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low979\",\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D979 20 body opts"
+     (slice979 152 160 =
+      [
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k979\",\"verbosity\":\"low979\",\"service_tier\":\"default979\",\"metadata\":{\"k979\":\"v979\"},\"safety_identifier\":\"s979\"}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g979\", which is not one of the request's tools" ])
+   ;
+   check "D979 21 body tools"
+     (slice979 160 168 =
+      [
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"system\",\"content\":\"s979\"},{\"role\":\"user\",\"content\":\"u979\"},{\"role\":\"assistant\",\"content\":\"a979\"},{\"role\":\"user\",\"content\":\"v979\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx979\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v979\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"system\",\"content\":\"s979\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx979\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s979\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D979 22 body msgs"
+     (slice979 168 176 =
+      [
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u979\"}";
+        "{\"model\":\"gpt-oss-979b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t979\",\"reasoning\":\"r979\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r979\"},{\"role\":\"user\",\"content\":\"u979\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m979 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 979 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded979 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota979 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D979 23 classify"
+     (slice979 176 184 =
+      [
+        "problem=internal msg=m status=Some 979 code=Some invalid api key979 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 979 code=Some model not found979 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 979 code=None body=None http=None retry=Some 979 cause=None";
+        "problem=internal msg=m status=Some 979 code=None body=None http=https://api.openai.com/v979/979/retry-after=979 retry=None cause=None";
+        "problem=internal msg=Context length exceeded979 status=Some 979 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m979 status=Some 979 code=None body=None http=https://c979/979/ retry=None cause=None";
+        "problem=internal msg=m979b status=Some 979 code=None body=None http=https://d979/-979/z979=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D979 24 http ci"
+     (slice979 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D979 25 finish eos"
+     (slice979 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 988.79";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D979 26 usage"
+     (slice979 200 208 =
+      [
+        "in=Some 979. out=Some 979. nonc=Some 979. cr=None cw=None rs=None tot=Some 1958. cost=None src=-";
+        "in=Some 979. out=None nonc=Some 0. cr=Some 979. cw=None rs=None tot=Some 979. cost=None src=-";
+        "in=None out=Some 979. nonc=None cr=None cw=None rs=Some 979. tot=Some 979. cost=None src=-";
+        "in=Some 979.9 out=None nonc=Some 979.9 cr=None cw=None rs=None tot=Some 979.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.979 src=provider";
+        "reasoning_content=r979";
+        "reasoning=r979";
+        "reasoning=r979" ])
+   ;
+   check "D979 27 reasoning"
+     (slice979 208 216 =
+      [
+        "None";
+        "Some T979";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e979 g979 | Tool_input_delta e979 g979 {} ;; Ok[3] Tool_input_end e979 g979 | Tool_call e979 g979 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no979 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D979 28 step"
+     (slice979 216 224 =
+      [
+        "Error problem=unknown msg=boom979 status=None code=Some c979 body=Some {\"error\":{\"message\":\"boom979\",\"code\":\"c979\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a979 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r979 | Text_start text-0 | Text_delta text-0 a979 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a979 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1958. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1958. cost=None src=-" ])
+   ;
+   check "D979 29 step usage"
+     (slice979 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a979\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a979 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r979 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x979 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos979 usage=None ;; finish: Ok[1] Finish unknown raw=eos979 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a979 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 9.79 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 9.79 src=provider";
+        "Ok[2] Tool_input_start d979 g979 | Tool_input_delta d979 g979 {\"y\":979} ;; Ok[3] Tool_input_end d979 g979 | Tool_call d979 g979 {\"y\":979} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c979 f979 | Tool_input_delta c979 f979 {} | Tool_input_delta c979 f979 {} ;; Ok[3] Tool_input_end c979 f979 | Tool_input_error c979 f979 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D979 30 step tools"
+     (slice979 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c979 f979 | Tool_input_delta c979 f979 not json979 ;; Ok[3] Tool_input_end c979 f979 | Tool_input_error c979 f979 raw=not json979 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a979 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b979 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a979 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom979 status=None code=None body=Some {\"error\":{\"message\":\"boom979\"}} http=None retry=None cause=None" ])
+   ;
+   check "D979 31 sse"
+     (slice979 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a979 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a979 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f979";
+        "f979,g979";
+        "";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f979\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f979\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f979\",\"input\":\"hi979\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f979\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D979 32 tail"
+     (slice979 248 256 =
+      [
+        "{\"model\":\"org979/m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[979],null,\"y979\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a979 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late979 status=None code=None body=Some {\"error\":{\"message\":\"late979\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1958. out=None nonc=Some 1958. cr=None cw=None rs=None tot=Some 1958. cost=Some 0.979 src=provider";
+        "unknown";
+        "ogg; codecs=opus979";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap979\"}]}";
+        "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
