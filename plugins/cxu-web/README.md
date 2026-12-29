@@ -18,7 +18,14 @@ state file and the serve auth.
   (loopback), prints the URL and best-effort opens a browser.
   In web containers (Google Cloud Shell, Codespaces) the
   proxy URL is printed instead.
-- `/cxu-web status`, `/cxu-web url`.
+- `/cxu-web status`, `/cxu-web url` — status is the truth,
+  not the state file: enabled with no serve answering HTTP
+  self-heals by restarting serve; if restart fails it says
+  serve is DOWN with the recovery command. `on` only reports
+  success once serve answers HTTP (200/401 on
+  `/cxu-web/api/status`); failure rolls the state file back
+  to off — never a fake on. Spawned serve output lands in
+  `~/.config/opencode/cxu-web-serve.log`.
 - Disable: `/cxu-web off` — route answers 404, zero presence.
 - Uninstall: delete the plugin directory and
   `~/.config/opencode/cxu-web.json`.

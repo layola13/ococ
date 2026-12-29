@@ -8,18 +8,23 @@ let show_status () =
   Ok []
 
 let turn_on port =
+  let previous = Cxu_web_common.load () in
   let state = { Cxu_web_common.enabled = true; port } in
   match Cxu_web_common.save state with
   | Error message -> Error message
   | Ok () -> (
       match Cxu_web_common.ensure_serve port with
       | Error message ->
-          dialog_alert ~title:"cxu-web"
-            ~message:
-              ("enabled, but serve not started: " ^ message
-             ^ "\nurl: " ^ Cxu_web_common.url port)
-            ();
-          Ok []
+          (* never a fake on: roll the state file back so
+             status/indicator do not claim on with no serve *)
+          ignore
+            (Cxu_web_common.save
+               { previous with
+                 Cxu_web_common.enabled = false });
+          Error
+            ("cxu-web NOT turned on: serve failed to start\n"
+            ^ message
+            ^ "\nfix the above, then /cxu-web on again")
       | Ok note ->
           let url = Cxu_web_common.url port in
           let opened = Cxu_web_common.open_browser url in
@@ -35,7 +40,19 @@ let command args =
   let lower = String.lowercase_ascii args in
   let state = Cxu_web_common.load () in
   if lower = "" || lower = "status" then show_status ()
-  else if lower = "url" then Ok [ Cxu_web_common.url state.port ]
+  else if lower = "url" then
+    if not state.enabled then
+      Error "cxu-web is off; turn on first: /cxu-web on"
+    else if Cxu_web_common.serve_answering state.port then
+      Ok [ Cxu_web_common.url state.port ]
+    else
+      (* same self-heal as status: a dead URL is not an answer *)
+      match Cxu_web_common.ensure_serve state.port with
+      | Ok _ -> Ok [ Cxu_web_common.url state.port ]
+      | Error message ->
+          Error
+            ("serve is down and restart failed: " ^ message
+           ^ "\nrecover: /cxu-web on (retry) or /cxu-web off")
   else if lower = "off" then
     match
       Cxu_web_common.save { state with enabled = false }

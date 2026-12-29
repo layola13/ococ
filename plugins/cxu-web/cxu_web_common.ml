@@ -101,11 +101,50 @@ let listening port =
     true
   with _ -> false
 
+(* TCP connect alone proves nothing: any process may hold the
+   port (user 2026-12-29: status said on + url while serve was
+   not listening). Probe the cxu-web status route over HTTP;
+   200 (open) or 401 (serve auth) both prove an ococ serve is
+   answering on the port. *)
+let serve_answering port =
+  try
+    let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Unix.connect sock
+      (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+    let request =
+      "GET /cxu-web/api/status HTTP/1.0\r\nHost: 127.0.0.1\r\n\
+       Connection: close\r\n\r\n"
+    in
+    ignore
+      (Unix.write sock (Bytes.of_string request) 0
+         (String.length request));
+    let ready, _, _ = Unix.select [ sock ] [] [] 1.0 in
+    let ok =
+      match ready with
+      | [] -> false
+      | _ ->
+          let buf = Bytes.create 256 in
+          let n = Unix.read sock buf 0 256 in
+          let head = Bytes.sub_string buf 0 n in
+          String.length head >= 12
+          && String.sub head 0 5 = "HTTP/"
+          && (String.sub head 9 3 = "200"
+              || String.sub head 9 3 = "401")
+    in
+    Unix.close sock;
+    ok
+  with _ -> false
+
 let find_binary () =
   let candidates =
     (match Sys.getenv_opt "OCOC_BIN" with
      | Some p when p <> "" -> [ p ]
      | _ -> [])
+    @ [ "./opencode-fast"; "./opencode" ]
+    @ (match Sys.getenv_opt "HOME" with
+       | Some home ->
+           [ Filename.concat home ".local/bin/opencode-fast" ]
+       | None -> [])
     @ [ "opencode-fast"; "opencode" ]
   in
   List.find_opt
@@ -121,39 +160,93 @@ let find_binary () =
           (String.split_on_char ':' path))
     candidates
 
+let serve_log_path () =
+  Filename.concat (config_dir ()) "cxu-web-serve.log"
+
+let log_tail () =
+  try
+    let ic = open_in_bin (serve_log_path ()) in
+    let len = in_channel_length ic in
+    let start = max 0 (len - 400) in
+    seek_in ic start;
+    let buf = Bytes.create (len - start) in
+    really_input ic buf 0 (len - start);
+    close_in ic;
+    String.trim (Bytes.to_string buf)
+  with _ -> ""
+
 (* Reuse a running serve on the port; otherwise spawn one
-   detached (loopback default of serve). Returns a note. *)
+   detached (loopback default of serve) and only report
+   success once it answers HTTP. A port held by something
+   else, a serve that exits, or a serve that never answers
+   is an explicit error, never a fake on. Spawn output goes
+   to cxu-web-serve.log so the failure is diagnosable. *)
 let ensure_serve port =
-  if listening port then Ok "serve already running (reused)"
+  if serve_answering port then Ok "serve already running (reused)"
+  else if listening port then
+    Error
+      (Printf.sprintf
+         "port %d is held by a process that is not an ococ \
+          serve (no HTTP answer on /cxu-web/api/status); free \
+          the port or pick another: /cxu-web on <port>"
+         port)
   else
     match find_binary () with
     | None ->
         Error
-          "no opencode-fast/opencode binary found; start serve \
-           manually: opencode-fast serve --port <port>"
+          "no opencode-fast/opencode binary found (PATH, ./, \
+           ~/.local/bin); start serve manually: opencode-fast \
+           serve --port <port>, then /cxu-web on"
     | Some bin -> (
         try
+          (try Unix.mkdir (config_dir ()) 0o755 with _ -> ());
+          let log =
+            Unix.openfile (serve_log_path ())
+              [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
+              0o644
+          in
           let devnull =
-            Unix.openfile "/dev/null" [ Unix.O_RDWR ] 0
+            Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0
           in
           let pid =
             Unix.create_process bin
               [| bin; "serve"; "--port"; string_of_int port |]
-              devnull devnull devnull
+              devnull log log
           in
           Unix.close devnull;
-          ignore pid;
+          Unix.close log;
           let rec wait n =
-            if listening port then
+            if serve_answering port then
               Ok "serve started in background"
-            else if n <= 0 then
-              Error "serve spawned but port not listening yet"
-            else begin
-              Unix.sleepf 0.2;
-              wait (n - 1)
-            end
+            else
+              match Unix.waitpid [ Unix.WNOHANG ] pid with
+              | 0, _ ->
+                  if n <= 0 then
+                    Error
+                      ("serve spawned but not answering HTTP \
+                        after 10s; log: " ^ serve_log_path ()
+                      ^ "\n" ^ log_tail ())
+                  else begin
+                    Unix.sleepf 0.2;
+                    wait (n - 1)
+                  end
+              | _, Unix.WEXITED code ->
+                  Error
+                    (Printf.sprintf
+                       "serve exited (code %d) before \
+                        listening; log: %s\n%s"
+                       code (serve_log_path ()) (log_tail ()))
+              | _, Unix.WSIGNALED signal ->
+                  Error
+                    (Printf.sprintf
+                       "serve killed by signal %d before \
+                        listening; log: %s\n%s"
+                       signal (serve_log_path ()) (log_tail ()))
+              | _, Unix.WSTOPPED _ ->
+                  Unix.sleepf 0.2;
+                  wait (n - 1)
           in
-          wait 25
+          wait 50
         with exn -> Error (Printexc.to_string exn))
 
 let url port =
@@ -181,12 +274,36 @@ let open_browser url =
         true
       with _ -> false)
 
+(* Status is the truth, not the state file: enabled with no
+   serve answering self-heals by restarting serve; if that
+   fails the lines say so and give the recovery command
+   instead of presenting a dead URL as usable. *)
 let status_lines () =
   let state = load () in
-  [ Printf.sprintf "cxu-web: %s"
-      (if state.enabled then "on" else "off");
-    Printf.sprintf "port: %d (%s)" state.port
-      (if listening state.port then "serve listening"
-       else "serve not listening");
-    "url: " ^ url state.port;
-    "state: " ^ state_path () ]
+  if not state.enabled then
+    [ "cxu-web: off";
+      Printf.sprintf "port: %d (route 404, zero presence)"
+        state.port;
+      "turn on: /cxu-web on";
+      "state: " ^ state_path () ]
+  else if serve_answering state.port then
+    [ "cxu-web: on";
+      Printf.sprintf "port: %d (serve listening)" state.port;
+      "url: " ^ url state.port;
+      "state: " ^ state_path () ]
+  else
+    match ensure_serve state.port with
+    | Ok note ->
+        [ "cxu-web: on (serve was down, restarted)";
+          Printf.sprintf "port: %d (serve listening, %s)"
+            state.port note;
+          "url: " ^ url state.port;
+          "state: " ^ state_path () ]
+    | Error message ->
+        [ "cxu-web: on in state file, but serve is DOWN";
+          Printf.sprintf "port: %d (serve not listening)"
+            state.port;
+          "url (unreachable): " ^ url state.port;
+          "restart failed: " ^ message;
+          "recover: /cxu-web on (retry) or /cxu-web off";
+          "state: " ^ state_path () ]
