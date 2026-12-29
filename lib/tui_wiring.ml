@@ -5278,7 +5278,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          inserted literally at the filter cursor -- a pasted
          newline must not submit the prompt or select *)
       let pasting = ref false in
-      let paste_buffer = ref "" in
+      let paste_buffer = Buffer.create 256 in
       let insert_paste dialog text =
         let text =
           if request.kind = "prompt" then
@@ -5419,12 +5419,12 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             wait dialog
         | `Paste `Start ->
             pasting := true;
-            paste_buffer := "";
+            Buffer.clear paste_buffer;
             wait dialog
         | `Paste `End ->
             pasting := false;
-            let text = !paste_buffer in
-            paste_buffer := "";
+            let text = Buffer.contents paste_buffer in
+            Buffer.clear paste_buffer;
             if text = "" then wait dialog
             else wait (insert_paste dialog text)
         | `Resize _ as event ->
@@ -5482,15 +5482,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | #Notty.Unescape.event as event when !pasting -> (
             (match event with
              | `Key (`ASCII c, _) ->
-                 paste_buffer := !paste_buffer ^ String.make 1 c
+                 Buffer.add_char paste_buffer c
              | `Key (`Uchar u, _) ->
                  let buf = Buffer.create 4 in
                  Buffer.add_utf_8_uchar buf u;
-                 paste_buffer := !paste_buffer ^ Buffer.contents buf
+                 Buffer.add_buffer paste_buffer buf
              | `Key (`Enter, _) ->
-                 paste_buffer := !paste_buffer ^ "\n"
+                 Buffer.add_char paste_buffer '\n'
              | `Key (`Tab, _) ->
-                 paste_buffer := !paste_buffer ^ "\t"
+                 Buffer.add_char paste_buffer '\t'
              | _ -> ());
             wait dialog)
         | #Notty.Unescape.event as event -> (
@@ -5695,7 +5695,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           }
       in
       let pasting = ref false in
-      let paste_buffer = ref "" in
+      let paste_buffer = Buffer.create 256 in
       state := Tui_app.set_form_prompt !state (Some !view);
       (* Pending per session: navigation (tab switch, leader
          dialogs) stays live while the form waits; switching
@@ -5852,12 +5852,12 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                | None -> wait ())
           | Some (`Paste `Start) when in_owner () && not (overlay_open ()) ->
               pasting := true;
-              paste_buffer := "";
+              Buffer.clear paste_buffer;
               wait ()
           | Some (`Paste `End) when !pasting ->
               pasting := false;
-              let text = !paste_buffer in
-              paste_buffer := "";
+              let text = Buffer.contents paste_buffer in
+              Buffer.clear paste_buffer;
               if text = "" then wait ()
               else
                 let next, outcome = Form_present.paste_view !view text in
@@ -5879,7 +5879,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      else Tui_notty.text_of_event event
                    in
                    match text with
-                   | Some text -> paste_buffer := !paste_buffer ^ text
+                   | Some text -> Buffer.add_string paste_buffer text
                    | None -> ());
               wait ())
           | Some (#Notty.Unescape.event as event)
@@ -6022,6 +6022,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          end
        in
        let needs_draw = ref true in
+       (* bracketed paste CRLF split across reads/batches: a CR
+          already landed as newline, the LF half is dropped *)
+       let paste_prev_cr = ref false in
        (* goal.tsx rpc changed subscription: apply the current
           session's change at once, ignore other sessions' *)
        let apply_goal_changed () =
@@ -8225,51 +8228,114 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          last_activity := Unix.gettimeofday ();
          (* Input batching (Windows input lag, 2026-12-22): keys
             already queued in the decoder -- fast typing, key
-            repeat (backspace hold), bracketed-paste text -- step
-            together and paint once, instead of one full frame
-            render+console write per key.  Only plain key events
-            coalesce, only while the action stays Continue, and
-            the batch is capped so a huge paste still paints
-            progressively. *)
+            repeat (backspace hold) -- step together and paint
+            once, instead of one full frame render+console write
+            per key.  Only plain key events coalesce, only while
+            the action stays Continue, capped at 128.
+            Bracketed paste is different (user 2026-12-29:
+            Ctrl+Shift+V 20-40 lines froze minutes): the paste
+            is one logical insert, so drain it whole -- every
+            queued key plus the Paste End -- with no frame
+            between, however large; painting progressively per
+            128 chars made a long paste pay hundreds of full
+            frames.  Iterative, not recursive: the old batch
+            recursion was one stack frame per key. *)
          let step_started = Unix.gettimeofday () in
-         let before_event, next, action =
-           let rec step_batch event budget =
-             let before, next, action =
+         let before_event = !state in
+         let next, action =
+           let budget = ref 128 in
+           let current = ref event in
+           let result = ref None in
+           let continue = ref true in
+           (* literal paste text accumulates here and lands as
+              one chunk before Paste End / any non-text event:
+              stepping every pasted character through the full
+              event path was the remaining per-char cost *)
+           let paste_chunk = Buffer.create 4096 in
+           let flush_paste_chunk () =
+             if Buffer.length paste_chunk > 0 then begin
+               let text = Buffer.contents paste_chunk in
+               Buffer.clear paste_chunk;
                Tui_app.with_state_lock (fun () ->
-                   let before = !state in
-                   let next, action =
-                     Tui_app.step_term_event before event
-                   in
-                   state := next;
-                   (before, next, action))
+                   state := Tui_app.append_paste_chunk !state text)
+             end
+           in
+           while !continue do
+             let pasting_now =
+               !state.Tui_app.live.Tui_live.app.Tui_notty.pasting
              in
-             match (event, action) with
-             | `Key _, Tui_app.Continue when budget > 0 -> (
+             let paste_text =
+               if not pasting_now then begin
+                 paste_prev_cr := false;
+                 None
+               end
+               else if Tui_notty.is_return !current then begin
+                 paste_prev_cr := true;
+                 Some "\n"
+               end
+               else if Tui_notty.is_newline !current then
+                 if !paste_prev_cr then begin
+                   paste_prev_cr := false;
+                   Some ""
+                 end
+                 else Some "\n"
+               else begin
+                 paste_prev_cr := false;
+                 Tui_notty.text_of_event !current
+               end
+             in
+             let next, action =
+               match paste_text with
+               | Some text ->
+                   Buffer.add_string paste_chunk text;
+                   (!state, Tui_app.Continue)
+               | None ->
+                   flush_paste_chunk ();
+                   Tui_app.with_state_lock (fun () ->
+                       let next, action =
+                         Tui_app.step_term_event !state !current
+                       in
+                       state := next;
+                       (next, action))
+             in
+             result := Some (next, action);
+             let pasting =
+               !state.Tui_app.live.Tui_live.app.Tui_notty.pasting
+             in
+             match action with
+             | Tui_app.Continue
+               when pasting
+                    || (match !current with
+                        | `Key _ -> !budget > 0
+                        | _ -> false) -> (
+                 if not pasting then decr budget;
                  match
                    Tui_notty.reader_event ~timeout:0. !reader !term
                  with
-                 | Some (`Key _ as queued) ->
-                     let _, next, action =
-                       step_batch queued (budget - 1)
-                     in
-                     (before, next, action)
+                 | Some (`Key _ as queued) -> current := queued
+                 | Some (`Paste `End as queued) when pasting ->
+                     current := queued
                  | Some other ->
                      pending_event := Some other;
-                     (before, next, action)
-                 | None -> (before, next, action))
-             | _ -> (before, next, action)
-           in
-           step_batch event 128
+                     continue := false
+                 | None -> continue := false)
+             | _ -> continue := false
+           done;
+           flush_paste_chunk ();
+           Option.get !result
          in
          let step_ms = (Unix.gettimeofday () -. step_started) *. 1000. in
          if step_ms > 30. then
            Debug_log.logf "slow input step ms=%.0f" step_ms;
          (* hover that changed nothing visible returns the same
-            state physically; do not repaint for it *)
+            state physically; do not repaint for it.  A paste
+            still in flight (terminal dripping chunks) paints
+            nothing until Paste End lands the insert. *)
          if
-           match event with
-           | `Hover _ -> next != before_event
-           | _ -> true
+           (not !state.Tui_app.live.Tui_live.app.Tui_notty.pasting)
+           && (match event with
+               | `Hover _ -> next != before_event
+               | _ -> true)
          then needs_draw := true;
          notify_session_changed ();
          (match event with

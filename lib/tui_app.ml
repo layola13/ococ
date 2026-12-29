@@ -265,7 +265,10 @@ type state = {
      session they were typed for: a switch must neither drop
      them nor run them against the wrong session's history *)
   queued : pending_prompt list;
-  paste_buffer : string;
+  (* bracketed-paste chunks, reversed: cons per key event,
+     one concat at Paste End -- string append per char was
+     O(n^2) (user 2026-12-29: 20-40 line paste froze minutes) *)
+  paste_buffer : string list;
   debug_copied : bool;
   mcp_loading : string list;
   (* DialogMcp detail (DialogErrorDetails) open for this server:
@@ -3839,7 +3842,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       theme_mode;
       theme_error = None;
       queued = [];
-      paste_buffer = "";
+      paste_buffer = [];
       debug_copied = false;
       mcp_loading = [];
       rename_text = "";
@@ -25473,6 +25476,14 @@ let composer_mouse_hit state ~x ~y =
             ( composer,
               Composer_row_hit (composer.Tui_sidebar.scroll + row) )
 
+(* Bulk bracketed-paste chunk from the wiring drain: one cons
+   for a whole run of literal paste text instead of one
+   step_term_event per character (user 2026-12-29 paste
+   freeze).  Only valid between Paste Start/End. *)
+let append_paste_chunk state text =
+  if text = "" || not state.live.app.pasting then state
+  else { state with paste_buffer = text :: state.paste_buffer }
+
 let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
     state (event : Tui_notty.term_event) =
   match event with
@@ -30004,7 +30015,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       let app = state.live.app in
       ( { state with
           live = { state.live with app = { app with pasting = true } };
-          paste_buffer = "";
+          paste_buffer = [];
         },
         Continue )
   | `Paste `End ->
@@ -30015,8 +30026,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           live = { state.live with app = { app with pasting = false } };
         }
       in
-      let text = state.paste_buffer in
-      let state = { state with paste_buffer = "" } in
+      let text =
+        String.concat "" (List.rev state.paste_buffer)
+      in
+      let state = { state with paste_buffer = [] } in
       if
         text = ""
         && (not (awaiting_visible_permission state))
@@ -30204,7 +30217,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         in
         (match text with
          | Some text ->
-             ({ state with paste_buffer = state.paste_buffer ^ text }, Continue)
+             ({ state with paste_buffer = text :: state.paste_buffer },
+              Continue)
          | None -> (state, Continue))
       else if
         (* Ctrl+Insert copies the composer selection (2.6.1

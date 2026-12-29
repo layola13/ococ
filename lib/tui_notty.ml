@@ -2037,10 +2037,12 @@ let decoder_feed decoder bytes =
             go (i + 6)
           end
           else if
-            (not decoder.pasting) && text.[i] = '\r' && i + 1 < n
-            && text.[i + 1] = '\n'
+            text.[i] = '\r' && i + 1 < n && text.[i + 1] = '\n'
           then begin
-            Buffer.add_char buf '\r';
+            (* outside paste: one Enter (CR); inside paste
+               (Windows clipboard CRLF): one newline (LF) --
+               keeping both doubled every pasted line *)
+            Buffer.add_char buf (if decoder.pasting then '\n' else '\r');
             go (i + 2)
           end
           else begin
