@@ -464600,5 +464600,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap889\"}]}";
         "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D890 Provider_gemini hundred-twenty-sixth deep
+     boundary remainder: rotation
+     D887 gemini hundred-twenty-fifth/D888 ai_core
+     hundred-twenty-sixth/D889 openai
+     hundred-twenty-sixth; self-take continuation,
+     D887-D889 delivered awaiting muse booking,
+     no pause. explore measured Provider_gemini
+     1117 lines with one hundred twenty-five prior
+     faces still has a full remainder (180/256
+     values differ from D887 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-twenty-sixth is taken. Pins flipped
+     spellings/shapes (890/1780 numerics, gen890
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D884 direction, opposite D887):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D887 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M890 = struct
+   module G890 = Provider_gemini let js890 = Provider_openai.json_to_string let obj890 f890 = Message.Object f890
+   let str890 s890 = Message.String s890 let b890 = string_of_bool
+   let asset890 source890 media_type890 : Ai_core.Media.asset = { source = source890; media_type = media_type890 }
+   let url890 url media_type890 = asset890 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type890 let ref890 provider id media_type890 =
+   asset890 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type890 let b64_890 data media_type890 =
+   asset890 (Ai_core.Media.Base64 { data; media_type = media_type890 }) media_type890
+   let bytes890 data media_type890 = asset890 (Ai_core.Media.Bytes { data; media_type = media_type890 })
+   media_type890 let try890 f890 = try js890 (f890 ()) with Failure m890 -> "Failure: " ^ m890
+   let req890 ?(model890 = "gemini-3-pro") msgs890 =
+   G890.default_request ~provider:"google" ~model:model890 msgs890 let contents890 ?model890 msgs890 =
+   js890 (Message.Array (G890.lower_contents (req890 ?model890 msgs890))) let call890 id890 name890 ?signature890
+   ?(input890 = obj890 [ ("a", Message.Int 1) ]) () : G890.tool_call =
+   { id = id890; name = name890; input = input890; signature = signature890 }
+   let asst890 ?(text890 = "") ?text_signature890 ?reasoning890 ?reasoning_signature890 ?(tool_calls890 = []) () =
+   G890.Assistant { text = text890; text_signature = text_signature890;
+   reasoning = reasoning890; reasoning_signature = reasoning_signature890; tool_calls = tool_calls890 }
+   let mcp890 asset890 = Ai_core.Content_part.Media { asset = asset890; filename = None; native = None }
+   let tcp890 t890 = Ai_core.Content_part.Text t890 let tool890 name890 : G890.tool =
+   Provider_openai.make_tool ~name:name890 ~description:("d-" ^ name890)
+   ~input_schema:(obj890 [ ("type", str890 "object") ]) () let err890 (e890 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e890.problem e890.message
+   (match e890.status with None -> "-" | Some i890 -> string_of_int i890) (Option.value e890.code ~default:"-")
+   (Option.value e890.body ~default:"-") (Option.value e890.cause ~default:"-") let native890 = function
+   | None -> "None" | Some l890 -> String.concat "," (List.map (fun (k890, v890) -> k890 ^ "=" ^ js890 v890) l890)
+   let usage890 = function | None -> "None" | Some u890 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u890.Turn.inputTokens with
+   | None -> "-" | Some f890 -> string_of_float f890) (match u890.outputTokens with
+   | None -> "-" | Some f890 -> string_of_float f890) (match u890.nonCachedInputTokens with
+   | None -> "-" | Some f890 -> string_of_float f890) (match u890.cacheReadInputTokens with
+   | None -> "-" | Some f890 -> string_of_float f890) (match u890.reasoningTokens with
+   | None -> "-" | Some f890 -> string_of_float f890) (match u890.totalTokens with
+   | None -> "-" | Some f890 -> string_of_float f890) (match u890.cost_usd with
+   | None -> "-" | Some f890 -> string_of_float f890) (Option.value u890.cost_source ~default:"-")
+   let norm_id890 id890 = if String.length id890 > 5 && String.sub id890 0 5 = "tool_" then "tool_GEN" else id890
+   let ev890 = function | Turn.Text_start t890 -> "Text_start " ^ t890.id | Turn.Text_delta t890 ->
+   "Text_delta " ^ t890.id ^ " " ^ t890.text ^ " native=" ^ native890 t890.native
+   | Turn.Text_end t890 -> "Text_end " ^ t890.id ^ " native=" ^ native890 t890.native
+   | Turn.Reasoning_start t890 -> "Reasoning_start " ^ t890.id | Turn.Reasoning_delta t890 ->
+   "Reasoning_delta " ^ t890.id ^ " " ^ t890.text ^ " native=" ^ native890 t890.native | Turn.Reasoning_end t890 ->
+   "Reasoning_end " ^ t890.id ^ " native=" ^ native890 t890.native | Turn.Tool_call t890 ->
+   "Tool_call " ^ norm_id890 t890.id ^ " " ^ t890.name ^ " " ^ js890 t890.input
+   ^ " native=" ^ native890 t890.native | Turn.Finish t890 ->
+   "Finish " ^ Turn.finish_reason_to_string t890.finish.reason
+   ^ " raw=" ^ Option.value t890.finish.raw ~default:"-" ^ " usage=" ^ usage890 t890.usage
+   ^ " native=" ^ native890 t890.native | Turn.Raw r890 -> "Raw " ^ js890 r890 | _ -> "Other" let evs890 = function
+   | Error e890 -> "Error " ^ err890 e890 | Ok es890 -> Printf.sprintf "Ok[%d] %s" (List.length es890)
+   (String.concat " | " (List.map ev890 es890))
+   let step1_890 payload890 = evs890 (G890.step (G890.create_parser ()) payload890) let seq890 payloads890 =
+   let parser890 = G890.create_parser () in
+   let steps890 = List.map (fun p890 -> evs890 (G890.step parser890 p890)) payloads890 in
+   String.concat " ;; " steps890 ^ " ;; finish: " ^ evs890 (Ok (G890.finish_events parser890))
+   let seqnr890 items890 = let parser890 = G890.create_parser () in let steps890 = List.map (fun item890 ->
+   match item890 with | `S s890 -> evs890 (G890.step parser890 s890)
+   | `N -> "next:" ^ evs890 (Ok (G890.next_request parser890))) items890 in String.concat " ;; " steps890
+   ^ " ;; finish: " ^ evs890 (Ok (G890.finish_events parser890)) let cand890 parts890 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts890 let gen890 r890 =
+   js890 (Option.value (G890.generation_config r890) ~default:Message.Null)
+   let body890 r890 = js890 (G890.body r890) let contains890 needle890 hay890 =
+   let n890 = String.length needle890 and h890 = String.length hay890 in let rec go890 i890 = i890 + n890 <= h890
+   && (String.sub hay890 i890 n890 = needle890 || go890 (i890 + 1)) in go890 0 let collected890 = ref []
+   let p890 _label890 value890 = let buf890 = Buffer.create (String.length value890) in String.iter (function
+   | '\n' -> Buffer.add_string buf890 "\\n" | '\t' -> Buffer.add_string buf890 "\\t"
+   | '\r' -> Buffer.add_string buf890 "\\r" | c890 -> Buffer.add_char buf890 c890) value890;
+   collected890 := Buffer.contents buf890 :: !collected890
+   let () =
+   (* A path consts (8) *)
+   p890 "path slash" (G890.path "m890:x"); p890 "path paren" (G890.path "m890{y}");
+   p890 "path star" (G890.path "m890@x"); p890 "path dquote" (G890.path "m890~q");
+   p890 "path models nested" (G890.path "models/m890/");
+   p890 "consts base sentinel min" (G890.default_base_url ^ "@" ^ string_of_int (G890.min_thinking_budget - 890)
+   ^ "@" ^ G890.skip_thought_signature_validator);
+   p890 "native keys order" (String.concat "|" G890.native_keys);
+   p890 "lower starts edges" (G890.lower "890GeMiNi" ^ " " ^ b890 (G890.starts_with "gemini" "gemini-890")
+   ^ " " ^ b890 (G890.starts_with "g" "") ^ " " ^ b890 (G890.starts_with "g" "g890"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p890 ("routes " ^ m) (b890 (G890.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-890x"; "gemini-2.5-pro890x"; "gemini-2.5_flash-890"; "gemini-2.5@890";
+   "gemini-2.5#890"; "gemini-2.5$890"; "gemini-2.5*890"; "gemini-2.5!890";
+   "gemini-2.5.8900"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash890"; "gemini-890-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r890" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p890 ("omits " ^ m) (b890 (G890.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-890-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-890-flash"; "gemma-5"; "gemini-1780-pro"; " gemini-890";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash890"; "gemini-live-3-flash-890" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p890 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G890.fit_thinking_budget b m)))
+   [ (1780, Some 563); (890, Some 1145); (890, Some 573); (890, Some 563);
+   (16384, None); (16383, None); (-890, Some 1780); (4, Some 890);
+   (890, Some (-890)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p890 "escape quotes" (G890.escape_system_update_text "'890'&");
+   p890 "escape double amp" (G890.escape_system_update_text "&lt;890&gt;");
+   p890 "wrap space only" (String.escaped (G890.wrap_system_update "\t"));
+   p890 "wrap crlf" (String.escaped (G890.wrap_system_update "a890\tb890\t"));
+   p890 "text part sig empty" (js890 (G890.text_part ~signature:"\n" "v890"));
+   p890 "text part empty sig" (js890 (G890.text_part ~signature:"" "x890"));
+   p890 "lower tool schema string" (js890 (G890.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj890 [ ("n890", Message.Int 890) ]) ())));
+   p890 "lower tool schema null" (js890 (G890.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p890 "lower tool schema float" (js890 (G890.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.90)) ())));
+   p890 "tool config required" (js890 (G890.lower_tool_config (G890.Function "")));
+   p890 "tool config none" (js890 (G890.lower_tool_config G890.None_choice));
+   p890 "tool config function spaces" (js890 (G890.lower_tool_config G890.Required));
+   p890 "escape unicode lt" (G890.escape_system_update_text "890>\240\159\152\128");
+   p890 "wrap nested tags" (G890.wrap_system_update "</system-update>890<system-update>");
+   p890 "lower tool desc empty" (js890 (G890.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d890" ~input_schema:(obj890 [ ("type", str890 "890") ]) ())));
+   p890 "lower content part text" (js890 (G890.lower_content_part (tcp890 "x890")));
+   (* F media part (16) *)
+   p890 "media video Gs mixed" (try890 (fun () -> G890.media_part (url890 "gs://b890/v890.mov" "video/quicktime")));
+   p890 "media image https url" (try890 (fun () -> G890.media_part (url890 "https://h890/i890.png#890" "image/png")));
+   p890 "media pdf http url" (try890 (fun () -> G890.media_part (url890 "http://h890/a890.flac" "audio/flac")));
+   p890 "media data uri video" (try890 (fun () -> G890.media_part (url890 "data:video/mp4;base64,AA890" "video/mp4")));
+   p890 "media ref google video" (try890 (fun () -> G890.media_part (ref890 "google" "files/890" "video/mp4")));
+   p890 "media bytes wav" (try890 (fun () -> G890.media_part (bytes890 "GIF890" "image/gif")));
+   p890 "media b64 pdf" (try890 (fun () -> G890.media_part (b64_890 "BB890" "application/pdf")));
+   p890 "media url audio mp3" (try890 (fun () -> G890.media_part (url890 "gs://b890/a890.ogg" "audio/ogg")));
+   p890 "media type svg" (try890 (fun () -> G890.media_part (b64_890 "AA890" "image/svg+xml")));
+   p890 "media type empty" (try890 (fun () -> G890.media_part (b64_890 "" "image/png")));
+   p890 "media type slash only" (try890 (fun () -> G890.media_part (b64_890 "AA890" "image/")));
+   p890 "media bytes empty video" (try890 (fun () -> G890.media_part (bytes890 "x890" "audio/wav")));
+   p890 "media ref other provider" (try890 (fun () -> G890.media_part (ref890 "openai" "file-890" "image/png")));
+   p890 "media gs pdf url" (try890 (fun () -> G890.media_part (url890 "gs://b890/d890.txt" "text/plain")));
+   p890 "media b64 webp" (try890 (fun () -> G890.media_part (b64_890 "AA890" "image/webp")));
+   p890 "media video gs query" (try890 (fun () -> G890.media_part (url890 "gs://b890/v890.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p890 "contents system only" (contents890 [ G890.System "s890"; G890.User "u890"; G890.System "t890" ]);
+   p890 "contents user assistant" (contents890 [ G890.User "u890"; asst890 ~text890:"a890" () ]);
+   p890 "contents reasoning sig" (contents890 [ asst890 ~reasoning890:"r890" ~reasoning_signature890:"rs890" () ]);
+   p890 "contents text sig reasoning sig" (contents890 [ asst890 ~text890:"t890" ~text_signature890:"ts890" () ]);
+   p890 "contents user content media only" (contents890
+   [ G890.User_content [ tcp890 "x890"; mcp890 (b64_890 "AA890" "image/png") ] ]);
+   p890 "contents assistant content text only" ((try contents890 [ G890.Assistant_content [ tcp890 "a890"; mcp890 (b64_890 "AA890" "image/png") ] ] with Failure m890 -> "Failure: " ^ m890));
+   p890 "contents result then assistant" (contents890
+   [ G890.User "u890"; G890.Tool_result { id = "c890"; name = "f"; content = "r890" } ]);
+   p890 "contents system user system user" (contents890
+   [ asst890 ~text890:"a890" (); G890.System "s890"; G890.User "u890" ]);
+   p890 "contents reasoning sig only empty" (contents890 [ asst890 ~text890:"" ~reasoning890:"" () ]);
+   p890 "contents empty assistant" (contents890 [ asst890 () ]);
+   p890 "contents user spaces" (contents890 [ G890.User "   " ]);
+   p890 "contents system tab merge" (contents890 [ G890.System "\t890\r" ]);
+   p890 "contents two results diff" (contents890
+   [ G890.Tool_result { id = "c1"; name = "f"; content = "r890" };
+   G890.Tool_result { id = "c2"; name = "g890"; content = "s890" } ]);
+   p890 "contents user content empty" (contents890 [ G890.User_content [ tcp890 "" ] ]);
+   p890 "contents assistant content empty" (contents890 [ G890.Assistant_content [ tcp890 "" ] ]);
+   p890 "contents live3 call keep" (contents890 ~model890:"gemini-3-flash"
+   [ asst890 ~tool_calls890:[ call890 "id890" "f" () ] () ]);
+   p890 "contents gemini2 call omit" (contents890 ~model890:"gemini-2.5-flash"
+   [ asst890 ~tool_calls890:[ call890 "id890" "f" () ] () ]);
+   p890 "contents user emoji" (contents890 [ G890.User "\240\159\152\128890 <x>" ]);
+   p890 "contents system tags" (contents890 [ G890.System " 890 " ]);
+   p890 "contents assistant text spaces" (contents890 [ asst890 ~text890:"\t890\n" () ]);
+   (* H calls results tool content (24) *)
+   p890 "calls four unsigned" (contents890 [ asst890 ~tool_calls890:
+   [ call890 "c1" "a" (); call890 "c2" "b" (); call890 "c3" "c" (); call890 "c4" "d" () ] () ]);
+   p890 "calls signed first only" (contents890 [ asst890 ~tool_calls890:
+   [ call890 "c1" "a" ~signature890:"s890" (); call890 "c2" "b" (); call890 "c3" "c" () ] () ]);
+   p890 "calls signed last only" (contents890 [ asst890 ~tool_calls890:
+   [ call890 "c1" "a" ~signature890:"" (); call890 "c2" "b" ~signature890:"s890" () ] () ]);
+   p890 "call input string" (contents890 [ asst890 ~tool_calls890:[ call890 "c890" "f" ~input890:(str890 "") () ] () ]);
+   p890 "call input int" (contents890 [ asst890 ~tool_calls890:[ call890 "c890" "f" ~input890:(Message.Float 8.90) () ] () ]);
+   p890 "call input bool" (contents890 [ asst890 ~tool_calls890:[ call890 "c890" "f" ~input890:(Message.Bool false) () ] () ]);
+   p890 "call input nested array" (contents890 [ asst890 ~tool_calls890:[ call890 "c890" "f"
+   ~input890:(obj890 [ ("x890", Message.Array [ Message.Int 1780 ]) ]) () ] () ]);
+   p890 "result spaces content" (contents890 [ G890.Tool_result { id = "c890"; name = "f"; content = "" } ]);
+   p890 "result json like" (contents890 [ G890.Tool_result { id = "c890"; name = "f"; content = "[890]" } ]);
+   p890 "results same id diff name" (contents890
+   [ G890.Tool_result { id = "c890"; name = "f"; content = "r890" };
+   G890.Tool_result { id = "c890"; name = "f"; content = "s890" } ]);
+   p890 "tool content media only modern" (contents890 [ G890.Tool_result_content { id = "c890"; name = "f";
+   content = [ tcp890 ""; mcp890 (b64_890 "AA890" "image/png") ] } ]);
+   p890 "tool content legacy text only" (contents890 ~model890:"gemini-2.5-pro"
+   [ G890.Tool_result_content { id = "c890"; name = "f"; content = [ mcp890 (b64_890 "AA890" "image/png"); tcp890 "a890" ] } ]);
+   p890 "pending flush by user" ((try contents890 [ G890.Tool_result_content { id = "c890"; name = "f";
+   content = [ mcp890 (url890 "gs://b890/v890.mov" "video/quicktime") ] }; G890.User "next890" ] with Failure m890 -> "Failure: " ^ m890));
+   p890 "pending flush by result" (contents890 [ G890.Tool_result_content { id = "c890"; name = "f";
+   content = [ mcp890 (b64_890 "AA890" "image/png") ] };
+   G890.Tool_result { id = "c2"; name = "g"; content = "r890" } ]);
+   p890 "result omit gemini2" (contents890 ~model890:"gemini-2-flash"
+   [ G890.Tool_result { id = "c890"; name = "f"; content = "r890" } ]);
+   p890 "result keep gemini3" (contents890 ~model890:"gemini-3-pro"
+   [ G890.Tool_result { id = "c890"; name = "f"; content = "r890" } ]);
+   p890 "call name unicode" (contents890 [ asst890 ~tool_calls890:[ call890 "c890" "f890.g" () ] () ]);
+   p890 "call id spaces" (contents890 [ asst890 ~tool_calls890:[ call890 "" "f890" () ] () ]);
+   p890 "result name empty" (contents890 [ G890.Tool_result { id = ""; name = "f890"; content = "r890" } ]);
+   p890 "tool content three texts" (contents890 [ G890.Tool_result_content { id = "c890"; name = "f";
+   content = [ tcp890 "a890"; tcp890 "b890"; tcp890 "c890" ] } ]);
+   p890 "tool content media text media" (contents890 [ G890.Tool_result_content { id = "c890"; name = "f";
+   content = [ mcp890 (b64_890 "AA890" "image/png"); tcp890 "post890"; mcp890 (b64_890 "BB890" "image/jpeg") ] } ]);
+   p890 "tool content legacy bytes text" ((try contents890 ~model890:"gemini-2.5-flash"
+   [ G890.Tool_result_content { id = "c890"; name = "f"; content =
+   [ mcp890 (bytes890 "x890" "audio/wav"); tcp890 "tail890" ] } ] with Failure m890 -> "Failure: " ^ m890));
+   p890 "tool content modern ref inline" ((try contents890 [ G890.Tool_result_content { id = "c890"; name = "f";
+   content = [ tcp890 "cap890"; mcp890 (ref890 "google" "files/890" "image/png") ] } ] with Failure m890 -> "Failure: " ^ m890));
+   p890 "calls text reasoning calls" (contents890 [ asst890 ~text890:"t890" ~reasoning890:"r890"
+   ~tool_calls890:[ call890 "c1" "a" ~signature890:"s890" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req890 [ G890.User "hi890" ] in
+   p890 "gen temp zero" (gen890 { req0 with temperature = Some 2.890 });
+   p890 "gen temp negative" (gen890 { req0 with temperature = Some 0. });
+   p890 "gen top p one" (gen890 { req0 with top_p = Some 0.890 });
+   p890 "gen top k zero" (gen890 { req0 with top_k = Some 890 });
+   p890 "gen seed negative" (gen890 { req0 with seed = Some 1780 });
+   p890 "gen max zero" (gen890 { req0 with max_tokens = Some (-890) });
+   p890 "gen penalties zero" (gen890 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p890 "gen stop empty list" (gen890 { req0 with stop = Some [] });
+   p890 "gen stop one empty" (gen890 { req0 with stop = Some [ "890" ] });
+   p890 "gen budget zero" (gen890 { req0 with options = { G890.default_options with thinking_config =
+   Some { G890.thinking_budget = Some 890; include_thoughts = Some true; thinking_level = None } } });
+   p890 "gen budget negative" (gen890 { req0 with options = { G890.default_options with thinking_config =
+   Some { G890.thinking_budget = Some 1780; include_thoughts = None; thinking_level = Some "high" } } });
+   p890 "gen include false" (gen890 { req0 with options = { G890.default_options with thinking_config =
+   Some { G890.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium890" } } });
+   p890 "gen level high" (gen890 { req0 with options = { G890.default_options with thinking_config =
+   Some { G890.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH890" } } });
+   p890 "gen level High caps" (gen890 { req0 with options = { G890.default_options with thinking_config =
+   Some { G890.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p890 "gen level empty" (gen890 { req0 with options = { G890.default_options with thinking_config =
+   Some { G890.thinking_budget = None; include_thoughts = None; thinking_level = Some "890" } } });
+   p890 "body cached spaces" (body890 { req0 with options = { G890.default_options with cached_content = Some "" } });
+   p890 "body tier flex" (body890 { req0 with options = { G890.default_options with service_tier = Some "standard890" } });
+   p890 "body tier unknown" (body890 { req0 with options = { G890.default_options with service_tier = Some "" } });
+   p890 "body labels empty key val" (body890 { req0 with options = { G890.default_options with
+   labels = [ ("k890", "v890"); ("k890", "w890") ] } });
+   p890 "body safety array" (body890 { req0 with options = { G890.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 890 ]) } });
+   p890 "body safety null" (body890 { req0 with options = { G890.default_options with
+   safety_settings = Some (str890 "890") } });
+   p890 "body safety int" (body890 { req0 with options = { G890.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p890 "body system one empty" (body890 { req0 with system = [ "s890" ] });
+   p890 "body tools two" (body890 { req0 with tools = [ tool890 "f890" ] });
+   p890 "body choice required no tools" (body890 { req0 with tool_choice = Some G890.Required });
+   p890 "body choice auto tools" (body890 { req0 with tools = [ tool890 "f890"; tool890 "g890" ]; tool_choice = Some G890.None_choice });
+   p890 "body model legacy" (body890 (req890 ~model890:"gemini-890" [ G890.User "hi890" ]));
+   p890 "gen all fields" (gen890 { req0 with max_tokens = Some 890; temperature = Some 8.90;
+   top_p = Some (-0.890); top_k = Some 1780; seed = Some (-1780); stop = Some [ ""; "x890" ] });
+   (* J error of event (16) *)
+   let eoe s = err890 (G890.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p890 "err code 400 plain" (eoe {|{"error":{"message":"ia890","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p890 "err code 401" (eoe {|{"error":{"message":"ua890","code":401,"status":"PERMISSION_DENIED"}}|});
+   p890 "err code 403 plain" (eoe {|{"error":{"message":"pd890","code":403,"status":"PERMISSION_DENIED890"}}|});
+   p890 "err code 429 plain" (eoe {|{"error":{"message":"rl890","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p890 "err code 500 plain" (eoe {|{"error":{"message":"int890","code":501}}|});
+   p890 "err code 502" (eoe {|{"error":{"message":"bg890","code":503}}|});
+   p890 "err code 503 no status" (eoe {|{"error":{"message":"de890","code":504,"status":"UNAVAILABLE"}}|});
+   p890 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc890","code":404}}|});
+   p890 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p890 "err code string numeric" (eoe {|{"error":{"message":"m890","code":"400"}}|});
+   p890 "err code float" (eoe {|{"error":{"message":"m890","code":429.9}}|});
+   p890 "err null fields" (eoe {|{"error":true}|});
+   p890 "err empty object" (eoe {|{"error":null}|});
+   p890 "err details message" (eoe {|{"error":{"message":"m890","code":400,"details":{"x":890}}}|});
+   p890 "err status lowercase" (eoe {|{"error":{"message":"m890","code":400,"status":""}}|});
+   p890 "err top level string" (eoe {|890|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G890.map_finish_reason r tc) in
+   p890 "fin stop no tools" (fin (Some "STOP") true);
+   p890 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p890 "fin safety no tools" (fin (Some "SAFETY") false);
+   p890 "fin recitation" (fin (Some "RECITATION890") false);
+   p890 "fin blocklist" (fin (Some "blocklist") true);
+   p890 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p890 "fin spii" (fin (Some "SPII890") true);
+   p890 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p890 "fin image other" (fin (Some "IMAGE_OTHER890") false);
+   p890 "fin other" (fin (Some "") false);
+   p890 "fin unspecified no tools" (fin None true);
+   p890 "terminal stop" (match G890.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p890 "terminal max tokens" (match G890.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p890 "terminal other" (match G890.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p890 "terminal none" (match G890.terminal_finish_reason (Some "890") with None -> "none" | Some s -> s);
+   p890 "filtered recitation" (b890 (G890.content_filtered (Some "RECITATION")));
+   p890 "filtered blocklist" (b890 (G890.content_filtered (Some "PROHIBITED_CONTENT")));
+   p890 "filtered spii" (b890 (G890.content_filtered (Some "STOP")));
+   p890 "filtered none" (b890 (G890.content_filtered None));
+   p890 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G890.error_finish_reasons)
+   (List.length G890.recoverable_finish_reasons) (List.length G890.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage890 (G890.map_usage (Stream.Json.parse_opt s)) in
+   p890 "usage prompt only" (mu {|{"promptTokenCount":890}|});
+   p890 "usage candidates only" (mu {|{"candidatesTokenCount":890}|});
+   p890 "usage total only" (mu {|{"totalTokenCount":890}|});
+   p890 "usage thoughts only" (mu {|{"thoughtsTokenCount":890}|});
+   p890 "usage cached only" (mu {|{"cachedContentTokenCount":890}|});
+   p890 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1780}|});
+   p890 "usage negative prompt" (mu {|{"promptTokenCount":-1780,"candidatesTokenCount":-890}|});
+   p890 "usage float counts" (mu {|{"promptTokenCount":890.5,"candidatesTokenCount":1780.5}|});
+   p890 "usage cost string" (mu {|{"cost":"890","promptTokenCount":890}|});
+   p890 "usage empty object" (mu {|{}|});
+   p890 "usage null json" (mu {|{"trafficType":"890","promptTokenCount":1780}|});
+   p890 "usage extra fields" (mu {|{"promptTokenCount":890,"candidatesTokenCount":890,"totalTokenCount":890,"cachedContentTokenCount":1780,"thoughtsTokenCount":1780,"toolUsePromptTokenCount":890,"cost":8.90}|});
+   let cont ss = usage890 (G890.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p890 "continued empty" (cont []);
+   p890 "continued single" (cont [ {|{"candidatesTokenCount":890,"cost":1.890}|} ]);
+   p890 "continued three cost" (cont
+   [ {|{"promptTokenCount":890,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1780,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":890,"candidatesTokenCount":7}|} ]);
+   p890 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1780,"cachedContentTokenCount":890,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":890,"candidatesTokenCount":2}|} ]);
+   p890 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1780,"totalTokenCount":890}|}; {|{"thoughtsTokenCount":890,"totalTokenCount":1780}|} ]);
+   p890 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":890,"cost":2.890}|}; {|{"promptTokenCount":1780,"cost":0.890}|} ]);
+   p890 "sum tokens empty" (match G890.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p890 "sum tokens single neg" (match G890.sum_tokens [ Some (-890.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p890 "step text finish same" (seq890
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi890"}]}}]}|} ]);
+   p890 "step call finish same" (seq890
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c890","name":"f","args":{"x":890}}},{"text":"post890"}]}}]}|} ]);
+   p890 "step reasoning only frame" (step1_890 (cand890 {|{"text":"t890","thoughtSignature":"ts890"}|}));
+   p890 "step two calls same frame" (step1_890 (cand890
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":890}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p890 "step thought sig only part" (step1_890 (cand890 {|{"text":"t890","thought":false,"thoughtSignature":"sig890"}|}));
+   p890 "step text empty no thought" (seq890 [ cand890 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p890 "step call args string" (step1_890 (cand890 {|{"functionCall":{"id":"c890","name":"f","args":890}}|}));
+   p890 "step call args int" (step1_890 (cand890 {|{"functionCall":{"id":"c890","name":"f","args":true}}|}));
+   p890 "step call args null" (step1_890 (cand890 {|{"functionCall":{"id":"c890","name":"f","args":"x890"}}|}));
+   p890 "step call args array" (step1_890 (cand890 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p890 "step call id numeric" (step1_890 (cand890 {|{"functionCall":{"id":"c890","args":{}}}|}));
+   p890 "step call name numeric" (step1_890 (cand890 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p890 "step executable code part" (step1_890 (cand890 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK890","output":"890"}}|}));
+   p890 "step inline missing mime" (step1_890 (cand890 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p890 "step inline missing data" (step1_890 (cand890 {|{"inlineData":{"mimeType":890,"data":"AA890"}}|}));
+   p890 "step file data part" (step1_890 (cand890 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b890/v890.mov"}}|}));
+   p890 "step candidate index" (step1_890
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p890 "step finish numeric" (seq890 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p890 "step usage only frame" (seq890 [ {|{"usageMetadata":{"promptTokenCount":890}}|} ]);
+   p890 "step feedback other" (seq890 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p890 "step error code string" (step1_890 {|{"error":{"message":"m890","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p890 "step candidates empty" (seq890 [ {|{"candidates":[]}|} ]);
+   p890 "step candidates null" (seq890 [ {|{"candidates":null}|} ]);
+   p890 "step top array" (step1_890 {|{}|});
+   p890 "step top number" (step1_890 {|"x890"|});
+   p890 "step role MODEL caps" (step1_890 {|{"candidates":[{"content":{"role":"MODEL890","parts":[{"text":"hi890"}]}}]}|});
+   p890 "step text thought false" (step1_890 (cand890 {|{"text":"hi890","thought":false}|}));
+   p890 "step text thought string" (step1_890 (cand890 {|{"functionCall":{"id":"c890","name":"f","args":{}},"thoughtSignature":"cs890"},{"text":"hi890"}|}));
+   (* N seq finish next sse (16) *)
+   p890 "seq text then error" (seq890 [ cand890 {|{"text":"hi890"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p890 "seq call finish max" (seq890 [ cand890 {|{"functionCall":{"id":"c890","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p890 "seq next before any" (seqnr890 [ `S {|{"text":"hi890"}|}; `N ]);
+   p890 "seq next after finish" (seqnr890 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p890 "sse crlf" (evs890 (G890.parse_sse ("data: " ^ cand890 {|{"text":"hi890"}|} ^ "\n")));
+   p890 "sse multiline data" (evs890 (G890.parse_sse ("id: 890\ndata: " ^ cand890 {|{"text":"hi890"}|} ^ "\n\n")));
+   p890 "sse done marker" (evs890 (G890.parse_sse "data: [DONE]\n\n"));
+   p890 "sse empty body" (evs890 (G890.parse_sse ""));
+   p890 "sse include raw error" (evs890 (G890.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m890\",\"code\":500}}\n\n"));
+   p890 "seq two finishes" (seq890 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p890 "seq feedback then finish" (seq890 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p890 "seq usage twice finish" (seq890
+   [ {|{"usageMetadata":{"promptTokenCount":1780,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":890,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p890 "sse custom route valid" (evs890 (G890.parse_sse ~route:"google/generate890"
+   ("data: " ^ cand890 {|{"text":"hi890"}|} ^ "\n\n")));
+   p890 "sse custom metadata key" (evs890 (G890.parse_sse ~metadata_key:"google890"
+   ("data: " ^ cand890 {|{"text":"hi890"}|} ^ "\n\n")));
+   p890 "seq reasoning call sig" (seq890 [ cand890 {|{"functionCall":{"id":"c890","name":"f","args":{}},"thoughtSignature":"cs890"}|};
+   cand890 {|{"text":"r890","thought":true,"thoughtSignature":"rs890"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p890 "finish events empty parser" (evs890 (Ok (G890.next_request (G890.create_parser ()))))
+   end in
+   let all890 = List.rev !M890.collected890 in
+   let slice890 a890 b890 =
+     List.filteri (fun i890 _ -> i890 >= a890 && i890 < b890) all890
+   in
+   check "D890 1 path consts"
+     (slice890 0 8 =
+      [
+        "/models/m890:x:streamGenerateContent?alt=sse";
+        "/models/m890{y}:streamGenerateContent?alt=sse";
+        "/models/m890@x:streamGenerateContent?alt=sse";
+        "/models/m890~q:streamGenerateContent?alt=sse";
+        "/models/models/m890/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-378@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "890gemini true false true" ])
+   ;
+   check "D890 2 legacy suffix punct"
+     (slice890 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D890 3 legacy version caps"
+     (slice890 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D890 4 omits majors"
+     (slice890 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D890 5 omits live gemma"
+     (slice890 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D890 6 fit escape wrap"
+     (slice890 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-890";
+        "4" ])
+   ;
+   check "D890 7 escape tool schema"
+     (slice890 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'890'&amp;";
+        "&amp;lt;890&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na890\\tb890\\t\\n</system-update>" ])
+   ;
+   check "D890 8 tool config media"
+     (slice890 56 64 =
+      [
+        "{\"text\":\"v890\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x890\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n890\":890}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.9}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D890 9 media ref bytes"
+     (slice890 64 72 =
+      [
+        "890&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;890&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d890\",\"parametersJsonSchema\":{\"type\":\"890\"}}";
+        "{\"text\":\"x890\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b890/v890.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D890 10 media types gs"
+     (slice890 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/890\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODkw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB890\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA890\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA890\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg5MA==\"}}" ])
+   ;
+   check "D890 11 contents system sig"
+     (slice890 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA890\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b890/v890.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns890\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u890\"},{\"text\":\"<system-update>\\nt890\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u890\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a890\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r890\",\"thought\":true,\"thoughtSignature\":\"rs890\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t890\",\"thoughtSignature\":\"ts890\"}]}]" ])
+   ;
+   check "D890 12 contents empty lists"
+     (slice890 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x890\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA890\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a890\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA890\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u890\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r890\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a890\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns890\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u890\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t890\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D890 13 contents omit emoji"
+     (slice890 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r890\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g890\",\"response\":{\"name\":\"g890\",\"content\":\"s890\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id890\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128890 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 890 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t890\\n\"}]}]" ])
+   ;
+   check "D890 14 calls signed inputs"
+     (slice890 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s890\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s890\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c890\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c890\",\"name\":\"f\",\"args\":8.9},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c890\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c890\",\"name\":\"f\",\"args\":{\"x890\":[1780]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D890 15 call inputs results"
+     (slice890 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[890]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r890\"}}},{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s890\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA890\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a890\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA890\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b890/v890.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next890\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA890\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r890\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r890\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r890\"}}}]}]" ])
+   ;
+   check "D890 16 tool content pending"
+     (slice890 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c890\",\"name\":\"f890.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f890\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f890\",\"response\":{\"name\":\"f890\",\"content\":\"r890\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a890\\nb890\\nc890\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post890\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA890\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB890\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail890\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg5MA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c890\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap890\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/890\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r890\",\"thought\":true},{\"text\":\"t890\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s890\"}]}]" ])
+   ;
+   check "D890 17 result omit keep"
+     (slice890 128 136 =
+      [
+        "{\"temperature\":2.89}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.89}";
+        "{\"topK\":890}";
+        "{\"seed\":1780}";
+        "{\"maxOutputTokens\":-890}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D890 18 tool content order"
+     (slice890 136 144 =
+      [
+        "{\"stopSequences\":[\"890\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":890,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1780,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium890\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH890\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"890\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}]}" ])
+   ;
+   check "D890 19 gen temp top seed"
+     (slice890 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"serviceTier\":\"standard890\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"labels\":{\"k890\":\"v890\",\"k890\":\"w890\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"safetySettings\":[890]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"safetySettings\":\"890\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s890\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f890\",\"description\":\"d-f890\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D890 20 gen budget level body"
+     (slice890 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f890\",\"description\":\"d-f890\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g890\",\"description\":\"d-g890\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi890\"}]}]}";
+        "{\"maxOutputTokens\":890,\"temperature\":8.9,\"topP\":-0.89,\"topK\":1780,\"seed\":-1780,\"stopSequences\":[\"\",\"x890\"]}";
+        "problem=invalid-request message=ia890 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia890\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua890 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua890\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd890 status=403 code=PERMISSION_DENIED890 body={\"error\":{\"message\":\"pd890\",\"code\":403,\"status\":\"PERMISSION_DENIED890\"}} cause=-";
+        "problem=rate-limit message=rl890 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl890\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D890 21 body tier labels safety"
+     (slice890 160 168 =
+      [
+        "problem=internal message=int890 status=501 code=- body={\"error\":{\"message\":\"int890\",\"code\":501}} cause=-";
+        "problem=internal message=bg890 status=503 code=- body={\"error\":{\"message\":\"bg890\",\"code\":503}} cause=-";
+        "problem=internal message=de890 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de890\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc890 status=404 code=- body={\"error\":{\"message\":\"cc890\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m890 status=- code=400 body={\"error\":{\"message\":\"m890\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m890 status=429 code=- body={\"error\":{\"message\":\"m890\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D890 22 body system tools choice"
+     (slice890 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m890 status=400 code=- body={\"error\":{\"message\":\"m890\",\"code\":400,\"details\":{\"x\":890}}} cause=-";
+        "problem=invalid-request message=m890 status=400 code= body={\"error\":{\"message\":\"m890\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=890 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D890 23 error codes status"
+     (slice890 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D890 24 error fields top"
+     (slice890 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "890";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D890 25 finish mapping terminal"
+     (slice890 192 200 =
+      [
+        "in=890. out=- noncached=890. cached=- reasoning=- total=890. cost=- src=-";
+        "in=- out=890. noncached=- cached=- reasoning=- total=890. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=890. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=890. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=890. reasoning=- total=- cost=- src=-";
+        "in=1780. out=- noncached=1780. cached=- reasoning=- total=1780. cost=- src=-";
+        "in=-1780. out=-890. noncached=-1780. cached=- reasoning=- total=-2670. cost=- src=-";
+        "in=890.5 out=1780.5 noncached=890.5 cached=- reasoning=- total=2671. cost=- src=-" ])
+   ;
+   check "D890 26 filtered usage single"
+     (slice890 200 208 =
+      [
+        "in=890. out=- noncached=890. cached=- reasoning=- total=890. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1780. out=- noncached=1780. cached=- reasoning=- total=1780. cost=- src=-";
+        "in=1780. out=2670. noncached=0. cached=1780. reasoning=1780. total=890. cost=8.9 src=provider";
+        "None";
+        "in=- out=890. noncached=- cached=- reasoning=- total=890. cost=1.89 src=provider";
+        "in=890. out=18. noncached=890. cached=- reasoning=- total=908. cost=- src=-";
+        "in=1780. out=3. noncached=890. cached=890. reasoning=- total=1783. cost=- src=-" ])
+   ;
+   check "D890 27 usage combos continued"
+     (slice890 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2670. total=- cost=- src=-";
+        "in=890. out=- noncached=890. cached=- reasoning=- total=890. cost=3.78 src=provider";
+        "none";
+        "-890.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi890 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c890 f {\"x\":890} native=None | Text_start text-0 | Text_delta text-0 post890 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t890 native=google={\"thoughtSignature\":\"ts890\"}";
+        "Ok[2] Tool_call c1 f {\"y\":890} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D890 28 continued sum parser"
+     (slice890 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t890 native=google={\"thoughtSignature\":\"sig890\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c890 f 890 native=None";
+        "Ok[1] Tool_call c890 f true native=None";
+        "Ok[1] Tool_call c890 f \"x890\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D890 29 parser calls args"
+     (slice890 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":890,\"data\":\"AA890\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=890. out=- noncached=890. cached=- reasoning=- total=890. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D890 30 parser parts candidates"
+     (slice890 232 240 =
+      [
+        "Error problem=rate-limit message=m890 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m890\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi890 native=None";
+        "Ok[3] Tool_call c890 f {} native=google={\"thoughtSignature\":\"cs890\"} | Text_start text-0 | Text_delta text-0 hi890 native=None" ])
+   ;
+   check "D890 31 seq next sse"
+     (slice890 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi890 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c890 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi890 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D890 32 sse seq text finish"
+     (slice890 248 256 =
+      [
+        "Error problem=internal message=m890 status=500 code=- body={\"error\":{\"message\":\"m890\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=890. out=1. noncached=890. cached=- reasoning=- total=891. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi890 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi890 native=None";
+        "Ok[1] Tool_call c890 f {} native=google={\"thoughtSignature\":\"cs890\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r890 native=google={\"thoughtSignature\":\"rs890\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs890\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
