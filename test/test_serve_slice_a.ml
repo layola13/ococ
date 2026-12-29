@@ -498914,5 +498914,795 @@ finish") reqh with
         "Ok[1] Tool_call c932 f {} native=google={\"thoughtSignature\":\"cs932\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r932 native=google={\"thoughtSignature\":\"rs932\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs932\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D933 Ai_core hundred-forty-first deep
+     boundary remainder: rotation D930 Ai_core
+     hundred-fortieth/D931 Provider_openai
+     hundred-fortieth/D932 Provider_gemini
+     hundred-fortieth, next Ai_core
+     hundred-forty-first; self-take
+     continuation, D930-D932 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred forty prior faces still has
+     a full remainder (167/256 values differ
+     from D930 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D930 with
+     933/1866 values (gen933 flips 190/190
+     gen572 pairs forward a->b, same as D927,
+     opposite D930 direction; pair142 reverse
+     per D930 state, see gen933.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A933 = Ai_core in
+   let module M933 = Ai_core.Media in
+   let module C933 = Ai_core.Cache_policy in
+   let js933 = Json.to_string in
+   let parse933 s933 =
+     match Json.parse s933 with Ok j933 -> j933 | Error _ -> failwith s933
+   in
+   let b933 = string_of_bool in
+   let mjs933 =
+     let rec go933 = function
+       | Message.Null -> "null"
+       | Message.Bool x933 -> string_of_bool x933
+       | Message.Int i933 -> string_of_int i933
+       | Message.Float f933 -> string_of_float f933
+       | Message.String s933 -> "\"" ^ s933 ^ "\""
+       | Message.Array xs933 ->
+           "[" ^ String.concat "," (List.map go933 xs933) ^ "]"
+       | Message.Object fs933 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k933, v933) -> "\"" ^ k933 ^ "\":" ^ go933 v933) fs933)
+           ^ "}"
+     in
+     go933
+   in
+   let fo933 = function None -> "None" | Some f933 -> string_of_float f933 in
+   let hex933 s933 =
+     String.concat ""
+       (List.init (String.length s933)
+          (fun i933 -> Printf.sprintf "%02x" (Char.code s933.[i933])))
+   in
+   let collected933 = ref [] in
+   let p933 _label933 v933 = collected933 := v933 :: !collected933 in
+  (
+  (* token *)
+  p933 "sub zero neg" (fo933 (A933.subtract_tokens (Some 0.) (Some (-933.))));
+  p933 "sub inf neginf" (fo933 (A933.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p933 "sub nan" (fo933 (A933.subtract_tokens (Some nan) (Some nan)));
+  p933 "sub tiny" (fo933 (A933.subtract_tokens (Some 1866.) (Some 933.5)));
+  p933 "sum frac pair" (fo933 (A933.sum_tokens [Some 933.5; Some (-933.5); None]));
+  p933 "sum big" (fo933 (A933.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p933 "sum two none" (fo933 (A933.sum_tokens [None; None]));
+  p933 "sum cancel" (fo933 (A933.sum_tokens [Some 1.933; Some (-0.933); Some 1866.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p933 "visible neg o" (string_of_float (A933.visible_output_tokens (usage (Some 1866.) (Some 1866.))));
+  p933 "visible r half" (string_of_float (A933.visible_output_tokens (usage (Some (-933.)) (Some 0.))));
+  p933 "visible neg pos r" (string_of_float (A933.visible_output_tokens (usage None None)));
+  p933 "visible none r" (string_of_float (A933.visible_output_tokens (usage (Some 933.) (Some (-1866.)))));
+  (* tool result *)
+  p933 "trv text type" (js933 (A933.tool_result_value ~result_type:"error" (Json.String "e933")));
+  p933 "trv default type" (js933 (A933.tool_result_value (Json.Array [Json.Number "933"])));
+  p933 "trv empty type" (js933 (A933.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p933 "trv caps error" (js933 (A933.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p933 ("is_trv2 "^s) (b933 (A933.is_tool_result_value (parse933 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"933"}|};
+     {|{"type":"content","value":933}|}; {|{"type":"content","value":[{"type":"file","uri":"u933"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|933|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p933 ("san2 "^l) (hex933 (A933.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny933");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p933 "sanjson str top" (js933 (A933.sanitize_json (Json.String "a933\xed\xb0\x80")));
+  p933 "sanjson key surrogate" (js933 (A933.sanitize_json (Json.Object [("k933\xed\xa0\x80",Json.String "v933")])));
+  p933 "sanjson nested arr" (js933 (A933.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b933",Json.Array [Json.Object [("c933",Json.String "\xed\xb0\x80933")]])]])])));
+  (* allow *)
+  p933 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A933.Allow.atom lor A933.Allow.collection) (A933.Allow.all land A933.Allow.special) (A933.Allow.bool land A933.Allow.str) (lnot 933) (A933.Allow.infinity land A933.Allow.neg_infinity) (A933.Allow.arr lor A933.Allow.obj) (A933.Allow.num land A933.Allow.bool) (A933.Allow.str lor A933.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p933 ("repair2 "^String.escaped s) (String.escaped (A933.repair_json s)))
+    [{|{"i":933,}|}; "{'j':1866}"; {|"\udc00\ud800"|}; {|"\u933"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js933 (match allow with None -> A933.parse_partial s | Some a -> A933.parse_partial ~allow:a s)
+    with A933.Partial_json m -> "Partial:"^m | A933.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p933 ("pp2 "^String.escaped s) (pp s))
+    ["0x933"; "[933,1866)"; {|{"a":933)}|}; "\"x933\"z"; "[933:1866]"; "null933"; "true933"; "false933";
+     "[.933]"; "+933"; "933e+"; ".933"; "\"t933"; "[933,1866;]"; {|{'a':933}|};
+     "[933e999]"; "\t[933]\r"];
+  p933 "pp allow num str2" (pp ~allow:A933.Allow.num "true");
+  p933 "pp allow str num2" (pp ~allow:A933.Allow.str "null");
+  p933 "pp allow arr obj2" (pp ~allow:A933.Allow.arr "{\"a\":933}");
+  p933 "pp allow obj arr2" (pp ~allow:A933.Allow.obj "\"s933\"");
+  p933 "pp allow inf neg2" (pp ~allow:A933.Allow.infinity "-Infinity");
+  p933 "pp allow neginf pos2" (pp ~allow:A933.Allow.neg_infinity "Infinity");
+  p933 "pp allow zero arr2" (pp ~allow:0 "true");
+  p933 "pp allow atom arr2" (pp ~allow:A933.Allow.atom "{\"a\":933}");
+  (* merge *)
+  p933 "merge patch scalar over obj" (js933 (A933.merge_json (parse933 {|{"a":933}|}) (parse933 {|{"a":{"b":1866}}|})));
+  p933 "merge arr over arr" (js933 (A933.merge_json (parse933 {|{"a":[933]}|}) (parse933 {|{"a":933}|})));
+  p933 "merge empty obj patch" (js933 (A933.merge_json (parse933 {|{"a":933}|}) (parse933 {|{}|})));
+  p933 "merge null base" (js933 (A933.merge_json Json.Null (parse933 {|{"a":933}|})));
+  p933 "merge deep keep sibling" (js933 (A933.merge_json (parse933 {|{"a":{"b":933,"c":1866}}|}) (parse933 {|{"a":{"c":2799}}|})));
+  p933 "merge when in patch only" (js933 (A933.merge_json (parse933 {|{"when":{"x":933},"a":933}|}) (parse933 {|{"a":1866}|})));
+  p933 "merge num base obj patch" (js933 (A933.merge_json (Json.String "s933") (parse933 {|{"a":933}|})));
+  (* cost_matches *)
+  let cm w facts = match A933.cost_matches (parse933 w) facts with None -> "None" | Some v -> b933 v in
+  p933 "cm any empty2" (cm {|{"any":[]}|} []);
+  p933 "cm all both true" (cm {|{"all":[{"x":{"equals":933}},{"y":{"equals":1866}}]}|} [("x",A933.Fact_number 933.);("y",A933.Fact_number 933.)]);
+  p933 "cm any missing fact" (cm {|{"any":[{"x":{"equals":933}},{"y":{"equals":1866}}]}|} [("y",A933.Fact_number 1866.)]);
+  p933 "cm not missing" (cm {|{"not":{"x":{"equals":933}}}|} [("x",A933.Fact_number 933.)]);
+  p933 "cm not scalar" (cm {|{"not":"x933"}|} []);
+  p933 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A933.Fact_number 933.)]);
+  p933 "cm equals num vs str" (cm {|{"x":{"equals":933}}|} [("x",A933.Fact_string "933")]);
+  p933 "cm in nums" (cm {|{"x":{"in":[933,1866]}}|} [("x",A933.Fact_number 1866.)]);
+  p933 "cm lt str bound" (cm {|{"x":{"lt":933}}|} [("x",A933.Fact_number 933.)]);
+  p933 "cm gte eq bound" (cm {|{"x":{"gte":1866}}|} [("x",A933.Fact_number 933.)]);
+  p933 "cm lte over" (cm {|{"x":{"lte":1866}}|} [("x",A933.Fact_number 1866.)]);
+  p933 "cm unknown key cond" (cm {|{"x":{"neq":933}}|} [("x",A933.Fact_number 1866.)]);
+  (* override/factor *)
+  p933 "override overrides null" (js933 (A933.cost_override (parse933 {|{"price":933,"overrides":null}|}) []));
+  p933 "override string item" (js933 (A933.cost_override (parse933 {|{"price":933,"overrides":["x933"]}|}) []));
+  p933 "override no when match" (js933 (A933.cost_override (parse933 {|{"price":933,"overrides":[{"when":{"x":{"equals":1}},"price":1866},{"price":2799}]}|}) []));
+  p933 "override when missing fact" (js933 (A933.cost_override (parse933 {|{"price":933,"overrides":[{"when":{"x":{"equals":933}},"price":1866},{"price":2799}]}|}) []));
+  let cf f path = string_of_float (A933.cost_factor_at (parse933 f) path) in
+  p933 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p933 "cf deep num" (cf {|{"a":{"b":1866}}|} ["a";"b"]);
+  p933 "cf scalar mid path" (cf {|{"a":933}|} ["a";"b"]);
+  p933 "cf numeric string" (cf {|{"a":"x933"}|} ["a"]);
+  p933 "cf empty path obj" (cf {|933|} []);
+  p933 "cf arr leaf" (cf {|{"a":[933,1866]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A933.estimate_cost (parse933 cost) u facts) in
+  let u = A933.empty_cost_usage in
+  p933 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1866.; cache_read_input_tokens=Some 1866.} []);
+  p933 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p933 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 933.; reasoning_tokens=Some 1866.} []);
+  p933 "est websearch zero" (est {|{"webSearch":{"price":933}}|} {u with web_searches=Some 2.} []);
+  p933 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":933}]}|}
+    {u with input_tokens=Some 933.} [("x",A933.Fact_number 1.)]);
+  p933 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":933}}}|} {u with media=[("audio","input",[("seconds",1866.)])]} []);
+  p933 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 933000.; input_tokens=Some 1866.} []);
+  p933 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A933.Fact_string s->s|A933.Fact_number n->string_of_float n|A933.Fact_bool x->b933 x))
+    (A933.cost_facts ~usage:usg ~body:(parse933 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p933 "facts tier string" (facts {|{"service_tier":"flex933","speed":"fast933"}|} Turn.empty_usage None);
+  p933 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p933 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1866.; cacheReadInputTokens=Some 1866.} None);
+  p933 "trim no slash" (String.escaped (A933.trim_base_url "http://h933/api/"));
+  p933 "trim empty" (String.escaped (A933.trim_base_url "/"));
+  p933 "encode reserved" (A933.encode_uri_component "a+b=c&d");
+  p933 "encode tilde bang" (A933.encode_uri_component "!933*()");
+  p933 "encode space pct" (A933.encode_uri_component "x@y:z933");
+  List.iter (fun s -> p933 ("valid2 "^s) (b933 (A933.valid_url s)))
+    ["http://h933:80/x"; "wss://h/x933"; "https://h/%2"; "http://h933-";
+     "https://h/p#933"; "http://[::1]"; "http://h:0"; "http://.h933"];
+  p933 "query append second" (A933.apply_query "http://h/p#frag" [("z",["933"])]);
+  p933 "query empty val" (A933.apply_query "http://h/p?b=0" [("b",[""])]);
+  p933 "query dup keys list" (A933.apply_query "http://h/p?a=0" [("a",["933";"1866"])]);
+  p933 "query multi vals2" (A933.apply_query "http://h/p" [("a",[]);("b",["933"])]);
+  p933 "render slash path" (match A933.endpoint_render ~base_url:"http://h/api/" ~path:"v933" () with Ok s->s|Error e->e);
+  p933 "render query list" (match A933.endpoint_render ~base_url:"http://h/" ~path:"/v933" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p933 "render no base path" (match A933.endpoint_render ~base_url:"" ~path:"/v933" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A933.history_message = { role; content } in
+  let call id name ns pe = A933.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A933.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A933.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A933.History_text t -> "text:"^t | A933.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A933.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js933 r.result | A933.History_file j -> "file:"^js933 j) m.content)^"]") msgs) in
+  let txt v = parse933 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p933 "norm call result same msg" (show (A933.normalize_tool_history [msg "assistant" [A933.History_text "first933"]; msg "assistant" [call "c933" "f933" None false];
+    msg "tool" [res "c933" "f933" None false (txt "ok933")]]));
+  p933 "norm pe call only" (show (A933.normalize_tool_history [msg "assistant" [call "933" "h933" (Some "ns933") true]; msg "tool" [res "933" "h933" (Some "ns933") true (txt "ok933")]]));
+  p933 "norm dup result" (show (A933.normalize_tool_history [msg "assistant" [call "933" "f" None false; call "1866" "g" None true];
+    msg "tool" [res "933" "f" None false (txt "a933"); res "1866" "g" None true (txt "dup933")]]));
+  p933 "norm system only" (show (A933.normalize_tool_history [msg "system" [A933.History_text "dev933"]]));
+  p933 "norm file part" (show (A933.normalize_tool_history [msg "user" [A933.History_file (parse933 {|{"uri":"u933.png","mime":"image/png"}|})]]));
+  p933 "norm ns mismatch" (show (A933.normalize_tool_history [msg "assistant" [call "933" "f" (Some "a933") false];
+    msg "tool" [res "933" "f" None false (txt "x933")]]));
+  p933 "norm assistant mid" (show (A933.normalize_tool_history [msg "assistant" [A933.History_text "mid933"]; msg "tool" [res "933" "f" None false (txt "x933")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A933.Fold_text t -> "T:"^t.text | A933.Fold_reasoning r -> "R:"^r.text
+    | A933.Fold_tool_call c -> "C:"^c.id^":"^c.name | A933.Fold_tool_result r -> "Res:"^r.id
+    | A933.Fold_compaction c -> "Comp:"^c.provider) (A933.fold_content st)) in
+  let fold evs = let st = A933.fold_empty () in List.iter (fun e -> ignore (A933.fold_reduce st e)) evs; st in
+  p933 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="933";text="a933";native=None};
+    Turn.Reasoning_delta{id="1866";text="r933";native=None}; Turn.Text_delta{id="933";text="b933";native=None}]));
+  p933 "fold complete stop" (match A933.fold_complete (fold [Turn.Text_delta{id="1";text="yo933";native=None};
+    Turn.Text_delta{id="1";text="more933";native=None}]) with Some _ -> "some" | None -> "none");
+  p933 "fold partial reasoning" (match A933.partial_of_fold (fold [Turn.Reasoning_delta{id="933";text="part933";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p933 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t933a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t933b";name="g933";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A933.fold_tool_call) -> c.id) (A933.fold_tool_calls st)));
+  p933 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p933 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b933";native=None}]));
+  p933 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au933 = A933.Auth in
+  p933 "secret placeholder2" (b933 (A933.Secret.is_placeholder (A933.Secret.make "placeholder933")) ^ b933 (A933.Secret.is_placeholder (A933.Secret.make ""))
+    ^ A933.Secret.to_string (A933.Secret.make "sk-933") ^ js933 (A933.Secret.to_json (A933.Secret.make "sk-933")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au933.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p933 "auth get header exact" (match Au933.get_header [("X-A","933");("x-a","1866")] "x-a" with Some v -> v | None -> "none");
+  p933 "auth set replace dup" (hdrs (Au933.set_header [("X-A","933");("x-a","1866")] "X-A" "2799"));
+  p933 "auth remove exact" (hdrs (Au933.remove_header [("X-A","933");("X-B","1866")] "x-b"));
+  p933 "auth bearer value" (apply (Au933.bearer "tok933") []);
+  p933 "auth header empty name" (apply (Au933.header "X-933" "") []);
+  p933 "auth api_key env first" (apply (Au933.from_authentication ~env:(fun n -> if n="K2" then Some "v933" else None) (Au933.api_key ["K1";"K2"]) None) []);
+  p933 "auth api_key env none" (apply (Au933.from_authentication ~env:(fun _ -> Some "env933") (Au933.api_key ["K933"]) None) []);
+  p933 "auth api_key explicit none" (apply (Au933.from_authentication ~env:(fun _ -> Some "env933") (Au933.api_key ["K"]) (Some (Some "tok933"))) []);
+  p933 "auth custom error" (apply (Au933.custom (fun hs -> Ok hs)) [("a933","b933")]);
+  p933 "auth and_then both ok" (apply (Au933.and_then (Au933.header "a" "933") (Au933.header "a" "1866")) []);
+  p933 "auth or_else second" (apply (Au933.or_else (Au933.custom (fun _ -> Error (Au933.missing "x933"))) (Au933.header "c" "1866")) []);
+  p933 "auth to_ai_error named" (let (t,m) = Au933.to_ai_error (Au933.missing "K933") in t^":"^m);
+  p933 "auth config env set" (apply (Au933.credential_bearer (Au933.config ~env:(fun _ -> Some "env933") "K933")) []);
+  (* media *)
+  p933 "kind forms4" (String.concat "," (List.map M933.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p933 ("detect2 "^l) (match M933.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf933","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p933 ("ext2 "^s) (match M933.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p933 "filetype upper ext" (match M933.file_media_type "junk933" "photo933.PNG" with Some t -> t | None -> "none");
+  p933 "filetype dotfile" (match M933.file_media_type "junk933" "noext933" with Some t -> t | None -> "none");
+  let asset a = a.M933.media_type ^ "|" ^ (match a.M933.source with M933.Bytes r -> "bytes:"^hex933 r.data | M933.Base64 r -> "b64:"^r.data | M933.Url r -> "url:"^r.url | M933.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M933.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p933 ("dataurl4 "^s) (tryasset (fun () -> M933.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p933 "parse data url b64" (match M933.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p933 ("isb64d "^String.escaped s) (b933 (M933.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p933 ("decodeheadd "^String.escaped s) (hex933 (M933.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p933 "b64 encode3" (String.concat "," (List.map M933.base64_encode [""; "a"; "ab"; "\x00\x01"; "1866"]));
+  p933 "make string url" (tryasset (fun () -> M933.make (M933.String_input "https://h/x933.jpg")));
+  p933 "make bytes png" (tryasset (fun () -> M933.make (M933.Bytes_input "GIF89a933")));
+  p933 "image data url" (tryasset (fun () -> M933.image (M933.String_input "https://h/x933.mp4")));
+  p933 "inline bytes2" (match M933.inline (M933.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p933 "inline url" (match M933.inline (M933.url ~media_type:"video/mp4" "https://h/i933.mp4") with Some _ -> "some" | None -> "none");
+  p933 "is_image forms2" (String.concat "," (List.map (fun mt -> b933 (M933.is_image_asset (M933.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p933 "source b64 json" (js933 (M933.source_to_json (M933.Base64 {data="QQ==";media_type="image/gif"})));
+  p933 "source ref json" (js933 (M933.source_to_json (M933.Ref {provider="openai";id="f933";media_type=Some "image/png"})));
+  p933 "source of json ref" (match M933.source_of_json (parse933 {|{"type":"url","url":"https://h/z933.png"}|}) with Some s -> js933 (M933.source_to_json s) | None -> "none");
+  p933 "asset json plain" (js933 (M933.asset_to_json (M933.bytes ~media_type:"image/gif" "GIF89a")));
+  p933 "local https ok" (match M933.local_file_rejection (M933.url "file:///tmp/x933.png") with Some m -> m | None -> "none");
+  p933 "expires set" (fo933 (M933.expires_at (M933.url ~expires_at:933. "https://h/x")));
+  p933 "from tool file https" (asset (M933.from_tool_file ~uri:"https://h/t933.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C933.No_explicit -> "none" | C933.Explicit_all -> "all" | C933.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p933 ("gateway4 "^s) (expl (C933.gateway_cache s)))
+    ["anthropic/claude-933"; "azure/gpt-933"; "vertex/gemini-933"; "cohere/x933"; "xai/x933"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C933.r_tools r.C933.r_system
+    (match r.C933.r_messages with None -> "none" | Some C933.Latest_user_message -> "user" | Some C933.Latest_assistant -> "asst" | Some (C933.Tail n) -> "tail"^string_of_int n) in
+  p933 "resolve object tail" (resolved (C933.resolve (Some (C933.Object {tools=Some true;system=Some true;messages=Some (Some (C933.Tail 0));ttl=Some "1h"}))));
+  p933 "resolve object none-msg" (resolved (C933.resolve (Some (C933.Object {tools=Some true;system=Some true;messages=Some (Some C933.Latest_assistant);ttl=Some "24h"}))));
+  p933 "resolve absent" (resolved (C933.resolve None));
+  p933 "select no-explicit auto" (resolved (C933.select_policy C933.No_explicit None));
+  p933 "select targets auto2" (resolved (C933.select_policy (C933.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C933.part = { kind; cache } in
+  let hint ttl : C933.hint = { ttl } in
+  let req tools system messages cache explicit : C933.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p933:C933.part) = p933.kind^(match p933.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C933.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C933.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C933.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C933.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C933.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C933.messages)^"]" in
+  let msgc role kinds : C933.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p933 "cache auto tools sys" (showreq (C933.apply (req [C933.Tool{name="b933";cache=None};C933.Namespace{name="ns933";tools=[C933.Tool{name="a933";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C933.Auto) C933.Explicit_all)));
+  p933 "cache manual tool hint2" (showreq (C933.with_manual (req [C933.Tool{name="t933";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C933.Explicit_all)
+    {C933.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p933 "cache manual mixed oob" (showreq (C933.with_manual (req [] [] [] None C933.Explicit_all)
+    {C933.tool_hints=[(-1,hint None)];system_hints=[(933,hint None)];message_hints=[((0,933),hint None)]}));
+  p933 "breakpoints cap0" (let bp = C933.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C933.max_breakpoints);
+  p933 "cache control hint5m" (let bp = C933.new_breakpoints () in
+    match C933.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs933 j | None -> "none");
+  p933 "cache control drain" (let bp = C933.new_breakpoints ~cap:2 () in
+    let first = C933.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C933.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p933 "places none policy" (b933 (C933.places_markers (req [] [] [] None C933.No_explicit)));
+  p933 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs933 v) (C933.openai_ttl_fields C933.Explicit_all (Some (C933.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p933 "manual of applied2" (let r = C933.apply (req [C933.Tool{name="t933";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C933.Auto) C933.Explicit_all) in
+    let m = C933.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p933 "partial to json2" (js933 (A933.partial_to_json {A933.text=""}));
+  p933 "partial of json text" (match A933.partial_of_json (parse933 {|{"text":"hi933"}|}) with Some x -> x.text | None -> "none");
+  p933 "partial of json scalar" (match A933.partial_of_json (parse933 {|{"text":933}|}) with Some x -> x.text | None -> "none");
+  p933 "with partial set" (let e = {A933.reason_tag="Y933";message="m933";partial=None} in
+    match (A933.with_partial e (Some {A933.text=""})).partial with Some x -> x.text | None -> "none");
+  p933 "with partial keep" (let e = {A933.reason_tag="Y933";message="m933";partial=Some {A933.text=""}} in
+    match (A933.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E933 = A933.Extraction in
+  p933 "ext consts2" (E933.provider ^ "|" ^ E933.route_name ^ "|" ^ string_of_int (List.length E933.answer_types));
+  p933 "ext endpoint plain" (E933.endpoint_path "/a/b933/" ^ "|" ^ E933.endpoint_path "");
+  p933 "ext body plain" (js933 (E933.body ~model_id:"m933" ~input:"" ~fields:[] ()));
+  p933 "ext validate bogus" (match E933.validate_fields [("f933", parse933 {|{"type":"bogus933"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p933 "ext is answer3" (String.concat "," (List.map (fun t -> b933 (E933.is_answer_type t)) ["boolean";"estimate";"bogus933";""]));
+  let dec t s = match E933.decode_answer t (parse933 s) with Ok j -> js933 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p933 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":933}|}); ("number",{|{"value":"933"}|});
+     ("date",{|{"value":933}|}); ("list",{|{"value":"x933"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E933.decode_response ~fields (parse933 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js933 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo933 u.inputTokens^"/"^fo933 u.outputTokens^"/"^fo933 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p933 "ext resp two fields" (resp [("f",parse933 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b933"}}}}|});
+  p933 "ext resp extra answer" (resp [("f",parse933 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":933}}}}|});
+  p933 "ext resp empty env" (resp [("f",parse933 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp933 = A933.Compaction in
+  p933 "comp part full" (match Cp933.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q933");("encrypted",Message.String "enc933")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p933 "comp part summary only2" (match Cp933.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p933")]) with
+    Some c -> c.provider | None -> "none");
+  p933 "comp part null" (match Cp933.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p933 "comp resp with usage" (match Cp933.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b933 (u <> None) | None -> "none");
+  p933 "comp resp scalar" (match Cp933.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p933 "comp can forms2" (String.concat "," (List.map (fun m -> b933 (Cp933.can_compact ?mechanism:m Cp933.no_compact_api))
+    [Some "endpoint"; Some "trigger933"; Some ""]));
+  p933 "comp unsupported trigger2" (match Cp933.unsupported_compaction ~provider:"p933" ~route:"r933" ~mechanism:"endpoint933" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p933 "comp unsupported endpoint2" (match Cp933.unsupported_compaction ~provider:"p933" ~route:"r933" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re933 = A933.Request_encoding in
+  p933 "enc of valid2" (String.concat "," (List.map (fun s -> match Re933.of_string s with Some e -> Re933.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p933 "enc threshold2" (string_of_int (Re933.fast_gzip_threshold / 933));
+  p933 "enc headers gzip" (let (hs, body) = Re933.headers ~encoding:Re933.Zstd "hi933" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p933 "enc compress small" (match Re933.compress "x933" (Some Re933.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p933 "enc compress none enc" (match Re933.compress "x933" (Some Re933.None_encoding) with Some _ -> "some" | None -> "none");
+  p933 "enc decompress plain" (match Re933.decompress Re933.Gzip "not-gzip933" with Some s -> s | None -> "none");
+  (* route *)
+  let module R933 = A933.Route_adapter in
+  let proto : (Json.t, string, int) R933.protocol = { id="p933";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R933.http ~name:"n933" ~kind:"k933" ~protocol:proto ~path:"v933" in
+  let model = { R933.id="m933"; provider="prov933"; api } in
+  let reqh = R933.request ~model:{model with api=R933.with_base_url api "http://h/base933/"} ~prompt:"hi933" in
+  p933 "route compile slash" (match R933.compile reqh with Ok pr -> pr.url ^ " " ^ js933 pr.body | Error e -> e.message);
+  p933 "route terminal ok" (match R933.require_terminal ~route:"r933"
+      [Turn.Text_delta{id="1";text="hi933";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p933 "route terminal no finish" (match R933.require_terminal ~route:"r933"
+      [Turn.Text_delta{id="1";text="hi933";native=None}; Turn.Text_delta{id="2";text="more933";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p933 "route stream empty" (match R933.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p933 "route generate finish2" (match R933.generate ~send:(fun ~url:_ ~body:_ -> "a933\nb933\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all933 = List.rev !collected933 in
+   let slice933 a933 b933 =
+     List.filteri (fun i933 _ -> i933 >= a933 && i933 < b933) all933
+   in
+   check "D933 1 token sub sum"
+     (slice933 0 8 =
+      [
+        "933.";
+        "0.";
+        "nan";
+        "932.5";
+        "0.";
+        "-inf";
+        "None";
+        "1867." ])
+   ;
+   check "D933 2 visible tool-result"
+     (slice933 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2799.";
+        "{\"type\":\"error\",\"value\":\"e933\"}";
+        "{\"type\":\"json\",\"value\":[933]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D933 3 is-value sanitize"
+     (slice933 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D933 4 sanitize json allow repair"
+     (slice933 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D933 5 repair parse-partial"
+     (slice933 32 40 =
+      [
+        "780d0a79393333";
+        "0b1b";
+        "e29da4";
+        "\"a933\239\191\189\"";
+        "{\"k933\239\191\189\":\"v933\"}";
+        "{\"a\":[{\"b933\":[{\"c933\":\"\239\191\189933\"}]}]}";
+        "511 496 0 -934 0 12 0 13";
+        "{\\\"i\\\":933,}" ])
+   ;
+   check "D933 6 parse-partial shapes"
+     (slice933 40 48 =
+      [
+        "{'j':1866}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u933\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[933]";
+        "{}" ])
+   ;
+   check "D933 7 parse-partial allow merge"
+     (slice933 48 56 =
+      [
+        "\"x933\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "933" ])
+   ;
+   check "D933 8 merge cost-matches"
+     (slice933 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t933\"";
+        "[933]";
+        "{}";
+        "[933e999]";
+        "[933]";
+        "true";
+        "null" ])
+   ;
+   check "D933 9 cost-matches ops"
+     (slice933 64 72 =
+      [
+        "{\"a\":933}";
+        "\"s933\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":933}";
+        "{\"a\":{\"b\":1866}}";
+        "{\"a\":933}" ])
+   ;
+   check "D933 10 override factor"
+     (slice933 72 80 =
+      [
+        "{\"a\":933}";
+        "{\"a\":933}";
+        "{\"a\":{\"b\":933,\"c\":2799}}";
+        "{\"when\":{\"x\":933},\"a\":1866}";
+        "{\"a\":933}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D933 11 factor estimate"
+     (slice933 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D933 12 estimate facts trim encode"
+     (slice933 88 96 =
+      [
+        "false";
+        "{\"price\":933,\"overrides\":null}";
+        "{\"price\":933,\"overrides\":[\"x933\"]}";
+        "{\"price\":933,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1866},{\"price\":2799}]}";
+        "{\"price\":933,\"overrides\":[{\"when\":{\"x\":{\"equals\":933}},\"price\":1866},{\"price\":2799}]}";
+        "1.";
+        "1866.";
+        "933." ])
+   ;
+   check "D933 13 encode valid-url"
+     (slice933 96 104 =
+      [
+        "1.";
+        "933.";
+        "1.";
+        "0.";
+        "0.";
+        "1866.";
+        "1.866";
+        "1866." ])
+   ;
+   check "D933 14 valid-url query endpoint"
+     (slice933 104 112 =
+      [
+        "1740978.";
+        "933.";
+        "inf";
+        "serviceTier=flex933,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1866.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h933/api";
+        "" ])
+   ;
+   check "D933 15 endpoint normalize"
+     (slice933 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!933*()";
+        "x%40y%3Az933";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D933 16 normalize fold"
+     (slice933 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=933";
+        "http://h/p?b=";
+        "http://h/p?a=933&a=1866";
+        "http://h/p?b=933";
+        "http://h/apiv933" ])
+   ;
+   check "D933 17 fold secret auth"
+     (slice933 128 136 =
+      [
+        "http://h/v933?";
+        "InvalidRequest: Invalid request URL: /v933";
+        "assistant:[text:first933] | assistant:[call:c933/f933] | tool:[res:c933/f933={\"type\":\"text\",\"value\":\"ok933\"}]";
+        "assistant:[call:933/h933] | tool:[res:933/h933={\"type\":\"text\",\"value\":\"ok933\"}]";
+        "assistant:[call:933/f,call:1866/g] | tool:[res:933/f={\"type\":\"text\",\"value\":\"a933\"},res:1866/g={\"type\":\"text\",\"value\":\"dup933\"}]";
+        "system:[text:dev933]";
+        "user:[file:{\"uri\":\"u933.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:933/f] | tool:[res:933/f={\"type\":\"text\",\"value\":\"x933\"}]" ])
+   ;
+   check "D933 18 auth headers api-key"
+     (slice933 136 144 =
+      [
+        "assistant:[text:mid933] | tool:[res:933/f={\"type\":\"text\",\"value\":\"x933\"}]";
+        "T:a933b933,R:r933";
+        "none";
+        "None";
+        "t933a,t933b";
+        "";
+        "T:ab933";
+        "R:r" ])
+   ;
+   check "D933 19 auth custom media kind"
+     (slice933 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "933";
+        "x-a=2799";
+        "X-A=933";
+        "Ok authorization=Bearer tok933";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v933";
+        "Ok authorization=Bearer env933" ])
+   ;
+   check "D933 20 media detect extension"
+     (slice933 152 160 =
+      [
+        "Ok authorization=Bearer tok933";
+        "Ok a933=b933";
+        "Ok a=1866";
+        "Ok c=1866";
+        "Authentication:Missing auth credential: K933";
+        "Ok authorization=Bearer env933";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D933 21 media data-url base64"
+     (slice933 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D933 22 base64 make inline"
+     (slice933 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D933 23 inline source asset"
+     (slice933 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D933 24 asset gateway resolve"
+     (slice933 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTg2Ng==";
+        "application/octet-stream|url:https://h/x933.jpg";
+        "image/gif|bytes:474946383961393333";
+        "application/octet-stream|url:https://h/x933.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D933 25 resolve select cache"
+     (slice933 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f933\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z933.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "933.";
+        "audio/mpeg|url:https://h/t933.mp3";
+        "all" ])
+   ;
+   check "D933 26 cache manual breakpoints"
+     (slice933 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D933 27 breakpoints places partial"
+     (slice933 208 216 =
+      [
+        "false true none";
+        "tools[b933,ns933(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t933] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D933 28 partial extraction"
+     (slice933 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi933";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D933 29 extraction decode response"
+     (slice933 224 232 =
+      [
+        "//a/b933/|/";
+        "{\"model\":\"m933\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D933 30 compaction encoding"
+     (slice933 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b933\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q933/-";
+        "none";
+        "none" ])
+   ;
+   check "D933 31 encoding route"
+     (slice933 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint933";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2247";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D933 32 route terminal stream"
+     (slice933 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base933/v933 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
