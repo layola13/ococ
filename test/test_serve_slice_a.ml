@@ -450229,5 +450229,799 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap871\"}]}";
         "{\"model\":\"m871\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f871\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D872 Provider_gemini hundred-twentieth deep
+     boundary remainder: rotation
+     D869 gemini hundred-nineteenth/D870 ai_core
+     hundred-twentieth/D871 openai
+     hundred-twentieth; self-take continuation,
+     D869-D871 delivered awaiting muse booking,
+     muse 105586 D869 booked continue D870
+     covered, member msgs record-only, no pause.
+     explore measured Provider_gemini 1117 lines
+     with one hundred nineteen prior faces still
+     has a full remainder (180/256 values differ
+     from D869 after rotation numeric
+     normalization, generic-numeric 164/256),
+     so Provider_gemini hundred-twentieth is
+     taken. Pins flipped spellings/shapes
+     (872/1744 numerics, gen872 flips 215/215
+     gen574 pairs reverse b->a, same as D866
+     direction, opposite D869): path/consts/
+     legacy/omits/fit/escape/tool/media/contents/
+     calls/generation/body/error/finish/filtered/
+     usage/continued/parser/seq/sse shapes
+     opposite the D869 spellings. codemode
+     skipped. Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module M872 = struct
+   module G872 = Provider_gemini let js872 = Provider_openai.json_to_string let obj872 f872 = Message.Object f872
+   let str872 s872 = Message.String s872 let b872 = string_of_bool
+   let asset872 source872 media_type872 : Ai_core.Media.asset = { source = source872; media_type = media_type872 }
+   let url872 url media_type872 = asset872 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type872 let ref872 provider id media_type872 =
+   asset872 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type872 let b64_872 data media_type872 =
+   asset872 (Ai_core.Media.Base64 { data; media_type = media_type872 }) media_type872
+   let bytes872 data media_type872 = asset872 (Ai_core.Media.Bytes { data; media_type = media_type872 })
+   media_type872 let try872 f872 = try js872 (f872 ()) with Failure m872 -> "Failure: " ^ m872
+   let req872 ?(model872 = "gemini-3-pro") msgs872 =
+   G872.default_request ~provider:"google" ~model:model872 msgs872 let contents872 ?model872 msgs872 =
+   js872 (Message.Array (G872.lower_contents (req872 ?model872 msgs872))) let call872 id872 name872 ?signature872
+   ?(input872 = obj872 [ ("a", Message.Int 1) ]) () : G872.tool_call =
+   { id = id872; name = name872; input = input872; signature = signature872 }
+   let asst872 ?(text872 = "") ?text_signature872 ?reasoning872 ?reasoning_signature872 ?(tool_calls872 = []) () =
+   G872.Assistant { text = text872; text_signature = text_signature872;
+   reasoning = reasoning872; reasoning_signature = reasoning_signature872; tool_calls = tool_calls872 }
+   let mcp872 asset872 = Ai_core.Content_part.Media { asset = asset872; filename = None; native = None }
+   let tcp872 t872 = Ai_core.Content_part.Text t872 let tool872 name872 : G872.tool =
+   Provider_openai.make_tool ~name:name872 ~description:("d-" ^ name872)
+   ~input_schema:(obj872 [ ("type", str872 "object") ]) () let err872 (e872 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e872.problem e872.message
+   (match e872.status with None -> "-" | Some i872 -> string_of_int i872) (Option.value e872.code ~default:"-")
+   (Option.value e872.body ~default:"-") (Option.value e872.cause ~default:"-") let native872 = function
+   | None -> "None" | Some l872 -> String.concat "," (List.map (fun (k872, v872) -> k872 ^ "=" ^ js872 v872) l872)
+   let usage872 = function | None -> "None" | Some u872 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u872.Turn.inputTokens with
+   | None -> "-" | Some f872 -> string_of_float f872) (match u872.outputTokens with
+   | None -> "-" | Some f872 -> string_of_float f872) (match u872.nonCachedInputTokens with
+   | None -> "-" | Some f872 -> string_of_float f872) (match u872.cacheReadInputTokens with
+   | None -> "-" | Some f872 -> string_of_float f872) (match u872.reasoningTokens with
+   | None -> "-" | Some f872 -> string_of_float f872) (match u872.totalTokens with
+   | None -> "-" | Some f872 -> string_of_float f872) (match u872.cost_usd with
+   | None -> "-" | Some f872 -> string_of_float f872) (Option.value u872.cost_source ~default:"-")
+   let norm_id872 id872 = if String.length id872 > 5 && String.sub id872 0 5 = "tool_" then "tool_GEN" else id872
+   let ev872 = function | Turn.Text_start t872 -> "Text_start " ^ t872.id | Turn.Text_delta t872 ->
+   "Text_delta " ^ t872.id ^ " " ^ t872.text ^ " native=" ^ native872 t872.native
+   | Turn.Text_end t872 -> "Text_end " ^ t872.id ^ " native=" ^ native872 t872.native
+   | Turn.Reasoning_start t872 -> "Reasoning_start " ^ t872.id | Turn.Reasoning_delta t872 ->
+   "Reasoning_delta " ^ t872.id ^ " " ^ t872.text ^ " native=" ^ native872 t872.native | Turn.Reasoning_end t872 ->
+   "Reasoning_end " ^ t872.id ^ " native=" ^ native872 t872.native | Turn.Tool_call t872 ->
+   "Tool_call " ^ norm_id872 t872.id ^ " " ^ t872.name ^ " " ^ js872 t872.input
+   ^ " native=" ^ native872 t872.native | Turn.Finish t872 ->
+   "Finish " ^ Turn.finish_reason_to_string t872.finish.reason
+   ^ " raw=" ^ Option.value t872.finish.raw ~default:"-" ^ " usage=" ^ usage872 t872.usage
+   ^ " native=" ^ native872 t872.native | Turn.Raw r872 -> "Raw " ^ js872 r872 | _ -> "Other" let evs872 = function
+   | Error e872 -> "Error " ^ err872 e872 | Ok es872 -> Printf.sprintf "Ok[%d] %s" (List.length es872)
+   (String.concat " | " (List.map ev872 es872))
+   let step1_872 payload872 = evs872 (G872.step (G872.create_parser ()) payload872) let seq872 payloads872 =
+   let parser872 = G872.create_parser () in
+   let steps872 = List.map (fun p872 -> evs872 (G872.step parser872 p872)) payloads872 in
+   String.concat " ;; " steps872 ^ " ;; finish: " ^ evs872 (Ok (G872.finish_events parser872))
+   let seqnr872 items872 = let parser872 = G872.create_parser () in let steps872 = List.map (fun item872 ->
+   match item872 with | `S s872 -> evs872 (G872.step parser872 s872)
+   | `N -> "next:" ^ evs872 (Ok (G872.next_request parser872))) items872 in String.concat " ;; " steps872
+   ^ " ;; finish: " ^ evs872 (Ok (G872.finish_events parser872)) let cand872 parts872 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts872 let gen872 r872 =
+   js872 (Option.value (G872.generation_config r872) ~default:Message.Null)
+   let body872 r872 = js872 (G872.body r872) let contains872 needle872 hay872 =
+   let n872 = String.length needle872 and h872 = String.length hay872 in let rec go872 i872 = i872 + n872 <= h872
+   && (String.sub hay872 i872 n872 = needle872 || go872 (i872 + 1)) in go872 0 let collected872 = ref []
+   let p872 _label872 value872 = let buf872 = Buffer.create (String.length value872) in String.iter (function
+   | '\n' -> Buffer.add_string buf872 "\\n" | '\t' -> Buffer.add_string buf872 "\\t"
+   | '\r' -> Buffer.add_string buf872 "\\r" | c872 -> Buffer.add_char buf872 c872) value872;
+   collected872 := Buffer.contents buf872 :: !collected872
+   let () =
+   (* A path consts (8) *)
+   p872 "path slash" (G872.path "m872:x"); p872 "path paren" (G872.path "m872{y}");
+   p872 "path star" (G872.path "m872@x"); p872 "path dquote" (G872.path "m872~q");
+   p872 "path models nested" (G872.path "models/m872/");
+   p872 "consts base sentinel min" (G872.default_base_url ^ "@" ^ string_of_int (G872.min_thinking_budget - 872)
+   ^ "@" ^ G872.skip_thought_signature_validator);
+   p872 "native keys order" (String.concat "|" G872.native_keys);
+   p872 "lower starts edges" (G872.lower "872GeMiNi" ^ " " ^ b872 (G872.starts_with "gemini" "gemini-872")
+   ^ " " ^ b872 (G872.starts_with "g" "") ^ " " ^ b872 (G872.starts_with "g" "g872"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p872 ("routes " ^ m) (b872 (G872.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-872x"; "gemini-2.5-pro872x"; "gemini-2.5_flash-872"; "gemini-2.5@872";
+   "gemini-2.5#872"; "gemini-2.5$872"; "gemini-2.5*872"; "gemini-2.5!872";
+   "gemini-2.5.8720"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash872"; "gemini-872-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r872" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p872 ("omits " ^ m) (b872 (G872.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-872-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-872-flash"; "gemma-5"; "gemini-1744-pro"; " gemini-872";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash872"; "gemini-live-3-flash-872" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p872 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G872.fit_thinking_budget b m)))
+   [ (1744, Some 563); (872, Some 1145); (872, Some 573); (872, Some 563);
+   (16384, None); (16383, None); (-872, Some 1744); (4, Some 872);
+   (872, Some (-872)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p872 "escape quotes" (G872.escape_system_update_text "'872'&");
+   p872 "escape double amp" (G872.escape_system_update_text "&lt;872&gt;");
+   p872 "wrap space only" (String.escaped (G872.wrap_system_update "\t"));
+   p872 "wrap crlf" (String.escaped (G872.wrap_system_update "a872\tb872\t"));
+   p872 "text part sig empty" (js872 (G872.text_part ~signature:"\n" "v872"));
+   p872 "text part empty sig" (js872 (G872.text_part ~signature:"" "x872"));
+   p872 "lower tool schema string" (js872 (G872.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj872 [ ("n872", Message.Int 872) ]) ())));
+   p872 "lower tool schema null" (js872 (G872.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p872 "lower tool schema float" (js872 (G872.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.72)) ())));
+   p872 "tool config required" (js872 (G872.lower_tool_config (G872.Function "")));
+   p872 "tool config none" (js872 (G872.lower_tool_config G872.None_choice));
+   p872 "tool config function spaces" (js872 (G872.lower_tool_config G872.Required));
+   p872 "escape unicode lt" (G872.escape_system_update_text "872>\240\159\152\128");
+   p872 "wrap nested tags" (G872.wrap_system_update "</system-update>872<system-update>");
+   p872 "lower tool desc empty" (js872 (G872.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d872" ~input_schema:(obj872 [ ("type", str872 "872") ]) ())));
+   p872 "lower content part text" (js872 (G872.lower_content_part (tcp872 "x872")));
+   (* F media part (16) *)
+   p872 "media video Gs mixed" (try872 (fun () -> G872.media_part (url872 "gs://b872/v872.mov" "video/quicktime")));
+   p872 "media image https url" (try872 (fun () -> G872.media_part (url872 "https://h872/i872.png#872" "image/png")));
+   p872 "media pdf http url" (try872 (fun () -> G872.media_part (url872 "http://h872/a872.flac" "audio/flac")));
+   p872 "media data uri video" (try872 (fun () -> G872.media_part (url872 "data:video/mp4;base64,AA872" "video/mp4")));
+   p872 "media ref google video" (try872 (fun () -> G872.media_part (ref872 "google" "files/872" "video/mp4")));
+   p872 "media bytes wav" (try872 (fun () -> G872.media_part (bytes872 "GIF872" "image/gif")));
+   p872 "media b64 pdf" (try872 (fun () -> G872.media_part (b64_872 "BB872" "application/pdf")));
+   p872 "media url audio mp3" (try872 (fun () -> G872.media_part (url872 "gs://b872/a872.ogg" "audio/ogg")));
+   p872 "media type svg" (try872 (fun () -> G872.media_part (b64_872 "AA872" "image/svg+xml")));
+   p872 "media type empty" (try872 (fun () -> G872.media_part (b64_872 "" "image/png")));
+   p872 "media type slash only" (try872 (fun () -> G872.media_part (b64_872 "AA872" "image/")));
+   p872 "media bytes empty video" (try872 (fun () -> G872.media_part (bytes872 "x872" "audio/wav")));
+   p872 "media ref other provider" (try872 (fun () -> G872.media_part (ref872 "openai" "file-872" "image/png")));
+   p872 "media gs pdf url" (try872 (fun () -> G872.media_part (url872 "gs://b872/d872.txt" "text/plain")));
+   p872 "media b64 webp" (try872 (fun () -> G872.media_part (b64_872 "AA872" "image/webp")));
+   p872 "media video gs query" (try872 (fun () -> G872.media_part (url872 "gs://b872/v872.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p872 "contents system only" (contents872 [ G872.System "s872"; G872.User "u872"; G872.System "t872" ]);
+   p872 "contents user assistant" (contents872 [ G872.User "u872"; asst872 ~text872:"a872" () ]);
+   p872 "contents reasoning sig" (contents872 [ asst872 ~reasoning872:"r872" ~reasoning_signature872:"rs872" () ]);
+   p872 "contents text sig reasoning sig" (contents872 [ asst872 ~text872:"t872" ~text_signature872:"ts872" () ]);
+   p872 "contents user content media only" (contents872
+   [ G872.User_content [ tcp872 "x872"; mcp872 (b64_872 "AA872" "image/png") ] ]);
+   p872 "contents assistant content text only" ((try contents872 [ G872.Assistant_content [ tcp872 "a872"; mcp872 (b64_872 "AA872" "image/png") ] ] with Failure m872 -> "Failure: " ^ m872));
+   p872 "contents result then assistant" (contents872
+   [ G872.User "u872"; G872.Tool_result { id = "c872"; name = "f"; content = "r872" } ]);
+   p872 "contents system user system user" (contents872
+   [ asst872 ~text872:"a872" (); G872.System "s872"; G872.User "u872" ]);
+   p872 "contents reasoning sig only empty" (contents872 [ asst872 ~text872:"" ~reasoning872:"" () ]);
+   p872 "contents empty assistant" (contents872 [ asst872 () ]);
+   p872 "contents user spaces" (contents872 [ G872.User "   " ]);
+   p872 "contents system tab merge" (contents872 [ G872.System "\t872\r" ]);
+   p872 "contents two results diff" (contents872
+   [ G872.Tool_result { id = "c1"; name = "f"; content = "r872" };
+   G872.Tool_result { id = "c2"; name = "g872"; content = "s872" } ]);
+   p872 "contents user content empty" (contents872 [ G872.User_content [ tcp872 "" ] ]);
+   p872 "contents assistant content empty" (contents872 [ G872.Assistant_content [ tcp872 "" ] ]);
+   p872 "contents live3 call keep" (contents872 ~model872:"gemini-3-flash"
+   [ asst872 ~tool_calls872:[ call872 "id872" "f" () ] () ]);
+   p872 "contents gemini2 call omit" (contents872 ~model872:"gemini-2.5-flash"
+   [ asst872 ~tool_calls872:[ call872 "id872" "f" () ] () ]);
+   p872 "contents user emoji" (contents872 [ G872.User "\240\159\152\128872 <x>" ]);
+   p872 "contents system tags" (contents872 [ G872.System " 872 " ]);
+   p872 "contents assistant text spaces" (contents872 [ asst872 ~text872:"\t872\n" () ]);
+   (* H calls results tool content (24) *)
+   p872 "calls four unsigned" (contents872 [ asst872 ~tool_calls872:
+   [ call872 "c1" "a" (); call872 "c2" "b" (); call872 "c3" "c" (); call872 "c4" "d" () ] () ]);
+   p872 "calls signed first only" (contents872 [ asst872 ~tool_calls872:
+   [ call872 "c1" "a" ~signature872:"s872" (); call872 "c2" "b" (); call872 "c3" "c" () ] () ]);
+   p872 "calls signed last only" (contents872 [ asst872 ~tool_calls872:
+   [ call872 "c1" "a" ~signature872:"" (); call872 "c2" "b" ~signature872:"s872" () ] () ]);
+   p872 "call input string" (contents872 [ asst872 ~tool_calls872:[ call872 "c872" "f" ~input872:(str872 "") () ] () ]);
+   p872 "call input int" (contents872 [ asst872 ~tool_calls872:[ call872 "c872" "f" ~input872:(Message.Float 8.72) () ] () ]);
+   p872 "call input bool" (contents872 [ asst872 ~tool_calls872:[ call872 "c872" "f" ~input872:(Message.Bool false) () ] () ]);
+   p872 "call input nested array" (contents872 [ asst872 ~tool_calls872:[ call872 "c872" "f"
+   ~input872:(obj872 [ ("x872", Message.Array [ Message.Int 1744 ]) ]) () ] () ]);
+   p872 "result spaces content" (contents872 [ G872.Tool_result { id = "c872"; name = "f"; content = "" } ]);
+   p872 "result json like" (contents872 [ G872.Tool_result { id = "c872"; name = "f"; content = "[872]" } ]);
+   p872 "results same id diff name" (contents872
+   [ G872.Tool_result { id = "c872"; name = "f"; content = "r872" };
+   G872.Tool_result { id = "c872"; name = "f"; content = "s872" } ]);
+   p872 "tool content media only modern" (contents872 [ G872.Tool_result_content { id = "c872"; name = "f";
+   content = [ tcp872 ""; mcp872 (b64_872 "AA872" "image/png") ] } ]);
+   p872 "tool content legacy text only" (contents872 ~model872:"gemini-2.5-pro"
+   [ G872.Tool_result_content { id = "c872"; name = "f"; content = [ mcp872 (b64_872 "AA872" "image/png"); tcp872 "a872" ] } ]);
+   p872 "pending flush by user" ((try contents872 [ G872.Tool_result_content { id = "c872"; name = "f";
+   content = [ mcp872 (url872 "gs://b872/v872.mov" "video/quicktime") ] }; G872.User "next872" ] with Failure m872 -> "Failure: " ^ m872));
+   p872 "pending flush by result" (contents872 [ G872.Tool_result_content { id = "c872"; name = "f";
+   content = [ mcp872 (b64_872 "AA872" "image/png") ] };
+   G872.Tool_result { id = "c2"; name = "g"; content = "r872" } ]);
+   p872 "result omit gemini2" (contents872 ~model872:"gemini-2-flash"
+   [ G872.Tool_result { id = "c872"; name = "f"; content = "r872" } ]);
+   p872 "result keep gemini3" (contents872 ~model872:"gemini-3-pro"
+   [ G872.Tool_result { id = "c872"; name = "f"; content = "r872" } ]);
+   p872 "call name unicode" (contents872 [ asst872 ~tool_calls872:[ call872 "c872" "f872.g" () ] () ]);
+   p872 "call id spaces" (contents872 [ asst872 ~tool_calls872:[ call872 "" "f872" () ] () ]);
+   p872 "result name empty" (contents872 [ G872.Tool_result { id = ""; name = "f872"; content = "r872" } ]);
+   p872 "tool content three texts" (contents872 [ G872.Tool_result_content { id = "c872"; name = "f";
+   content = [ tcp872 "a872"; tcp872 "b872"; tcp872 "c872" ] } ]);
+   p872 "tool content media text media" (contents872 [ G872.Tool_result_content { id = "c872"; name = "f";
+   content = [ mcp872 (b64_872 "AA872" "image/png"); tcp872 "post872"; mcp872 (b64_872 "BB872" "image/jpeg") ] } ]);
+   p872 "tool content legacy bytes text" ((try contents872 ~model872:"gemini-2.5-flash"
+   [ G872.Tool_result_content { id = "c872"; name = "f"; content =
+   [ mcp872 (bytes872 "x872" "audio/wav"); tcp872 "tail872" ] } ] with Failure m872 -> "Failure: " ^ m872));
+   p872 "tool content modern ref inline" ((try contents872 [ G872.Tool_result_content { id = "c872"; name = "f";
+   content = [ tcp872 "cap872"; mcp872 (ref872 "google" "files/872" "image/png") ] } ] with Failure m872 -> "Failure: " ^ m872));
+   p872 "calls text reasoning calls" (contents872 [ asst872 ~text872:"t872" ~reasoning872:"r872"
+   ~tool_calls872:[ call872 "c1" "a" ~signature872:"s872" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req872 [ G872.User "hi872" ] in
+   p872 "gen temp zero" (gen872 { req0 with temperature = Some 2.872 });
+   p872 "gen temp negative" (gen872 { req0 with temperature = Some 0. });
+   p872 "gen top p one" (gen872 { req0 with top_p = Some 0.872 });
+   p872 "gen top k zero" (gen872 { req0 with top_k = Some 872 });
+   p872 "gen seed negative" (gen872 { req0 with seed = Some 1744 });
+   p872 "gen max zero" (gen872 { req0 with max_tokens = Some (-872) });
+   p872 "gen penalties zero" (gen872 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p872 "gen stop empty list" (gen872 { req0 with stop = Some [] });
+   p872 "gen stop one empty" (gen872 { req0 with stop = Some [ "872" ] });
+   p872 "gen budget zero" (gen872 { req0 with options = { G872.default_options with thinking_config =
+   Some { G872.thinking_budget = Some 872; include_thoughts = Some true; thinking_level = None } } });
+   p872 "gen budget negative" (gen872 { req0 with options = { G872.default_options with thinking_config =
+   Some { G872.thinking_budget = Some 1744; include_thoughts = None; thinking_level = Some "high" } } });
+   p872 "gen include false" (gen872 { req0 with options = { G872.default_options with thinking_config =
+   Some { G872.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium872" } } });
+   p872 "gen level high" (gen872 { req0 with options = { G872.default_options with thinking_config =
+   Some { G872.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH872" } } });
+   p872 "gen level High caps" (gen872 { req0 with options = { G872.default_options with thinking_config =
+   Some { G872.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p872 "gen level empty" (gen872 { req0 with options = { G872.default_options with thinking_config =
+   Some { G872.thinking_budget = None; include_thoughts = None; thinking_level = Some "872" } } });
+   p872 "body cached spaces" (body872 { req0 with options = { G872.default_options with cached_content = Some "" } });
+   p872 "body tier flex" (body872 { req0 with options = { G872.default_options with service_tier = Some "standard872" } });
+   p872 "body tier unknown" (body872 { req0 with options = { G872.default_options with service_tier = Some "" } });
+   p872 "body labels empty key val" (body872 { req0 with options = { G872.default_options with
+   labels = [ ("k872", "v872"); ("k872", "w872") ] } });
+   p872 "body safety array" (body872 { req0 with options = { G872.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 872 ]) } });
+   p872 "body safety null" (body872 { req0 with options = { G872.default_options with
+   safety_settings = Some (str872 "872") } });
+   p872 "body safety int" (body872 { req0 with options = { G872.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p872 "body system one empty" (body872 { req0 with system = [ "s872" ] });
+   p872 "body tools two" (body872 { req0 with tools = [ tool872 "f872" ] });
+   p872 "body choice required no tools" (body872 { req0 with tool_choice = Some G872.Required });
+   p872 "body choice auto tools" (body872 { req0 with tools = [ tool872 "f872"; tool872 "g872" ]; tool_choice = Some G872.None_choice });
+   p872 "body model legacy" (body872 (req872 ~model872:"gemini-872" [ G872.User "hi872" ]));
+   p872 "gen all fields" (gen872 { req0 with max_tokens = Some 872; temperature = Some 8.72;
+   top_p = Some (-0.872); top_k = Some 1744; seed = Some (-1744); stop = Some [ ""; "x872" ] });
+   (* J error of event (16) *)
+   let eoe s = err872 (G872.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p872 "err code 400 plain" (eoe {|{"error":{"message":"ia872","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p872 "err code 401" (eoe {|{"error":{"message":"ua872","code":401,"status":"PERMISSION_DENIED"}}|});
+   p872 "err code 403 plain" (eoe {|{"error":{"message":"pd872","code":403,"status":"PERMISSION_DENIED872"}}|});
+   p872 "err code 429 plain" (eoe {|{"error":{"message":"rl872","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p872 "err code 500 plain" (eoe {|{"error":{"message":"int872","code":501}}|});
+   p872 "err code 502" (eoe {|{"error":{"message":"bg872","code":503}}|});
+   p872 "err code 503 no status" (eoe {|{"error":{"message":"de872","code":504,"status":"UNAVAILABLE"}}|});
+   p872 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc872","code":404}}|});
+   p872 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p872 "err code string numeric" (eoe {|{"error":{"message":"m872","code":"400"}}|});
+   p872 "err code float" (eoe {|{"error":{"message":"m872","code":429.9}}|});
+   p872 "err null fields" (eoe {|{"error":true}|});
+   p872 "err empty object" (eoe {|{"error":null}|});
+   p872 "err details message" (eoe {|{"error":{"message":"m872","code":400,"details":{"x":872}}}|});
+   p872 "err status lowercase" (eoe {|{"error":{"message":"m872","code":400,"status":""}}|});
+   p872 "err top level string" (eoe {|872|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G872.map_finish_reason r tc) in
+   p872 "fin stop no tools" (fin (Some "STOP") true);
+   p872 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p872 "fin safety no tools" (fin (Some "SAFETY") false);
+   p872 "fin recitation" (fin (Some "RECITATION872") false);
+   p872 "fin blocklist" (fin (Some "blocklist") true);
+   p872 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p872 "fin spii" (fin (Some "SPII872") true);
+   p872 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p872 "fin image other" (fin (Some "IMAGE_OTHER872") false);
+   p872 "fin other" (fin (Some "") false);
+   p872 "fin unspecified no tools" (fin None true);
+   p872 "terminal stop" (match G872.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p872 "terminal max tokens" (match G872.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p872 "terminal other" (match G872.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p872 "terminal none" (match G872.terminal_finish_reason (Some "872") with None -> "none" | Some s -> s);
+   p872 "filtered recitation" (b872 (G872.content_filtered (Some "RECITATION")));
+   p872 "filtered blocklist" (b872 (G872.content_filtered (Some "PROHIBITED_CONTENT")));
+   p872 "filtered spii" (b872 (G872.content_filtered (Some "STOP")));
+   p872 "filtered none" (b872 (G872.content_filtered None));
+   p872 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G872.error_finish_reasons)
+   (List.length G872.recoverable_finish_reasons) (List.length G872.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage872 (G872.map_usage (Stream.Json.parse_opt s)) in
+   p872 "usage prompt only" (mu {|{"promptTokenCount":872}|});
+   p872 "usage candidates only" (mu {|{"candidatesTokenCount":872}|});
+   p872 "usage total only" (mu {|{"totalTokenCount":872}|});
+   p872 "usage thoughts only" (mu {|{"thoughtsTokenCount":872}|});
+   p872 "usage cached only" (mu {|{"cachedContentTokenCount":872}|});
+   p872 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1744}|});
+   p872 "usage negative prompt" (mu {|{"promptTokenCount":-1744,"candidatesTokenCount":-872}|});
+   p872 "usage float counts" (mu {|{"promptTokenCount":872.5,"candidatesTokenCount":1744.5}|});
+   p872 "usage cost string" (mu {|{"cost":"872","promptTokenCount":872}|});
+   p872 "usage empty object" (mu {|{}|});
+   p872 "usage null json" (mu {|{"trafficType":"872","promptTokenCount":1744}|});
+   p872 "usage extra fields" (mu {|{"promptTokenCount":872,"candidatesTokenCount":872,"totalTokenCount":872,"cachedContentTokenCount":1744,"thoughtsTokenCount":1744,"toolUsePromptTokenCount":872,"cost":8.72}|});
+   let cont ss = usage872 (G872.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p872 "continued empty" (cont []);
+   p872 "continued single" (cont [ {|{"candidatesTokenCount":872,"cost":1.872}|} ]);
+   p872 "continued three cost" (cont
+   [ {|{"promptTokenCount":872,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1744,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":872,"candidatesTokenCount":7}|} ]);
+   p872 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1744,"cachedContentTokenCount":872,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":872,"candidatesTokenCount":2}|} ]);
+   p872 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1744,"totalTokenCount":872}|}; {|{"thoughtsTokenCount":872,"totalTokenCount":1744}|} ]);
+   p872 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":872,"cost":2.872}|}; {|{"promptTokenCount":1744,"cost":0.872}|} ]);
+   p872 "sum tokens empty" (match G872.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p872 "sum tokens single neg" (match G872.sum_tokens [ Some (-872.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p872 "step text finish same" (seq872
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi872"}]}}]}|} ]);
+   p872 "step call finish same" (seq872
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c872","name":"f","args":{"x":872}}},{"text":"post872"}]}}]}|} ]);
+   p872 "step reasoning only frame" (step1_872 (cand872 {|{"text":"t872","thoughtSignature":"ts872"}|}));
+   p872 "step two calls same frame" (step1_872 (cand872
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":872}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p872 "step thought sig only part" (step1_872 (cand872 {|{"text":"t872","thought":false,"thoughtSignature":"sig872"}|}));
+   p872 "step text empty no thought" (seq872 [ cand872 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p872 "step call args string" (step1_872 (cand872 {|{"functionCall":{"id":"c872","name":"f","args":872}}|}));
+   p872 "step call args int" (step1_872 (cand872 {|{"functionCall":{"id":"c872","name":"f","args":true}}|}));
+   p872 "step call args null" (step1_872 (cand872 {|{"functionCall":{"id":"c872","name":"f","args":"x872"}}|}));
+   p872 "step call args array" (step1_872 (cand872 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p872 "step call id numeric" (step1_872 (cand872 {|{"functionCall":{"id":"c872","args":{}}}|}));
+   p872 "step call name numeric" (step1_872 (cand872 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p872 "step executable code part" (step1_872 (cand872 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK872","output":"872"}}|}));
+   p872 "step inline missing mime" (step1_872 (cand872 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p872 "step inline missing data" (step1_872 (cand872 {|{"inlineData":{"mimeType":872,"data":"AA872"}}|}));
+   p872 "step file data part" (step1_872 (cand872 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b872/v872.mov"}}|}));
+   p872 "step candidate index" (step1_872
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p872 "step finish numeric" (seq872 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p872 "step usage only frame" (seq872 [ {|{"usageMetadata":{"promptTokenCount":872}}|} ]);
+   p872 "step feedback other" (seq872 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p872 "step error code string" (step1_872 {|{"error":{"message":"m872","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p872 "step candidates empty" (seq872 [ {|{"candidates":[]}|} ]);
+   p872 "step candidates null" (seq872 [ {|{"candidates":null}|} ]);
+   p872 "step top array" (step1_872 {|{}|});
+   p872 "step top number" (step1_872 {|"x872"|});
+   p872 "step role MODEL caps" (step1_872 {|{"candidates":[{"content":{"role":"MODEL872","parts":[{"text":"hi872"}]}}]}|});
+   p872 "step text thought false" (step1_872 (cand872 {|{"text":"hi872","thought":false}|}));
+   p872 "step text thought string" (step1_872 (cand872 {|{"functionCall":{"id":"c872","name":"f","args":{}},"thoughtSignature":"cs872"},{"text":"hi872"}|}));
+   (* N seq finish next sse (16) *)
+   p872 "seq text then error" (seq872 [ cand872 {|{"text":"hi872"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p872 "seq call finish max" (seq872 [ cand872 {|{"functionCall":{"id":"c872","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p872 "seq next before any" (seqnr872 [ `S {|{"text":"hi872"}|}; `N ]);
+   p872 "seq next after finish" (seqnr872 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p872 "sse crlf" (evs872 (G872.parse_sse ("data: " ^ cand872 {|{"text":"hi872"}|} ^ "\n")));
+   p872 "sse multiline data" (evs872 (G872.parse_sse ("id: 872\ndata: " ^ cand872 {|{"text":"hi872"}|} ^ "\n\n")));
+   p872 "sse done marker" (evs872 (G872.parse_sse "data: [DONE]\n\n"));
+   p872 "sse empty body" (evs872 (G872.parse_sse ""));
+   p872 "sse include raw error" (evs872 (G872.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m872\",\"code\":500}}\n\n"));
+   p872 "seq two finishes" (seq872 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p872 "seq feedback then finish" (seq872 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p872 "seq usage twice finish" (seq872
+   [ {|{"usageMetadata":{"promptTokenCount":1744,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":872,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p872 "sse custom route valid" (evs872 (G872.parse_sse ~route:"google/generate872"
+   ("data: " ^ cand872 {|{"text":"hi872"}|} ^ "\n\n")));
+   p872 "sse custom metadata key" (evs872 (G872.parse_sse ~metadata_key:"google872"
+   ("data: " ^ cand872 {|{"text":"hi872"}|} ^ "\n\n")));
+   p872 "seq reasoning call sig" (seq872 [ cand872 {|{"functionCall":{"id":"c872","name":"f","args":{}},"thoughtSignature":"cs872"}|};
+   cand872 {|{"text":"r872","thought":true,"thoughtSignature":"rs872"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p872 "finish events empty parser" (evs872 (Ok (G872.next_request (G872.create_parser ()))))
+   end in
+   let all872 = List.rev !M872.collected872 in
+   let slice872 a872 b872 =
+     List.filteri (fun i872 _ -> i872 >= a872 && i872 < b872) all872
+   in
+   check "D872 1 path consts"
+     (slice872 0 8 =
+      [
+        "/models/m872:x:streamGenerateContent?alt=sse";
+        "/models/m872{y}:streamGenerateContent?alt=sse";
+        "/models/m872@x:streamGenerateContent?alt=sse";
+        "/models/m872~q:streamGenerateContent?alt=sse";
+        "/models/models/m872/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-360@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "872gemini true false true" ])
+   ;
+   check "D872 2 legacy suffix punct"
+     (slice872 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D872 3 legacy version caps"
+     (slice872 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D872 4 omits majors"
+     (slice872 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D872 5 omits live gemma"
+     (slice872 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D872 6 fit escape wrap"
+     (slice872 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-872";
+        "4" ])
+   ;
+   check "D872 7 escape tool schema"
+     (slice872 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'872'&amp;";
+        "&amp;lt;872&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na872\\tb872\\t\\n</system-update>" ])
+   ;
+   check "D872 8 tool config media"
+     (slice872 56 64 =
+      [
+        "{\"text\":\"v872\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x872\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n872\":872}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.72}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D872 9 media ref bytes"
+     (slice872 64 72 =
+      [
+        "872&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;872&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d872\",\"parametersJsonSchema\":{\"type\":\"872\"}}";
+        "{\"text\":\"x872\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b872/v872.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D872 10 media types gs"
+     (slice872 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/872\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODcy\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB872\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA872\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA872\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg3Mg==\"}}" ])
+   ;
+   check "D872 11 contents system sig"
+     (slice872 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA872\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b872/v872.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns872\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u872\"},{\"text\":\"<system-update>\\nt872\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u872\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a872\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r872\",\"thought\":true,\"thoughtSignature\":\"rs872\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t872\",\"thoughtSignature\":\"ts872\"}]}]" ])
+   ;
+   check "D872 12 contents empty lists"
+     (slice872 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x872\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA872\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a872\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA872\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u872\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r872\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a872\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns872\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u872\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t872\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D872 13 contents omit emoji"
+     (slice872 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r872\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g872\",\"response\":{\"name\":\"g872\",\"content\":\"s872\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id872\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128872 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 872 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t872\\n\"}]}]" ])
+   ;
+   check "D872 14 calls signed inputs"
+     (slice872 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s872\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s872\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c872\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c872\",\"name\":\"f\",\"args\":8.72},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c872\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c872\",\"name\":\"f\",\"args\":{\"x872\":[1744]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D872 15 call inputs results"
+     (slice872 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[872]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r872\"}}},{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s872\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA872\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a872\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA872\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b872/v872.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next872\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA872\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r872\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r872\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r872\"}}}]}]" ])
+   ;
+   check "D872 16 tool content pending"
+     (slice872 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c872\",\"name\":\"f872.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f872\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f872\",\"response\":{\"name\":\"f872\",\"content\":\"r872\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a872\\nb872\\nc872\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post872\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA872\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB872\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail872\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg3Mg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c872\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap872\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/872\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r872\",\"thought\":true},{\"text\":\"t872\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s872\"}]}]" ])
+   ;
+   check "D872 17 result omit keep"
+     (slice872 128 136 =
+      [
+        "{\"temperature\":2.872}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.872}";
+        "{\"topK\":872}";
+        "{\"seed\":1744}";
+        "{\"maxOutputTokens\":-872}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D872 18 tool content order"
+     (slice872 136 144 =
+      [
+        "{\"stopSequences\":[\"872\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":872,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1744,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium872\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH872\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"872\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}]}" ])
+   ;
+   check "D872 19 gen temp top seed"
+     (slice872 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"serviceTier\":\"standard872\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"labels\":{\"k872\":\"v872\",\"k872\":\"w872\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"safetySettings\":[872]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"safetySettings\":\"872\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s872\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f872\",\"description\":\"d-f872\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D872 20 gen budget level body"
+     (slice872 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f872\",\"description\":\"d-f872\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g872\",\"description\":\"d-g872\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi872\"}]}]}";
+        "{\"maxOutputTokens\":872,\"temperature\":8.72,\"topP\":-0.872,\"topK\":1744,\"seed\":-1744,\"stopSequences\":[\"\",\"x872\"]}";
+        "problem=invalid-request message=ia872 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia872\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua872 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua872\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd872 status=403 code=PERMISSION_DENIED872 body={\"error\":{\"message\":\"pd872\",\"code\":403,\"status\":\"PERMISSION_DENIED872\"}} cause=-";
+        "problem=rate-limit message=rl872 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl872\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D872 21 body tier labels safety"
+     (slice872 160 168 =
+      [
+        "problem=internal message=int872 status=501 code=- body={\"error\":{\"message\":\"int872\",\"code\":501}} cause=-";
+        "problem=internal message=bg872 status=503 code=- body={\"error\":{\"message\":\"bg872\",\"code\":503}} cause=-";
+        "problem=internal message=de872 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de872\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc872 status=404 code=- body={\"error\":{\"message\":\"cc872\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m872 status=- code=400 body={\"error\":{\"message\":\"m872\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m872 status=429 code=- body={\"error\":{\"message\":\"m872\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D872 22 body system tools choice"
+     (slice872 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m872 status=400 code=- body={\"error\":{\"message\":\"m872\",\"code\":400,\"details\":{\"x\":872}}} cause=-";
+        "problem=invalid-request message=m872 status=400 code= body={\"error\":{\"message\":\"m872\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=872 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D872 23 error codes status"
+     (slice872 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D872 24 error fields top"
+     (slice872 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "872";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D872 25 finish mapping terminal"
+     (slice872 192 200 =
+      [
+        "in=872. out=- noncached=872. cached=- reasoning=- total=872. cost=- src=-";
+        "in=- out=872. noncached=- cached=- reasoning=- total=872. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=872. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=872. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=872. reasoning=- total=- cost=- src=-";
+        "in=1744. out=- noncached=1744. cached=- reasoning=- total=1744. cost=- src=-";
+        "in=-1744. out=-872. noncached=-1744. cached=- reasoning=- total=-2616. cost=- src=-";
+        "in=872.5 out=1744.5 noncached=872.5 cached=- reasoning=- total=2617. cost=- src=-" ])
+   ;
+   check "D872 26 filtered usage single"
+     (slice872 200 208 =
+      [
+        "in=872. out=- noncached=872. cached=- reasoning=- total=872. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1744. out=- noncached=1744. cached=- reasoning=- total=1744. cost=- src=-";
+        "in=1744. out=2616. noncached=0. cached=1744. reasoning=1744. total=872. cost=8.72 src=provider";
+        "None";
+        "in=- out=872. noncached=- cached=- reasoning=- total=872. cost=1.872 src=provider";
+        "in=872. out=18. noncached=872. cached=- reasoning=- total=890. cost=- src=-";
+        "in=1744. out=3. noncached=872. cached=872. reasoning=- total=1747. cost=- src=-" ])
+   ;
+   check "D872 27 usage combos continued"
+     (slice872 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2616. total=- cost=- src=-";
+        "in=872. out=- noncached=872. cached=- reasoning=- total=872. cost=3.744 src=provider";
+        "none";
+        "-872.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi872 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c872 f {\"x\":872} native=None | Text_start text-0 | Text_delta text-0 post872 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t872 native=google={\"thoughtSignature\":\"ts872\"}";
+        "Ok[2] Tool_call c1 f {\"y\":872} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D872 28 continued sum parser"
+     (slice872 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t872 native=google={\"thoughtSignature\":\"sig872\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c872 f 872 native=None";
+        "Ok[1] Tool_call c872 f true native=None";
+        "Ok[1] Tool_call c872 f \"x872\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D872 29 parser calls args"
+     (slice872 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":872,\"data\":\"AA872\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=872. out=- noncached=872. cached=- reasoning=- total=872. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D872 30 parser parts candidates"
+     (slice872 232 240 =
+      [
+        "Error problem=rate-limit message=m872 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m872\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi872 native=None";
+        "Ok[3] Tool_call c872 f {} native=google={\"thoughtSignature\":\"cs872\"} | Text_start text-0 | Text_delta text-0 hi872 native=None" ])
+   ;
+   check "D872 31 seq next sse"
+     (slice872 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi872 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c872 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi872 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D872 32 sse seq text finish"
+     (slice872 248 256 =
+      [
+        "Error problem=internal message=m872 status=500 code=- body={\"error\":{\"message\":\"m872\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=872. out=1. noncached=872. cached=- reasoning=- total=873. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi872 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi872 native=None";
+        "Ok[1] Tool_call c872 f {} native=google={\"thoughtSignature\":\"cs872\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r872 native=google={\"thoughtSignature\":\"rs872\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs872\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
