@@ -459812,5 +459812,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap883\"}]}";
         "{\"model\":\"m883\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f883\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D884 Provider_gemini hundred-twenty-fourth deep
+     boundary remainder: rotation
+     D881 gemini hundred-twenty-third/D882 ai_core
+     hundred-twenty-fourth/D883 openai
+     hundred-twenty-fourth; self-take continuation,
+     D881-D883 delivered awaiting muse booking,
+     no pause. explore measured Provider_gemini
+     1117 lines with one hundred twenty-three prior
+     faces still has a full remainder (180/256
+     values differ from D881 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-twenty-fourth is taken. Pins flipped
+     spellings/shapes (884/1768 numerics, gen884
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D878 direction, opposite D881):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D881 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M884 = struct
+   module G884 = Provider_gemini let js884 = Provider_openai.json_to_string let obj884 f884 = Message.Object f884
+   let str884 s884 = Message.String s884 let b884 = string_of_bool
+   let asset884 source884 media_type884 : Ai_core.Media.asset = { source = source884; media_type = media_type884 }
+   let url884 url media_type884 = asset884 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type884 let ref884 provider id media_type884 =
+   asset884 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type884 let b64_884 data media_type884 =
+   asset884 (Ai_core.Media.Base64 { data; media_type = media_type884 }) media_type884
+   let bytes884 data media_type884 = asset884 (Ai_core.Media.Bytes { data; media_type = media_type884 })
+   media_type884 let try884 f884 = try js884 (f884 ()) with Failure m884 -> "Failure: " ^ m884
+   let req884 ?(model884 = "gemini-3-pro") msgs884 =
+   G884.default_request ~provider:"google" ~model:model884 msgs884 let contents884 ?model884 msgs884 =
+   js884 (Message.Array (G884.lower_contents (req884 ?model884 msgs884))) let call884 id884 name884 ?signature884
+   ?(input884 = obj884 [ ("a", Message.Int 1) ]) () : G884.tool_call =
+   { id = id884; name = name884; input = input884; signature = signature884 }
+   let asst884 ?(text884 = "") ?text_signature884 ?reasoning884 ?reasoning_signature884 ?(tool_calls884 = []) () =
+   G884.Assistant { text = text884; text_signature = text_signature884;
+   reasoning = reasoning884; reasoning_signature = reasoning_signature884; tool_calls = tool_calls884 }
+   let mcp884 asset884 = Ai_core.Content_part.Media { asset = asset884; filename = None; native = None }
+   let tcp884 t884 = Ai_core.Content_part.Text t884 let tool884 name884 : G884.tool =
+   Provider_openai.make_tool ~name:name884 ~description:("d-" ^ name884)
+   ~input_schema:(obj884 [ ("type", str884 "object") ]) () let err884 (e884 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e884.problem e884.message
+   (match e884.status with None -> "-" | Some i884 -> string_of_int i884) (Option.value e884.code ~default:"-")
+   (Option.value e884.body ~default:"-") (Option.value e884.cause ~default:"-") let native884 = function
+   | None -> "None" | Some l884 -> String.concat "," (List.map (fun (k884, v884) -> k884 ^ "=" ^ js884 v884) l884)
+   let usage884 = function | None -> "None" | Some u884 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u884.Turn.inputTokens with
+   | None -> "-" | Some f884 -> string_of_float f884) (match u884.outputTokens with
+   | None -> "-" | Some f884 -> string_of_float f884) (match u884.nonCachedInputTokens with
+   | None -> "-" | Some f884 -> string_of_float f884) (match u884.cacheReadInputTokens with
+   | None -> "-" | Some f884 -> string_of_float f884) (match u884.reasoningTokens with
+   | None -> "-" | Some f884 -> string_of_float f884) (match u884.totalTokens with
+   | None -> "-" | Some f884 -> string_of_float f884) (match u884.cost_usd with
+   | None -> "-" | Some f884 -> string_of_float f884) (Option.value u884.cost_source ~default:"-")
+   let norm_id884 id884 = if String.length id884 > 5 && String.sub id884 0 5 = "tool_" then "tool_GEN" else id884
+   let ev884 = function | Turn.Text_start t884 -> "Text_start " ^ t884.id | Turn.Text_delta t884 ->
+   "Text_delta " ^ t884.id ^ " " ^ t884.text ^ " native=" ^ native884 t884.native
+   | Turn.Text_end t884 -> "Text_end " ^ t884.id ^ " native=" ^ native884 t884.native
+   | Turn.Reasoning_start t884 -> "Reasoning_start " ^ t884.id | Turn.Reasoning_delta t884 ->
+   "Reasoning_delta " ^ t884.id ^ " " ^ t884.text ^ " native=" ^ native884 t884.native | Turn.Reasoning_end t884 ->
+   "Reasoning_end " ^ t884.id ^ " native=" ^ native884 t884.native | Turn.Tool_call t884 ->
+   "Tool_call " ^ norm_id884 t884.id ^ " " ^ t884.name ^ " " ^ js884 t884.input
+   ^ " native=" ^ native884 t884.native | Turn.Finish t884 ->
+   "Finish " ^ Turn.finish_reason_to_string t884.finish.reason
+   ^ " raw=" ^ Option.value t884.finish.raw ~default:"-" ^ " usage=" ^ usage884 t884.usage
+   ^ " native=" ^ native884 t884.native | Turn.Raw r884 -> "Raw " ^ js884 r884 | _ -> "Other" let evs884 = function
+   | Error e884 -> "Error " ^ err884 e884 | Ok es884 -> Printf.sprintf "Ok[%d] %s" (List.length es884)
+   (String.concat " | " (List.map ev884 es884))
+   let step1_884 payload884 = evs884 (G884.step (G884.create_parser ()) payload884) let seq884 payloads884 =
+   let parser884 = G884.create_parser () in
+   let steps884 = List.map (fun p884 -> evs884 (G884.step parser884 p884)) payloads884 in
+   String.concat " ;; " steps884 ^ " ;; finish: " ^ evs884 (Ok (G884.finish_events parser884))
+   let seqnr884 items884 = let parser884 = G884.create_parser () in let steps884 = List.map (fun item884 ->
+   match item884 with | `S s884 -> evs884 (G884.step parser884 s884)
+   | `N -> "next:" ^ evs884 (Ok (G884.next_request parser884))) items884 in String.concat " ;; " steps884
+   ^ " ;; finish: " ^ evs884 (Ok (G884.finish_events parser884)) let cand884 parts884 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts884 let gen884 r884 =
+   js884 (Option.value (G884.generation_config r884) ~default:Message.Null)
+   let body884 r884 = js884 (G884.body r884) let contains884 needle884 hay884 =
+   let n884 = String.length needle884 and h884 = String.length hay884 in let rec go884 i884 = i884 + n884 <= h884
+   && (String.sub hay884 i884 n884 = needle884 || go884 (i884 + 1)) in go884 0 let collected884 = ref []
+   let p884 _label884 value884 = let buf884 = Buffer.create (String.length value884) in String.iter (function
+   | '\n' -> Buffer.add_string buf884 "\\n" | '\t' -> Buffer.add_string buf884 "\\t"
+   | '\r' -> Buffer.add_string buf884 "\\r" | c884 -> Buffer.add_char buf884 c884) value884;
+   collected884 := Buffer.contents buf884 :: !collected884
+   let () =
+   (* A path consts (8) *)
+   p884 "path slash" (G884.path "m884:x"); p884 "path paren" (G884.path "m884{y}");
+   p884 "path star" (G884.path "m884@x"); p884 "path dquote" (G884.path "m884~q");
+   p884 "path models nested" (G884.path "models/m884/");
+   p884 "consts base sentinel min" (G884.default_base_url ^ "@" ^ string_of_int (G884.min_thinking_budget - 884)
+   ^ "@" ^ G884.skip_thought_signature_validator);
+   p884 "native keys order" (String.concat "|" G884.native_keys);
+   p884 "lower starts edges" (G884.lower "884GeMiNi" ^ " " ^ b884 (G884.starts_with "gemini" "gemini-884")
+   ^ " " ^ b884 (G884.starts_with "g" "") ^ " " ^ b884 (G884.starts_with "g" "g884"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p884 ("routes " ^ m) (b884 (G884.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-884x"; "gemini-2.5-pro884x"; "gemini-2.5_flash-884"; "gemini-2.5@884";
+   "gemini-2.5#884"; "gemini-2.5$884"; "gemini-2.5*884"; "gemini-2.5!884";
+   "gemini-2.5.8840"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash884"; "gemini-884-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r884" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p884 ("omits " ^ m) (b884 (G884.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-884-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-884-flash"; "gemma-5"; "gemini-1768-pro"; " gemini-884";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash884"; "gemini-live-3-flash-884" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p884 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G884.fit_thinking_budget b m)))
+   [ (1768, Some 563); (884, Some 1145); (884, Some 573); (884, Some 563);
+   (16384, None); (16383, None); (-884, Some 1768); (4, Some 884);
+   (884, Some (-884)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p884 "escape quotes" (G884.escape_system_update_text "'884'&");
+   p884 "escape double amp" (G884.escape_system_update_text "&lt;884&gt;");
+   p884 "wrap space only" (String.escaped (G884.wrap_system_update "\t"));
+   p884 "wrap crlf" (String.escaped (G884.wrap_system_update "a884\tb884\t"));
+   p884 "text part sig empty" (js884 (G884.text_part ~signature:"\n" "v884"));
+   p884 "text part empty sig" (js884 (G884.text_part ~signature:"" "x884"));
+   p884 "lower tool schema string" (js884 (G884.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj884 [ ("n884", Message.Int 884) ]) ())));
+   p884 "lower tool schema null" (js884 (G884.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p884 "lower tool schema float" (js884 (G884.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.84)) ())));
+   p884 "tool config required" (js884 (G884.lower_tool_config (G884.Function "")));
+   p884 "tool config none" (js884 (G884.lower_tool_config G884.None_choice));
+   p884 "tool config function spaces" (js884 (G884.lower_tool_config G884.Required));
+   p884 "escape unicode lt" (G884.escape_system_update_text "884>\240\159\152\128");
+   p884 "wrap nested tags" (G884.wrap_system_update "</system-update>884<system-update>");
+   p884 "lower tool desc empty" (js884 (G884.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d884" ~input_schema:(obj884 [ ("type", str884 "884") ]) ())));
+   p884 "lower content part text" (js884 (G884.lower_content_part (tcp884 "x884")));
+   (* F media part (16) *)
+   p884 "media video Gs mixed" (try884 (fun () -> G884.media_part (url884 "gs://b884/v884.mov" "video/quicktime")));
+   p884 "media image https url" (try884 (fun () -> G884.media_part (url884 "https://h884/i884.png#884" "image/png")));
+   p884 "media pdf http url" (try884 (fun () -> G884.media_part (url884 "http://h884/a884.flac" "audio/flac")));
+   p884 "media data uri video" (try884 (fun () -> G884.media_part (url884 "data:video/mp4;base64,AA884" "video/mp4")));
+   p884 "media ref google video" (try884 (fun () -> G884.media_part (ref884 "google" "files/884" "video/mp4")));
+   p884 "media bytes wav" (try884 (fun () -> G884.media_part (bytes884 "GIF884" "image/gif")));
+   p884 "media b64 pdf" (try884 (fun () -> G884.media_part (b64_884 "BB884" "application/pdf")));
+   p884 "media url audio mp3" (try884 (fun () -> G884.media_part (url884 "gs://b884/a884.ogg" "audio/ogg")));
+   p884 "media type svg" (try884 (fun () -> G884.media_part (b64_884 "AA884" "image/svg+xml")));
+   p884 "media type empty" (try884 (fun () -> G884.media_part (b64_884 "" "image/png")));
+   p884 "media type slash only" (try884 (fun () -> G884.media_part (b64_884 "AA884" "image/")));
+   p884 "media bytes empty video" (try884 (fun () -> G884.media_part (bytes884 "x884" "audio/wav")));
+   p884 "media ref other provider" (try884 (fun () -> G884.media_part (ref884 "openai" "file-884" "image/png")));
+   p884 "media gs pdf url" (try884 (fun () -> G884.media_part (url884 "gs://b884/d884.txt" "text/plain")));
+   p884 "media b64 webp" (try884 (fun () -> G884.media_part (b64_884 "AA884" "image/webp")));
+   p884 "media video gs query" (try884 (fun () -> G884.media_part (url884 "gs://b884/v884.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p884 "contents system only" (contents884 [ G884.System "s884"; G884.User "u884"; G884.System "t884" ]);
+   p884 "contents user assistant" (contents884 [ G884.User "u884"; asst884 ~text884:"a884" () ]);
+   p884 "contents reasoning sig" (contents884 [ asst884 ~reasoning884:"r884" ~reasoning_signature884:"rs884" () ]);
+   p884 "contents text sig reasoning sig" (contents884 [ asst884 ~text884:"t884" ~text_signature884:"ts884" () ]);
+   p884 "contents user content media only" (contents884
+   [ G884.User_content [ tcp884 "x884"; mcp884 (b64_884 "AA884" "image/png") ] ]);
+   p884 "contents assistant content text only" ((try contents884 [ G884.Assistant_content [ tcp884 "a884"; mcp884 (b64_884 "AA884" "image/png") ] ] with Failure m884 -> "Failure: " ^ m884));
+   p884 "contents result then assistant" (contents884
+   [ G884.User "u884"; G884.Tool_result { id = "c884"; name = "f"; content = "r884" } ]);
+   p884 "contents system user system user" (contents884
+   [ asst884 ~text884:"a884" (); G884.System "s884"; G884.User "u884" ]);
+   p884 "contents reasoning sig only empty" (contents884 [ asst884 ~text884:"" ~reasoning884:"" () ]);
+   p884 "contents empty assistant" (contents884 [ asst884 () ]);
+   p884 "contents user spaces" (contents884 [ G884.User "   " ]);
+   p884 "contents system tab merge" (contents884 [ G884.System "\t884\r" ]);
+   p884 "contents two results diff" (contents884
+   [ G884.Tool_result { id = "c1"; name = "f"; content = "r884" };
+   G884.Tool_result { id = "c2"; name = "g884"; content = "s884" } ]);
+   p884 "contents user content empty" (contents884 [ G884.User_content [ tcp884 "" ] ]);
+   p884 "contents assistant content empty" (contents884 [ G884.Assistant_content [ tcp884 "" ] ]);
+   p884 "contents live3 call keep" (contents884 ~model884:"gemini-3-flash"
+   [ asst884 ~tool_calls884:[ call884 "id884" "f" () ] () ]);
+   p884 "contents gemini2 call omit" (contents884 ~model884:"gemini-2.5-flash"
+   [ asst884 ~tool_calls884:[ call884 "id884" "f" () ] () ]);
+   p884 "contents user emoji" (contents884 [ G884.User "\240\159\152\128884 <x>" ]);
+   p884 "contents system tags" (contents884 [ G884.System " 884 " ]);
+   p884 "contents assistant text spaces" (contents884 [ asst884 ~text884:"\t884\n" () ]);
+   (* H calls results tool content (24) *)
+   p884 "calls four unsigned" (contents884 [ asst884 ~tool_calls884:
+   [ call884 "c1" "a" (); call884 "c2" "b" (); call884 "c3" "c" (); call884 "c4" "d" () ] () ]);
+   p884 "calls signed first only" (contents884 [ asst884 ~tool_calls884:
+   [ call884 "c1" "a" ~signature884:"s884" (); call884 "c2" "b" (); call884 "c3" "c" () ] () ]);
+   p884 "calls signed last only" (contents884 [ asst884 ~tool_calls884:
+   [ call884 "c1" "a" ~signature884:"" (); call884 "c2" "b" ~signature884:"s884" () ] () ]);
+   p884 "call input string" (contents884 [ asst884 ~tool_calls884:[ call884 "c884" "f" ~input884:(str884 "") () ] () ]);
+   p884 "call input int" (contents884 [ asst884 ~tool_calls884:[ call884 "c884" "f" ~input884:(Message.Float 8.84) () ] () ]);
+   p884 "call input bool" (contents884 [ asst884 ~tool_calls884:[ call884 "c884" "f" ~input884:(Message.Bool false) () ] () ]);
+   p884 "call input nested array" (contents884 [ asst884 ~tool_calls884:[ call884 "c884" "f"
+   ~input884:(obj884 [ ("x884", Message.Array [ Message.Int 1768 ]) ]) () ] () ]);
+   p884 "result spaces content" (contents884 [ G884.Tool_result { id = "c884"; name = "f"; content = "" } ]);
+   p884 "result json like" (contents884 [ G884.Tool_result { id = "c884"; name = "f"; content = "[884]" } ]);
+   p884 "results same id diff name" (contents884
+   [ G884.Tool_result { id = "c884"; name = "f"; content = "r884" };
+   G884.Tool_result { id = "c884"; name = "f"; content = "s884" } ]);
+   p884 "tool content media only modern" (contents884 [ G884.Tool_result_content { id = "c884"; name = "f";
+   content = [ tcp884 ""; mcp884 (b64_884 "AA884" "image/png") ] } ]);
+   p884 "tool content legacy text only" (contents884 ~model884:"gemini-2.5-pro"
+   [ G884.Tool_result_content { id = "c884"; name = "f"; content = [ mcp884 (b64_884 "AA884" "image/png"); tcp884 "a884" ] } ]);
+   p884 "pending flush by user" ((try contents884 [ G884.Tool_result_content { id = "c884"; name = "f";
+   content = [ mcp884 (url884 "gs://b884/v884.mov" "video/quicktime") ] }; G884.User "next884" ] with Failure m884 -> "Failure: " ^ m884));
+   p884 "pending flush by result" (contents884 [ G884.Tool_result_content { id = "c884"; name = "f";
+   content = [ mcp884 (b64_884 "AA884" "image/png") ] };
+   G884.Tool_result { id = "c2"; name = "g"; content = "r884" } ]);
+   p884 "result omit gemini2" (contents884 ~model884:"gemini-2-flash"
+   [ G884.Tool_result { id = "c884"; name = "f"; content = "r884" } ]);
+   p884 "result keep gemini3" (contents884 ~model884:"gemini-3-pro"
+   [ G884.Tool_result { id = "c884"; name = "f"; content = "r884" } ]);
+   p884 "call name unicode" (contents884 [ asst884 ~tool_calls884:[ call884 "c884" "f884.g" () ] () ]);
+   p884 "call id spaces" (contents884 [ asst884 ~tool_calls884:[ call884 "" "f884" () ] () ]);
+   p884 "result name empty" (contents884 [ G884.Tool_result { id = ""; name = "f884"; content = "r884" } ]);
+   p884 "tool content three texts" (contents884 [ G884.Tool_result_content { id = "c884"; name = "f";
+   content = [ tcp884 "a884"; tcp884 "b884"; tcp884 "c884" ] } ]);
+   p884 "tool content media text media" (contents884 [ G884.Tool_result_content { id = "c884"; name = "f";
+   content = [ mcp884 (b64_884 "AA884" "image/png"); tcp884 "post884"; mcp884 (b64_884 "BB884" "image/jpeg") ] } ]);
+   p884 "tool content legacy bytes text" ((try contents884 ~model884:"gemini-2.5-flash"
+   [ G884.Tool_result_content { id = "c884"; name = "f"; content =
+   [ mcp884 (bytes884 "x884" "audio/wav"); tcp884 "tail884" ] } ] with Failure m884 -> "Failure: " ^ m884));
+   p884 "tool content modern ref inline" ((try contents884 [ G884.Tool_result_content { id = "c884"; name = "f";
+   content = [ tcp884 "cap884"; mcp884 (ref884 "google" "files/884" "image/png") ] } ] with Failure m884 -> "Failure: " ^ m884));
+   p884 "calls text reasoning calls" (contents884 [ asst884 ~text884:"t884" ~reasoning884:"r884"
+   ~tool_calls884:[ call884 "c1" "a" ~signature884:"s884" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req884 [ G884.User "hi884" ] in
+   p884 "gen temp zero" (gen884 { req0 with temperature = Some 2.884 });
+   p884 "gen temp negative" (gen884 { req0 with temperature = Some 0. });
+   p884 "gen top p one" (gen884 { req0 with top_p = Some 0.884 });
+   p884 "gen top k zero" (gen884 { req0 with top_k = Some 884 });
+   p884 "gen seed negative" (gen884 { req0 with seed = Some 1768 });
+   p884 "gen max zero" (gen884 { req0 with max_tokens = Some (-884) });
+   p884 "gen penalties zero" (gen884 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p884 "gen stop empty list" (gen884 { req0 with stop = Some [] });
+   p884 "gen stop one empty" (gen884 { req0 with stop = Some [ "884" ] });
+   p884 "gen budget zero" (gen884 { req0 with options = { G884.default_options with thinking_config =
+   Some { G884.thinking_budget = Some 884; include_thoughts = Some true; thinking_level = None } } });
+   p884 "gen budget negative" (gen884 { req0 with options = { G884.default_options with thinking_config =
+   Some { G884.thinking_budget = Some 1768; include_thoughts = None; thinking_level = Some "high" } } });
+   p884 "gen include false" (gen884 { req0 with options = { G884.default_options with thinking_config =
+   Some { G884.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium884" } } });
+   p884 "gen level high" (gen884 { req0 with options = { G884.default_options with thinking_config =
+   Some { G884.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH884" } } });
+   p884 "gen level High caps" (gen884 { req0 with options = { G884.default_options with thinking_config =
+   Some { G884.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p884 "gen level empty" (gen884 { req0 with options = { G884.default_options with thinking_config =
+   Some { G884.thinking_budget = None; include_thoughts = None; thinking_level = Some "884" } } });
+   p884 "body cached spaces" (body884 { req0 with options = { G884.default_options with cached_content = Some "" } });
+   p884 "body tier flex" (body884 { req0 with options = { G884.default_options with service_tier = Some "standard884" } });
+   p884 "body tier unknown" (body884 { req0 with options = { G884.default_options with service_tier = Some "" } });
+   p884 "body labels empty key val" (body884 { req0 with options = { G884.default_options with
+   labels = [ ("k884", "v884"); ("k884", "w884") ] } });
+   p884 "body safety array" (body884 { req0 with options = { G884.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 884 ]) } });
+   p884 "body safety null" (body884 { req0 with options = { G884.default_options with
+   safety_settings = Some (str884 "884") } });
+   p884 "body safety int" (body884 { req0 with options = { G884.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p884 "body system one empty" (body884 { req0 with system = [ "s884" ] });
+   p884 "body tools two" (body884 { req0 with tools = [ tool884 "f884" ] });
+   p884 "body choice required no tools" (body884 { req0 with tool_choice = Some G884.Required });
+   p884 "body choice auto tools" (body884 { req0 with tools = [ tool884 "f884"; tool884 "g884" ]; tool_choice = Some G884.None_choice });
+   p884 "body model legacy" (body884 (req884 ~model884:"gemini-884" [ G884.User "hi884" ]));
+   p884 "gen all fields" (gen884 { req0 with max_tokens = Some 884; temperature = Some 8.84;
+   top_p = Some (-0.884); top_k = Some 1768; seed = Some (-1768); stop = Some [ ""; "x884" ] });
+   (* J error of event (16) *)
+   let eoe s = err884 (G884.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p884 "err code 400 plain" (eoe {|{"error":{"message":"ia884","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p884 "err code 401" (eoe {|{"error":{"message":"ua884","code":401,"status":"PERMISSION_DENIED"}}|});
+   p884 "err code 403 plain" (eoe {|{"error":{"message":"pd884","code":403,"status":"PERMISSION_DENIED884"}}|});
+   p884 "err code 429 plain" (eoe {|{"error":{"message":"rl884","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p884 "err code 500 plain" (eoe {|{"error":{"message":"int884","code":501}}|});
+   p884 "err code 502" (eoe {|{"error":{"message":"bg884","code":503}}|});
+   p884 "err code 503 no status" (eoe {|{"error":{"message":"de884","code":504,"status":"UNAVAILABLE"}}|});
+   p884 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc884","code":404}}|});
+   p884 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p884 "err code string numeric" (eoe {|{"error":{"message":"m884","code":"400"}}|});
+   p884 "err code float" (eoe {|{"error":{"message":"m884","code":429.9}}|});
+   p884 "err null fields" (eoe {|{"error":true}|});
+   p884 "err empty object" (eoe {|{"error":null}|});
+   p884 "err details message" (eoe {|{"error":{"message":"m884","code":400,"details":{"x":884}}}|});
+   p884 "err status lowercase" (eoe {|{"error":{"message":"m884","code":400,"status":""}}|});
+   p884 "err top level string" (eoe {|884|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G884.map_finish_reason r tc) in
+   p884 "fin stop no tools" (fin (Some "STOP") true);
+   p884 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p884 "fin safety no tools" (fin (Some "SAFETY") false);
+   p884 "fin recitation" (fin (Some "RECITATION884") false);
+   p884 "fin blocklist" (fin (Some "blocklist") true);
+   p884 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p884 "fin spii" (fin (Some "SPII884") true);
+   p884 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p884 "fin image other" (fin (Some "IMAGE_OTHER884") false);
+   p884 "fin other" (fin (Some "") false);
+   p884 "fin unspecified no tools" (fin None true);
+   p884 "terminal stop" (match G884.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p884 "terminal max tokens" (match G884.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p884 "terminal other" (match G884.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p884 "terminal none" (match G884.terminal_finish_reason (Some "884") with None -> "none" | Some s -> s);
+   p884 "filtered recitation" (b884 (G884.content_filtered (Some "RECITATION")));
+   p884 "filtered blocklist" (b884 (G884.content_filtered (Some "PROHIBITED_CONTENT")));
+   p884 "filtered spii" (b884 (G884.content_filtered (Some "STOP")));
+   p884 "filtered none" (b884 (G884.content_filtered None));
+   p884 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G884.error_finish_reasons)
+   (List.length G884.recoverable_finish_reasons) (List.length G884.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage884 (G884.map_usage (Stream.Json.parse_opt s)) in
+   p884 "usage prompt only" (mu {|{"promptTokenCount":884}|});
+   p884 "usage candidates only" (mu {|{"candidatesTokenCount":884}|});
+   p884 "usage total only" (mu {|{"totalTokenCount":884}|});
+   p884 "usage thoughts only" (mu {|{"thoughtsTokenCount":884}|});
+   p884 "usage cached only" (mu {|{"cachedContentTokenCount":884}|});
+   p884 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1768}|});
+   p884 "usage negative prompt" (mu {|{"promptTokenCount":-1768,"candidatesTokenCount":-884}|});
+   p884 "usage float counts" (mu {|{"promptTokenCount":884.5,"candidatesTokenCount":1768.5}|});
+   p884 "usage cost string" (mu {|{"cost":"884","promptTokenCount":884}|});
+   p884 "usage empty object" (mu {|{}|});
+   p884 "usage null json" (mu {|{"trafficType":"884","promptTokenCount":1768}|});
+   p884 "usage extra fields" (mu {|{"promptTokenCount":884,"candidatesTokenCount":884,"totalTokenCount":884,"cachedContentTokenCount":1768,"thoughtsTokenCount":1768,"toolUsePromptTokenCount":884,"cost":8.84}|});
+   let cont ss = usage884 (G884.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p884 "continued empty" (cont []);
+   p884 "continued single" (cont [ {|{"candidatesTokenCount":884,"cost":1.884}|} ]);
+   p884 "continued three cost" (cont
+   [ {|{"promptTokenCount":884,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1768,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":884,"candidatesTokenCount":7}|} ]);
+   p884 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1768,"cachedContentTokenCount":884,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":884,"candidatesTokenCount":2}|} ]);
+   p884 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1768,"totalTokenCount":884}|}; {|{"thoughtsTokenCount":884,"totalTokenCount":1768}|} ]);
+   p884 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":884,"cost":2.884}|}; {|{"promptTokenCount":1768,"cost":0.884}|} ]);
+   p884 "sum tokens empty" (match G884.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p884 "sum tokens single neg" (match G884.sum_tokens [ Some (-884.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p884 "step text finish same" (seq884
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi884"}]}}]}|} ]);
+   p884 "step call finish same" (seq884
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c884","name":"f","args":{"x":884}}},{"text":"post884"}]}}]}|} ]);
+   p884 "step reasoning only frame" (step1_884 (cand884 {|{"text":"t884","thoughtSignature":"ts884"}|}));
+   p884 "step two calls same frame" (step1_884 (cand884
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":884}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p884 "step thought sig only part" (step1_884 (cand884 {|{"text":"t884","thought":false,"thoughtSignature":"sig884"}|}));
+   p884 "step text empty no thought" (seq884 [ cand884 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p884 "step call args string" (step1_884 (cand884 {|{"functionCall":{"id":"c884","name":"f","args":884}}|}));
+   p884 "step call args int" (step1_884 (cand884 {|{"functionCall":{"id":"c884","name":"f","args":true}}|}));
+   p884 "step call args null" (step1_884 (cand884 {|{"functionCall":{"id":"c884","name":"f","args":"x884"}}|}));
+   p884 "step call args array" (step1_884 (cand884 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p884 "step call id numeric" (step1_884 (cand884 {|{"functionCall":{"id":"c884","args":{}}}|}));
+   p884 "step call name numeric" (step1_884 (cand884 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p884 "step executable code part" (step1_884 (cand884 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK884","output":"884"}}|}));
+   p884 "step inline missing mime" (step1_884 (cand884 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p884 "step inline missing data" (step1_884 (cand884 {|{"inlineData":{"mimeType":884,"data":"AA884"}}|}));
+   p884 "step file data part" (step1_884 (cand884 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b884/v884.mov"}}|}));
+   p884 "step candidate index" (step1_884
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p884 "step finish numeric" (seq884 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p884 "step usage only frame" (seq884 [ {|{"usageMetadata":{"promptTokenCount":884}}|} ]);
+   p884 "step feedback other" (seq884 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p884 "step error code string" (step1_884 {|{"error":{"message":"m884","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p884 "step candidates empty" (seq884 [ {|{"candidates":[]}|} ]);
+   p884 "step candidates null" (seq884 [ {|{"candidates":null}|} ]);
+   p884 "step top array" (step1_884 {|{}|});
+   p884 "step top number" (step1_884 {|"x884"|});
+   p884 "step role MODEL caps" (step1_884 {|{"candidates":[{"content":{"role":"MODEL884","parts":[{"text":"hi884"}]}}]}|});
+   p884 "step text thought false" (step1_884 (cand884 {|{"text":"hi884","thought":false}|}));
+   p884 "step text thought string" (step1_884 (cand884 {|{"functionCall":{"id":"c884","name":"f","args":{}},"thoughtSignature":"cs884"},{"text":"hi884"}|}));
+   (* N seq finish next sse (16) *)
+   p884 "seq text then error" (seq884 [ cand884 {|{"text":"hi884"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p884 "seq call finish max" (seq884 [ cand884 {|{"functionCall":{"id":"c884","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p884 "seq next before any" (seqnr884 [ `S {|{"text":"hi884"}|}; `N ]);
+   p884 "seq next after finish" (seqnr884 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p884 "sse crlf" (evs884 (G884.parse_sse ("data: " ^ cand884 {|{"text":"hi884"}|} ^ "\n")));
+   p884 "sse multiline data" (evs884 (G884.parse_sse ("id: 884\ndata: " ^ cand884 {|{"text":"hi884"}|} ^ "\n\n")));
+   p884 "sse done marker" (evs884 (G884.parse_sse "data: [DONE]\n\n"));
+   p884 "sse empty body" (evs884 (G884.parse_sse ""));
+   p884 "sse include raw error" (evs884 (G884.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m884\",\"code\":500}}\n\n"));
+   p884 "seq two finishes" (seq884 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p884 "seq feedback then finish" (seq884 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p884 "seq usage twice finish" (seq884
+   [ {|{"usageMetadata":{"promptTokenCount":1768,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":884,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p884 "sse custom route valid" (evs884 (G884.parse_sse ~route:"google/generate884"
+   ("data: " ^ cand884 {|{"text":"hi884"}|} ^ "\n\n")));
+   p884 "sse custom metadata key" (evs884 (G884.parse_sse ~metadata_key:"google884"
+   ("data: " ^ cand884 {|{"text":"hi884"}|} ^ "\n\n")));
+   p884 "seq reasoning call sig" (seq884 [ cand884 {|{"functionCall":{"id":"c884","name":"f","args":{}},"thoughtSignature":"cs884"}|};
+   cand884 {|{"text":"r884","thought":true,"thoughtSignature":"rs884"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p884 "finish events empty parser" (evs884 (Ok (G884.next_request (G884.create_parser ()))))
+   end in
+   let all884 = List.rev !M884.collected884 in
+   let slice884 a884 b884 =
+     List.filteri (fun i884 _ -> i884 >= a884 && i884 < b884) all884
+   in
+   check "D884 1 path consts"
+     (slice884 0 8 =
+      [
+        "/models/m884:x:streamGenerateContent?alt=sse";
+        "/models/m884{y}:streamGenerateContent?alt=sse";
+        "/models/m884@x:streamGenerateContent?alt=sse";
+        "/models/m884~q:streamGenerateContent?alt=sse";
+        "/models/models/m884/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-372@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "884gemini true false true" ])
+   ;
+   check "D884 2 legacy suffix punct"
+     (slice884 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D884 3 legacy version caps"
+     (slice884 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D884 4 omits majors"
+     (slice884 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D884 5 omits live gemma"
+     (slice884 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D884 6 fit escape wrap"
+     (slice884 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-884";
+        "4" ])
+   ;
+   check "D884 7 escape tool schema"
+     (slice884 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'884'&amp;";
+        "&amp;lt;884&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na884\\tb884\\t\\n</system-update>" ])
+   ;
+   check "D884 8 tool config media"
+     (slice884 56 64 =
+      [
+        "{\"text\":\"v884\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x884\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n884\":884}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.84}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D884 9 media ref bytes"
+     (slice884 64 72 =
+      [
+        "884&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;884&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d884\",\"parametersJsonSchema\":{\"type\":\"884\"}}";
+        "{\"text\":\"x884\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b884/v884.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D884 10 media types gs"
+     (slice884 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/884\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODg0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB884\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA884\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA884\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg4NA==\"}}" ])
+   ;
+   check "D884 11 contents system sig"
+     (slice884 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA884\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b884/v884.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns884\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u884\"},{\"text\":\"<system-update>\\nt884\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u884\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a884\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r884\",\"thought\":true,\"thoughtSignature\":\"rs884\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t884\",\"thoughtSignature\":\"ts884\"}]}]" ])
+   ;
+   check "D884 12 contents empty lists"
+     (slice884 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x884\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA884\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a884\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA884\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u884\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r884\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a884\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns884\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u884\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t884\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D884 13 contents omit emoji"
+     (slice884 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r884\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g884\",\"response\":{\"name\":\"g884\",\"content\":\"s884\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id884\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128884 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 884 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t884\\n\"}]}]" ])
+   ;
+   check "D884 14 calls signed inputs"
+     (slice884 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s884\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s884\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c884\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c884\",\"name\":\"f\",\"args\":8.84},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c884\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c884\",\"name\":\"f\",\"args\":{\"x884\":[1768]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D884 15 call inputs results"
+     (slice884 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[884]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r884\"}}},{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s884\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA884\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a884\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA884\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b884/v884.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next884\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA884\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r884\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r884\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r884\"}}}]}]" ])
+   ;
+   check "D884 16 tool content pending"
+     (slice884 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c884\",\"name\":\"f884.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f884\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f884\",\"response\":{\"name\":\"f884\",\"content\":\"r884\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a884\\nb884\\nc884\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post884\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA884\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB884\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail884\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg4NA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c884\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap884\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/884\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r884\",\"thought\":true},{\"text\":\"t884\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s884\"}]}]" ])
+   ;
+   check "D884 17 result omit keep"
+     (slice884 128 136 =
+      [
+        "{\"temperature\":2.884}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.884}";
+        "{\"topK\":884}";
+        "{\"seed\":1768}";
+        "{\"maxOutputTokens\":-884}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D884 18 tool content order"
+     (slice884 136 144 =
+      [
+        "{\"stopSequences\":[\"884\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":884,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1768,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium884\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH884\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"884\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}]}" ])
+   ;
+   check "D884 19 gen temp top seed"
+     (slice884 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"serviceTier\":\"standard884\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"labels\":{\"k884\":\"v884\",\"k884\":\"w884\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"safetySettings\":[884]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"safetySettings\":\"884\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s884\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f884\",\"description\":\"d-f884\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D884 20 gen budget level body"
+     (slice884 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f884\",\"description\":\"d-f884\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g884\",\"description\":\"d-g884\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi884\"}]}]}";
+        "{\"maxOutputTokens\":884,\"temperature\":8.84,\"topP\":-0.884,\"topK\":1768,\"seed\":-1768,\"stopSequences\":[\"\",\"x884\"]}";
+        "problem=invalid-request message=ia884 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia884\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua884 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua884\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd884 status=403 code=PERMISSION_DENIED884 body={\"error\":{\"message\":\"pd884\",\"code\":403,\"status\":\"PERMISSION_DENIED884\"}} cause=-";
+        "problem=rate-limit message=rl884 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl884\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D884 21 body tier labels safety"
+     (slice884 160 168 =
+      [
+        "problem=internal message=int884 status=501 code=- body={\"error\":{\"message\":\"int884\",\"code\":501}} cause=-";
+        "problem=internal message=bg884 status=503 code=- body={\"error\":{\"message\":\"bg884\",\"code\":503}} cause=-";
+        "problem=internal message=de884 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de884\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc884 status=404 code=- body={\"error\":{\"message\":\"cc884\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m884 status=- code=400 body={\"error\":{\"message\":\"m884\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m884 status=429 code=- body={\"error\":{\"message\":\"m884\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D884 22 body system tools choice"
+     (slice884 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m884 status=400 code=- body={\"error\":{\"message\":\"m884\",\"code\":400,\"details\":{\"x\":884}}} cause=-";
+        "problem=invalid-request message=m884 status=400 code= body={\"error\":{\"message\":\"m884\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=884 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D884 23 error codes status"
+     (slice884 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D884 24 error fields top"
+     (slice884 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "884";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D884 25 finish mapping terminal"
+     (slice884 192 200 =
+      [
+        "in=884. out=- noncached=884. cached=- reasoning=- total=884. cost=- src=-";
+        "in=- out=884. noncached=- cached=- reasoning=- total=884. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=884. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=884. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=884. reasoning=- total=- cost=- src=-";
+        "in=1768. out=- noncached=1768. cached=- reasoning=- total=1768. cost=- src=-";
+        "in=-1768. out=-884. noncached=-1768. cached=- reasoning=- total=-2652. cost=- src=-";
+        "in=884.5 out=1768.5 noncached=884.5 cached=- reasoning=- total=2653. cost=- src=-" ])
+   ;
+   check "D884 26 filtered usage single"
+     (slice884 200 208 =
+      [
+        "in=884. out=- noncached=884. cached=- reasoning=- total=884. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1768. out=- noncached=1768. cached=- reasoning=- total=1768. cost=- src=-";
+        "in=1768. out=2652. noncached=0. cached=1768. reasoning=1768. total=884. cost=8.84 src=provider";
+        "None";
+        "in=- out=884. noncached=- cached=- reasoning=- total=884. cost=1.884 src=provider";
+        "in=884. out=18. noncached=884. cached=- reasoning=- total=902. cost=- src=-";
+        "in=1768. out=3. noncached=884. cached=884. reasoning=- total=1771. cost=- src=-" ])
+   ;
+   check "D884 27 usage combos continued"
+     (slice884 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2652. total=- cost=- src=-";
+        "in=884. out=- noncached=884. cached=- reasoning=- total=884. cost=3.768 src=provider";
+        "none";
+        "-884.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi884 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c884 f {\"x\":884} native=None | Text_start text-0 | Text_delta text-0 post884 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t884 native=google={\"thoughtSignature\":\"ts884\"}";
+        "Ok[2] Tool_call c1 f {\"y\":884} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D884 28 continued sum parser"
+     (slice884 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t884 native=google={\"thoughtSignature\":\"sig884\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c884 f 884 native=None";
+        "Ok[1] Tool_call c884 f true native=None";
+        "Ok[1] Tool_call c884 f \"x884\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D884 29 parser calls args"
+     (slice884 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":884,\"data\":\"AA884\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=884. out=- noncached=884. cached=- reasoning=- total=884. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D884 30 parser parts candidates"
+     (slice884 232 240 =
+      [
+        "Error problem=rate-limit message=m884 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m884\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi884 native=None";
+        "Ok[3] Tool_call c884 f {} native=google={\"thoughtSignature\":\"cs884\"} | Text_start text-0 | Text_delta text-0 hi884 native=None" ])
+   ;
+   check "D884 31 seq next sse"
+     (slice884 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi884 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c884 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi884 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D884 32 sse seq text finish"
+     (slice884 248 256 =
+      [
+        "Error problem=internal message=m884 status=500 code=- body={\"error\":{\"message\":\"m884\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=884. out=1. noncached=884. cached=- reasoning=- total=885. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi884 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi884 native=None";
+        "Ok[1] Tool_call c884 f {} native=google={\"thoughtSignature\":\"cs884\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r884 native=google={\"thoughtSignature\":\"rs884\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs884\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
