@@ -565996,5 +565996,795 @@ finish") reqh with
         "Ok[1] Tool_call c1016 f {} native=google={\"thoughtSignature\":\"cs1016\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1016 native=google={\"thoughtSignature\":\"rs1016\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1016\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1017 Ai_core hundred-sixty-ninth deep
+     boundary remainder: rotation D1014 Ai_core
+     hundred-sixty-eighth/D1015 Provider_openai
+     hundred-sixty-eighth/D1016 Provider_gemini
+     hundred-sixty-eighth, next Ai_core
+     hundred-sixty-ninth; self-take
+     continuation, D1014-D1016 delivered awaiting
+     muse booking, no member msgs since.
+     explore measured Ai_core 3060 lines with one
+     hundred sixty-eight prior faces still has
+     a full remainder (167/256 values differ
+     from D1014 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1014 with
+     1017/2034 values (gen1017 flips 190/190
+     gen572 pairs forward a->b, same as D1011,
+     opposite D1014 direction; pair142 reverse
+     per D1014 state, see gen1017.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1017 = Ai_core in
+   let module M1017 = Ai_core.Media in
+   let module C1017 = Ai_core.Cache_policy in
+   let js1017 = Json.to_string in
+   let parse1017 s1017 =
+     match Json.parse s1017 with Ok j1017 -> j1017 | Error _ -> failwith s1017
+   in
+   let b1017 = string_of_bool in
+   let mjs1017 =
+     let rec go1017 = function
+       | Message.Null -> "null"
+       | Message.Bool x1017 -> string_of_bool x1017
+       | Message.Int i1017 -> string_of_int i1017
+       | Message.Float f1017 -> string_of_float f1017
+       | Message.String s1017 -> "\"" ^ s1017 ^ "\""
+       | Message.Array xs1017 ->
+           "[" ^ String.concat "," (List.map go1017 xs1017) ^ "]"
+       | Message.Object fs1017 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1017, v1017) -> "\"" ^ k1017 ^ "\":" ^ go1017 v1017) fs1017)
+           ^ "}"
+     in
+     go1017
+   in
+   let fo1017 = function None -> "None" | Some f1017 -> string_of_float f1017 in
+   let hex1017 s1017 =
+     String.concat ""
+       (List.init (String.length s1017)
+          (fun i1017 -> Printf.sprintf "%02x" (Char.code s1017.[i1017])))
+   in
+   let collected1017 = ref [] in
+   let p1017 _label1017 v1017 = collected1017 := v1017 :: !collected1017 in
+  (
+  (* token *)
+  p1017 "sub zero neg" (fo1017 (A1017.subtract_tokens (Some 0.) (Some (-1017.))));
+  p1017 "sub inf neginf" (fo1017 (A1017.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1017 "sub nan" (fo1017 (A1017.subtract_tokens (Some nan) (Some nan)));
+  p1017 "sub tiny" (fo1017 (A1017.subtract_tokens (Some 2034.) (Some 1017.5)));
+  p1017 "sum frac pair" (fo1017 (A1017.sum_tokens [Some 1017.5; Some (-1017.5); None]));
+  p1017 "sum big" (fo1017 (A1017.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1017 "sum two none" (fo1017 (A1017.sum_tokens [None; None]));
+  p1017 "sum cancel" (fo1017 (A1017.sum_tokens [Some 2.017; Some (-1.017); Some 2034.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1017 "visible neg o" (string_of_float (A1017.visible_output_tokens (usage (Some 2034.) (Some 2034.))));
+  p1017 "visible r half" (string_of_float (A1017.visible_output_tokens (usage (Some (-1017.)) (Some 0.))));
+  p1017 "visible neg pos r" (string_of_float (A1017.visible_output_tokens (usage None None)));
+  p1017 "visible none r" (string_of_float (A1017.visible_output_tokens (usage (Some 1017.) (Some (-2034.)))));
+  (* tool result *)
+  p1017 "trv text type" (js1017 (A1017.tool_result_value ~result_type:"error" (Json.String "e1017")));
+  p1017 "trv default type" (js1017 (A1017.tool_result_value (Json.Array [Json.Number "1017"])));
+  p1017 "trv empty type" (js1017 (A1017.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1017 "trv caps error" (js1017 (A1017.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1017 ("is_trv2 "^s) (b1017 (A1017.is_tool_result_value (parse1017 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1017"}|};
+     {|{"type":"content","value":1017}|}; {|{"type":"content","value":[{"type":"file","uri":"u1017"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1017|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1017 ("san2 "^l) (hex1017 (A1017.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1017");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1017 "sanjson str top" (js1017 (A1017.sanitize_json (Json.String "a1017\xed\xb0\x80")));
+  p1017 "sanjson key surrogate" (js1017 (A1017.sanitize_json (Json.Object [("k1017\xed\xa0\x80",Json.String "v1017")])));
+  p1017 "sanjson nested arr" (js1017 (A1017.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1017",Json.Array [Json.Object [("c1017",Json.String "\xed\xb0\x801017")]])]])])));
+  (* allow *)
+  p1017 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1017.Allow.atom lor A1017.Allow.collection) (A1017.Allow.all land A1017.Allow.special) (A1017.Allow.bool land A1017.Allow.str) (lnot 1017) (A1017.Allow.infinity land A1017.Allow.neg_infinity) (A1017.Allow.arr lor A1017.Allow.obj) (A1017.Allow.num land A1017.Allow.bool) (A1017.Allow.str lor A1017.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1017 ("repair2 "^String.escaped s) (String.escaped (A1017.repair_json s)))
+    [{|{"i":1017,}|}; "{'j':2034}"; {|"\udc00\ud800"|}; {|"\u1017"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1017 (match allow with None -> A1017.parse_partial s | Some a -> A1017.parse_partial ~allow:a s)
+    with A1017.Partial_json m -> "Partial:"^m | A1017.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1017 ("pp2 "^String.escaped s) (pp s))
+    ["0x1017"; "[1017,2034)"; {|{"a":1017)}|}; "\"x1017\"z"; "[1017:2034]"; "null1017"; "true1017"; "false1017";
+     "[.1017]"; "+1017"; "1017e+"; ".1017"; "\"t1017"; "[1017,2034;]"; {|{'a':1017}|};
+     "[1017e999]"; "\t[1017]\r"];
+  p1017 "pp allow num str2" (pp ~allow:A1017.Allow.num "true");
+  p1017 "pp allow str num2" (pp ~allow:A1017.Allow.str "null");
+  p1017 "pp allow arr obj2" (pp ~allow:A1017.Allow.arr "{\"a\":1017}");
+  p1017 "pp allow obj arr2" (pp ~allow:A1017.Allow.obj "\"s1017\"");
+  p1017 "pp allow inf neg2" (pp ~allow:A1017.Allow.infinity "-Infinity");
+  p1017 "pp allow neginf pos2" (pp ~allow:A1017.Allow.neg_infinity "Infinity");
+  p1017 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1017 "pp allow atom arr2" (pp ~allow:A1017.Allow.atom "{\"a\":1017}");
+  (* merge *)
+  p1017 "merge patch scalar over obj" (js1017 (A1017.merge_json (parse1017 {|{"a":1017}|}) (parse1017 {|{"a":{"b":2034}}|})));
+  p1017 "merge arr over arr" (js1017 (A1017.merge_json (parse1017 {|{"a":[1017]}|}) (parse1017 {|{"a":1017}|})));
+  p1017 "merge empty obj patch" (js1017 (A1017.merge_json (parse1017 {|{"a":1017}|}) (parse1017 {|{}|})));
+  p1017 "merge null base" (js1017 (A1017.merge_json Json.Null (parse1017 {|{"a":1017}|})));
+  p1017 "merge deep keep sibling" (js1017 (A1017.merge_json (parse1017 {|{"a":{"b":1017,"c":2034}}|}) (parse1017 {|{"a":{"c":3051}}|})));
+  p1017 "merge when in patch only" (js1017 (A1017.merge_json (parse1017 {|{"when":{"x":1017},"a":1017}|}) (parse1017 {|{"a":2034}|})));
+  p1017 "merge num base obj patch" (js1017 (A1017.merge_json (Json.String "s1017") (parse1017 {|{"a":1017}|})));
+  (* cost_matches *)
+  let cm w facts = match A1017.cost_matches (parse1017 w) facts with None -> "None" | Some v -> b1017 v in
+  p1017 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1017 "cm all both true" (cm {|{"all":[{"x":{"equals":1017}},{"y":{"equals":2034}}]}|} [("x",A1017.Fact_number 1017.);("y",A1017.Fact_number 1017.)]);
+  p1017 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1017}},{"y":{"equals":2034}}]}|} [("y",A1017.Fact_number 2034.)]);
+  p1017 "cm not missing" (cm {|{"not":{"x":{"equals":1017}}}|} [("x",A1017.Fact_number 1017.)]);
+  p1017 "cm not scalar" (cm {|{"not":"x1017"}|} []);
+  p1017 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1017.Fact_number 1017.)]);
+  p1017 "cm equals num vs str" (cm {|{"x":{"equals":1017}}|} [("x",A1017.Fact_string "1017")]);
+  p1017 "cm in nums" (cm {|{"x":{"in":[1017,2034]}}|} [("x",A1017.Fact_number 2034.)]);
+  p1017 "cm lt str bound" (cm {|{"x":{"lt":1017}}|} [("x",A1017.Fact_number 1017.)]);
+  p1017 "cm gte eq bound" (cm {|{"x":{"gte":2034}}|} [("x",A1017.Fact_number 1017.)]);
+  p1017 "cm lte over" (cm {|{"x":{"lte":2034}}|} [("x",A1017.Fact_number 2034.)]);
+  p1017 "cm unknown key cond" (cm {|{"x":{"neq":1017}}|} [("x",A1017.Fact_number 2034.)]);
+  (* override/factor *)
+  p1017 "override overrides null" (js1017 (A1017.cost_override (parse1017 {|{"price":1017,"overrides":null}|}) []));
+  p1017 "override string item" (js1017 (A1017.cost_override (parse1017 {|{"price":1017,"overrides":["x1017"]}|}) []));
+  p1017 "override no when match" (js1017 (A1017.cost_override (parse1017 {|{"price":1017,"overrides":[{"when":{"x":{"equals":1}},"price":2034},{"price":3051}]}|}) []));
+  p1017 "override when missing fact" (js1017 (A1017.cost_override (parse1017 {|{"price":1017,"overrides":[{"when":{"x":{"equals":1017}},"price":2034},{"price":3051}]}|}) []));
+  let cf f path = string_of_float (A1017.cost_factor_at (parse1017 f) path) in
+  p1017 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1017 "cf deep num" (cf {|{"a":{"b":2034}}|} ["a";"b"]);
+  p1017 "cf scalar mid path" (cf {|{"a":1017}|} ["a";"b"]);
+  p1017 "cf numeric string" (cf {|{"a":"x1017"}|} ["a"]);
+  p1017 "cf empty path obj" (cf {|1017|} []);
+  p1017 "cf arr leaf" (cf {|{"a":[1017,2034]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1017.estimate_cost (parse1017 cost) u facts) in
+  let u = A1017.empty_cost_usage in
+  p1017 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2034.; cache_read_input_tokens=Some 2034.} []);
+  p1017 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1017 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1017.; reasoning_tokens=Some 2034.} []);
+  p1017 "est websearch zero" (est {|{"webSearch":{"price":1017}}|} {u with web_searches=Some 2.} []);
+  p1017 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1017}]}|}
+    {u with input_tokens=Some 1017.} [("x",A1017.Fact_number 1.)]);
+  p1017 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1017}}}|} {u with media=[("audio","input",[("seconds",2034.)])]} []);
+  p1017 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1017000.; input_tokens=Some 2034.} []);
+  p1017 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1017.Fact_string s->s|A1017.Fact_number n->string_of_float n|A1017.Fact_bool x->b1017 x))
+    (A1017.cost_facts ~usage:usg ~body:(parse1017 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1017 "facts tier string" (facts {|{"service_tier":"flex1017","speed":"fast1017"}|} Turn.empty_usage None);
+  p1017 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1017 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2034.; cacheReadInputTokens=Some 2034.} None);
+  p1017 "trim no slash" (String.escaped (A1017.trim_base_url "http://h1017/api/"));
+  p1017 "trim empty" (String.escaped (A1017.trim_base_url "/"));
+  p1017 "encode reserved" (A1017.encode_uri_component "a+b=c&d");
+  p1017 "encode tilde bang" (A1017.encode_uri_component "!1017*()");
+  p1017 "encode space pct" (A1017.encode_uri_component "x@y:z1017");
+  List.iter (fun s -> p1017 ("valid2 "^s) (b1017 (A1017.valid_url s)))
+    ["http://h1017:80/x"; "wss://h/x1017"; "https://h/%2"; "http://h1017-";
+     "https://h/p#1017"; "http://[::1]"; "http://h:0"; "http://.h1017"];
+  p1017 "query append second" (A1017.apply_query "http://h/p#frag" [("z",["1017"])]);
+  p1017 "query empty val" (A1017.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1017 "query dup keys list" (A1017.apply_query "http://h/p?a=0" [("a",["1017";"2034"])]);
+  p1017 "query multi vals2" (A1017.apply_query "http://h/p" [("a",[]);("b",["1017"])]);
+  p1017 "render slash path" (match A1017.endpoint_render ~base_url:"http://h/api/" ~path:"v1017" () with Ok s->s|Error e->e);
+  p1017 "render query list" (match A1017.endpoint_render ~base_url:"http://h/" ~path:"/v1017" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1017 "render no base path" (match A1017.endpoint_render ~base_url:"" ~path:"/v1017" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1017.history_message = { role; content } in
+  let call id name ns pe = A1017.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1017.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1017.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1017.History_text t -> "text:"^t | A1017.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1017.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1017 r.result | A1017.History_file j -> "file:"^js1017 j) m.content)^"]") msgs) in
+  let txt v = parse1017 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1017 "norm call result same msg" (show (A1017.normalize_tool_history [msg "assistant" [A1017.History_text "first1017"]; msg "assistant" [call "c1017" "f1017" None false];
+    msg "tool" [res "c1017" "f1017" None false (txt "ok1017")]]));
+  p1017 "norm pe call only" (show (A1017.normalize_tool_history [msg "assistant" [call "1017" "h1017" (Some "ns1017") true]; msg "tool" [res "1017" "h1017" (Some "ns1017") true (txt "ok1017")]]));
+  p1017 "norm dup result" (show (A1017.normalize_tool_history [msg "assistant" [call "1017" "f" None false; call "2034" "g" None true];
+    msg "tool" [res "1017" "f" None false (txt "a1017"); res "2034" "g" None true (txt "dup1017")]]));
+  p1017 "norm system only" (show (A1017.normalize_tool_history [msg "system" [A1017.History_text "dev1017"]]));
+  p1017 "norm file part" (show (A1017.normalize_tool_history [msg "user" [A1017.History_file (parse1017 {|{"uri":"u1017.png","mime":"image/png"}|})]]));
+  p1017 "norm ns mismatch" (show (A1017.normalize_tool_history [msg "assistant" [call "1017" "f" (Some "a1017") false];
+    msg "tool" [res "1017" "f" None false (txt "x1017")]]));
+  p1017 "norm assistant mid" (show (A1017.normalize_tool_history [msg "assistant" [A1017.History_text "mid1017"]; msg "tool" [res "1017" "f" None false (txt "x1017")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1017.Fold_text t -> "T:"^t.text | A1017.Fold_reasoning r -> "R:"^r.text
+    | A1017.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1017.Fold_tool_result r -> "Res:"^r.id
+    | A1017.Fold_compaction c -> "Comp:"^c.provider) (A1017.fold_content st)) in
+  let fold evs = let st = A1017.fold_empty () in List.iter (fun e -> ignore (A1017.fold_reduce st e)) evs; st in
+  p1017 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1017";text="a1017";native=None};
+    Turn.Reasoning_delta{id="2034";text="r1017";native=None}; Turn.Text_delta{id="1017";text="b1017";native=None}]));
+  p1017 "fold complete stop" (match A1017.fold_complete (fold [Turn.Text_delta{id="1";text="yo1017";native=None};
+    Turn.Text_delta{id="1";text="more1017";native=None}]) with Some _ -> "some" | None -> "none");
+  p1017 "fold partial reasoning" (match A1017.partial_of_fold (fold [Turn.Reasoning_delta{id="1017";text="part1017";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1017 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1017a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1017b";name="g1017";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1017.fold_tool_call) -> c.id) (A1017.fold_tool_calls st)));
+  p1017 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1017 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1017";native=None}]));
+  p1017 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1017 = A1017.Auth in
+  p1017 "secret placeholder2" (b1017 (A1017.Secret.is_placeholder (A1017.Secret.make "placeholder1017")) ^ b1017 (A1017.Secret.is_placeholder (A1017.Secret.make ""))
+    ^ A1017.Secret.to_string (A1017.Secret.make "sk-1017") ^ js1017 (A1017.Secret.to_json (A1017.Secret.make "sk-1017")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1017.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1017 "auth get header exact" (match Au1017.get_header [("X-A","1017");("x-a","2034")] "x-a" with Some v -> v | None -> "none");
+  p1017 "auth set replace dup" (hdrs (Au1017.set_header [("X-A","1017");("x-a","2034")] "X-A" "3051"));
+  p1017 "auth remove exact" (hdrs (Au1017.remove_header [("X-A","1017");("X-B","2034")] "x-b"));
+  p1017 "auth bearer value" (apply (Au1017.bearer "tok1017") []);
+  p1017 "auth header empty name" (apply (Au1017.header "X-1017" "") []);
+  p1017 "auth api_key env first" (apply (Au1017.from_authentication ~env:(fun n -> if n="K2" then Some "v1017" else None) (Au1017.api_key ["K1";"K2"]) None) []);
+  p1017 "auth api_key env none" (apply (Au1017.from_authentication ~env:(fun _ -> Some "env1017") (Au1017.api_key ["K1017"]) None) []);
+  p1017 "auth api_key explicit none" (apply (Au1017.from_authentication ~env:(fun _ -> Some "env1017") (Au1017.api_key ["K"]) (Some (Some "tok1017"))) []);
+  p1017 "auth custom error" (apply (Au1017.custom (fun hs -> Ok hs)) [("a1017","b1017")]);
+  p1017 "auth and_then both ok" (apply (Au1017.and_then (Au1017.header "a" "1017") (Au1017.header "a" "2034")) []);
+  p1017 "auth or_else second" (apply (Au1017.or_else (Au1017.custom (fun _ -> Error (Au1017.missing "x1017"))) (Au1017.header "c" "2034")) []);
+  p1017 "auth to_ai_error named" (let (t,m) = Au1017.to_ai_error (Au1017.missing "K1017") in t^":"^m);
+  p1017 "auth config env set" (apply (Au1017.credential_bearer (Au1017.config ~env:(fun _ -> Some "env1017") "K1017")) []);
+  (* media *)
+  p1017 "kind forms4" (String.concat "," (List.map M1017.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1017 ("detect2 "^l) (match M1017.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1017","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1017 ("ext2 "^s) (match M1017.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1017 "filetype upper ext" (match M1017.file_media_type "junk1017" "photo1017.PNG" with Some t -> t | None -> "none");
+  p1017 "filetype dotfile" (match M1017.file_media_type "junk1017" "noext1017" with Some t -> t | None -> "none");
+  let asset a = a.M1017.media_type ^ "|" ^ (match a.M1017.source with M1017.Bytes r -> "bytes:"^hex1017 r.data | M1017.Base64 r -> "b64:"^r.data | M1017.Url r -> "url:"^r.url | M1017.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1017.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1017 ("dataurl4 "^s) (tryasset (fun () -> M1017.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1017 "parse data url b64" (match M1017.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1017 ("isb64d "^String.escaped s) (b1017 (M1017.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1017 ("decodeheadd "^String.escaped s) (hex1017 (M1017.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1017 "b64 encode3" (String.concat "," (List.map M1017.base64_encode [""; "a"; "ab"; "\x00\x01"; "2034"]));
+  p1017 "make string url" (tryasset (fun () -> M1017.make (M1017.String_input "https://h/x1017.jpg")));
+  p1017 "make bytes png" (tryasset (fun () -> M1017.make (M1017.Bytes_input "GIF89a1017")));
+  p1017 "image data url" (tryasset (fun () -> M1017.image (M1017.String_input "https://h/x1017.mp4")));
+  p1017 "inline bytes2" (match M1017.inline (M1017.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1017 "inline url" (match M1017.inline (M1017.url ~media_type:"video/mp4" "https://h/i1017.mp4") with Some _ -> "some" | None -> "none");
+  p1017 "is_image forms2" (String.concat "," (List.map (fun mt -> b1017 (M1017.is_image_asset (M1017.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1017 "source b64 json" (js1017 (M1017.source_to_json (M1017.Base64 {data="QQ==";media_type="image/gif"})));
+  p1017 "source ref json" (js1017 (M1017.source_to_json (M1017.Ref {provider="openai";id="f1017";media_type=Some "image/png"})));
+  p1017 "source of json ref" (match M1017.source_of_json (parse1017 {|{"type":"url","url":"https://h/z1017.png"}|}) with Some s -> js1017 (M1017.source_to_json s) | None -> "none");
+  p1017 "asset json plain" (js1017 (M1017.asset_to_json (M1017.bytes ~media_type:"image/gif" "GIF89a")));
+  p1017 "local https ok" (match M1017.local_file_rejection (M1017.url "file:///tmp/x1017.png") with Some m -> m | None -> "none");
+  p1017 "expires set" (fo1017 (M1017.expires_at (M1017.url ~expires_at:1017. "https://h/x")));
+  p1017 "from tool file https" (asset (M1017.from_tool_file ~uri:"https://h/t1017.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1017.No_explicit -> "none" | C1017.Explicit_all -> "all" | C1017.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1017 ("gateway4 "^s) (expl (C1017.gateway_cache s)))
+    ["anthropic/claude-1017"; "azure/gpt-1017"; "vertex/gemini-1017"; "cohere/x1017"; "xai/x1017"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1017.r_tools r.C1017.r_system
+    (match r.C1017.r_messages with None -> "none" | Some C1017.Latest_user_message -> "user" | Some C1017.Latest_assistant -> "asst" | Some (C1017.Tail n) -> "tail"^string_of_int n) in
+  p1017 "resolve object tail" (resolved (C1017.resolve (Some (C1017.Object {tools=Some true;system=Some true;messages=Some (Some (C1017.Tail 0));ttl=Some "1h"}))));
+  p1017 "resolve object none-msg" (resolved (C1017.resolve (Some (C1017.Object {tools=Some true;system=Some true;messages=Some (Some C1017.Latest_assistant);ttl=Some "24h"}))));
+  p1017 "resolve absent" (resolved (C1017.resolve None));
+  p1017 "select no-explicit auto" (resolved (C1017.select_policy C1017.No_explicit None));
+  p1017 "select targets auto2" (resolved (C1017.select_policy (C1017.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1017.part = { kind; cache } in
+  let hint ttl : C1017.hint = { ttl } in
+  let req tools system messages cache explicit : C1017.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1017:C1017.part) = p1017.kind^(match p1017.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1017.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1017.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1017.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1017.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1017.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1017.messages)^"]" in
+  let msgc role kinds : C1017.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1017 "cache auto tools sys" (showreq (C1017.apply (req [C1017.Tool{name="b1017";cache=None};C1017.Namespace{name="ns1017";tools=[C1017.Tool{name="a1017";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1017.Auto) C1017.Explicit_all)));
+  p1017 "cache manual tool hint2" (showreq (C1017.with_manual (req [C1017.Tool{name="t1017";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1017.Explicit_all)
+    {C1017.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1017 "cache manual mixed oob" (showreq (C1017.with_manual (req [] [] [] None C1017.Explicit_all)
+    {C1017.tool_hints=[(-1,hint None)];system_hints=[(1017,hint None)];message_hints=[((0,1017),hint None)]}));
+  p1017 "breakpoints cap0" (let bp = C1017.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1017.max_breakpoints);
+  p1017 "cache control hint5m" (let bp = C1017.new_breakpoints () in
+    match C1017.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1017 j | None -> "none");
+  p1017 "cache control drain" (let bp = C1017.new_breakpoints ~cap:2 () in
+    let first = C1017.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1017.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1017 "places none policy" (b1017 (C1017.places_markers (req [] [] [] None C1017.No_explicit)));
+  p1017 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1017 v) (C1017.openai_ttl_fields C1017.Explicit_all (Some (C1017.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1017 "manual of applied2" (let r = C1017.apply (req [C1017.Tool{name="t1017";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1017.Auto) C1017.Explicit_all) in
+    let m = C1017.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1017 "partial to json2" (js1017 (A1017.partial_to_json {A1017.text=""}));
+  p1017 "partial of json text" (match A1017.partial_of_json (parse1017 {|{"text":"hi1017"}|}) with Some x -> x.text | None -> "none");
+  p1017 "partial of json scalar" (match A1017.partial_of_json (parse1017 {|{"text":1017}|}) with Some x -> x.text | None -> "none");
+  p1017 "with partial set" (let e = {A1017.reason_tag="Y1017";message="m1017";partial=None} in
+    match (A1017.with_partial e (Some {A1017.text=""})).partial with Some x -> x.text | None -> "none");
+  p1017 "with partial keep" (let e = {A1017.reason_tag="Y1017";message="m1017";partial=Some {A1017.text=""}} in
+    match (A1017.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1017 = A1017.Extraction in
+  p1017 "ext consts2" (E1017.provider ^ "|" ^ E1017.route_name ^ "|" ^ string_of_int (List.length E1017.answer_types));
+  p1017 "ext endpoint plain" (E1017.endpoint_path "/a/b1017/" ^ "|" ^ E1017.endpoint_path "");
+  p1017 "ext body plain" (js1017 (E1017.body ~model_id:"m1017" ~input:"" ~fields:[] ()));
+  p1017 "ext validate bogus" (match E1017.validate_fields [("f1017", parse1017 {|{"type":"bogus1017"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1017 "ext is answer3" (String.concat "," (List.map (fun t -> b1017 (E1017.is_answer_type t)) ["boolean";"estimate";"bogus1017";""]));
+  let dec t s = match E1017.decode_answer t (parse1017 s) with Ok j -> js1017 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1017 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1017}|}); ("number",{|{"value":"1017"}|});
+     ("date",{|{"value":1017}|}); ("list",{|{"value":"x1017"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1017.decode_response ~fields (parse1017 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1017 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1017 u.inputTokens^"/"^fo1017 u.outputTokens^"/"^fo1017 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1017 "ext resp two fields" (resp [("f",parse1017 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1017"}}}}|});
+  p1017 "ext resp extra answer" (resp [("f",parse1017 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1017}}}}|});
+  p1017 "ext resp empty env" (resp [("f",parse1017 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1017 = A1017.Compaction in
+  p1017 "comp part full" (match Cp1017.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1017");("encrypted",Message.String "enc1017")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1017 "comp part summary only2" (match Cp1017.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1017")]) with
+    Some c -> c.provider | None -> "none");
+  p1017 "comp part null" (match Cp1017.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1017 "comp resp with usage" (match Cp1017.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1017 (u <> None) | None -> "none");
+  p1017 "comp resp scalar" (match Cp1017.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1017 "comp can forms2" (String.concat "," (List.map (fun m -> b1017 (Cp1017.can_compact ?mechanism:m Cp1017.no_compact_api))
+    [Some "endpoint"; Some "trigger1017"; Some ""]));
+  p1017 "comp unsupported trigger2" (match Cp1017.unsupported_compaction ~provider:"p1017" ~route:"r1017" ~mechanism:"endpoint1017" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1017 "comp unsupported endpoint2" (match Cp1017.unsupported_compaction ~provider:"p1017" ~route:"r1017" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1017 = A1017.Request_encoding in
+  p1017 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1017.of_string s with Some e -> Re1017.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1017 "enc threshold2" (string_of_int (Re1017.fast_gzip_threshold / 1017));
+  p1017 "enc headers gzip" (let (hs, body) = Re1017.headers ~encoding:Re1017.Zstd "hi1017" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1017 "enc compress small" (match Re1017.compress "x1017" (Some Re1017.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1017 "enc compress none enc" (match Re1017.compress "x1017" (Some Re1017.None_encoding) with Some _ -> "some" | None -> "none");
+  p1017 "enc decompress plain" (match Re1017.decompress Re1017.Gzip "not-gzip1017" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1017 = A1017.Route_adapter in
+  let proto : (Json.t, string, int) R1017.protocol = { id="p1017";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1017.http ~name:"n1017" ~kind:"k1017" ~protocol:proto ~path:"v1017" in
+  let model = { R1017.id="m1017"; provider="prov1017"; api } in
+  let reqh = R1017.request ~model:{model with api=R1017.with_base_url api "http://h/base1017/"} ~prompt:"hi1017" in
+  p1017 "route compile slash" (match R1017.compile reqh with Ok pr -> pr.url ^ " " ^ js1017 pr.body | Error e -> e.message);
+  p1017 "route terminal ok" (match R1017.require_terminal ~route:"r1017"
+      [Turn.Text_delta{id="1";text="hi1017";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1017 "route terminal no finish" (match R1017.require_terminal ~route:"r1017"
+      [Turn.Text_delta{id="1";text="hi1017";native=None}; Turn.Text_delta{id="2";text="more1017";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1017 "route stream empty" (match R1017.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1017 "route generate finish2" (match R1017.generate ~send:(fun ~url:_ ~body:_ -> "a1017\nb1017\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1017 = List.rev !collected1017 in
+   let slice1017 a1017 b1017 =
+     List.filteri (fun i1017 _ -> i1017 >= a1017 && i1017 < b1017) all1017
+   in
+   check "D1017 1 token sub sum"
+     (slice1017 0 8 =
+      [
+        "1017.";
+        "0.";
+        "nan";
+        "1016.5";
+        "0.";
+        "-inf";
+        "None";
+        "2035." ])
+   ;
+   check "D1017 2 visible tool-result"
+     (slice1017 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3051.";
+        "{\"type\":\"error\",\"value\":\"e1017\"}";
+        "{\"type\":\"json\",\"value\":[1017]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1017 3 is-value sanitize"
+     (slice1017 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1017 4 sanitize json allow repair"
+     (slice1017 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1017 5 repair parse-partial"
+     (slice1017 32 40 =
+      [
+        "780d0a7931303137";
+        "0b1b";
+        "e29da4";
+        "\"a1017\239\191\189\"";
+        "{\"k1017\239\191\189\":\"v1017\"}";
+        "{\"a\":[{\"b1017\":[{\"c1017\":\"\239\191\1891017\"}]}]}";
+        "511 496 0 -1018 0 12 0 13";
+        "{\\\"i\\\":1017,}" ])
+   ;
+   check "D1017 6 parse-partial shapes"
+     (slice1017 40 48 =
+      [
+        "{'j':2034}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1017\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1017]";
+        "{}" ])
+   ;
+   check "D1017 7 parse-partial allow merge"
+     (slice1017 48 56 =
+      [
+        "\"x1017\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1017" ])
+   ;
+   check "D1017 8 merge cost-matches"
+     (slice1017 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1017\"";
+        "[1017]";
+        "{}";
+        "[1017e999]";
+        "[1017]";
+        "true";
+        "null" ])
+   ;
+   check "D1017 9 cost-matches ops"
+     (slice1017 64 72 =
+      [
+        "{\"a\":1017}";
+        "\"s1017\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1017}";
+        "{\"a\":{\"b\":2034}}";
+        "{\"a\":1017}" ])
+   ;
+   check "D1017 10 override factor"
+     (slice1017 72 80 =
+      [
+        "{\"a\":1017}";
+        "{\"a\":1017}";
+        "{\"a\":{\"b\":1017,\"c\":3051}}";
+        "{\"when\":{\"x\":1017},\"a\":2034}";
+        "{\"a\":1017}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1017 11 factor estimate"
+     (slice1017 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1017 12 estimate facts trim encode"
+     (slice1017 88 96 =
+      [
+        "false";
+        "{\"price\":1017,\"overrides\":null}";
+        "{\"price\":1017,\"overrides\":[\"x1017\"]}";
+        "{\"price\":1017,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2034},{\"price\":3051}]}";
+        "{\"price\":1017,\"overrides\":[{\"when\":{\"x\":{\"equals\":1017}},\"price\":2034},{\"price\":3051}]}";
+        "1.";
+        "2034.";
+        "1017." ])
+   ;
+   check "D1017 13 encode valid-url"
+     (slice1017 96 104 =
+      [
+        "1.";
+        "1017.";
+        "1.";
+        "0.";
+        "0.";
+        "2034.";
+        "2.034";
+        "2034." ])
+   ;
+   check "D1017 14 valid-url query endpoint"
+     (slice1017 104 112 =
+      [
+        "2068578.";
+        "1017.";
+        "inf";
+        "serviceTier=flex1017,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2034.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1017/api";
+        "" ])
+   ;
+   check "D1017 15 endpoint normalize"
+     (slice1017 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1017*()";
+        "x%40y%3Az1017";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1017 16 normalize fold"
+     (slice1017 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1017";
+        "http://h/p?b=";
+        "http://h/p?a=1017&a=2034";
+        "http://h/p?b=1017";
+        "http://h/apiv1017" ])
+   ;
+   check "D1017 17 fold secret auth"
+     (slice1017 128 136 =
+      [
+        "http://h/v1017?";
+        "InvalidRequest: Invalid request URL: /v1017";
+        "assistant:[text:first1017] | assistant:[call:c1017/f1017] | tool:[res:c1017/f1017={\"type\":\"text\",\"value\":\"ok1017\"}]";
+        "assistant:[call:1017/h1017] | tool:[res:1017/h1017={\"type\":\"text\",\"value\":\"ok1017\"}]";
+        "assistant:[call:1017/f,call:2034/g] | tool:[res:1017/f={\"type\":\"text\",\"value\":\"a1017\"},res:2034/g={\"type\":\"text\",\"value\":\"dup1017\"}]";
+        "system:[text:dev1017]";
+        "user:[file:{\"uri\":\"u1017.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1017/f] | tool:[res:1017/f={\"type\":\"text\",\"value\":\"x1017\"}]" ])
+   ;
+   check "D1017 18 auth headers api-key"
+     (slice1017 136 144 =
+      [
+        "assistant:[text:mid1017] | tool:[res:1017/f={\"type\":\"text\",\"value\":\"x1017\"}]";
+        "T:a1017b1017,R:r1017";
+        "none";
+        "None";
+        "t1017a,t1017b";
+        "";
+        "T:ab1017";
+        "R:r" ])
+   ;
+   check "D1017 19 auth custom media kind"
+     (slice1017 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1017";
+        "x-a=3051";
+        "X-A=1017";
+        "Ok authorization=Bearer tok1017";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1017";
+        "Ok authorization=Bearer env1017" ])
+   ;
+   check "D1017 20 media detect extension"
+     (slice1017 152 160 =
+      [
+        "Ok authorization=Bearer tok1017";
+        "Ok a1017=b1017";
+        "Ok a=2034";
+        "Ok c=2034";
+        "Authentication:Missing auth credential: K1017";
+        "Ok authorization=Bearer env1017";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1017 21 media data-url base64"
+     (slice1017 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1017 22 base64 make inline"
+     (slice1017 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1017 23 inline source asset"
+     (slice1017 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1017 24 asset gateway resolve"
+     (slice1017 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjAzNA==";
+        "application/octet-stream|url:https://h/x1017.jpg";
+        "image/gif|bytes:47494638396131303137";
+        "application/octet-stream|url:https://h/x1017.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1017 25 resolve select cache"
+     (slice1017 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1017\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1017.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1017.";
+        "audio/mpeg|url:https://h/t1017.mp3";
+        "all" ])
+   ;
+   check "D1017 26 cache manual breakpoints"
+     (slice1017 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1017 27 breakpoints places partial"
+     (slice1017 208 216 =
+      [
+        "false true none";
+        "tools[b1017,ns1017(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1017] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1017 28 partial extraction"
+     (slice1017 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1017";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1017 29 extraction decode response"
+     (slice1017 224 232 =
+      [
+        "//a/b1017/|/";
+        "{\"model\":\"m1017\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1017 30 compaction encoding"
+     (slice1017 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1017\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1017/-";
+        "none";
+        "none" ])
+   ;
+   check "D1017 31 encoding route"
+     (slice1017 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1017";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2062";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1017 32 route terminal stream"
+     (slice1017 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1017/v1017 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
