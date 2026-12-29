@@ -482147,5 +482147,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r911 native=google={\"thoughtSignature\":\"rs911\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs911\"} | Tool_call c911 f {} native=google={\"thoughtSignature\":\"cs911\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D912 Ai_core hundred-thirty-fourth deep
+     boundary remainder: rotation D909 Ai_core
+     hundred-thirty-third/D910 Provider_openai
+     hundred-thirty-third/D911 Provider_gemini
+     hundred-thirty-third, next Ai_core
+     hundred-thirty-fourth; self-take
+     continuation, D909-D911 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred thirty-three prior faces still has
+     a full remainder (167/256 values differ
+     from D909 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D909 with
+     912/1824 values (gen912 flips 190/190
+     gen572 pairs reverse b->a, same as D906,
+     opposite D909 direction; pair142 forward
+     per D909 state, see gen912.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A912 = Ai_core in
+   let module M912 = Ai_core.Media in
+   let module C912 = Ai_core.Cache_policy in
+   let js912 = Json.to_string in
+   let parse912 s912 =
+     match Json.parse s912 with Ok j912 -> j912 | Error _ -> failwith s912
+   in
+   let b912 = string_of_bool in
+   let mjs912 =
+     let rec go912 = function
+       | Message.Null -> "null"
+       | Message.Bool x912 -> string_of_bool x912
+       | Message.Int i912 -> string_of_int i912
+       | Message.Float f912 -> string_of_float f912
+       | Message.String s912 -> "\"" ^ s912 ^ "\""
+       | Message.Array xs912 ->
+           "[" ^ String.concat "," (List.map go912 xs912) ^ "]"
+       | Message.Object fs912 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k912, v912) -> "\"" ^ k912 ^ "\":" ^ go912 v912) fs912)
+           ^ "}"
+     in
+     go912
+   in
+   let fo912 = function None -> "None" | Some f912 -> string_of_float f912 in
+   let hex912 s912 =
+     String.concat ""
+       (List.init (String.length s912)
+          (fun i912 -> Printf.sprintf "%02x" (Char.code s912.[i912])))
+   in
+   let collected912 = ref [] in
+   let p912 _label912 v912 = collected912 := v912 :: !collected912 in
+  (
+  (* token *)
+  p912 "sub zero neg" (fo912 (A912.subtract_tokens (Some (-912.)) (Some 912.)));
+  p912 "sub inf neginf" (fo912 (A912.subtract_tokens (Some infinity) (Some infinity)));
+  p912 "sub nan" (fo912 (A912.subtract_tokens (Some 912.) (Some nan)));
+  p912 "sub tiny" (fo912 (A912.subtract_tokens (Some 912.5) (Some 1824.)));
+  p912 "sum frac pair" (fo912 (A912.sum_tokens [Some 0.912; Some 0.431; Some (-1.)]));
+  p912 "sum big" (fo912 (A912.sum_tokens [Some 1e308; Some (-1e308)]));
+  p912 "sum two none" (fo912 (A912.sum_tokens [None; Some 912.; None]));
+  p912 "sum cancel" (fo912 (A912.sum_tokens [Some (-912.); Some 912.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p912 "visible neg o" (string_of_float (A912.visible_output_tokens (usage (Some 2736.) (Some 912.))));
+  p912 "visible r half" (string_of_float (A912.visible_output_tokens (usage (Some 0.) (Some (-912.)))));
+  p912 "visible neg pos r" (string_of_float (A912.visible_output_tokens (usage None (Some 912.))));
+  p912 "visible none r" (string_of_float (A912.visible_output_tokens (usage (Some (-1824.)) (Some (-912.)))));
+  (* tool result *)
+  p912 "trv text type" (js912 (A912.tool_result_value ~result_type:"json" (Json.Array [])));
+  p912 "trv default type" (js912 (A912.tool_result_value (Json.Object [("a912", Json.Bool true)])));
+  p912 "trv empty type" (js912 (A912.tool_result_value ~result_type:"content" (Json.String "x912")));
+  p912 "trv caps error" (js912 (A912.tool_result_value ~result_type:"Error" (Json.Number "912")));
+  List.iter (fun s -> p912 ("is_trv2 "^s) (b912 (A912.is_tool_result_value (parse912 s))))
+    [{|{"type":"error","value":912}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"912"}|}; {|{"type":"content","value":[{"type":"file","id":"f912"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":912}]}|};
+     {|{"type":912,"value":"x"}|};
+     {|[]|}; {|"x912"|}; {|{"value":912}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p912 ("san2 "^l) (hex912 (A912.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y912\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p912 "sanjson str top" (js912 (A912.sanitize_json (Json.String "\xed\xa0\x80b912")));
+  p912 "sanjson key surrogate" (js912 (A912.sanitize_json (Json.Object [("\xed\xb0\x80k912",Json.Number "1824")])));
+  p912 "sanjson nested arr" (js912 (A912.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b912",Json.Array [Json.Object [("c912",Json.String "912\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p912 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A912.Allow.all land lnot A912.Allow.atom) (A912.Allow.atom land A912.Allow.collection) (A912.Allow.special lor A912.Allow.bool) 912 (A912.Allow.neg_infinity lor A912.Allow.infinity) (A912.Allow.obj land A912.Allow.arr) (A912.Allow.str land A912.Allow.bool) (A912.Allow.num lor A912.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p912 ("repair2 "^String.escaped s) (String.escaped (A912.repair_json s)))
+    [{|{"j":[912,],}|}; "{'k':1824}"; {|"\ud800\udc00"|}; {|"\u912x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js912 (match allow with None -> A912.parse_partial s | Some a -> A912.parse_partial ~allow:a s)
+    with A912.Partial_json m -> "Partial:"^m | A912.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p912 ("pp2 "^String.escaped s) (pp s))
+    ["0b912"; "[912,1824}"; {|{"a":912]|}; "\"x912\"y"; "[912;1824]"; "nul912"; "tru912"; "fals912";
+     "[912.]"; "-.912"; "912e-"; "912."; "\"s912"; "[912,1824,]"; {|{a:912}|};
+     "[912e-999]"; "\n [ 912 ] \n"];
+  p912 "pp allow num str2" (pp ~allow:A912.Allow.num "\"s912\"");
+  p912 "pp allow str num2" (pp ~allow:A912.Allow.str "912");
+  p912 "pp allow arr obj2" (pp ~allow:A912.Allow.arr "true");
+  p912 "pp allow obj arr2" (pp ~allow:A912.Allow.obj "[912]");
+  p912 "pp allow inf neg2" (pp ~allow:A912.Allow.infinity "Infinity");
+  p912 "pp allow neginf pos2" (pp ~allow:A912.Allow.neg_infinity "-Infinity");
+  p912 "pp allow zero arr2" (pp ~allow:0 "912");
+  p912 "pp allow atom arr2" (pp ~allow:A912.Allow.atom "[912]");
+  (* merge *)
+  p912 "merge patch scalar over obj" (js912 (A912.merge_json (parse912 {|{"a":{"b":912,"c":1824}}|}) (parse912 {|{"a":1824}|})));
+  p912 "merge arr over arr" (js912 (A912.merge_json (parse912 {|{"a":[912,1824]}|}) (parse912 {|{"a":[1824]}|})));
+  p912 "merge empty obj patch" (js912 (A912.merge_json (parse912 {|{"a":912,"b":1824}|}) (parse912 {|{"c":2736}|})));
+  p912 "merge null base" (js912 (A912.merge_json (Json.Array [Json.Number "912"]) (parse912 {|{"a":912}|})));
+  p912 "merge deep keep sibling" (js912 (A912.merge_json (parse912 {|{"a":{"b":{"d":912},"c":1824}}|}) (parse912 {|{"a":{"b":{"d":1824}}}|})));
+  p912 "merge when in patch only" (js912 (A912.merge_json (parse912 {|{"a":912}|}) (parse912 {|{"when":{"x":912},"a":1824}|})));
+  p912 "merge num base obj patch" (js912 (A912.merge_json (Json.Number "912") (parse912 {|{"a":912}|})));
+  (* cost_matches *)
+  let cm w facts = match A912.cost_matches (parse912 w) facts with None -> "None" | Some v -> b912 v in
+  p912 "cm any empty2" (cm {|{"all":[]}|} []);
+  p912 "cm all both true" (cm {|{"all":[{"x":{"equals":912}},{"y":{"equals":1824}}]}|} [("x",A912.Fact_number 912.);("y",A912.Fact_number 1824.)]);
+  p912 "cm any missing fact" (cm {|{"any":[{"x":{"equals":912}},{"y":{"equals":1824}}]}|} [("x",A912.Fact_number 912.)]);
+  p912 "cm not missing" (cm {|{"not":{"x":{"equals":912}}}|} []);
+  p912 "cm not scalar" (cm {|{"not":912}|} []);
+  p912 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A912.Fact_number 912.)]);
+  p912 "cm equals num vs str" (cm {|{"x":{"equals":"s912"}}|} [("x",A912.Fact_number 912.)]);
+  p912 "cm in nums" (cm {|{"x":{"in":["a912","b912"]}}|} [("x",A912.Fact_string "c912")]);
+  p912 "cm lt str bound" (cm {|{"x":{"lt":"1824"}}|} [("x",A912.Fact_number 912.)]);
+  p912 "cm gte eq bound" (cm {|{"x":{"gte":1824}}|} [("x",A912.Fact_number 1824.)]);
+  p912 "cm lte over" (cm {|{"x":{"lte":912}}|} [("x",A912.Fact_number 1824.)]);
+  p912 "cm unknown key cond" (cm {|{"x":{"between":912}}|} [("x",A912.Fact_number 1824.)]);
+  (* override/factor *)
+  p912 "override overrides null" (js912 (A912.cost_override (parse912 {|{"price":912,"overrides":"x912"}|}) []));
+  p912 "override string item" (js912 (A912.cost_override (parse912 {|{"price":912,"overrides":[912]}|}) []));
+  p912 "override no when match" (js912 (A912.cost_override (parse912 {|{"price":912,"overrides":[{"price":1824},{"when":{},"price":2736}]}|}) []));
+  p912 "override when missing fact" (js912 (A912.cost_override (parse912 {|{"price":912,"overrides":[{"when":{"x":{"equals":912}},"price":1824},{"price":2736}]}|}) [("x",A912.Fact_number 912.)]));
+  let cf f path = string_of_float (A912.cost_factor_at (parse912 f) path) in
+  p912 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p912 "cf deep num" (cf {|{"a":{"b":1824}}|} ["a";"b";"c"]);
+  p912 "cf scalar mid path" (cf {|{"a":[912]}|} ["a";"b"]);
+  p912 "cf numeric string" (cf {|{"a":"912.5x"}|} ["a"]);
+  p912 "cf empty path obj" (cf {|{"a":912}|} []);
+  p912 "cf arr leaf" (cf {|{"a":[912,1824]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A912.estimate_cost (parse912 cost) u facts) in
+  let u = A912.empty_cost_usage in
+  p912 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1824.; cache_read_input_tokens=Some 912.} []);
+  p912 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-912.)} []);
+  p912 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1824.; reasoning_tokens=Some 912.} []);
+  p912 "est websearch zero" (est {|{"webSearch":{"price":912}}|} {u with web_searches=Some 0.} []);
+  p912 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":912}]}|}
+    {u with input_tokens=Some 912.} [("x",A912.Fact_number 2.)]);
+  p912 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":912}}}|} {u with media=[("audio","input",[("minutes",1824.)])]} []);
+  p912 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1824000.; input_tokens=Some 1824.} []);
+  p912 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A912.Fact_string s->s|A912.Fact_number n->string_of_float n|A912.Fact_bool x->b912 x))
+    (A912.cost_facts ~usage:usg ~body:(parse912 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p912 "facts tier string" (facts {|{"service_tier":"priority912","speed":"slow912"}|} Turn.empty_usage None);
+  p912 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "912h"));
+  p912 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1824.; cacheReadInputTokens=Some 912.} None);
+  p912 "trim no slash" (String.escaped (A912.trim_base_url "http://h912/api"));
+  p912 "trim empty" (String.escaped (A912.trim_base_url ""));
+  p912 "encode reserved" (A912.encode_uri_component "a/b?c#d");
+  p912 "encode tilde bang" (A912.encode_uri_component "~912._-");
+  p912 "encode space pct" (A912.encode_uri_component "x y%z912");
+  List.iter (fun s -> p912 ("valid2 "^s) (b912 (A912.valid_url s)))
+    ["https://h912:443/x"; "ws://h/x912"; "http://h/%zz"; "http://-h912";
+     "https://h/p?912"; "http://[::1]:912"; "http://h:912x"; "http://h..912"];
+  p912 "query append second" (A912.apply_query "http://h/p?x=912#frag" [("z",[""])]);
+  p912 "query empty val" (A912.apply_query "http://h/p" [("b",["v912"])]);
+  p912 "query dup keys list" (A912.apply_query "http://h/p?a=0&a=1" [("a",["912"]);("b",["1824"])]);
+  p912 "query multi vals2" (A912.apply_query "http://h/p" [("a",["912";"1824"]);("b",[])]);
+  p912 "render slash path" (match A912.endpoint_render ~base_url:"http://h/api" ~path:"/v912" () with Ok s->s|Error e->e);
+  p912 "render query list" (match A912.endpoint_render ~base_url:"http://h" ~path:"/v912/" ~query:[("a",["912";"1824"])] () with Ok s->s|Error e->e);
+  p912 "render no base path" (match A912.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A912.history_message = { role; content } in
+  let call id name ns pe = A912.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A912.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A912.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A912.History_text t -> "text:"^t | A912.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A912.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js912 r.result | A912.History_file j -> "file:"^js912 j) m.content)^"]") msgs) in
+  let txt v = parse912 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p912 "norm call result same msg" (show (A912.normalize_tool_history [msg "user" [A912.History_text "first912"]; msg "assistant" [call "c912" "f912" None false];
+    msg "tool" [res "c912" "f912" None false (txt "ok912")]]));
+  p912 "norm pe call only" (show (A912.normalize_tool_history [msg "assistant" [call "912" "h912" None true]; msg "tool" [res "912" "h912" None true (txt "ok912")]]));
+  p912 "norm dup result" (show (A912.normalize_tool_history [msg "assistant" [call "912" "f" None false; call "1824" "g" None false];
+    msg "tool" [res "912" "f" None false (txt "a912"); res "1824" "g" None false (txt "dup912")]]));
+  p912 "norm system only" (show (A912.normalize_tool_history [msg "developer" [A912.History_text "dev912"]]));
+  p912 "norm file part" (show (A912.normalize_tool_history [msg "user" [A912.History_file (parse912 {|{"uri":"u912.pdf","mime":"application/pdf"}|})]]));
+  p912 "norm ns mismatch" (show (A912.normalize_tool_history [msg "assistant" [call "912" "f" (Some "a912") false];
+    msg "tool" [res "912" "f" (Some "b912") false (txt "x912")]]));
+  p912 "norm assistant mid" (show (A912.normalize_tool_history [msg "user" [A912.History_text "mid912"]; msg "tool" [res "912" "f" None false (txt "x912")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A912.Fold_text t -> "T:"^t.text | A912.Fold_reasoning r -> "R:"^r.text
+    | A912.Fold_tool_call c -> "C:"^c.id^":"^c.name | A912.Fold_tool_result r -> "Res:"^r.id
+    | A912.Fold_compaction c -> "Comp:"^c.provider) (A912.fold_content st)) in
+  let fold evs = let st = A912.fold_empty () in List.iter (fun e -> ignore (A912.fold_reduce st e)) evs; st in
+  p912 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="912";text="a912";native=None};
+    Turn.Reasoning_delta{id="912";text="r912";native=None}; Turn.Text_delta{id="912";text="b912";native=None}]));
+  p912 "fold complete stop" (match A912.fold_complete (fold [Turn.Text_delta{id="1";text="yo912";native=None};
+    Turn.Text_delta{id="2";text="more912";native=None}]) with Some _ -> "some" | None -> "none");
+  p912 "fold partial reasoning" (match A912.partial_of_fold (fold [Turn.Text_delta{id="912";text="part912";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p912 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t912a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t912a";name="g912";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A912.fold_tool_call) -> c.id) (A912.fold_tool_calls st)));
+  p912 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost912";native=None}]));
+  p912 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin912";native=None}; Turn.Text_delta{id="1";text="b912";native=None}]));
+  p912 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r912";native=None}]));
+  (* secret/auth *)
+  let module Au912 = A912.Auth in
+  p912 "secret placeholder2" (b912 (A912.Secret.is_placeholder (A912.Secret.make "changeme912")) ^ b912 (A912.Secret.is_placeholder (A912.Secret.make "912"))
+    ^ A912.Secret.to_string (A912.Secret.make "sk-real") ^ js912 (A912.Secret.to_json (A912.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au912.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p912 "auth get header exact" (match Au912.get_header [("X-A","912");("x-a","1824")] "X-A" with Some v -> v | None -> "none");
+  p912 "auth set replace dup" (hdrs (Au912.set_header [("X-A","912");("x-a","1824")] "X-C" "2736"));
+  p912 "auth remove exact" (hdrs (Au912.remove_header [("X-A","912");("X-B","1824")] "X-A"));
+  p912 "auth bearer value" (apply (Au912.bearer " ") []);
+  p912 "auth header empty name" (apply (Au912.header "" "v912") []);
+  p912 "auth api_key env first" (apply (Au912.from_authentication ~env:(fun n -> if n="K1" then Some "v912" else None) (Au912.api_key ["K1";"K2"]) None) []);
+  p912 "auth api_key env none" (apply (Au912.from_authentication ~env:(fun _ -> Some "env912") (Au912.api_key ["K912"]) (Some None)) []);
+  p912 "auth api_key explicit none" (apply (Au912.from_authentication ~env:(fun _ -> Some "env912") (Au912.api_key ["K"]) (Some (Some ""))) []);
+  p912 "auth custom error" (apply (Au912.custom (fun _ -> Error (Au912.missing ""))) [("a912","b912")]);
+  p912 "auth and_then both ok" (apply (Au912.and_then (Au912.header "a" "912") (Au912.header "b" "1824")) []);
+  p912 "auth or_else second" (apply (Au912.or_else (Au912.header "b" "912") (Au912.header "c" "1824")) []);
+  p912 "auth to_ai_error named" (let (t,m) = Au912.to_ai_error (Au912.missing "") in t^":"^m);
+  p912 "auth config env set" (apply (Au912.credential_bearer (Au912.config ~env:(fun _ -> None) "K912")) []);
+  (* media *)
+  p912 "kind forms4" (String.concat "," (List.map M912.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p912 ("detect2 "^l) (match M912.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf912","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p912 ("ext2 "^s) (match M912.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p912 "filetype upper ext" (match M912.file_media_type "junk912" "photo912.JPG" with Some t -> t | None -> "none");
+  p912 "filetype dotfile" (match M912.file_media_type "junk912" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M912.media_type ^ "|" ^ (match a.M912.source with M912.Bytes r -> "bytes:"^hex912 r.data | M912.Base64 r -> "b64:"^r.data | M912.Url r -> "url:"^r.url | M912.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M912.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p912 ("dataurl4 "^s) (tryasset (fun () -> M912.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/912"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi912"];
+  p912 "parse data url b64" (match M912.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p912 ("isb64d "^String.escaped s) (b912 (M912.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p912 ("decodeheadd "^String.escaped s) (hex912 (M912.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p912 "b64 encode3" (String.concat "," (List.map M912.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "912"]));
+  p912 "make string url" (tryasset (fun () -> M912.make (M912.String_input "https://h/x912.png")));
+  p912 "make bytes png" (tryasset (fun () -> M912.make (M912.Bytes_input "\x89PNG912")));
+  p912 "image data url" (tryasset (fun () -> M912.image (M912.String_input "https://h/x912.gif")));
+  p912 "inline bytes2" (match M912.inline (M912.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p912 "inline url" (match M912.inline (M912.url ~media_type:"image/png" "https://h/i912.png") with Some _ -> "some" | None -> "none");
+  p912 "is_image forms2" (String.concat "," (List.map (fun mt -> b912 (M912.is_image_asset (M912.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p912 "source b64 json" (js912 (M912.source_to_json (M912.Bytes {data="";media_type="image/png"})));
+  p912 "source ref json" (js912 (M912.source_to_json (M912.Url {url="https://h/y912.png";media_type=None;expires_at=None})));
+  p912 "source of json ref" (match M912.source_of_json (parse912 {|{"type":"ref","provider":"google","id":"f912"}|}) with Some s -> js912 (M912.source_to_json s) | None -> "none");
+  p912 "asset json plain" (js912 (M912.asset_to_json (M912.url ~media_type:"image/png" "https://h/a912.png")));
+  p912 "local https ok" (match M912.local_file_rejection (M912.url "https://h/x912.png") with Some m -> m | None -> "none");
+  p912 "expires set" (fo912 (M912.expires_at (M912.url "https://h/x")));
+  p912 "from tool file https" (asset (M912.from_tool_file ~uri:"https://h/t912.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C912.No_explicit -> "none" | C912.Explicit_all -> "all" | C912.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p912 ("gateway4 "^s) (expl (C912.gateway_cache s)))
+    ["anthropic/claude-912"; "openai/gpt-912"; "google/gemini-912"; "mistral/x912"; "groq/x912"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C912.r_tools r.C912.r_system
+    (match r.C912.r_messages with None -> "none" | Some C912.Latest_user_message -> "user" | Some C912.Latest_assistant -> "asst" | Some (C912.Tail n) -> "tail"^string_of_int n) in
+  p912 "resolve object tail" (resolved (C912.resolve (Some (C912.Object {tools=Some true;system=Some true;messages=Some (Some (C912.Tail 3));ttl=Some "5m"}))));
+  p912 "resolve object none-msg" (resolved (C912.resolve (Some (C912.Object {tools=Some true;system=Some true;messages=Some (Some C912.Latest_user_message);ttl=Some "1h"}))));
+  p912 "resolve absent" (resolved (C912.resolve (Some (C912.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p912 "select no-explicit auto" (resolved (C912.select_policy C912.Explicit_all None));
+  p912 "select targets auto2" (resolved (C912.select_policy (C912.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C912.part = { kind; cache } in
+  let hint ttl : C912.hint = { ttl } in
+  let req tools system messages cache explicit : C912.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p912:C912.part) = p912.kind^(match p912.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C912.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C912.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C912.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C912.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C912.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C912.messages)^"]" in
+  let msgc role kinds : C912.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p912 "cache auto tools sys" (showreq (C912.apply (req [C912.Namespace{name="ns912";tools=[C912.Tool{name="a912";cache=None}]};C912.Tool{name="b912";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C912.Auto) C912.Explicit_all)));
+  p912 "cache manual tool hint2" (showreq (C912.with_manual (req [C912.Tool{name="t912";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C912.Explicit_all)
+    {C912.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p912 "cache manual mixed oob" (showreq (C912.with_manual (req [] [] [] None C912.Explicit_all)
+    {C912.tool_hints=[(912,hint None)];system_hints=[(-1,hint None)];message_hints=[((912,0),hint None)]}));
+  p912 "breakpoints cap0" (let bp = C912.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C912.max_breakpoints);
+  p912 "cache control hint5m" (let bp = C912.new_breakpoints () in
+    match C912.cache_control bp (Some (hint None)) with Some j -> mjs912 j | None -> "none");
+  p912 "cache control drain" (let bp = C912.new_breakpoints ~cap:1 () in
+    let first = C912.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C912.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p912 "places none policy" (b912 (C912.places_markers (req [] [] [] (Some C912.Auto) C912.Explicit_all)));
+  p912 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs912 v) (C912.openai_ttl_fields C912.Explicit_all (Some (C912.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p912 "manual of applied2" (let r = C912.apply (req [C912.Tool{name="t912";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C912.Auto) C912.Explicit_all) in
+    let m = C912.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p912 "partial to json2" (js912 (A912.partial_to_json {A912.text="hi912"}));
+  p912 "partial of json text" (match A912.partial_of_json (parse912 {|{"text":"","extra":912}|}) with Some x -> x.text | None -> "none");
+  p912 "partial of json scalar" (match A912.partial_of_json (parse912 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p912 "with partial set" (let e = {A912.reason_tag="Y912";message="m912";partial=None} in
+    match (A912.with_partial e (Some {A912.text="new912"})).partial with Some x -> x.text | None -> "none");
+  p912 "with partial keep" (let e = {A912.reason_tag="Y912";message="m912";partial=Some {A912.text="old912"}} in
+    match (A912.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E912 = A912.Extraction in
+  p912 "ext consts2" (E912.provider ^ "|" ^ E912.route_name ^ "|" ^ string_of_int (List.length E912.answer_types));
+  p912 "ext endpoint plain" (E912.endpoint_path "a/b/c912" ^ "|" ^ E912.endpoint_path "/");
+  p912 "ext body plain" (js912 (E912.body ~model_id:"m912" ~input:"input912" ~fields:[("h912", parse912 {|{"type":"text"}|});("i912", parse912 {|{"type":"list"}|})] ()));
+  p912 "ext validate bogus" (match E912.validate_fields [("f912", parse912 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p912 "ext is answer3" (String.concat "," (List.map (fun t -> b912 (E912.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E912.decode_answer t (parse912 s) with Ok j -> js912 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p912 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x912"}|}); ("number",{|{"value":912.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[912]}|});
+     ("estimate",{|{"value":912}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E912.decode_response ~fields (parse912 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js912 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo912 u.inputTokens^"/"^fo912 u.outputTokens^"/"^fo912 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p912 "ext resp two fields" (resp [("f",parse912 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b912"}},"usage":{"inputTokens":912,"outputTokens":1824,"totalTokens":2736}}}|});
+  p912 "ext resp extra answer" (resp [("f",parse912 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x912"}}}}|});
+  p912 "ext resp empty env" (resp [("f",parse912 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp912 = A912.Compaction in
+  p912 "comp part full" (match Cp912.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q912");("id",Message.String "i912");("encrypted",Message.String "enc912")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p912 "comp part summary only2" (match Cp912.part_of_json (Message.Object [("provider",Message.String "p912")]) with
+    Some c -> c.provider | None -> "none");
+  p912 "comp part null" (match Cp912.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p912 "comp resp with usage" (match Cp912.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1824)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b912 (u <> None) | None -> "none");
+  p912 "comp resp scalar" (match Cp912.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p912 "comp can forms2" (String.concat "," (List.map (fun m -> b912 (Cp912.can_compact ?mechanism:m Cp912.no_compact_api))
+    [Some "trigger"; Some "auto912"; None]));
+  p912 "comp unsupported trigger2" (match Cp912.unsupported_compaction ~provider:"p912" ~route:"r912" ~mechanism:"trigger912" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p912 "comp unsupported endpoint2" (match Cp912.unsupported_compaction ~provider:"p912" ~route:"r912" ~mechanism:"auto912" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re912 = A912.Request_encoding in
+  p912 "enc of valid2" (String.concat "," (List.map (fun s -> match Re912.of_string s with Some e -> Re912.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none912"]));
+  p912 "enc threshold2" (string_of_int (Re912.fast_gzip_threshold mod 912));
+  p912 "enc headers gzip" (let (hs, body) = Re912.headers ~encoding:Re912.Gzip "hi912" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p912 "enc compress small" (match Re912.compress "x912" (Some Re912.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p912 "enc compress none enc" (match Re912.compress "" (Some Re912.None_encoding) with Some _ -> "some" | None -> "none");
+  p912 "enc decompress plain" (match Re912.decompress Re912.Zstd "not-zstd912" with Some s -> s | None -> "none");
+  (* route *)
+  let module R912 = A912.Route_adapter in
+  let proto : (Json.t, string, int) R912.protocol = { id="p1824";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R912.http ~name:"n912" ~kind:"k912" ~protocol:proto ~path:"/v912/" in
+  let model = { R912.id="m912"; provider="prov912"; api } in
+  let reqh = R912.request ~model:{model with api=R912.with_base_url api "http://h"} ~prompt:"yo912" in
+  p912 "route compile slash" (match R912.compile reqh with Ok pr -> pr.url ^ " " ^ js912 pr.body | Error e -> e.message);
+  p912 "route terminal ok" (match R912.require_terminal ~route:"r912"
+      [Turn.Text_delta{id="1";text="only912";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p912 "route terminal no finish" (match R912.require_terminal ~route:"r912"
+      [Turn.Text_delta{id="1";text="hi912";native=None}; Turn.Text_delta{id="2";text="more912";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p912 "route stream empty" (match R912.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p912 "route generate finish2" (match R912.generate ~send:(fun ~url:_ ~body:_ -> "x912\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all912 = List.rev !collected912 in
+   let slice912 a912 b912 =
+     List.filteri (fun i912 _ -> i912 >= a912 && i912 < b912) all912
+   in
+   check "D912 1 token sub sum"
+     (slice912 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.343";
+        "0.";
+        "912.";
+        "0.5" ])
+   ;
+   check "D912 2 visible tool-result"
+     (slice912 8 16 =
+      [
+        "1824.";
+        "912.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a912\":true}}";
+        "{\"type\":\"content\",\"value\":\"x912\"}";
+        "{\"type\":\"Error\",\"value\":912}" ])
+   ;
+   check "D912 3 is-value sanitize"
+     (slice912 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D912 4 sanitize json allow repair"
+     (slice912 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D912 5 repair parse-partial"
+     (slice912 32 40 =
+      [
+        "79393132090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b912\"";
+        "{\"\239\191\189k912\":1824}";
+        "{\"a\":[{\"b912\":[{\"c912\":\"912\239\191\189\"}]}]}";
+        "12 0 496 912 384 0 0 10";
+        "{\\\"j\\\":[912,],}" ])
+   ;
+   check "D912 6 parse-partial shapes"
+     (slice912 40 48 =
+      [
+        "{'k':1824}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u912x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[912,1824]";
+        "{\"a\":912}" ])
+   ;
+   check "D912 7 parse-partial allow merge"
+     (slice912 48 56 =
+      [
+        "\"x912\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "912" ])
+   ;
+   check "D912 8 merge cost-matches"
+     (slice912 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s912\"";
+        "[912,1824]";
+        "{}";
+        "[912e-999]";
+        "[912]";
+        "\"s912\"";
+        "912" ])
+   ;
+   check "D912 9 cost-matches ops"
+     (slice912 64 72 =
+      [
+        "true";
+        "[912]";
+        "Infinity";
+        "-Infinity";
+        "912";
+        "[912]";
+        "{\"a\":1824}";
+        "{\"a\":[1824]}" ])
+   ;
+   check "D912 10 override factor"
+     (slice912 72 80 =
+      [
+        "{\"a\":912,\"b\":1824,\"c\":2736}";
+        "{\"a\":912}";
+        "{\"a\":{\"b\":{\"d\":1824},\"c\":1824}}";
+        "{\"a\":1824,\"when\":{\"x\":912}}";
+        "{\"a\":912}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D912 11 factor estimate"
+     (slice912 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D912 12 estimate facts trim encode"
+     (slice912 88 96 =
+      [
+        "false";
+        "{\"price\":912,\"overrides\":\"x912\"}";
+        "{\"price\":912,\"overrides\":[912]}";
+        "{\"price\":2736,\"overrides\":[{\"price\":1824},{\"when\":{},\"price\":2736}],\"when\":{}}";
+        "{\"price\":1824,\"overrides\":[{\"when\":{\"x\":{\"equals\":912}},\"price\":1824},{\"price\":2736}],\"when\":{\"x\":{\"equals\":912}}}";
+        "1.";
+        "1824.";
+        "1." ])
+   ;
+   check "D912 13 encode valid-url"
+     (slice912 96 104 =
+      [
+        "1.";
+        "912.";
+        "1.";
+        "912.";
+        "0.";
+        "1824.";
+        "0.";
+        "912." ])
+   ;
+   check "D912 14 valid-url query endpoint"
+     (slice912 104 112 =
+      [
+        "0.";
+        "1824.";
+        "nan";
+        "serviceTier=priority912,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=912h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1824.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h912/api";
+        "" ])
+   ;
+   check "D912 15 endpoint normalize"
+     (slice912 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~912._-";
+        "x%20y%25z912";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D912 16 normalize fold"
+     (slice912 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=912#frag&z=";
+        "http://h/p?b=v912";
+        "http://h/p?a=912&b=1824";
+        "http://h/p?a=912&a=1824";
+        "http://h/api/v912" ])
+   ;
+   check "D912 17 fold secret auth"
+     (slice912 128 136 =
+      [
+        "http://h/v912/?a=912&a=1824";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first912] | assistant:[call:c912/f912] | tool:[res:c912/f912={\"type\":\"text\",\"value\":\"ok912\"}]";
+        "assistant:[call:912/h912] | tool:[res:912/h912={\"type\":\"text\",\"value\":\"ok912\"}]";
+        "assistant:[call:912/f,call:1824/g] | tool:[res:912/f={\"type\":\"text\",\"value\":\"a912\"},res:1824/g={\"type\":\"text\",\"value\":\"dup912\"}]";
+        "developer:[text:dev912]";
+        "user:[file:{\"uri\":\"u912.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:912/f] | tool:[res:912/f={\"type\":\"text\",\"value\":\"x912\"}]" ])
+   ;
+   check "D912 18 auth headers api-key"
+     (slice912 136 144 =
+      [
+        "user:[text:mid912] | tool:[res:912/f={\"type\":\"text\",\"value\":\"x912\"}]";
+        "T:a912b912,R:r912";
+        "none";
+        "Some:part912";
+        "t912a,t912a";
+        "T:ghost912";
+        "T:fin912b912";
+        "R:r912" ])
+   ;
+   check "D912 19 auth custom media kind"
+     (slice912 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "912";
+        "X-A=912,x-a=1824,x-c=2736";
+        "X-B=1824";
+        "Ok authorization=Bearer  ";
+        "Ok =v912";
+        "Ok authorization=Bearer v912";
+        "Ok " ])
+   ;
+   check "D912 20 media detect extension"
+     (slice912 152 160 =
+      [
+        "Ok authorization=Bearer env912";
+        "Err :Missing auth credential: ";
+        "Ok a=912,b=1824";
+        "Ok b=912";
+        "Authentication:Missing auth credential: ";
+        "Err K912:K912 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D912 21 media data-url base64"
+     (slice912 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D912 22 base64 make inline"
+     (slice912 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/912";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D912 23 inline source asset"
+     (slice912 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D912 24 asset gateway resolve"
+     (slice912 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTEy";
+        "application/octet-stream|url:https://h/x912.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x912.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D912 25 resolve select cache"
+     (slice912 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y912.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f912\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a912.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t912.png";
+        "all" ])
+   ;
+   check "D912 26 cache manual breakpoints"
+     (slice912 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D912 27 breakpoints places partial"
+     (slice912 208 216 =
+      [
+        "true false none";
+        "tools[ns912(1),b912*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t912*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D912 28 partial extraction"
+     (slice912 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi912\"}";
+        "";
+        "none";
+        "new912";
+        "old912";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D912 29 extraction decode response"
+     (slice912 224 232 =
+      [
+        "/a/b/c912|//";
+        "{\"model\":\"m912\",\"state\":\"input912\",\"fields\":{\"h912\":{\"type\":\"text\"},\"i912\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x912\"}";
+        "{\"value\":912.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[912]}" ])
+   ;
+   check "D912 30 compaction encoding"
+     (slice912 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b912\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q912/i912";
+        "none";
+        "none" ])
+   ;
+   check "D912 31 encoding route"
+     (slice912 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger912";
+        "Unknown compaction mechanism: auto912";
+        "gzip,zstd,none,none";
+        "464";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D912 32 route terminal stream"
+     (slice912 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v912/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
