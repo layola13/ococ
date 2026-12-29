@@ -433481,5 +433481,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap850\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m850\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f850\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D851 Provider_gemini hundred-thirteenth deep
+     boundary remainder: rotation
+     D848 gemini hundred-twelfth/D849 ai_core
+     hundred-thirteenth/D850 openai
+     hundred-thirteenth; self-take continuation,
+     D848-D850 delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred twelve prior faces still has a
+     full remainder (180/256 values differ from
+     D848 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-thirteenth is taken. Pins flipped
+     spellings/shapes (851/1702 numerics, gen851
+     flips 215/215 gen574 pairs forward a->b,
+     same as D845 direction, opposite D848): path/
+     consts/legacy/omits/fit/escape/tool/media/
+     contents/calls/generation/body/error/finish/
+     filtered/usage/continued/parser/seq/sse shapes
+     opposite the D848 spellings. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M851 = struct
+   module G851 = Provider_gemini let js851 = Provider_openai.json_to_string let obj851 f851 = Message.Object f851
+   let str851 s851 = Message.String s851 let b851 = string_of_bool
+   let asset851 source851 media_type851 : Ai_core.Media.asset = { source = source851; media_type = media_type851 }
+   let url851 url media_type851 = asset851 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type851 let ref851 provider id media_type851 =
+   asset851 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type851 let b64_851 data media_type851 =
+   asset851 (Ai_core.Media.Base64 { data; media_type = media_type851 }) media_type851
+   let bytes851 data media_type851 = asset851 (Ai_core.Media.Bytes { data; media_type = media_type851 })
+   media_type851 let try851 f851 = try js851 (f851 ()) with Failure m851 -> "Failure: " ^ m851
+   let req851 ?(model851 = "gemini-3-pro") msgs851 =
+   G851.default_request ~provider:"google" ~model:model851 msgs851 let contents851 ?model851 msgs851 =
+   js851 (Message.Array (G851.lower_contents (req851 ?model851 msgs851))) let call851 id851 name851 ?signature851
+   ?(input851 = obj851 [ ("a", Message.Int 1) ]) () : G851.tool_call =
+   { id = id851; name = name851; input = input851; signature = signature851 }
+   let asst851 ?(text851 = "") ?text_signature851 ?reasoning851 ?reasoning_signature851 ?(tool_calls851 = []) () =
+   G851.Assistant { text = text851; text_signature = text_signature851;
+   reasoning = reasoning851; reasoning_signature = reasoning_signature851; tool_calls = tool_calls851 }
+   let mcp851 asset851 = Ai_core.Content_part.Media { asset = asset851; filename = None; native = None }
+   let tcp851 t851 = Ai_core.Content_part.Text t851 let tool851 name851 : G851.tool =
+   Provider_openai.make_tool ~name:name851 ~description:("d-" ^ name851)
+   ~input_schema:(obj851 [ ("type", str851 "object") ]) () let err851 (e851 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e851.problem e851.message
+   (match e851.status with None -> "-" | Some i851 -> string_of_int i851) (Option.value e851.code ~default:"-")
+   (Option.value e851.body ~default:"-") (Option.value e851.cause ~default:"-") let native851 = function
+   | None -> "None" | Some l851 -> String.concat "," (List.map (fun (k851, v851) -> k851 ^ "=" ^ js851 v851) l851)
+   let usage851 = function | None -> "None" | Some u851 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u851.Turn.inputTokens with
+   | None -> "-" | Some f851 -> string_of_float f851) (match u851.outputTokens with
+   | None -> "-" | Some f851 -> string_of_float f851) (match u851.nonCachedInputTokens with
+   | None -> "-" | Some f851 -> string_of_float f851) (match u851.cacheReadInputTokens with
+   | None -> "-" | Some f851 -> string_of_float f851) (match u851.reasoningTokens with
+   | None -> "-" | Some f851 -> string_of_float f851) (match u851.totalTokens with
+   | None -> "-" | Some f851 -> string_of_float f851) (match u851.cost_usd with
+   | None -> "-" | Some f851 -> string_of_float f851) (Option.value u851.cost_source ~default:"-")
+   let norm_id851 id851 = if String.length id851 > 5 && String.sub id851 0 5 = "tool_" then "tool_GEN" else id851
+   let ev851 = function | Turn.Text_start t851 -> "Text_start " ^ t851.id | Turn.Text_delta t851 ->
+   "Text_delta " ^ t851.id ^ " " ^ t851.text ^ " native=" ^ native851 t851.native
+   | Turn.Text_end t851 -> "Text_end " ^ t851.id ^ " native=" ^ native851 t851.native
+   | Turn.Reasoning_start t851 -> "Reasoning_start " ^ t851.id | Turn.Reasoning_delta t851 ->
+   "Reasoning_delta " ^ t851.id ^ " " ^ t851.text ^ " native=" ^ native851 t851.native | Turn.Reasoning_end t851 ->
+   "Reasoning_end " ^ t851.id ^ " native=" ^ native851 t851.native | Turn.Tool_call t851 ->
+   "Tool_call " ^ norm_id851 t851.id ^ " " ^ t851.name ^ " " ^ js851 t851.input
+   ^ " native=" ^ native851 t851.native | Turn.Finish t851 ->
+   "Finish " ^ Turn.finish_reason_to_string t851.finish.reason
+   ^ " raw=" ^ Option.value t851.finish.raw ~default:"-" ^ " usage=" ^ usage851 t851.usage
+   ^ " native=" ^ native851 t851.native | Turn.Raw r851 -> "Raw " ^ js851 r851 | _ -> "Other" let evs851 = function
+   | Error e851 -> "Error " ^ err851 e851 | Ok es851 -> Printf.sprintf "Ok[%d] %s" (List.length es851)
+   (String.concat " | " (List.map ev851 es851))
+   let step1_851 payload851 = evs851 (G851.step (G851.create_parser ()) payload851) let seq851 payloads851 =
+   let parser851 = G851.create_parser () in
+   let steps851 = List.map (fun p851 -> evs851 (G851.step parser851 p851)) payloads851 in
+   String.concat " ;; " steps851 ^ " ;; finish: " ^ evs851 (Ok (G851.finish_events parser851))
+   let seqnr851 items851 = let parser851 = G851.create_parser () in let steps851 = List.map (fun item851 ->
+   match item851 with | `S s851 -> evs851 (G851.step parser851 s851)
+   | `N -> "next:" ^ evs851 (Ok (G851.next_request parser851))) items851 in String.concat " ;; " steps851
+   ^ " ;; finish: " ^ evs851 (Ok (G851.finish_events parser851)) let cand851 parts851 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts851 let gen851 r851 =
+   js851 (Option.value (G851.generation_config r851) ~default:Message.Null)
+   let body851 r851 = js851 (G851.body r851) let contains851 needle851 hay851 =
+   let n851 = String.length needle851 and h851 = String.length hay851 in let rec go851 i851 = i851 + n851 <= h851
+   && (String.sub hay851 i851 n851 = needle851 || go851 (i851 + 1)) in go851 0 let collected851 = ref []
+   let p851 _label851 value851 = let buf851 = Buffer.create (String.length value851) in String.iter (function
+   | '\n' -> Buffer.add_string buf851 "\\n" | '\t' -> Buffer.add_string buf851 "\\t"
+   | '\r' -> Buffer.add_string buf851 "\\r" | c851 -> Buffer.add_char buf851 c851) value851;
+   collected851 := Buffer.contents buf851 :: !collected851
+   let () =
+   (* A path consts (8) *)
+   p851 "path slash" (G851.path "m851;x"); p851 "path paren" (G851.path "m851(y)");
+   p851 "path star" (G851.path "m851&x"); p851 "path dquote" (G851.path "m851%q");
+   p851 "path models nested" (G851.path "models//m851");
+   p851 "consts base sentinel min" (G851.skip_thought_signature_validator ^ "|" ^ string_of_int (G851.min_thinking_budget + 1702)
+   ^ "|" ^ G851.default_base_url);
+   p851 "native keys order" (String.concat ";" (List.rev G851.native_keys));
+   p851 "lower starts edges" (G851.lower "GeMiNi851" ^ " " ^ b851 (G851.starts_with "gemini-851" "gemini")
+   ^ " " ^ b851 (G851.starts_with "" "") ^ " " ^ b851 (G851.starts_with "g851" "g851x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p851 ("routes " ^ m) (b851 (G851.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.851"; "gemini-2.5-pro-851x"; "gemini-2.5-flash_851"; "gemini-2.5;851";
+   "gemini-2.5,851"; "gemini-2.5(851)"; "gemini-2.5[851]"; "gemini-2.5<851>";
+   "gemini-2.5.8511"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash851"; "gemini-live851-2.5"; "Gemini-2.5-Pro851"; "gemini-2.5\t851" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p851 ("omits " ^ m) (b851 (G851.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-851x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-851-pro"; "gemma-6"; "gemini-1702"; "gemini-851 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro851"; "gemini-live-3-pro-851" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p851 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G851.fit_thinking_budget b m)))
+   [ (1702, Some 851); (851, Some 1702); (851, Some 576); (851, Some 566);
+   (32768, None); (32767, None); (-851, Some 851); (5, Some 851);
+   (851, Some (-1702)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p851 "escape quotes" (G851.escape_system_update_text "\"851\"&<>");
+   p851 "escape double amp" (G851.escape_system_update_text "&quot;851&quot;");
+   p851 "wrap space only" (String.escaped (G851.wrap_system_update " \t "));
+   p851 "wrap crlf" (String.escaped (G851.wrap_system_update "\ra851\nb851"));
+   p851 "text part sig empty" (js851 (G851.text_part ~signature:" " "v851 "));
+   p851 "text part empty sig" (js851 (G851.text_part ~signature:"s851" ""));
+   p851 "lower tool schema string" (js851 (G851.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str851 "851" ]) ())));
+   p851 "lower tool schema null" (js851 (G851.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p851 "lower tool schema float" (js851 (G851.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str851 "851") ())));
+   p851 "tool config required" (js851 (G851.lower_tool_config (G851.Function "f851 ")));
+   p851 "tool config none" (js851 (G851.lower_tool_config G851.Auto));
+   p851 "tool config function spaces" (js851 (G851.lower_tool_config (G851.Function " f851")));
+   p851 "escape unicode lt" (G851.escape_system_update_text "\240\159\152\128&851");
+   p851 "wrap nested tags" (G851.wrap_system_update "<<851>>");
+   p851 "lower tool desc empty" (js851 (G851.lower_tool
+   (Provider_openai.make_tool ~name:"f851" ~description:"" ~input_schema:(obj851 [ ("type", str851 "string851") ]) ())));
+   p851 "lower content part text" (js851 (G851.lower_content_part (tcp851 " ")));
+   (* F media part (16) *)
+   p851 "media video Gs mixed" (try851 (fun () -> G851.media_part (url851 "gs://b851/v851.avi" "video/x-msvideo")));
+   p851 "media image https url" (try851 (fun () -> G851.media_part (url851 "https://h851/i851.gif?x=851" "image/gif")));
+   p851 "media pdf http url" (try851 (fun () -> G851.media_part (url851 "http://h851/a851.wav" "audio/wav")));
+   p851 "media data uri video" (try851 (fun () -> G851.media_part (url851 "data:audio/mpeg;base64,AA851" "audio/mpeg")));
+   p851 "media ref google video" (try851 (fun () -> G851.media_part (ref851 "google" "files/851" "image/png")));
+   p851 "media bytes wav" (try851 (fun () -> G851.media_part (bytes851 "\137PNG851" "image/png")));
+   p851 "media b64 pdf" (try851 (fun () -> G851.media_part (b64_851 "AA851" "application/json")));
+   p851 "media url audio mp3" (try851 (fun () -> G851.media_part (url851 "gs://b851/a851.mp3" "audio/mpeg")));
+   p851 "media type svg" (try851 (fun () -> G851.media_part (b64_851 "AA851" "image/bmp")));
+   p851 "media type empty" (try851 (fun () -> G851.media_part (b64_851 "====" "image/png")));
+   p851 "media type slash only" (try851 (fun () -> G851.media_part (b64_851 "AA851" "/png")));
+   p851 "media bytes empty video" (try851 (fun () -> G851.media_part (bytes851 "" "audio/ogg")));
+   p851 "media ref other provider" (try851 (fun () -> G851.media_part (ref851 "anthropic" "file-851" "application/pdf")));
+   p851 "media gs pdf url" (try851 (fun () -> G851.media_part (url851 "gs://b851/d851.csv" "text/csv")));
+   p851 "media b64 webp" (try851 (fun () -> G851.media_part (b64_851 "AA851" "image/x-icon")));
+   p851 "media video gs query" (try851 (fun () -> G851.media_part (url851 "gs://b851/v851.mp4?x=851#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p851 "contents system only" (contents851 [ G851.System "s851"; G851.System "t851"; G851.System "u851" ]);
+   p851 "contents user assistant" (contents851 [ G851.User "u851"; G851.User "v851" ]);
+   p851 "contents reasoning sig" (contents851 [ asst851 ~reasoning851:"r851" () ]);
+   p851 "contents text sig reasoning sig" (contents851 [ asst851 ~text851:"t851" ~reasoning851:"r851" () ]);
+   p851 "contents user content media only" (contents851
+   [ G851.User_content [ mcp851 (b64_851 "AA851" "image/png"); tcp851 "x851" ] ]);
+   p851 "contents assistant content text only" ((try contents851 [ G851.Assistant_content [ mcp851 (b64_851 "AA851" "image/png") ] ] with Failure m851 -> "Failure: " ^ m851));
+   p851 "contents result then assistant" (contents851
+   [ G851.Tool_result { id = "c851"; name = "f"; content = "r851" }; asst851 ~text851:"a851" () ]);
+   p851 "contents system user system user" (contents851
+   [ G851.System "s851"; asst851 ~text851:"a851" (); G851.System "t851" ]);
+   p851 "contents reasoning sig only empty" (contents851 [ asst851 ~text_signature851:"ts851" ~reasoning_signature851:"rs851" () ]);
+   p851 "contents empty assistant" (contents851 [ G851.User "" ]);
+   p851 "contents user spaces" (contents851 [ G851.System "" ]);
+   p851 "contents system tab merge" (contents851 [ G851.User "\r851\t" ]);
+   p851 "contents two results diff" (contents851
+   [ G851.Tool_result { id = "c1"; name = "f"; content = "r851" };
+   G851.Tool_result { id = "c2"; name = "f"; content = "s851" } ]);
+   p851 "contents user content empty" (contents851 [ G851.User_content [] ]);
+   p851 "contents assistant content empty" (contents851 [ G851.Assistant_content [] ]);
+   p851 "contents live3 call keep" (contents851 ~model851:"gemini-4-pro"
+   [ asst851 ~tool_calls851:[ call851 "id851" "f" () ] () ]);
+   p851 "contents gemini2 call omit" (contents851 ~model851:"gemini-2-flash"
+   [ asst851 ~tool_calls851:[ call851 "id851" "f" () ] () ]);
+   p851 "contents user emoji" (contents851 [ G851.System "\240\159\152\128851 & \"q\"" ]);
+   p851 "contents system tags" (contents851 [ G851.User " 851 " ]);
+   p851 "contents assistant text spaces" (contents851 [ asst851 ~reasoning851:"\n851\t" () ]);
+   (* H calls results tool content (24) *)
+   p851 "calls four unsigned" (contents851 [ asst851 ~tool_calls851:
+   [ call851 "c1" "a" ~signature851:"s1" (); call851 "c2" "b" ~signature851:"s2" () ] () ]);
+   p851 "calls signed first only" (contents851 [ asst851 ~tool_calls851:
+   [ call851 "c1" "a" (); call851 "c2" "b" (); call851 "c3" "c" ~signature851:"s851" () ] () ]);
+   p851 "calls signed last only" (contents851 [ asst851 ~tool_calls851:
+   [ call851 "c1" "a" ~signature851:" " (); call851 "c2" "b" ~signature851:"\t" () ] () ]);
+   p851 "call input string" (contents851 [ asst851 ~tool_calls851:[ call851 "c851" "f" ~input851:(str851 "851") () ] () ]);
+   p851 "call input int" (contents851 [ asst851 ~tool_calls851:[ call851 "c851" "f" ~input851:(Message.Int 851) () ] () ]);
+   p851 "call input bool" (contents851 [ asst851 ~tool_calls851:[ call851 "c851" "f" ~input851:(Message.Bool true) () ] () ]);
+   p851 "call input nested array" (contents851 [ asst851 ~tool_calls851:[ call851 "c851" "f"
+   ~input851:(Message.Array [ Message.Int 851; str851 "x851" ]) () ] () ]);
+   p851 "result spaces content" (contents851 [ G851.Tool_result { id = "c851"; name = "f"; content = " " } ]);
+   p851 "result json like" (contents851 [ G851.Tool_result { id = "c851"; name = "f"; content = "{\"x\":851}" } ]);
+   p851 "results same id diff name" (contents851
+   [ G851.Tool_result { id = "c851"; name = "f"; content = "r851" };
+   G851.Tool_result { id = "c851"; name = "g"; content = "r851" } ]);
+   p851 "tool content media only modern" (contents851 [ G851.Tool_result_content { id = "c851"; name = "f";
+   content = [ mcp851 (b64_851 "AA851" "image/png") ] } ]);
+   p851 "tool content legacy text only" (contents851 ~model851:"gemini-2.5-pro"
+   [ G851.Tool_result_content { id = "c851"; name = "f"; content = [ tcp851 "a851"; mcp851 (b64_851 "AA851" "image/png") ] } ]);
+   p851 "pending flush by user" ((try contents851 [ G851.Tool_result_content { id = "c851"; name = "f";
+   content = [ mcp851 (url851 "gs://b851/v851.mp4" "video/mp4") ] }; asst851 ~text851:"next851" () ] with Failure m851 -> "Failure: " ^ m851));
+   p851 "pending flush by result" (contents851 [ G851.Tool_result_content { id = "c851"; name = "f";
+   content = [ mcp851 (b64_851 "AA851" "image/png") ] };
+   G851.User "u851" ]);
+   p851 "result omit gemini2" (contents851 ~model851:"gemini-2.5-flash"
+   [ G851.Tool_result { id = "c851"; name = "f"; content = "r851" } ]);
+   p851 "result keep gemini3" (contents851 ~model851:"gemini-4-pro"
+   [ G851.Tool_result { id = "c851"; name = "f"; content = "r851" } ]);
+   p851 "call name unicode" (contents851 [ asst851 ~tool_calls851:[ call851 "c851" "f851/g" () ] () ]);
+   p851 "call id spaces" (contents851 [ asst851 ~tool_calls851:[ call851 " c851 " "f851" () ] () ]);
+   p851 "result name empty" (contents851 [ G851.Tool_result { id = "c851"; name = ""; content = "r851" } ]);
+   p851 "tool content three texts" (contents851 [ G851.Tool_result_content { id = "c851"; name = "f";
+   content = [ mcp851 (b64_851 "AA851" "image/png"); mcp851 (b64_851 "BB851" "image/jpeg") ] } ]);
+   p851 "tool content media text media" (contents851 [ G851.Tool_result_content { id = "c851"; name = "f";
+   content = [ tcp851 "pre851"; mcp851 (b64_851 "AA851" "image/png") ] } ]);
+   p851 "tool content legacy bytes text" ((try contents851 ~model851:"gemini-2.5-flash"
+   [ G851.Tool_result_content { id = "c851"; name = "f"; content =
+   [ tcp851 "head851"; mcp851 (url851 "gs://b851/a851.mp3" "audio/mpeg") ] } ] with Failure m851 -> "Failure: " ^ m851));
+   p851 "tool content modern ref inline" ((try contents851 [ G851.Tool_result_content { id = "c851"; name = "f";
+   content = [ mcp851 (ref851 "google" "files/851" "image/png"); tcp851 "cap851" ] } ] with Failure m851 -> "Failure: " ^ m851));
+   p851 "calls text reasoning calls" (contents851 [ asst851 ~text851:"t851"
+   ~tool_calls851:[ call851 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req851 [ G851.User "hi851" ] in
+   p851 "gen temp zero" (gen851 { req0 with temperature = Some 0.851 });
+   p851 "gen temp negative" (gen851 { req0 with temperature = Some (-1.) });
+   p851 "gen top p one" (gen851 { req0 with top_p = Some 1. });
+   p851 "gen top k zero" (gen851 { req0 with top_k = Some 0 });
+   p851 "gen seed negative" (gen851 { req0 with seed = Some (-851) });
+   p851 "gen max zero" (gen851 { req0 with max_tokens = Some 0 });
+   p851 "gen penalties zero" (gen851 { req0 with frequency_penalty = Some (-0.851); presence_penalty = Some 0.851 });
+   p851 "gen stop empty list" (gen851 { req0 with stop = Some [ ""; "" ] });
+   p851 "gen stop one empty" (gen851 { req0 with stop = Some [ "a851"; "a851"; "b851" ] });
+   p851 "gen budget zero" (gen851 { req0 with options = { G851.default_options with thinking_config =
+   Some { G851.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p851 "gen budget negative" (gen851 { req0 with options = { G851.default_options with thinking_config =
+   Some { G851.thinking_budget = Some (-851); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p851 "gen include false" (gen851 { req0 with options = { G851.default_options with thinking_config =
+   Some { G851.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p851 "gen level high" (gen851 { req0 with options = { G851.default_options with thinking_config =
+   Some { G851.thinking_budget = None; include_thoughts = None; thinking_level = Some "low851" } } });
+   p851 "gen level High caps" (gen851 { req0 with options = { G851.default_options with thinking_config =
+   Some { G851.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p851 "gen level empty" (gen851 { req0 with options = { G851.default_options with thinking_config =
+   Some { G851.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p851 "body cached spaces" (body851 { req0 with options = { G851.default_options with cached_content = Some "cachedContents/abc851" } });
+   p851 "body tier flex" (body851 { req0 with options = { G851.default_options with service_tier = Some "flex851" } });
+   p851 "body tier unknown" (body851 { req0 with options = { G851.default_options with service_tier = Some "priority" } });
+   p851 "body labels empty key val" (body851 { req0 with options = { G851.default_options with
+   labels = [ ("", "v851"); ("k851", "") ] } });
+   p851 "body safety array" (body851 { req0 with options = { G851.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p851 "body safety null" (body851 { req0 with options = { G851.default_options with
+   safety_settings = Some Message.Null } });
+   p851 "body safety int" (body851 { req0 with options = { G851.default_options with
+   safety_settings = Some (Message.Int 851) } });
+   p851 "body system one empty" (body851 { req0 with system = [ ""; "" ] });
+   p851 "body tools two" (body851 { req0 with tools = [ tool851 "f851"; tool851 "g851" ] });
+   p851 "body choice required no tools" (body851 { req0 with tool_choice = Some G851.Auto });
+   p851 "body choice auto tools" (body851 { req0 with tools = [ tool851 "f851" ]; tool_choice = Some (G851.Function "f851") });
+   p851 "body model legacy" (body851 (req851 ~model851:"gemini-2.0-flash" [ G851.User "hi851" ]));
+   p851 "gen all fields" (gen851 { req0 with max_tokens = Some 1702; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 851; stop = Some [ "x851" ] });
+   (* J error of event (16) *)
+   let eoe s = err851 (G851.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p851 "err code 400 plain" (eoe {|{"error":{"message":"ia851","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p851 "err code 401" (eoe {|{"error":{"message":"ua851","code":401,"status":"UNAUTHENTICATED"}}|});
+   p851 "err code 403 plain" (eoe {|{"error":{"message":"pd851","code":403}}|});
+   p851 "err code 429 plain" (eoe {|{"error":{"message":"rl851","code":429}}|});
+   p851 "err code 500 plain" (eoe {|{"error":{"message":"int851","code":500}}|});
+   p851 "err code 502" (eoe {|{"error":{"message":"bg851","code":502}}|});
+   p851 "err code 503 no status" (eoe {|{"error":{"message":"de851","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p851 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc851","code":499}}|});
+   p851 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p851 "err code string numeric" (eoe {|{"error":{"message":"m851","code":"429"}}|});
+   p851 "err code float" (eoe {|{"error":{"message":"m851","code":400.5}}|});
+   p851 "err null fields" (eoe {|{"error":[]}|});
+   p851 "err empty object" (eoe {|{"error":851}|});
+   p851 "err details message" (eoe {|{"error":{"message":"m851","code":400,"details":[{"x":851}]}}|});
+   p851 "err status lowercase" (eoe {|{"error":{"message":"m851","code":400,"status":"invalid_argument"}}|});
+   p851 "err top level string" (eoe {|"e851"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G851.map_finish_reason r tc) in
+   p851 "fin stop no tools" (fin (Some "STOP") false);
+   p851 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p851 "fin safety no tools" (fin (Some "SAFETY") true);
+   p851 "fin recitation" (fin (Some "RECITATION") false);
+   p851 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p851 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p851 "fin spii" (fin (Some "SPII") false);
+   p851 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p851 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p851 "fin other" (fin (Some "OTHER") false);
+   p851 "fin unspecified no tools" (fin None false);
+   p851 "terminal stop" (match G851.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p851 "terminal max tokens" (match G851.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p851 "terminal other" (match G851.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p851 "terminal none" (match G851.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p851 "filtered recitation" (b851 (G851.content_filtered (Some "IMAGE_SAFETY")));
+   p851 "filtered blocklist" (b851 (G851.content_filtered (Some "SPII")));
+   p851 "filtered spii" (b851 (G851.content_filtered (Some "BLOCKLIST")));
+   p851 "filtered none" (b851 (G851.content_filtered (Some "MAX_TOKENS")));
+   p851 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G851.content_filter_reasons)
+   (List.length G851.error_finish_reasons) (List.length G851.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage851 (G851.map_usage (Stream.Json.parse_opt s)) in
+   p851 "usage prompt only" (mu {|{"promptTokenCount":1702,"candidatesTokenCount":851}|});
+   p851 "usage candidates only" (mu {|{"candidatesTokenCount":1702,"thoughtsTokenCount":851}|});
+   p851 "usage total only" (mu {|{"totalTokenCount":1702,"promptTokenCount":851}|});
+   p851 "usage thoughts only" (mu {|{"promptTokenCount":851,"cachedContentTokenCount":1702,"thoughtsTokenCount":851}|});
+   p851 "usage cached only" (mu {|{"toolUsePromptTokenCount":851,"thoughtsTokenCount":851,"candidatesTokenCount":851}|});
+   p851 "usage tooluse only" (mu {|{"promptTokenCount":-851,"candidatesTokenCount":851}|});
+   p851 "usage negative prompt" (mu {|{"totalTokenCount":851.9,"promptTokenCount":1702.5}|});
+   p851 "usage float counts" (mu {|{"promptTokenCount":851,"cost":851}|});
+   p851 "usage cost string" (mu {|{"trafficType":"ON_DEMAND851","promptTokenCount":851}|});
+   p851 "usage empty object" (mu {|null|});
+   p851 "usage null json" (mu {|{"promptTokenCount":851,"candidatesTokenCount":851,"totalTokenCount":1702,"cachedContentTokenCount":851,"thoughtsTokenCount":851,"toolUsePromptTokenCount":851,"cost":0.851}|});
+   p851 "usage extra fields" (mu {|{"candidatesTokenCount":851,"totalTokenCount":851}|});
+   let cont ss = usage851 (G851.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p851 "continued empty" (cont [ {|{"candidatesTokenCount":851,"cost":1.851}|} ]);
+   p851 "continued single" (cont [ {|{"promptTokenCount":851,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1702,"candidatesTokenCount":6}|}; {|{"promptTokenCount":851,"candidatesTokenCount":7}|} ]);
+   p851 "continued three cost" (cont
+   [ {|{"promptTokenCount":851,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p851 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":851,"totalTokenCount":1702}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":851}|} ]);
+   p851 "continued cached sum" (cont
+   [ {|{"promptTokenCount":851,"cost":0.851}|}; {|{"promptTokenCount":1702,"cost":0.444}|} ]);
+   p851 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":851}|}; {|{"candidatesTokenCount":1702}|} ]);
+   p851 "sum tokens empty" (match G851.sum_tokens [ Some 1702.; Some (-851.) ] with None -> "none" | Some f -> string_of_float f);
+   p851 "sum tokens single neg" (match G851.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p851 "step text finish same" (seq851
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi851","thought":true}]}}]}|} ]);
+   p851 "step call finish same" (seq851
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre851"},{"functionCall":{"id":"c851","name":"f","args":{"x":851}}}]}}]}|} ]);
+   p851 "step reasoning only frame" (step1_851 (cand851 {|{"thoughtSignature":"ts851"}|}));
+   p851 "step two calls same frame" (step1_851 (cand851
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":851}}}|}));
+   p851 "step thought sig only part" (step1_851 (cand851 {|{"text":"t851","thought":true,"thoughtSignature":"sig851"}|}));
+   p851 "step text empty no thought" (seq851 [ cand851 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p851 "step call args string" (step1_851 (cand851 {|{"functionCall":{"id":"c851","name":"f","args":"851"}}|}));
+   p851 "step call args int" (step1_851 (cand851 {|{"functionCall":{"id":"c851","name":"f","args":[851]}}|}));
+   p851 "step call args null" (step1_851 (cand851 {|{"functionCall":{"id":"c851","name":"f","args":null}}|}));
+   p851 "step call args array" (step1_851 (cand851 {|{"functionCall":{"id":851,"name":"f","args":{}}}|}));
+   p851 "step call id numeric" (step1_851 (cand851 {|{"functionCall":{"id":"c851","name":851,"args":{}}}|}));
+   p851 "step call name numeric" (step1_851 (cand851 {|{"functionCall":{"id":"c851","name":"f"}}|}));
+   p851 "step executable code part" (step1_851 (cand851 {|{"executableCode":{"language":"PYTHON","code":"x=851"}}|}));
+   p851 "step inline missing mime" (step1_851 (cand851 {|{"inlineData":{"data":"AA851"}}|}));
+   p851 "step inline missing data" (step1_851 (cand851 {|{"inlineData":{"mimeType":"image/png","data":851}}|}));
+   p851 "step file data part" (step1_851 (cand851 {|{"fileData":{"fileUri":"gs://b851/v851.mp4"}}|}));
+   p851 "step candidate index" (step1_851
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p851 "step finish numeric" (seq851 [ {|{"candidates":[{"finishReason":851}]}|} ]);
+   p851 "step usage only frame" (seq851 [ {|{"usageMetadata":"u851"}|} ]);
+   p851 "step feedback other" (seq851 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p851 "step error code string" (step1_851 {|{"error":{"message":"m851","code":503,"status":"UNAVAILABLE"}}|});
+   p851 "step candidates empty" (seq851 [ {|{"candidates":[{}]}|} ]);
+   p851 "step candidates null" (seq851 [ {|{"candidates":[851]}|} ]);
+   p851 "step top array" (step1_851 {|[]|});
+   p851 "step top number" (step1_851 {|851|});
+   p851 "step role MODEL caps" (step1_851 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi851"}]}}]}|});
+   p851 "step text thought false" (step1_851 (cand851 {|{"text":"hi851","thought":"true"}|}));
+   p851 "step text thought string" (step1_851 (cand851 {|{"text":"hi851"},{"functionCall":{"id":"c851","name":"f","args":{}},"thoughtSignature":"cs851"}|}));
+   (* N seq finish next sse (16) *)
+   p851 "seq text then error" (seq851 [ cand851 {|{"text":"hi851","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p851 "seq call finish max" (seq851 [ cand851 {|{"functionCall":{"id":"c851","name":"f","args":{}}}|};
+   {|{"error":{"message":"m851","code":500}}|} ]);
+   p851 "seq next before any" (seqnr851 [ `N; `S {|{"text":"hi851"}|}; `N ]);
+   p851 "seq next after finish" (seqnr851 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late851"}|} ]);
+   p851 "sse crlf" (evs851 (G851.parse_sse ("data: " ^ cand851 {|{"text":"hi851"}|} ^ "\r\n\r\n")));
+   p851 "sse multiline data" (evs851 (G851.parse_sse ("event: message851\ndata: " ^ cand851 {|{"text":"hi851"}|} ^ "\n\n")));
+   p851 "sse done marker" (evs851 (G851.parse_sse "data: [DONE] \n\n"));
+   p851 "sse empty body" (evs851 (G851.parse_sse ": only851\n\n"));
+   p851 "sse include raw error" (evs851 (G851.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m851\",\"code\":503}}\n\n"));
+   p851 "seq two finishes" (seq851 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p851 "seq feedback then finish" (seq851 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p851 "seq usage twice finish" (seq851
+   [ {|{"usageMetadata":{"promptTokenCount":851,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1702,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p851 "sse custom route valid" (evs851 (G851.parse_sse ~route:"vertex/generate851"
+   ("data: " ^ cand851 {|{"text":"hi851"}|} ^ "\n\n")));
+   p851 "sse custom metadata key" (evs851 (G851.parse_sse ~metadata_key:"vertex851"
+   ("data: " ^ cand851 {|{"text":"hi851"}|} ^ "\n\n")));
+   p851 "seq reasoning call sig" (seq851 [ cand851 {|{"text":"r851","thought":true,"thoughtSignature":"rs851"}|};
+   cand851 {|{"functionCall":{"id":"c851","name":"f","args":{}},"thoughtSignature":"cs851"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p851 "finish events empty parser" (evs851 (Ok (G851.finish_events (G851.create_parser ()))))
+   end in
+   let all851 = List.rev !M851.collected851 in
+   let slice851 a851 b851 =
+     List.filteri (fun i851 _ -> i851 >= a851 && i851 < b851) all851
+   in
+   check "D851 1 path consts"
+     (slice851 0 8 =
+      [
+        "/models/m851;x:streamGenerateContent?alt=sse";
+        "/models/m851(y):streamGenerateContent?alt=sse";
+        "/models/m851&x:streamGenerateContent?alt=sse";
+        "/models/m851%q:streamGenerateContent?alt=sse";
+        "/models/models//m851:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2214|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini851 false true true" ])
+   ;
+   check "D851 2 legacy suffix punct"
+     (slice851 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D851 3 legacy version caps"
+     (slice851 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D851 4 omits majors"
+     (slice851 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D851 5 omits live gemma"
+     (slice851 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D851 6 fit escape wrap"
+     (slice851 40 48 =
+      [
+        "512";
+        "851";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-851";
+        "5" ])
+   ;
+   check "D851 7 escape tool schema"
+     (slice851 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"851\"&amp;&lt;&gt;";
+        "&amp;quot;851&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra851\\nb851\\n</system-update>" ])
+   ;
+   check "D851 8 tool config media"
+     (slice851 56 64 =
+      [
+        "{\"text\":\"v851 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s851\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"851\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"851\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f851 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f851\"]}}" ])
+   ;
+   check "D851 9 media ref bytes"
+     (slice851 64 72 =
+      [
+        "\240\159\152\128&amp;851";
+        "<system-update>\\n&lt;&lt;851&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f851\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string851\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b851/v851.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D851 10 media types gs"
+     (slice851 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/851\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzg1MQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA851\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA851\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA851\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D851 11 contents system sig"
+     (slice851 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA851\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b851/v851.mp4?x=851#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns851\\n</system-update>\"},{\"text\":\"<system-update>\\nt851\\n</system-update>\"},{\"text\":\"<system-update>\\nu851\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u851\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v851\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r851\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r851\",\"thought\":true},{\"text\":\"t851\"}]}]" ])
+   ;
+   check "D851 12 contents empty lists"
+     (slice851 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA851\"}},{\"text\":\"x851\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA851\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r851\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a851\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns851\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a851\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt851\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r851\\t\"}]}]" ])
+   ;
+   check "D851 13 contents omit emoji"
+     (slice851 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r851\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s851\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id851\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128851 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 851 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n851\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D851 14 calls signed inputs"
+     (slice851 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s851\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c851\",\"name\":\"f\",\"args\":\"851\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c851\",\"name\":\"f\",\"args\":851},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c851\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c851\",\"name\":\"f\",\"args\":[851,\"x851\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D851 15 call inputs results"
+     (slice851 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":851}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r851\"}}},{\"functionResponse\":{\"id\":\"c851\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r851\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA851\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a851\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA851\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b851/v851.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next851\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA851\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u851\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r851\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r851\"}}}]}]" ])
+   ;
+   check "D851 16 tool content pending"
+     (slice851 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c851\",\"name\":\"f851/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c851 \",\"name\":\"f851\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r851\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA851\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB851\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre851\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA851\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c851\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap851\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/851\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t851\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D851 17 result omit keep"
+     (slice851 128 136 =
+      [
+        "{\"temperature\":0.851}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-851}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.851,\"presencePenalty\":0.851}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D851 18 tool content order"
+     (slice851 136 144 =
+      [
+        "{\"stopSequences\":[\"a851\",\"a851\",\"b851\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-851,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low851\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc851\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}]}" ])
+   ;
+   check "D851 19 gen temp top seed"
+     (slice851 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"serviceTier\":\"flex851\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"labels\":{\"\":\"v851\",\"k851\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"safetySettings\":851}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f851\",\"description\":\"d-f851\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g851\",\"description\":\"d-g851\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D851 20 gen budget level body"
+     (slice851 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f851\",\"description\":\"d-f851\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f851\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi851\"}]}]}";
+        "{\"maxOutputTokens\":1702,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":851,\"stopSequences\":[\"x851\"]}";
+        "problem=invalid-request message=ia851 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia851\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua851 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua851\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd851 status=403 code=- body={\"error\":{\"message\":\"pd851\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl851 status=429 code=- body={\"error\":{\"message\":\"rl851\",\"code\":429}} cause=-" ])
+   ;
+   check "D851 21 body tier labels safety"
+     (slice851 160 168 =
+      [
+        "problem=internal message=int851 status=500 code=- body={\"error\":{\"message\":\"int851\",\"code\":500}} cause=-";
+        "problem=internal message=bg851 status=502 code=- body={\"error\":{\"message\":\"bg851\",\"code\":502}} cause=-";
+        "problem=internal message=de851 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de851\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc851 status=499 code=- body={\"error\":{\"message\":\"cc851\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m851 status=- code=429 body={\"error\":{\"message\":\"m851\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m851 status=400 code=- body={\"error\":{\"message\":\"m851\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D851 22 body system tools choice"
+     (slice851 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":851} cause=-";
+        "problem=invalid-request message=m851 status=400 code=- body={\"error\":{\"message\":\"m851\",\"code\":400,\"details\":[{\"x\":851}]}} cause=-";
+        "problem=invalid-request message=m851 status=400 code=invalid_argument body={\"error\":{\"message\":\"m851\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e851\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D851 23 error codes status"
+     (slice851 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D851 24 error fields top"
+     (slice851 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D851 25 finish mapping terminal"
+     (slice851 192 200 =
+      [
+        "in=1702. out=851. noncached=1702. cached=- reasoning=- total=2553. cost=- src=-";
+        "in=- out=2553. noncached=- cached=- reasoning=851. total=2553. cost=- src=-";
+        "in=851. out=- noncached=851. cached=- reasoning=- total=1702. cost=- src=-";
+        "in=851. out=- noncached=0. cached=1702. reasoning=851. total=851. cost=- src=-";
+        "in=851. out=1702. noncached=851. cached=- reasoning=851. total=2553. cost=- src=-";
+        "in=-851. out=851. noncached=-851. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1702.5 out=- noncached=1702.5 cached=- reasoning=- total=851.9 cost=- src=-";
+        "in=851. out=- noncached=851. cached=- reasoning=- total=851. cost=851. src=provider" ])
+   ;
+   check "D851 26 filtered usage single"
+     (slice851 200 208 =
+      [
+        "in=851. out=- noncached=851. cached=- reasoning=- total=851. cost=- src=-";
+        "None";
+        "in=1702. out=1702. noncached=851. cached=851. reasoning=851. total=1702. cost=0.851 src=provider";
+        "in=- out=851. noncached=- cached=- reasoning=- total=851. cost=- src=-";
+        "in=- out=851. noncached=- cached=- reasoning=- total=851. cost=1.851 src=provider";
+        "in=851. out=18. noncached=851. cached=- reasoning=- total=869. cost=- src=-";
+        "in=851. out=3. noncached=751. cached=100. reasoning=- total=854. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=901. total=- cost=- src=-" ])
+   ;
+   check "D851 27 usage combos continued"
+     (slice851 208 216 =
+      [
+        "in=851. out=- noncached=851. cached=- reasoning=- total=851. cost=1.295 src=provider";
+        "in=- out=2553. noncached=- cached=- reasoning=- total=2553. cost=- src=-";
+        "851.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi851 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre851 native=None | Text_end text-0 native=None | Tool_call c851 f {\"x\":851} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":851} native=None" ])
+   ;
+   check "D851 28 continued sum parser"
+     (slice851 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t851 native=google={\"thoughtSignature\":\"sig851\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c851 f \"851\" native=None";
+        "Ok[1] Tool_call c851 f [851] native=None";
+        "Ok[1] Tool_call c851 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c851 f {} native=None" ])
+   ;
+   check "D851 29 parser calls args"
+     (slice851 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA851\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":851}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D851 30 parser parts candidates"
+     (slice851 232 240 =
+      [
+        "Error problem=internal message=m851 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m851\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi851 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi851 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi851 native=None | Text_end text-0 native=None | Tool_call c851 f {} native=google={\"thoughtSignature\":\"cs851\"}" ])
+   ;
+   check "D851 31 seq next sse"
+     (slice851 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi851 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c851 f {} native=None ;; Error problem=internal message=m851 status=500 code=- body={\"error\":{\"message\":\"m851\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi851 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi851 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D851 32 sse seq text finish"
+     (slice851 248 256 =
+      [
+        "Error problem=internal message=m851 status=503 code=- body={\"error\":{\"message\":\"m851\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1702. out=2. noncached=1702. cached=- reasoning=- total=1704. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi851 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi851 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r851 native=google={\"thoughtSignature\":\"rs851\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs851\"} | Tool_call c851 f {} native=google={\"thoughtSignature\":\"cs851\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
