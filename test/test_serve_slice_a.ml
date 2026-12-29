@@ -455024,5 +455024,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap877\"}]}";
         "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D878 Provider_gemini hundred-twenty-second deep
+     boundary remainder: rotation
+     D875 gemini hundred-twenty-first/D876 ai_core
+     hundred-twenty-second/D877 openai
+     hundred-twenty-second; self-take continuation,
+     D875-D877 delivered awaiting muse booking,
+     no pause. explore measured Provider_gemini
+     1117 lines with one hundred twenty-one prior
+     faces still has a full remainder (180/256
+     values differ from D875 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-twenty-second is taken. Pins flipped
+     spellings/shapes (878/1756 numerics, gen878
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D872 direction, opposite D875):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D875 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M878 = struct
+   module G878 = Provider_gemini let js878 = Provider_openai.json_to_string let obj878 f878 = Message.Object f878
+   let str878 s878 = Message.String s878 let b878 = string_of_bool
+   let asset878 source878 media_type878 : Ai_core.Media.asset = { source = source878; media_type = media_type878 }
+   let url878 url media_type878 = asset878 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type878 let ref878 provider id media_type878 =
+   asset878 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type878 let b64_878 data media_type878 =
+   asset878 (Ai_core.Media.Base64 { data; media_type = media_type878 }) media_type878
+   let bytes878 data media_type878 = asset878 (Ai_core.Media.Bytes { data; media_type = media_type878 })
+   media_type878 let try878 f878 = try js878 (f878 ()) with Failure m878 -> "Failure: " ^ m878
+   let req878 ?(model878 = "gemini-3-pro") msgs878 =
+   G878.default_request ~provider:"google" ~model:model878 msgs878 let contents878 ?model878 msgs878 =
+   js878 (Message.Array (G878.lower_contents (req878 ?model878 msgs878))) let call878 id878 name878 ?signature878
+   ?(input878 = obj878 [ ("a", Message.Int 1) ]) () : G878.tool_call =
+   { id = id878; name = name878; input = input878; signature = signature878 }
+   let asst878 ?(text878 = "") ?text_signature878 ?reasoning878 ?reasoning_signature878 ?(tool_calls878 = []) () =
+   G878.Assistant { text = text878; text_signature = text_signature878;
+   reasoning = reasoning878; reasoning_signature = reasoning_signature878; tool_calls = tool_calls878 }
+   let mcp878 asset878 = Ai_core.Content_part.Media { asset = asset878; filename = None; native = None }
+   let tcp878 t878 = Ai_core.Content_part.Text t878 let tool878 name878 : G878.tool =
+   Provider_openai.make_tool ~name:name878 ~description:("d-" ^ name878)
+   ~input_schema:(obj878 [ ("type", str878 "object") ]) () let err878 (e878 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e878.problem e878.message
+   (match e878.status with None -> "-" | Some i878 -> string_of_int i878) (Option.value e878.code ~default:"-")
+   (Option.value e878.body ~default:"-") (Option.value e878.cause ~default:"-") let native878 = function
+   | None -> "None" | Some l878 -> String.concat "," (List.map (fun (k878, v878) -> k878 ^ "=" ^ js878 v878) l878)
+   let usage878 = function | None -> "None" | Some u878 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u878.Turn.inputTokens with
+   | None -> "-" | Some f878 -> string_of_float f878) (match u878.outputTokens with
+   | None -> "-" | Some f878 -> string_of_float f878) (match u878.nonCachedInputTokens with
+   | None -> "-" | Some f878 -> string_of_float f878) (match u878.cacheReadInputTokens with
+   | None -> "-" | Some f878 -> string_of_float f878) (match u878.reasoningTokens with
+   | None -> "-" | Some f878 -> string_of_float f878) (match u878.totalTokens with
+   | None -> "-" | Some f878 -> string_of_float f878) (match u878.cost_usd with
+   | None -> "-" | Some f878 -> string_of_float f878) (Option.value u878.cost_source ~default:"-")
+   let norm_id878 id878 = if String.length id878 > 5 && String.sub id878 0 5 = "tool_" then "tool_GEN" else id878
+   let ev878 = function | Turn.Text_start t878 -> "Text_start " ^ t878.id | Turn.Text_delta t878 ->
+   "Text_delta " ^ t878.id ^ " " ^ t878.text ^ " native=" ^ native878 t878.native
+   | Turn.Text_end t878 -> "Text_end " ^ t878.id ^ " native=" ^ native878 t878.native
+   | Turn.Reasoning_start t878 -> "Reasoning_start " ^ t878.id | Turn.Reasoning_delta t878 ->
+   "Reasoning_delta " ^ t878.id ^ " " ^ t878.text ^ " native=" ^ native878 t878.native | Turn.Reasoning_end t878 ->
+   "Reasoning_end " ^ t878.id ^ " native=" ^ native878 t878.native | Turn.Tool_call t878 ->
+   "Tool_call " ^ norm_id878 t878.id ^ " " ^ t878.name ^ " " ^ js878 t878.input
+   ^ " native=" ^ native878 t878.native | Turn.Finish t878 ->
+   "Finish " ^ Turn.finish_reason_to_string t878.finish.reason
+   ^ " raw=" ^ Option.value t878.finish.raw ~default:"-" ^ " usage=" ^ usage878 t878.usage
+   ^ " native=" ^ native878 t878.native | Turn.Raw r878 -> "Raw " ^ js878 r878 | _ -> "Other" let evs878 = function
+   | Error e878 -> "Error " ^ err878 e878 | Ok es878 -> Printf.sprintf "Ok[%d] %s" (List.length es878)
+   (String.concat " | " (List.map ev878 es878))
+   let step1_878 payload878 = evs878 (G878.step (G878.create_parser ()) payload878) let seq878 payloads878 =
+   let parser878 = G878.create_parser () in
+   let steps878 = List.map (fun p878 -> evs878 (G878.step parser878 p878)) payloads878 in
+   String.concat " ;; " steps878 ^ " ;; finish: " ^ evs878 (Ok (G878.finish_events parser878))
+   let seqnr878 items878 = let parser878 = G878.create_parser () in let steps878 = List.map (fun item878 ->
+   match item878 with | `S s878 -> evs878 (G878.step parser878 s878)
+   | `N -> "next:" ^ evs878 (Ok (G878.next_request parser878))) items878 in String.concat " ;; " steps878
+   ^ " ;; finish: " ^ evs878 (Ok (G878.finish_events parser878)) let cand878 parts878 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts878 let gen878 r878 =
+   js878 (Option.value (G878.generation_config r878) ~default:Message.Null)
+   let body878 r878 = js878 (G878.body r878) let contains878 needle878 hay878 =
+   let n878 = String.length needle878 and h878 = String.length hay878 in let rec go878 i878 = i878 + n878 <= h878
+   && (String.sub hay878 i878 n878 = needle878 || go878 (i878 + 1)) in go878 0 let collected878 = ref []
+   let p878 _label878 value878 = let buf878 = Buffer.create (String.length value878) in String.iter (function
+   | '\n' -> Buffer.add_string buf878 "\\n" | '\t' -> Buffer.add_string buf878 "\\t"
+   | '\r' -> Buffer.add_string buf878 "\\r" | c878 -> Buffer.add_char buf878 c878) value878;
+   collected878 := Buffer.contents buf878 :: !collected878
+   let () =
+   (* A path consts (8) *)
+   p878 "path slash" (G878.path "m878:x"); p878 "path paren" (G878.path "m878{y}");
+   p878 "path star" (G878.path "m878@x"); p878 "path dquote" (G878.path "m878~q");
+   p878 "path models nested" (G878.path "models/m878/");
+   p878 "consts base sentinel min" (G878.default_base_url ^ "@" ^ string_of_int (G878.min_thinking_budget - 878)
+   ^ "@" ^ G878.skip_thought_signature_validator);
+   p878 "native keys order" (String.concat "|" G878.native_keys);
+   p878 "lower starts edges" (G878.lower "878GeMiNi" ^ " " ^ b878 (G878.starts_with "gemini" "gemini-878")
+   ^ " " ^ b878 (G878.starts_with "g" "") ^ " " ^ b878 (G878.starts_with "g" "g878"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p878 ("routes " ^ m) (b878 (G878.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-878x"; "gemini-2.5-pro878x"; "gemini-2.5_flash-878"; "gemini-2.5@878";
+   "gemini-2.5#878"; "gemini-2.5$878"; "gemini-2.5*878"; "gemini-2.5!878";
+   "gemini-2.5.8780"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash878"; "gemini-878-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r878" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p878 ("omits " ^ m) (b878 (G878.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-878-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-878-flash"; "gemma-5"; "gemini-1756-pro"; " gemini-878";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash878"; "gemini-live-3-flash-878" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p878 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G878.fit_thinking_budget b m)))
+   [ (1756, Some 563); (878, Some 1145); (878, Some 573); (878, Some 563);
+   (16384, None); (16383, None); (-878, Some 1756); (4, Some 878);
+   (878, Some (-878)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p878 "escape quotes" (G878.escape_system_update_text "'878'&");
+   p878 "escape double amp" (G878.escape_system_update_text "&lt;878&gt;");
+   p878 "wrap space only" (String.escaped (G878.wrap_system_update "\t"));
+   p878 "wrap crlf" (String.escaped (G878.wrap_system_update "a878\tb878\t"));
+   p878 "text part sig empty" (js878 (G878.text_part ~signature:"\n" "v878"));
+   p878 "text part empty sig" (js878 (G878.text_part ~signature:"" "x878"));
+   p878 "lower tool schema string" (js878 (G878.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj878 [ ("n878", Message.Int 878) ]) ())));
+   p878 "lower tool schema null" (js878 (G878.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p878 "lower tool schema float" (js878 (G878.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.78)) ())));
+   p878 "tool config required" (js878 (G878.lower_tool_config (G878.Function "")));
+   p878 "tool config none" (js878 (G878.lower_tool_config G878.None_choice));
+   p878 "tool config function spaces" (js878 (G878.lower_tool_config G878.Required));
+   p878 "escape unicode lt" (G878.escape_system_update_text "878>\240\159\152\128");
+   p878 "wrap nested tags" (G878.wrap_system_update "</system-update>878<system-update>");
+   p878 "lower tool desc empty" (js878 (G878.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d878" ~input_schema:(obj878 [ ("type", str878 "878") ]) ())));
+   p878 "lower content part text" (js878 (G878.lower_content_part (tcp878 "x878")));
+   (* F media part (16) *)
+   p878 "media video Gs mixed" (try878 (fun () -> G878.media_part (url878 "gs://b878/v878.mov" "video/quicktime")));
+   p878 "media image https url" (try878 (fun () -> G878.media_part (url878 "https://h878/i878.png#878" "image/png")));
+   p878 "media pdf http url" (try878 (fun () -> G878.media_part (url878 "http://h878/a878.flac" "audio/flac")));
+   p878 "media data uri video" (try878 (fun () -> G878.media_part (url878 "data:video/mp4;base64,AA878" "video/mp4")));
+   p878 "media ref google video" (try878 (fun () -> G878.media_part (ref878 "google" "files/878" "video/mp4")));
+   p878 "media bytes wav" (try878 (fun () -> G878.media_part (bytes878 "GIF878" "image/gif")));
+   p878 "media b64 pdf" (try878 (fun () -> G878.media_part (b64_878 "BB878" "application/pdf")));
+   p878 "media url audio mp3" (try878 (fun () -> G878.media_part (url878 "gs://b878/a878.ogg" "audio/ogg")));
+   p878 "media type svg" (try878 (fun () -> G878.media_part (b64_878 "AA878" "image/svg+xml")));
+   p878 "media type empty" (try878 (fun () -> G878.media_part (b64_878 "" "image/png")));
+   p878 "media type slash only" (try878 (fun () -> G878.media_part (b64_878 "AA878" "image/")));
+   p878 "media bytes empty video" (try878 (fun () -> G878.media_part (bytes878 "x878" "audio/wav")));
+   p878 "media ref other provider" (try878 (fun () -> G878.media_part (ref878 "openai" "file-878" "image/png")));
+   p878 "media gs pdf url" (try878 (fun () -> G878.media_part (url878 "gs://b878/d878.txt" "text/plain")));
+   p878 "media b64 webp" (try878 (fun () -> G878.media_part (b64_878 "AA878" "image/webp")));
+   p878 "media video gs query" (try878 (fun () -> G878.media_part (url878 "gs://b878/v878.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p878 "contents system only" (contents878 [ G878.System "s878"; G878.User "u878"; G878.System "t878" ]);
+   p878 "contents user assistant" (contents878 [ G878.User "u878"; asst878 ~text878:"a878" () ]);
+   p878 "contents reasoning sig" (contents878 [ asst878 ~reasoning878:"r878" ~reasoning_signature878:"rs878" () ]);
+   p878 "contents text sig reasoning sig" (contents878 [ asst878 ~text878:"t878" ~text_signature878:"ts878" () ]);
+   p878 "contents user content media only" (contents878
+   [ G878.User_content [ tcp878 "x878"; mcp878 (b64_878 "AA878" "image/png") ] ]);
+   p878 "contents assistant content text only" ((try contents878 [ G878.Assistant_content [ tcp878 "a878"; mcp878 (b64_878 "AA878" "image/png") ] ] with Failure m878 -> "Failure: " ^ m878));
+   p878 "contents result then assistant" (contents878
+   [ G878.User "u878"; G878.Tool_result { id = "c878"; name = "f"; content = "r878" } ]);
+   p878 "contents system user system user" (contents878
+   [ asst878 ~text878:"a878" (); G878.System "s878"; G878.User "u878" ]);
+   p878 "contents reasoning sig only empty" (contents878 [ asst878 ~text878:"" ~reasoning878:"" () ]);
+   p878 "contents empty assistant" (contents878 [ asst878 () ]);
+   p878 "contents user spaces" (contents878 [ G878.User "   " ]);
+   p878 "contents system tab merge" (contents878 [ G878.System "\t878\r" ]);
+   p878 "contents two results diff" (contents878
+   [ G878.Tool_result { id = "c1"; name = "f"; content = "r878" };
+   G878.Tool_result { id = "c2"; name = "g878"; content = "s878" } ]);
+   p878 "contents user content empty" (contents878 [ G878.User_content [ tcp878 "" ] ]);
+   p878 "contents assistant content empty" (contents878 [ G878.Assistant_content [ tcp878 "" ] ]);
+   p878 "contents live3 call keep" (contents878 ~model878:"gemini-3-flash"
+   [ asst878 ~tool_calls878:[ call878 "id878" "f" () ] () ]);
+   p878 "contents gemini2 call omit" (contents878 ~model878:"gemini-2.5-flash"
+   [ asst878 ~tool_calls878:[ call878 "id878" "f" () ] () ]);
+   p878 "contents user emoji" (contents878 [ G878.User "\240\159\152\128878 <x>" ]);
+   p878 "contents system tags" (contents878 [ G878.System " 878 " ]);
+   p878 "contents assistant text spaces" (contents878 [ asst878 ~text878:"\t878\n" () ]);
+   (* H calls results tool content (24) *)
+   p878 "calls four unsigned" (contents878 [ asst878 ~tool_calls878:
+   [ call878 "c1" "a" (); call878 "c2" "b" (); call878 "c3" "c" (); call878 "c4" "d" () ] () ]);
+   p878 "calls signed first only" (contents878 [ asst878 ~tool_calls878:
+   [ call878 "c1" "a" ~signature878:"s878" (); call878 "c2" "b" (); call878 "c3" "c" () ] () ]);
+   p878 "calls signed last only" (contents878 [ asst878 ~tool_calls878:
+   [ call878 "c1" "a" ~signature878:"" (); call878 "c2" "b" ~signature878:"s878" () ] () ]);
+   p878 "call input string" (contents878 [ asst878 ~tool_calls878:[ call878 "c878" "f" ~input878:(str878 "") () ] () ]);
+   p878 "call input int" (contents878 [ asst878 ~tool_calls878:[ call878 "c878" "f" ~input878:(Message.Float 8.78) () ] () ]);
+   p878 "call input bool" (contents878 [ asst878 ~tool_calls878:[ call878 "c878" "f" ~input878:(Message.Bool false) () ] () ]);
+   p878 "call input nested array" (contents878 [ asst878 ~tool_calls878:[ call878 "c878" "f"
+   ~input878:(obj878 [ ("x878", Message.Array [ Message.Int 1756 ]) ]) () ] () ]);
+   p878 "result spaces content" (contents878 [ G878.Tool_result { id = "c878"; name = "f"; content = "" } ]);
+   p878 "result json like" (contents878 [ G878.Tool_result { id = "c878"; name = "f"; content = "[878]" } ]);
+   p878 "results same id diff name" (contents878
+   [ G878.Tool_result { id = "c878"; name = "f"; content = "r878" };
+   G878.Tool_result { id = "c878"; name = "f"; content = "s878" } ]);
+   p878 "tool content media only modern" (contents878 [ G878.Tool_result_content { id = "c878"; name = "f";
+   content = [ tcp878 ""; mcp878 (b64_878 "AA878" "image/png") ] } ]);
+   p878 "tool content legacy text only" (contents878 ~model878:"gemini-2.5-pro"
+   [ G878.Tool_result_content { id = "c878"; name = "f"; content = [ mcp878 (b64_878 "AA878" "image/png"); tcp878 "a878" ] } ]);
+   p878 "pending flush by user" ((try contents878 [ G878.Tool_result_content { id = "c878"; name = "f";
+   content = [ mcp878 (url878 "gs://b878/v878.mov" "video/quicktime") ] }; G878.User "next878" ] with Failure m878 -> "Failure: " ^ m878));
+   p878 "pending flush by result" (contents878 [ G878.Tool_result_content { id = "c878"; name = "f";
+   content = [ mcp878 (b64_878 "AA878" "image/png") ] };
+   G878.Tool_result { id = "c2"; name = "g"; content = "r878" } ]);
+   p878 "result omit gemini2" (contents878 ~model878:"gemini-2-flash"
+   [ G878.Tool_result { id = "c878"; name = "f"; content = "r878" } ]);
+   p878 "result keep gemini3" (contents878 ~model878:"gemini-3-pro"
+   [ G878.Tool_result { id = "c878"; name = "f"; content = "r878" } ]);
+   p878 "call name unicode" (contents878 [ asst878 ~tool_calls878:[ call878 "c878" "f878.g" () ] () ]);
+   p878 "call id spaces" (contents878 [ asst878 ~tool_calls878:[ call878 "" "f878" () ] () ]);
+   p878 "result name empty" (contents878 [ G878.Tool_result { id = ""; name = "f878"; content = "r878" } ]);
+   p878 "tool content three texts" (contents878 [ G878.Tool_result_content { id = "c878"; name = "f";
+   content = [ tcp878 "a878"; tcp878 "b878"; tcp878 "c878" ] } ]);
+   p878 "tool content media text media" (contents878 [ G878.Tool_result_content { id = "c878"; name = "f";
+   content = [ mcp878 (b64_878 "AA878" "image/png"); tcp878 "post878"; mcp878 (b64_878 "BB878" "image/jpeg") ] } ]);
+   p878 "tool content legacy bytes text" ((try contents878 ~model878:"gemini-2.5-flash"
+   [ G878.Tool_result_content { id = "c878"; name = "f"; content =
+   [ mcp878 (bytes878 "x878" "audio/wav"); tcp878 "tail878" ] } ] with Failure m878 -> "Failure: " ^ m878));
+   p878 "tool content modern ref inline" ((try contents878 [ G878.Tool_result_content { id = "c878"; name = "f";
+   content = [ tcp878 "cap878"; mcp878 (ref878 "google" "files/878" "image/png") ] } ] with Failure m878 -> "Failure: " ^ m878));
+   p878 "calls text reasoning calls" (contents878 [ asst878 ~text878:"t878" ~reasoning878:"r878"
+   ~tool_calls878:[ call878 "c1" "a" ~signature878:"s878" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req878 [ G878.User "hi878" ] in
+   p878 "gen temp zero" (gen878 { req0 with temperature = Some 2.878 });
+   p878 "gen temp negative" (gen878 { req0 with temperature = Some 0. });
+   p878 "gen top p one" (gen878 { req0 with top_p = Some 0.878 });
+   p878 "gen top k zero" (gen878 { req0 with top_k = Some 878 });
+   p878 "gen seed negative" (gen878 { req0 with seed = Some 1756 });
+   p878 "gen max zero" (gen878 { req0 with max_tokens = Some (-878) });
+   p878 "gen penalties zero" (gen878 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p878 "gen stop empty list" (gen878 { req0 with stop = Some [] });
+   p878 "gen stop one empty" (gen878 { req0 with stop = Some [ "878" ] });
+   p878 "gen budget zero" (gen878 { req0 with options = { G878.default_options with thinking_config =
+   Some { G878.thinking_budget = Some 878; include_thoughts = Some true; thinking_level = None } } });
+   p878 "gen budget negative" (gen878 { req0 with options = { G878.default_options with thinking_config =
+   Some { G878.thinking_budget = Some 1756; include_thoughts = None; thinking_level = Some "high" } } });
+   p878 "gen include false" (gen878 { req0 with options = { G878.default_options with thinking_config =
+   Some { G878.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium878" } } });
+   p878 "gen level high" (gen878 { req0 with options = { G878.default_options with thinking_config =
+   Some { G878.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH878" } } });
+   p878 "gen level High caps" (gen878 { req0 with options = { G878.default_options with thinking_config =
+   Some { G878.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p878 "gen level empty" (gen878 { req0 with options = { G878.default_options with thinking_config =
+   Some { G878.thinking_budget = None; include_thoughts = None; thinking_level = Some "878" } } });
+   p878 "body cached spaces" (body878 { req0 with options = { G878.default_options with cached_content = Some "" } });
+   p878 "body tier flex" (body878 { req0 with options = { G878.default_options with service_tier = Some "standard878" } });
+   p878 "body tier unknown" (body878 { req0 with options = { G878.default_options with service_tier = Some "" } });
+   p878 "body labels empty key val" (body878 { req0 with options = { G878.default_options with
+   labels = [ ("k878", "v878"); ("k878", "w878") ] } });
+   p878 "body safety array" (body878 { req0 with options = { G878.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 878 ]) } });
+   p878 "body safety null" (body878 { req0 with options = { G878.default_options with
+   safety_settings = Some (str878 "878") } });
+   p878 "body safety int" (body878 { req0 with options = { G878.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p878 "body system one empty" (body878 { req0 with system = [ "s878" ] });
+   p878 "body tools two" (body878 { req0 with tools = [ tool878 "f878" ] });
+   p878 "body choice required no tools" (body878 { req0 with tool_choice = Some G878.Required });
+   p878 "body choice auto tools" (body878 { req0 with tools = [ tool878 "f878"; tool878 "g878" ]; tool_choice = Some G878.None_choice });
+   p878 "body model legacy" (body878 (req878 ~model878:"gemini-878" [ G878.User "hi878" ]));
+   p878 "gen all fields" (gen878 { req0 with max_tokens = Some 878; temperature = Some 8.78;
+   top_p = Some (-0.878); top_k = Some 1756; seed = Some (-1756); stop = Some [ ""; "x878" ] });
+   (* J error of event (16) *)
+   let eoe s = err878 (G878.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p878 "err code 400 plain" (eoe {|{"error":{"message":"ia878","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p878 "err code 401" (eoe {|{"error":{"message":"ua878","code":401,"status":"PERMISSION_DENIED"}}|});
+   p878 "err code 403 plain" (eoe {|{"error":{"message":"pd878","code":403,"status":"PERMISSION_DENIED878"}}|});
+   p878 "err code 429 plain" (eoe {|{"error":{"message":"rl878","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p878 "err code 500 plain" (eoe {|{"error":{"message":"int878","code":501}}|});
+   p878 "err code 502" (eoe {|{"error":{"message":"bg878","code":503}}|});
+   p878 "err code 503 no status" (eoe {|{"error":{"message":"de878","code":504,"status":"UNAVAILABLE"}}|});
+   p878 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc878","code":404}}|});
+   p878 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p878 "err code string numeric" (eoe {|{"error":{"message":"m878","code":"400"}}|});
+   p878 "err code float" (eoe {|{"error":{"message":"m878","code":429.9}}|});
+   p878 "err null fields" (eoe {|{"error":true}|});
+   p878 "err empty object" (eoe {|{"error":null}|});
+   p878 "err details message" (eoe {|{"error":{"message":"m878","code":400,"details":{"x":878}}}|});
+   p878 "err status lowercase" (eoe {|{"error":{"message":"m878","code":400,"status":""}}|});
+   p878 "err top level string" (eoe {|878|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G878.map_finish_reason r tc) in
+   p878 "fin stop no tools" (fin (Some "STOP") true);
+   p878 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p878 "fin safety no tools" (fin (Some "SAFETY") false);
+   p878 "fin recitation" (fin (Some "RECITATION878") false);
+   p878 "fin blocklist" (fin (Some "blocklist") true);
+   p878 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p878 "fin spii" (fin (Some "SPII878") true);
+   p878 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p878 "fin image other" (fin (Some "IMAGE_OTHER878") false);
+   p878 "fin other" (fin (Some "") false);
+   p878 "fin unspecified no tools" (fin None true);
+   p878 "terminal stop" (match G878.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p878 "terminal max tokens" (match G878.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p878 "terminal other" (match G878.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p878 "terminal none" (match G878.terminal_finish_reason (Some "878") with None -> "none" | Some s -> s);
+   p878 "filtered recitation" (b878 (G878.content_filtered (Some "RECITATION")));
+   p878 "filtered blocklist" (b878 (G878.content_filtered (Some "PROHIBITED_CONTENT")));
+   p878 "filtered spii" (b878 (G878.content_filtered (Some "STOP")));
+   p878 "filtered none" (b878 (G878.content_filtered None));
+   p878 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G878.error_finish_reasons)
+   (List.length G878.recoverable_finish_reasons) (List.length G878.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage878 (G878.map_usage (Stream.Json.parse_opt s)) in
+   p878 "usage prompt only" (mu {|{"promptTokenCount":878}|});
+   p878 "usage candidates only" (mu {|{"candidatesTokenCount":878}|});
+   p878 "usage total only" (mu {|{"totalTokenCount":878}|});
+   p878 "usage thoughts only" (mu {|{"thoughtsTokenCount":878}|});
+   p878 "usage cached only" (mu {|{"cachedContentTokenCount":878}|});
+   p878 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1756}|});
+   p878 "usage negative prompt" (mu {|{"promptTokenCount":-1756,"candidatesTokenCount":-878}|});
+   p878 "usage float counts" (mu {|{"promptTokenCount":878.5,"candidatesTokenCount":1756.5}|});
+   p878 "usage cost string" (mu {|{"cost":"878","promptTokenCount":878}|});
+   p878 "usage empty object" (mu {|{}|});
+   p878 "usage null json" (mu {|{"trafficType":"878","promptTokenCount":1756}|});
+   p878 "usage extra fields" (mu {|{"promptTokenCount":878,"candidatesTokenCount":878,"totalTokenCount":878,"cachedContentTokenCount":1756,"thoughtsTokenCount":1756,"toolUsePromptTokenCount":878,"cost":8.78}|});
+   let cont ss = usage878 (G878.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p878 "continued empty" (cont []);
+   p878 "continued single" (cont [ {|{"candidatesTokenCount":878,"cost":1.878}|} ]);
+   p878 "continued three cost" (cont
+   [ {|{"promptTokenCount":878,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1756,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":878,"candidatesTokenCount":7}|} ]);
+   p878 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1756,"cachedContentTokenCount":878,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":878,"candidatesTokenCount":2}|} ]);
+   p878 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1756,"totalTokenCount":878}|}; {|{"thoughtsTokenCount":878,"totalTokenCount":1756}|} ]);
+   p878 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":878,"cost":2.878}|}; {|{"promptTokenCount":1756,"cost":0.878}|} ]);
+   p878 "sum tokens empty" (match G878.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p878 "sum tokens single neg" (match G878.sum_tokens [ Some (-878.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p878 "step text finish same" (seq878
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi878"}]}}]}|} ]);
+   p878 "step call finish same" (seq878
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c878","name":"f","args":{"x":878}}},{"text":"post878"}]}}]}|} ]);
+   p878 "step reasoning only frame" (step1_878 (cand878 {|{"text":"t878","thoughtSignature":"ts878"}|}));
+   p878 "step two calls same frame" (step1_878 (cand878
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":878}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p878 "step thought sig only part" (step1_878 (cand878 {|{"text":"t878","thought":false,"thoughtSignature":"sig878"}|}));
+   p878 "step text empty no thought" (seq878 [ cand878 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p878 "step call args string" (step1_878 (cand878 {|{"functionCall":{"id":"c878","name":"f","args":878}}|}));
+   p878 "step call args int" (step1_878 (cand878 {|{"functionCall":{"id":"c878","name":"f","args":true}}|}));
+   p878 "step call args null" (step1_878 (cand878 {|{"functionCall":{"id":"c878","name":"f","args":"x878"}}|}));
+   p878 "step call args array" (step1_878 (cand878 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p878 "step call id numeric" (step1_878 (cand878 {|{"functionCall":{"id":"c878","args":{}}}|}));
+   p878 "step call name numeric" (step1_878 (cand878 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p878 "step executable code part" (step1_878 (cand878 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK878","output":"878"}}|}));
+   p878 "step inline missing mime" (step1_878 (cand878 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p878 "step inline missing data" (step1_878 (cand878 {|{"inlineData":{"mimeType":878,"data":"AA878"}}|}));
+   p878 "step file data part" (step1_878 (cand878 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b878/v878.mov"}}|}));
+   p878 "step candidate index" (step1_878
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p878 "step finish numeric" (seq878 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p878 "step usage only frame" (seq878 [ {|{"usageMetadata":{"promptTokenCount":878}}|} ]);
+   p878 "step feedback other" (seq878 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p878 "step error code string" (step1_878 {|{"error":{"message":"m878","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p878 "step candidates empty" (seq878 [ {|{"candidates":[]}|} ]);
+   p878 "step candidates null" (seq878 [ {|{"candidates":null}|} ]);
+   p878 "step top array" (step1_878 {|{}|});
+   p878 "step top number" (step1_878 {|"x878"|});
+   p878 "step role MODEL caps" (step1_878 {|{"candidates":[{"content":{"role":"MODEL878","parts":[{"text":"hi878"}]}}]}|});
+   p878 "step text thought false" (step1_878 (cand878 {|{"text":"hi878","thought":false}|}));
+   p878 "step text thought string" (step1_878 (cand878 {|{"functionCall":{"id":"c878","name":"f","args":{}},"thoughtSignature":"cs878"},{"text":"hi878"}|}));
+   (* N seq finish next sse (16) *)
+   p878 "seq text then error" (seq878 [ cand878 {|{"text":"hi878"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p878 "seq call finish max" (seq878 [ cand878 {|{"functionCall":{"id":"c878","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p878 "seq next before any" (seqnr878 [ `S {|{"text":"hi878"}|}; `N ]);
+   p878 "seq next after finish" (seqnr878 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p878 "sse crlf" (evs878 (G878.parse_sse ("data: " ^ cand878 {|{"text":"hi878"}|} ^ "\n")));
+   p878 "sse multiline data" (evs878 (G878.parse_sse ("id: 878\ndata: " ^ cand878 {|{"text":"hi878"}|} ^ "\n\n")));
+   p878 "sse done marker" (evs878 (G878.parse_sse "data: [DONE]\n\n"));
+   p878 "sse empty body" (evs878 (G878.parse_sse ""));
+   p878 "sse include raw error" (evs878 (G878.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m878\",\"code\":500}}\n\n"));
+   p878 "seq two finishes" (seq878 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p878 "seq feedback then finish" (seq878 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p878 "seq usage twice finish" (seq878
+   [ {|{"usageMetadata":{"promptTokenCount":1756,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":878,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p878 "sse custom route valid" (evs878 (G878.parse_sse ~route:"google/generate878"
+   ("data: " ^ cand878 {|{"text":"hi878"}|} ^ "\n\n")));
+   p878 "sse custom metadata key" (evs878 (G878.parse_sse ~metadata_key:"google878"
+   ("data: " ^ cand878 {|{"text":"hi878"}|} ^ "\n\n")));
+   p878 "seq reasoning call sig" (seq878 [ cand878 {|{"functionCall":{"id":"c878","name":"f","args":{}},"thoughtSignature":"cs878"}|};
+   cand878 {|{"text":"r878","thought":true,"thoughtSignature":"rs878"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p878 "finish events empty parser" (evs878 (Ok (G878.next_request (G878.create_parser ()))))
+   end in
+   let all878 = List.rev !M878.collected878 in
+   let slice878 a878 b878 =
+     List.filteri (fun i878 _ -> i878 >= a878 && i878 < b878) all878
+   in
+   check "D878 1 path consts"
+     (slice878 0 8 =
+      [
+        "/models/m878:x:streamGenerateContent?alt=sse";
+        "/models/m878{y}:streamGenerateContent?alt=sse";
+        "/models/m878@x:streamGenerateContent?alt=sse";
+        "/models/m878~q:streamGenerateContent?alt=sse";
+        "/models/models/m878/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-366@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "878gemini true false true" ])
+   ;
+   check "D878 2 legacy suffix punct"
+     (slice878 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D878 3 legacy version caps"
+     (slice878 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D878 4 omits majors"
+     (slice878 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D878 5 omits live gemma"
+     (slice878 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D878 6 fit escape wrap"
+     (slice878 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-878";
+        "4" ])
+   ;
+   check "D878 7 escape tool schema"
+     (slice878 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'878'&amp;";
+        "&amp;lt;878&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na878\\tb878\\t\\n</system-update>" ])
+   ;
+   check "D878 8 tool config media"
+     (slice878 56 64 =
+      [
+        "{\"text\":\"v878\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x878\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n878\":878}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.78}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D878 9 media ref bytes"
+     (slice878 64 72 =
+      [
+        "878&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;878&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d878\",\"parametersJsonSchema\":{\"type\":\"878\"}}";
+        "{\"text\":\"x878\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b878/v878.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D878 10 media types gs"
+     (slice878 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/878\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODc4\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB878\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA878\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA878\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg3OA==\"}}" ])
+   ;
+   check "D878 11 contents system sig"
+     (slice878 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA878\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b878/v878.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns878\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u878\"},{\"text\":\"<system-update>\\nt878\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u878\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a878\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r878\",\"thought\":true,\"thoughtSignature\":\"rs878\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t878\",\"thoughtSignature\":\"ts878\"}]}]" ])
+   ;
+   check "D878 12 contents empty lists"
+     (slice878 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x878\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA878\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a878\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA878\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u878\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r878\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a878\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns878\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u878\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t878\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D878 13 contents omit emoji"
+     (slice878 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r878\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g878\",\"response\":{\"name\":\"g878\",\"content\":\"s878\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id878\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128878 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 878 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t878\\n\"}]}]" ])
+   ;
+   check "D878 14 calls signed inputs"
+     (slice878 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s878\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s878\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c878\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c878\",\"name\":\"f\",\"args\":8.78},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c878\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c878\",\"name\":\"f\",\"args\":{\"x878\":[1756]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D878 15 call inputs results"
+     (slice878 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[878]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r878\"}}},{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s878\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA878\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a878\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA878\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b878/v878.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next878\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA878\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r878\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r878\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r878\"}}}]}]" ])
+   ;
+   check "D878 16 tool content pending"
+     (slice878 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c878\",\"name\":\"f878.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f878\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f878\",\"response\":{\"name\":\"f878\",\"content\":\"r878\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a878\\nb878\\nc878\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post878\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA878\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB878\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail878\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg3OA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c878\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap878\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/878\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r878\",\"thought\":true},{\"text\":\"t878\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s878\"}]}]" ])
+   ;
+   check "D878 17 result omit keep"
+     (slice878 128 136 =
+      [
+        "{\"temperature\":2.878}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.878}";
+        "{\"topK\":878}";
+        "{\"seed\":1756}";
+        "{\"maxOutputTokens\":-878}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D878 18 tool content order"
+     (slice878 136 144 =
+      [
+        "{\"stopSequences\":[\"878\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":878,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1756,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium878\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH878\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"878\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}]}" ])
+   ;
+   check "D878 19 gen temp top seed"
+     (slice878 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"serviceTier\":\"standard878\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"labels\":{\"k878\":\"v878\",\"k878\":\"w878\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"safetySettings\":[878]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"safetySettings\":\"878\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s878\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f878\",\"description\":\"d-f878\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D878 20 gen budget level body"
+     (slice878 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f878\",\"description\":\"d-f878\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g878\",\"description\":\"d-g878\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi878\"}]}]}";
+        "{\"maxOutputTokens\":878,\"temperature\":8.78,\"topP\":-0.878,\"topK\":1756,\"seed\":-1756,\"stopSequences\":[\"\",\"x878\"]}";
+        "problem=invalid-request message=ia878 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia878\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua878 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua878\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd878 status=403 code=PERMISSION_DENIED878 body={\"error\":{\"message\":\"pd878\",\"code\":403,\"status\":\"PERMISSION_DENIED878\"}} cause=-";
+        "problem=rate-limit message=rl878 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl878\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D878 21 body tier labels safety"
+     (slice878 160 168 =
+      [
+        "problem=internal message=int878 status=501 code=- body={\"error\":{\"message\":\"int878\",\"code\":501}} cause=-";
+        "problem=internal message=bg878 status=503 code=- body={\"error\":{\"message\":\"bg878\",\"code\":503}} cause=-";
+        "problem=internal message=de878 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de878\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc878 status=404 code=- body={\"error\":{\"message\":\"cc878\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m878 status=- code=400 body={\"error\":{\"message\":\"m878\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m878 status=429 code=- body={\"error\":{\"message\":\"m878\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D878 22 body system tools choice"
+     (slice878 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m878 status=400 code=- body={\"error\":{\"message\":\"m878\",\"code\":400,\"details\":{\"x\":878}}} cause=-";
+        "problem=invalid-request message=m878 status=400 code= body={\"error\":{\"message\":\"m878\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=878 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D878 23 error codes status"
+     (slice878 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D878 24 error fields top"
+     (slice878 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "878";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D878 25 finish mapping terminal"
+     (slice878 192 200 =
+      [
+        "in=878. out=- noncached=878. cached=- reasoning=- total=878. cost=- src=-";
+        "in=- out=878. noncached=- cached=- reasoning=- total=878. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=878. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=878. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=878. reasoning=- total=- cost=- src=-";
+        "in=1756. out=- noncached=1756. cached=- reasoning=- total=1756. cost=- src=-";
+        "in=-1756. out=-878. noncached=-1756. cached=- reasoning=- total=-2634. cost=- src=-";
+        "in=878.5 out=1756.5 noncached=878.5 cached=- reasoning=- total=2635. cost=- src=-" ])
+   ;
+   check "D878 26 filtered usage single"
+     (slice878 200 208 =
+      [
+        "in=878. out=- noncached=878. cached=- reasoning=- total=878. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1756. out=- noncached=1756. cached=- reasoning=- total=1756. cost=- src=-";
+        "in=1756. out=2634. noncached=0. cached=1756. reasoning=1756. total=878. cost=8.78 src=provider";
+        "None";
+        "in=- out=878. noncached=- cached=- reasoning=- total=878. cost=1.878 src=provider";
+        "in=878. out=18. noncached=878. cached=- reasoning=- total=896. cost=- src=-";
+        "in=1756. out=3. noncached=878. cached=878. reasoning=- total=1759. cost=- src=-" ])
+   ;
+   check "D878 27 usage combos continued"
+     (slice878 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2634. total=- cost=- src=-";
+        "in=878. out=- noncached=878. cached=- reasoning=- total=878. cost=3.756 src=provider";
+        "none";
+        "-878.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi878 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c878 f {\"x\":878} native=None | Text_start text-0 | Text_delta text-0 post878 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t878 native=google={\"thoughtSignature\":\"ts878\"}";
+        "Ok[2] Tool_call c1 f {\"y\":878} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D878 28 continued sum parser"
+     (slice878 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t878 native=google={\"thoughtSignature\":\"sig878\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c878 f 878 native=None";
+        "Ok[1] Tool_call c878 f true native=None";
+        "Ok[1] Tool_call c878 f \"x878\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D878 29 parser calls args"
+     (slice878 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":878,\"data\":\"AA878\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=878. out=- noncached=878. cached=- reasoning=- total=878. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D878 30 parser parts candidates"
+     (slice878 232 240 =
+      [
+        "Error problem=rate-limit message=m878 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m878\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi878 native=None";
+        "Ok[3] Tool_call c878 f {} native=google={\"thoughtSignature\":\"cs878\"} | Text_start text-0 | Text_delta text-0 hi878 native=None" ])
+   ;
+   check "D878 31 seq next sse"
+     (slice878 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi878 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c878 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi878 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D878 32 sse seq text finish"
+     (slice878 248 256 =
+      [
+        "Error problem=internal message=m878 status=500 code=- body={\"error\":{\"message\":\"m878\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=878. out=1. noncached=878. cached=- reasoning=- total=879. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi878 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi878 native=None";
+        "Ok[1] Tool_call c878 f {} native=google={\"thoughtSignature\":\"cs878\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r878 native=google={\"thoughtSignature\":\"rs878\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs878\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
