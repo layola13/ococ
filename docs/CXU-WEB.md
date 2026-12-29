@@ -1258,6 +1258,46 @@ DECSACE 2 口径）、SPA/EPA guarded area 仍未做，
 保护位仍只由 DECSCA 产生；多页 page memory 不存
 在，页号非 1 整序忽略（单页口径明示）。
 
+终端 SPA/EPA guarded area 真实现已做（2026-12-29，
+划掉上段残留 SPA/EPA，红探针先行 3/3 红：ESC V/W
+全被吞、guarded 文本照常被擦，后转绿）：ECMA-48
+语义——ESC V 开始、ESC W 结束 protected/guarded
+area（xterm ctlseqs 列为 C1 控制 SPA 0x96/EPA 0x97，
+8 位形式同效），布尔写时状态、无嵌套计数、重复
+SPA 仍一层、单个 EPA 即结束、无匹配 EPA 无操作，
+光标与 wrap-pending 不动。期间写入的格带独立
+guard 位，与 DECSCA 保护位分开（两类保护擦除
+家族不同，不合并）：普通擦除 ED/EL/ECH 原位保留
+guarded 格（ECMA-48 该族擦除取决于 ERASURE MODE，
+其 reset/PROTECT 为默认态、也是此处唯一态；ERM
+本体未实现，与 xterm 一致），DECSED/DECSEL 两类
+都保留，DECSERA 只认 DECSCA 位（guarded-only 格
+照擦）、DECERA 两类都擦；DECSCA-only 格仍被普通
+EL 擦、双位格 EL+DECSERA 都存活。SPA 不改 DECSCA
+设定（DECRQSS "q 不受影响、无 SPA 报告项）、
+DECSCA 0 不结束 guarded area、EPA 不清 DECSCA；
+覆盖写入丢 guard，宽字整字保留/整字擦、rendition
+保留无视觉标记，DECFRA 填充带当前 guarded 状态、
+DECCRA 复制 guard 随格、ICH 移位与 resize reflow
+随格旅行。DECSC 不存、DECRC 不恢复也不结束
+guarded 状态（与 DECSCA 不同）；DECSTR/RIS 结束
+状态（新文本不再 guarded，已 guarded 格保留）；
+状态终端全局跨 main/alt、格留各自 buffer、per-tab
+隔离；ED 3 清 saved lines 不认 guard，范围内无
+guard 时 ED/EL 走原截断/重置路径不变；ESC ( V
+字符集指定、CSI V、OSC payload 内 SPA 均非本序。
+web-src 测试 1405 项（+40，基线 1365），bundle
+347,380B 重建两次字节一致（sha256 6ac14f84…），
+serve 真起（127.0.0.1:4345、隔离 HOME、密码鉴权）
+shell 与 bundle 字节一致、/cxu-web/api/status 与
+/api/pty 无 token 401、basic status 200、PTY create
+running、DELETE 204 后列表空，验完停进程。残留：
+浏览器真机未验（真程序 SPA/EPA 帧呈现未亲验）；
+DECSACE 属性变更范围（stream extent 未做，
+DECCARA/DECRARA 恒矩形即 DECSACE 2 口径）仍未做；
+ERM（ANSI mode 6）未实现，guarded 恒按 ERM reset
+口径受普通擦除保护，无法切到 ERM set 全擦。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -1437,8 +1477,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
   delta 累积），浏览器真机滚轮未验；
   终端矩形区域操作 DECERA/DECSERA/DECFRA、
-  DECCARA/DECRARA 与 DECCRA 已做（见 §7），残留
-  DECSACE/SPA/EPA 未做、浏览器真机未验；
+  DECCARA/DECRARA、DECCRA 与 SPA/EPA guarded
+  area 已做（见 §7），残留 DECSACE 未做、ERM
+  未实现、浏览器真机未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，

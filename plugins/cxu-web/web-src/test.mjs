@@ -2431,6 +2431,179 @@ feedTab(craTabs, craB.key, 'wxyz');
 ok(termText(craA.term) === "abcd\nab" && termText(craB.term) === "wxyz",
   "DECCRA: per-tab isolated");
 
+// --- SPA/EPA guarded area (ESC V / ESC W, ECMA-48;
+// red probe first: both were swallowed whole, so guarded
+// text was erased like any other). Guarded cells carry
+// their own bit, distinct from DECSCA: ordinary ED/EL/ECH
+// spare them (ERM reset default) and DECSED/DECSEL spare
+// both kinds, while DECSERA/DECERA (DEC rectangle ops)
+// honour only / not even the DECSCA bit. ---
+const spa = () => createTerm(20, 4);
+// basic: only the SPA..EPA span is guarded; EL spares it
+const spaEl = spa();
+feedTerm(spaEl, 'ab\x1bVGD\x1bWcd\r\x1b[2K');
+ok(termText(spaEl) === "  GD", "SPA/EPA: EL spares guarded, erases rest");
+// EL 0 / EL 1 from/to cursor inclusive
+const spaEl0 = spa();
+feedTerm(spaEl0, 'a\x1bVG\x1bWb\x1b[1G\x1b[0K');
+ok(termText(spaEl0) === " G", "SPA/EPA: EL 0 spares guarded right of cursor");
+const spaEl1 = spa();
+feedTerm(spaEl1, 'a\x1bVG\x1bWb\x1b[3G\x1b[1K');
+ok(termText(spaEl1) === " G", "SPA/EPA: EL 1 spares guarded left of cursor");
+// ED 0 / ED 1 / ED 2 spare guarded cells in place
+const spaEd0 = spa();
+feedTerm(spaEd0, 'aa\r\n\x1bVGG\x1bWbb\r\ncc\x1b[2;1H\x1b[0J');
+ok(termText(spaEd0) === "aa\nGG" && spaEd0.row === 1 && spaEd0.col === 0,
+  "SPA/EPA: ED 0 spares guarded below, cursor stays");
+const spaEd1 = spa();
+feedTerm(spaEd1, 'aa\r\n\x1bVGG\x1bWbb\r\ncc\x1b[2;4H\x1b[1J');
+ok(termText(spaEd1) === "\nGG\ncc", "SPA/EPA: ED 1 spares guarded above");
+const spaEd2 = spa();
+feedTerm(spaEd2, 'aa\r\n\x1bVGG\x1bWbb\x1b[2J');
+ok(termText(spaEd2) === "\nGG", "SPA/EPA: ED 2 spares guarded");
+// ECH spares guarded, erases unguarded neighbours
+const spaEch = spa();
+feedTerm(spaEch, 'a\x1bVG\x1bWb\r\x1b[3X');
+ok(termText(spaEch) === " G", "SPA/EPA: ECH spares guarded");
+// DECSED/DECSEL spare guarded too (both kinds)
+const spaSel = spa();
+feedTerm(spaSel, 'ab\x1bVGD\x1bWcd\r\x1b[?2K');
+ok(termText(spaSel) === "  GD", "SPA/EPA: DECSEL spares guarded");
+const spaSed = spa();
+feedTerm(spaSed, 'aa\r\n\x1bVGG\x1bWbb\x1b[?2J');
+ok(termText(spaSed) === "\nGG", "SPA/EPA: DECSED spares guarded");
+// DECSERA honours only the DECSCA bit: guarded-only cells
+// erase, DECSCA cells in the same rectangle stay
+const spaSera = spa();
+feedTerm(spaSera, '\x1bVG\x1bW\x1b[1"qP\x1b[0"q\x1b[1;1;1;2${');
+ok(termText(spaSera) === " P", "SPA/EPA: DECSERA erases guarded-only");
+// DECERA erases guarded and protected alike
+const spaEra = spa();
+feedTerm(spaEra, '\x1bVG\x1bW\x1b[1"qP\x1b[0"q\x1b[1;1;1;2$z');
+ok(termText(spaEra) === "", "SPA/EPA: DECERA erases guarded");
+// the two bits are independent: DECSCA text still falls
+// to ordinary EL, guarded text to DECSERA (above), and a
+// cell with both survives EL and DECSERA
+const spaBoth = spa();
+feedTerm(spaBoth, '\x1b[1"qP\x1b[0"q\r\x1b[2K');
+ok(termText(spaBoth) === "", "SPA/EPA: DECSCA-only still falls to EL");
+const spaBoth2 = spa();
+feedTerm(spaBoth2, '\x1bV\x1b[1"qB\x1b[0"q\x1bW\r\x1b[2K\x1b[1;1;1;1${');
+ok(termText(spaBoth2) === "B", "SPA/EPA: both bits survive EL + DECSERA");
+// DECSCA setting and guarded state do not disturb each
+// other: SPA does not change DECRQSS "q, DECSCA 0 does
+// not end the guarded area, EPA does not clear DECSCA
+const spaMix = spa();
+feedTerm(spaMix, '\x1bV');
+ok(scaQ(spaMix) === '\x1bP1$r0"q\x1b\\', "SPA/EPA: SPA leaves DECSCA setting");
+feedTerm(spaMix, 'G\x1b[0"qH\x1bW\r\x1b[2K');
+ok(termText(spaMix) === "GH", "SPA/EPA: DECSCA 0 does not end guarded area");
+const spaMix2 = spa();
+feedTerm(spaMix2, '\x1b[1"q\x1bVG\x1bWP\x1b[0"q\r\x1b[?2K');
+ok(termText(spaMix2) === "GP", "SPA/EPA: EPA does not clear DECSCA");
+// repeated SPA is one boolean area (no nesting count):
+// one EPA ends it; unmatched EPA is a no-op
+const spaNest = spa();
+feedTerm(spaNest, '\x1bV\x1bVG\x1bWH\r\x1b[2K');
+ok(termText(spaNest) === "G", "SPA/EPA: repeated SPA, one EPA ends area");
+const spaUn = spa();
+feedTerm(spaUn, '\x1bWab\r\x1b[2K');
+ok(termText(spaUn) === "", "SPA/EPA: unmatched EPA is a no-op");
+// overwriting a guarded cell drops the guard
+const spaOver = spa();
+feedTerm(spaOver, '\x1bVG\x1bW\rX\r\x1b[2K');
+ok(termText(spaOver) === "", "SPA/EPA: overwrite drops guard");
+// wide char guarded whole; unguarded wide erased whole
+// next to a guarded cell; rendition kept, no visual mark
+const spaWide = spa();
+feedTerm(spaWide, 'a\x1bV\u4e2d\x1bWb\r\x1b[2K');
+ok(termText(spaWide) === " \u4e2d", "SPA/EPA: EL keeps guarded wide whole");
+const spaWide2 = spa();
+feedTerm(spaWide2, 'a\u4e2db\x1bVG\x1bW\r\x1b[2K');
+ok(termText(spaWide2) === "    G", "SPA/EPA: EL erases unguarded wide whole");
+const spaRend = spa();
+feedTerm(spaRend, '\x1b[?25l\x1b[41ma\x1bVb\x1bW');
+ok(termLines(spaRend)[0].length === 1
+  && termLines(spaRend)[0][0].text === "ab"
+  && termLines(spaRend)[0][0].style?.bg,
+  "SPA/EPA: guarded cell keeps rendition, no visual marking");
+// cursor and wrap-pending untouched, like DECSCA
+const spaPend = createTerm(10, 4);
+feedTerm(spaPend, '0123456789\x1bVX\x1bW');
+ok(termText(spaPend) === "0123456789\nX",
+  "SPA/EPA: wrap still happens after SPA");
+const spaCur = spa();
+feedTerm(spaCur, 'ab\x1bV\x1bW');
+ok(spaCur.row === 0 && spaCur.col === 2, "SPA/EPA: cursor unmoved");
+// DECSC/DECRC save DECSCA only, never the guarded state
+const spaSav = spa();
+feedTerm(spaSav, '\x1bV\x1b7\x1bW\x1b8G\r\x1b[2K');
+ok(termText(spaSav) === "", "SPA/EPA: DECRC does not restore guarded state");
+const spaSav2 = spa();
+feedTerm(spaSav2, '\x1b7\x1bVG\x1b8\x1b[2GH\x1bW\r\x1b[2K');
+ok(termText(spaSav2) === "GH", "SPA/EPA: DECRC does not end guarded area");
+// DECSTR ends the guarded state for new text but cells
+// already guarded stay guarded; RIS likewise (fresh term)
+const spaStr = spa();
+feedTerm(spaStr, '\x1bVG\x1b[!pH\r\x1b[2K');
+ok(termText(spaStr) === "G", "SPA/EPA: DECSTR ends state, cell stays guarded");
+const spaRis = spa();
+feedTerm(spaRis, '\x1bV\x1bcG\r\x1b[2K');
+ok(termText(spaRis) === "", "SPA/EPA: RIS ends guarded state");
+// state is terminal-global across alt/main like DECSCA;
+// guarded cells stay in their own buffer
+const spaAlt = spa();
+feedTerm(spaAlt, '\x1bVMAIN\x1b[?1049h\rALT\x1bW\r\x1b[2K');
+ok(termText(spaAlt).startsWith("ALT"), "SPA/EPA: guarded state carries into alt");
+feedTerm(spaAlt, '\x1b[?1049l\r\x1b[2K');
+ok(termText(spaAlt).includes("MAIN"), "SPA/EPA: main guarded cells survive EL");
+// DECFRA fill carries the current guarded state like
+// printing; DECCRA copies the guard with the cell
+const spaFra = spa();
+feedTerm(spaFra, '\x1bV\x1b[65;1;1;1;2$x\x1bW\r\x1b[2K');
+ok(termText(spaFra) === "AA", "SPA/EPA: DECFRA fill is guarded while SPA");
+const spaCra = spa();
+feedTerm(spaCra, '\x1bVG\x1bW\x1b[1;1;1;1;1;2;1;1$v\r\x1b[2K');
+ok(termText(spaCra) === "G\nG", "SPA/EPA: DECCRA copies guard with cell");
+// guard travels through ICH shift and resize reflow
+const spaShift = spa();
+feedTerm(spaShift, 'ab\x1bVG\x1bW\x1b[1G\x1b[@\r\x1b[2K');
+ok(termText(spaShift) === "   G", "SPA/EPA: ICH-shifted guarded cell stays");
+const spaReflow = createTerm(10, 4);
+feedTerm(spaReflow, 'abcdefgh\x1bVG\x1bW');
+resizeTerm(spaReflow, 5, 4);
+feedTerm(spaReflow, '\x1b[2J');
+ok(termText(spaReflow).includes("G") && !termText(spaReflow).includes("a"),
+  "SPA/EPA: guard survives resize reflow");
+// 8-bit C1 forms are the same controls (ctlseqs: SPA is
+// 0x96, EPA 0x97); split ESC across chunks parses
+const spaC1 = spa();
+feedTerm(spaC1, 'a\x96G\x97b\r\x1b[2K');
+ok(termText(spaC1) === " G", "SPA/EPA: C1 0x96/0x97 forms guard");
+const spaSplit = spa();
+feedTerm(spaSplit, 'a\x1b');
+feedTerm(spaSplit, 'VG\x1bW\r\x1b[2K');
+ok(termText(spaSplit) === " G", "SPA/EPA: ESC split across chunks");
+// malformed forms are other controls, never SPA/EPA:
+// charset designate ESC ( V, CSI ... V, OSC payload
+const spaBad = spa();
+feedTerm(spaBad, '\x1b(Vab\r\x1b[2K');
+ok(termText(spaBad) === "", "SPA/EPA: ESC ( V is charset, not SPA");
+const spaBad2 = spa();
+feedTerm(spaBad2, '\x1b[1Vab\r\x1b[2K');
+ok(termText(spaBad2) === "", "SPA/EPA: CSI V is not SPA");
+const spaBad3 = spa();
+feedTerm(spaBad3, '\x1b]0;\x1bVtitle\x07ab\r\x1b[2K');
+ok(termText(spaBad3) === "", "SPA/EPA: SPA inside OSC payload ignored");
+// per-tab isolation
+const spaTabs = createTermTabs();
+const spaA = addTermTab(spaTabs, { cols: 20, rows: 4 });
+const spaB = addTermTab(spaTabs, { cols: 20, rows: 4 });
+feedTab(spaTabs, spaA.key, '\x1bVG');
+feedTab(spaTabs, spaB.key, 'Q\r\x1b[2K');
+ok(termText(spaA.term) === "G" && termText(spaB.term) === "",
+  "SPA/EPA: per-tab state and cells isolated");
+
 // --- OSC 52 clipboard write (red probe first: the write
 // was swallowed, no queue/callback existed; the query
 // form stays unanswered by design) ---

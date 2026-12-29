@@ -360,6 +360,29 @@ export function createTerm(cols, screenRows) {
     // written while it is 1 carry cell.prot; no visual
     // marking (xterm shows none either).
     protect: 0,
+    // SPA/EPA guarded area (ESC V / ESC W, ECMA-48
+    // START/END OF PROTECTED AREA; xterm ctlseqs lists
+    // them as the C1 controls SPA 0x96 / EPA 0x97): a
+    // boolean write-time state, no nesting count, an
+    // unmatched EPA is a no-op. Cells written while it
+    // is set carry cell.guard, a second protection bit
+    // distinct from DECSCA's cell.prot: ordinary erase
+    // (ED/EL/ECH) spares guarded cells -- ECMA-48 makes
+    // those erasures depend on ERASURE MODE, whose reset
+    // (PROTECT) state is the default and the only state
+    // here (ERM itself is not implemented, as in xterm)
+    // -- and DECSED/DECSEL spare both kinds, while the
+    // DEC rectangle ops honour only the DECSCA bit
+    // (DECSERA) or neither (DECERA). Like DECSCA it is
+    // terminal-global across main/alt and per tab, with
+    // no visual marking and no DECRQSS report (the "q
+    // report is DECSCA's alone, SPA never touches it);
+    // unlike DECSCA, DECSC does not save it and DECRC
+    // does not restore or end it. DECSTR and RIS end the
+    // state for new text; cells already guarded stay
+    // guarded until overwritten or erased by an op that
+    // does not honour the bit.
+    guarded: false,
     // XTSAVE one-level saved DEC private mode values
     // (terminal-global, like the modes themselves except
     // the per-buffer ones, which restore into whichever
@@ -729,18 +752,21 @@ function blankCell(line, c) {
   if (isWideHead(line, c) && isCont(line, c + 1)) line[c + 1] = { ch: " ", st: null };
   line[c] = { ch: " ", st: null };
 }
-// Selective erase (DECSED/DECSEL) one cell: a protected
-// cell (DECSCA 1 at write time) is kept whole, and so is
-// its wide-char other half -- blanking one half would
-// orphan the protected half. An unprotected cell becomes
-// a space keeping its rendition (DECSED/DECSEL do not
-// affect character attributes, VT510), unlike ED/EL's
-// plain blank.
-function selectiveBlank(line, c) {
+// Selective erase one cell: a protected cell (DECSCA 1
+// at write time) is kept whole, and so is its wide-char
+// other half -- blanking one half would orphan the
+// protected half. DECSED/DECSEL pass honorGuard and also
+// keep SPA-guarded cells; DECSERA does not (it honours
+// only the DECSCA bit, see guarded above). An erased
+// cell becomes a space keeping its rendition (selective
+// erase does not affect character attributes, VT510),
+// unlike ED/EL's plain blank.
+function selectiveBlank(line, c, honorGuard) {
   if (c < 0 || c >= line.length || !line[c]) return;
   const pair = isCont(line, c) ? c - 1
     : isWideHead(line, c) && isCont(line, c + 1) ? c + 1 : -1;
-  if (line[c].prot || (pair >= 0 && line[pair] && line[pair].prot)) return;
+  const kept = (cell) => cell && (cell.prot || (honorGuard && cell.guard));
+  if (kept(line[c]) || (pair >= 0 && kept(line[pair]))) return;
   const st = line[c].st ? { ...line[c].st } : null;
   if (pair >= 0 && line[pair]) {
     const pst = line[pair].st ? { ...line[pair].st } : null;
@@ -748,6 +774,22 @@ function selectiveBlank(line, c) {
   }
   line[c] = { ch: " ", st };
 }
+// Ordinary erase (ED/EL/ECH) one cell under SPA guard:
+// a guarded cell (or guarded wide-char other half) is
+// kept whole, character and rendition; anything else
+// takes the plain ED/EL blank, DECSCA cells included.
+function guardedBlank(line, c) {
+  if (c < 0 || c >= line.length || !line[c]) return;
+  const pair = isCont(line, c) ? c - 1
+    : isWideHead(line, c) && isCont(line, c + 1) ? c + 1 : -1;
+  if (line[c].guard || (pair >= 0 && line[pair] && line[pair].guard)) return;
+  blankCell(line, c);
+}
+const rangeHasGuard = (line, from, to) => !!line
+  && line.slice(Math.max(0, from), to + 1).some((cell) => cell && cell.guard);
+const rowsHaveGuard = (term, from, to) => term.rows
+  .slice(Math.max(0, from), to + 1)
+  .some((row) => rangeHasGuard(row, 0, row ? row.length - 1 : -1));
 const rowAllBlank = (line) => !line || line.every((cell) => !cell || cell.ch === " " || cell.ch === "");
 // Before overwriting cell c, blank the far half of any wide
 // char that c belongs to.
@@ -782,11 +824,13 @@ function clearPairAt(line, c) {
 // intermediate or colon sub-parameters are a different
 // control and never reach here. The cursor and any
 // wrap-pending are untouched, as in xterm. DECERA erases
-// protected cells too and leaves plain blanks, the ED/EL
-// caliber (never the current pen); DECSERA keeps DECSCA
-// protected cells and erased cells keep their rendition,
-// the DECSED/DECSEL caliber; DECFRA fills in the current
-// SGR pen and current DECSCA setting, as printing does,
+// protected and SPA-guarded cells too and leaves plain
+// blanks, the ED/EL caliber (never the current pen);
+// DECSERA keeps DECSCA protected cells only -- a
+// guarded-only cell erases -- and erased cells keep
+// their rendition, the DECSED/DECSEL caliber; DECFRA
+// fills in the current SGR pen, current DECSCA setting
+// and current guarded state, as printing does,
 // and its Pc must be 32..126 or 160..255 (VT510) or the
 // whole sequence is ignored. DECCARA/DECRARA change or
 // reverse rendition in place (characters, DECSCA
@@ -819,7 +863,8 @@ function clearPairAt(line, c) {
 // wide char straddling the rectangle edge is never
 // split: erasing or filling one half takes the whole
 // char (blanking the far half outside the rectangle),
-// a protected wide char survives DECSERA whole, and
+// a DECSCA-protected wide char survives DECSERA whole
+// (a guarded-only one erases whole), and
 // DECCARA/DECRARA apply to both halves exactly once
 // (never a double reversal). Erase ops never
 // materialise rows for empty area; DECFRA does, down to
@@ -831,7 +876,8 @@ function clearPairAt(line, c) {
 // the wrapped flag, like ECH/ICH/DCH here, and an
 // attribute-only change never detaches it.
 // DECCRA copies the source rectangle cell for cell --
-// character, rendition and DECSCA protection together,
+// character, rendition, DECSCA protection and SPA
+// guard together,
 // deep-copied so later edits to either side never alias
 // -- to the target top/left on the target page. This is
 // a single-page terminal: Pps/Ppd omitted or 0 default
@@ -845,9 +891,10 @@ function clearPairAt(line, c) {
 // bottom/right bound, never wrapping or scrolling.
 // The source is snapshotted before any write, so an
 // overlapping copy has memmove semantics. A protected
-// destination cell is overwritten like any other (copy
-// is not selective erase) and the copied protection is
-// the source cell's, never the current DECSCA setting;
+// or guarded destination cell is overwritten like any
+// other (copy is not selective erase) and the copied
+// protection/guard is the source cell's, never the
+// current DECSCA/guarded setting;
 // the current pen, cursor and wrap-pending are
 // untouched. Empty source cells copy as plain blanks
 // (the dense-grid caliber) and destination rows
@@ -936,6 +983,7 @@ function applyRect(term, params, final) {
         clearPairAt(line, c);
         const cell = { ch, st: { ...term.style } };
         if (term.protect === 1) cell.prot = true;
+        if (term.guarded) cell.guard = true;
         line[c] = cell;
       }
     }
@@ -994,6 +1042,7 @@ function applyRect(term, params, final) {
           const copy = { ch: cell.ch,
             st: cell.st ? { ...cell.st } : null };
           if (cell.prot) copy.prot = true;
+          if (cell.guard) copy.guard = true;
           rowCells.push(copy);
         }
       }
@@ -1024,7 +1073,8 @@ function applyRect(term, params, final) {
   } else { // DECERA ($ z) / DECSERA ($ {)
     r = rectArea(term, params, 0);
     if (!r) return;
-    const blank = final === "z" ? blankCell : selectiveBlank;
+    const blank = final === "z" ? blankCell
+      : (l, c) => selectiveBlank(l, c); // DECSERA: DECSCA bit only
     for (let row = r.top; row <= r.bottom; row++) {
       const line = term.rows[row];
       if (!line) continue;
@@ -1465,6 +1515,10 @@ function putChar(term, ch) {
   if (term.protect === 1) { // DECSCA protected at write time
     line[term.col].prot = true;
     if (w === 2) line[term.col + 1].prot = true;
+  }
+  if (term.guarded) { // SPA guarded at write time
+    line[term.col].guard = true;
+    if (w === 2) line[term.col + 1].guard = true;
   }
   term.col += w;
   if (term.col > rightEdge) {
@@ -2230,6 +2284,7 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       term.style = blankStyle();
       term.sgrFg = null; term.sgrBg = null; term.sgrUl = null;
       term.protect = 0; // DECSCA back to erasable
+      term.guarded = false; // SPA area ended for new text
       term.region = null; term.originMode = false;
       term.marginMode = false; term.margins = fullMargins(term);
       term.tabStops = defaultTabStops(term.cols);
@@ -2285,39 +2340,73 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       const mode = params[0] || 0;
       if (priv) { // DECSED: selective, protected cells stay
         if (mode === 0) {
-          for (let c = term.col; c < line.length; c++) selectiveBlank(line, c);
+          for (let c = term.col; c < line.length; c++) selectiveBlank(line, c, true);
           for (let r = term.row + 1; r < term.rows.length; r++) {
             const row = term.rows[r];
-            for (let c = 0; c < row.length; c++) selectiveBlank(row, c);
+            for (let c = 0; c < row.length; c++) selectiveBlank(row, c, true);
             if (rowAllBlank(row)) clearWrapped(row);
           }
           if (term.col === 0 && rowAllBlank(line)) clearWrapped(line);
         } else if (mode === 1) {
           for (let r = 0; r < term.row; r++) {
             const row = term.rows[r];
-            for (let c = 0; c < row.length; c++) selectiveBlank(row, c);
+            for (let c = 0; c < row.length; c++) selectiveBlank(row, c, true);
             if (rowAllBlank(row)) clearWrapped(row);
           }
           for (let c = 0; c <= term.col && c < line.length; c++)
-            selectiveBlank(line, c);
+            selectiveBlank(line, c, true);
           if (rowAllBlank(line)) clearWrapped(line);
         } else if (mode === 2) {
           for (const row of term.rows) {
-            for (let c = 0; c < row.length; c++) selectiveBlank(row, c);
+            for (let c = 0; c < row.length; c++) selectiveBlank(row, c, true);
             if (rowAllBlank(row)) clearWrapped(row);
           }
         } // ?3+ is not DECSED: ignored, never ED's saved-lines form
         break;
       }
-      if (mode === 2 || mode === 3) {
+      // Ordinary ED spares SPA-guarded cells in place
+      // (ERM reset); with none in range the paths below
+      // are exactly the pre-SPA ones, truncation and
+      // main-buffer reset included. ED 3 (erase saved
+      // lines, xterm) clears regardless, guard included.
+      if (mode === 2 && rowsHaveGuard(term, 0, term.rows.length - 1)) {
+        for (const row of term.rows) {
+          for (let c = 0; c < row.length; c++) guardedBlank(row, c);
+          if (rowAllBlank(row)) clearWrapped(row);
+        }
+      } else if (mode === 2 || mode === 3) {
         if (term.alt) term.rows = blankScreen(term);
         else { term.rows = [[]]; term.row = 0; term.col = 0; }
+      } else if (mode === 0
+          && (rangeHasGuard(line, term.col, line.length - 1)
+            || rowsHaveGuard(term, term.row + 1, term.rows.length - 1))) {
+        for (let c = term.col; c < line.length; c++) guardedBlank(line, c);
+        if (term.col === 0 && rowAllBlank(line)) clearWrapped(line);
+        for (let r = term.row + 1; r < term.rows.length; r++) {
+          const row = term.rows[r];
+          for (let c = 0; c < row.length; c++) guardedBlank(row, c);
+          if (rowAllBlank(row)) clearWrapped(row);
+        }
+        if (!term.alt) while (term.rows.length > term.row + 1
+            && rowAllBlank(term.rows[term.rows.length - 1]))
+          term.rows.pop();
       } else if (mode === 0) {
         blankCell(line, term.col);
         line.length = Math.min(line.length, term.col);
         if (term.col === 0) clearWrapped(line);
         if (term.alt) for (let r = term.row + 1; r < term.rows.length; r++) term.rows[r] = [];
         else term.rows.length = term.row + 1;
+      } else if (mode === 1
+          && (rangeHasGuard(line, 0, term.col)
+            || rowsHaveGuard(term, 0, term.row - 1))) {
+        for (let r = 0; r < term.row; r++) {
+          const row = term.rows[r];
+          for (let c = 0; c < row.length; c++) guardedBlank(row, c);
+          if (rowAllBlank(row)) clearWrapped(row);
+        }
+        for (let c = 0; c <= term.col && c < line.length; c++)
+          guardedBlank(line, c);
+        if (rowAllBlank(line)) clearWrapped(line);
       } else if (mode === 1) {
         for (let r = 0; r < term.row; r++) term.rows[r] = [];
         for (let c = 0; c <= term.col && c < line.length; c++) blankCell(line, c);
@@ -2329,29 +2418,41 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       const mode = params[0] || 0;
       if (priv) { // DECSEL: selective, protected cells stay
         if (mode === 0) {
-          for (let c = term.col; c < line.length; c++) selectiveBlank(line, c);
+          for (let c = term.col; c < line.length; c++) selectiveBlank(line, c, true);
         } else if (mode === 1) {
           for (let c = 0; c <= term.col && c < line.length; c++)
-            selectiveBlank(line, c);
+            selectiveBlank(line, c, true);
         } else if (mode === 2) {
-          for (let c = 0; c < line.length; c++) selectiveBlank(line, c);
+          for (let c = 0; c < line.length; c++) selectiveBlank(line, c, true);
         } // ?3+ ignored whole
         if (mode <= 2 && rowAllBlank(line)) {
           clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
         }
         break;
       }
-      if (mode === 0) {
+      // Ordinary EL spares SPA-guarded cells in place
+      // (ERM reset); no guard in range keeps the exact
+      // pre-SPA truncation/detach paths.
+      if (mode === 0 && rangeHasGuard(line, term.col, line.length - 1)) {
+        for (let c = term.col; c < line.length; c++) guardedBlank(line, c);
+        if (term.col === 0 && rowAllBlank(line)) {
+          clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
+        }
+      } else if (mode === 0) {
         blankCell(line, term.col);
         line.length = Math.min(line.length, term.col);
         if (term.col === 0) { // whole line gone: detach both sides
           clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
         }
       } else if (mode === 1) {
-        for (let c = 0; c <= term.col && c < line.length; c++) blankCell(line, c);
-        if (term.col >= line.length - 1) {
+        for (let c = 0; c <= term.col && c < line.length; c++)
+          guardedBlank(line, c);
+        if (term.col >= line.length - 1 && rowAllBlank(line)) {
           clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
         }
+      } else if (mode === 2 && rangeHasGuard(line, 0, line.length - 1)) {
+        for (let c = 0; c < line.length; c++) guardedBlank(line, c);
+        if (rowAllBlank(line)) clearWrapped(term.rows[term.row + 1]);
       } else if (mode === 2) {
         term.rows[term.row] = [];
         clearWrapped(term.rows[term.row + 1]);
@@ -2418,8 +2519,11 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       // ignore the left/right margins.
       const count = n(0, 1);
       const end = Math.min(term.col + count - 1, term.cols - 1);
-      for (let c = term.col; c <= end && c < line.length; c++) blankCell(line, c);
-      if (term.col === 0 && end >= line.length - 1) {
+      // ECH spares SPA-guarded cells (ERM reset), like
+      // ED/EL; unguarded cells take the plain blank.
+      for (let c = term.col; c <= end && c < line.length; c++)
+        guardedBlank(line, c);
+      if (term.col === 0 && end >= line.length - 1 && rowAllBlank(line)) {
         clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
       }
       break;
@@ -2899,7 +3003,9 @@ export function feedTerm(term, chunk, now) {
         if (rest.length < 3) { term.pending = rest; break; }
         i += 3; continue;
       }
-      if (kind === "7") saveCursor(term);
+      if (kind === "V") term.guarded = true; // SPA, wrap-pending kept
+      else if (kind === "W") term.guarded = false; // EPA
+      else if (kind === "7") saveCursor(term);
       else if (kind === "8") restoreCursor(term);
       else if (kind === "H") { // HTS: set stop at displayed column
         term.col = effCol(term);
@@ -2938,7 +3044,9 @@ export function feedTerm(term, chunk, now) {
       term.wrapPending = false; term.joinNext = false;
     } else if (ch === "\t") { // HT to next tab stop, margin-bound
       forwardTab(term, 1);
-    } else if (ch >= " " && !(ch >= "\x7f" && ch <= "\x9f")) {
+    } else if (ch === "\x96") term.guarded = true; // SPA, C1 form
+    else if (ch === "\x97") term.guarded = false; // EPA, C1 form
+    else if (ch >= " " && !(ch >= "\x7f" && ch <= "\x9f")) {
       const cp = s.codePointAt(i);
       if (cp >= 0xd800 && cp <= 0xdbff && i === s.length - 1) { term.pending = ch; break; }
       const full = String.fromCodePoint(cp);
