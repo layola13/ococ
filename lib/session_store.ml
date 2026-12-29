@@ -329,6 +329,26 @@ let mark_persisted store session_id =
             entry.fingerprint <- fingerprint entry.session
       | None -> ())
 
+(* The session row is known to be in the backend (loaded from it,
+   or written through and marked). A session only [put] into the
+   cache -- the home draft the TUI mints before the first prompt,
+   a session.new/clear target -- is not persisted until a turn or
+   an explicit create writes it. *)
+let is_persisted store session_id =
+  with_lock store (fun () ->
+      match Hashtbl.find_opt store.table session_id with
+      | Some entry -> entry.persisted
+      | None -> false)
+
+(* A never-prompted draft: no history and never written through.
+   The original creates no session on the home route at all
+   (prompt/index.tsx creates on submit), so a draft must not be
+   persisted on exit or it accumulates one empty row per startup
+   and shadows the real session for --continue. An explicitly
+   created empty session is persisted, hence not a draft. *)
+let is_draft store session =
+  Session.history session = [] && not (is_persisted store (Session.id session))
+
 (* Refill an evicted entry's history into the same object, merging
    messages appended while evicted (newest, not yet in the backend)
    after the loaded history. Metadata stays the shell's: it may
@@ -696,6 +716,21 @@ let list store ?(order = Desc) ?(parent = All) ?search ?directory
     merged |> List.sort (compare_sessions order) |> take limit
 
 let children store session_id = list store ~parent:(Parent session_id) ~limit:max_int ()
+
+(* --continue target (app.tsx: list limit 1, desc, root,
+   non-archived, in the launch directory). Empty rows are skipped:
+   databases written before the exit-persist fix hold one empty
+   row per startup, and the newest of those would shadow the real
+   conversation forever. Candidates materialize one at a time
+   (listed rows are metadata-only, so emptiness is only known
+   after [get]); the scan is bounded and stops at the first
+   session with history, which is the common case's only load. *)
+let continue_candidate store ~directory =
+  list store ~parent:Root ~directory ~archived:false ~limit:50 ()
+  |> List.find_map (fun listed ->
+         match get store listed.Session.id with
+         | Some session when Session.history session <> [] -> Some session
+         | _ -> None)
 
 (* Message-id owner lookup without materializing every session:
    cached histories first (they may hold unsaved messages), then

@@ -21361,17 +21361,10 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   in
   let continued_session =
     if Startup_target.should_continue ~continue_ ~session_id then
-      match
-        Session_store.list ctx.store ~parent:Session_store.Root
-          ~directory ~archived:false ~limit:1 ()
-      with
-      | listed :: _ ->
-          (* materialize with history; listed may be metadata *)
-          Some
-            (Option.value
-               (Session_store.get ctx.store listed.Session.id)
-               ~default:listed)
-      | [] -> None
+      (* newest root session with history in this directory;
+         empty rows (one per startup in databases written before
+         the draft exit-persist fix) must not shadow it *)
+      Session_store.continue_candidate ctx.store ~directory
     else None
   in
   let startup =
@@ -23381,7 +23374,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                            ()
                        in
                        ignore (Session_store.put ctx.store fresh);
-                       persist_session ctx fresh;
+                       (* home draft at the new location: no row
+                          until the first prompt, like the
+                          original home route *)
                        current_session := fresh;
                        Ok fresh));
           on_workspace_move =
@@ -23460,7 +23455,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                              ?subpath:destination.subpath ()
                          in
                          ignore (Session_store.put ctx.store fresh);
-                         persist_session ctx fresh;
+                         (* home draft: no row until first prompt *)
                          current_session := fresh;
                          Ok fresh));
           on_cd_directory =
@@ -23561,8 +23556,17 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         }
       ~transport session
   in
-  persist_session ctx !current_session;
-  if !current_session != session then persist_session ctx session;
+  (* Exit persist must not mint a row for a never-prompted home
+     draft (session.new/clear target included): the original
+     creates the session on first submit, so an unused draft
+     leaves nothing behind. One empty row per startup otherwise
+     accumulates and shadows the real session for --continue. *)
+  let persist_unless_draft session =
+    if not (Session_store.is_draft ctx.store session) then
+      persist_session ctx session
+  in
+  persist_unless_draft !current_session;
+  if !current_session != session then persist_unless_draft session;
   let pending = Tui_wiring.take_pending_mode () in
   (match pending with
    | Some (mode, descriptor) ->

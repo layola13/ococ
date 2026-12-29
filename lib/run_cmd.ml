@@ -829,22 +829,15 @@ let resolve_target store (options : options) ~directory ~explicit_model =
         if options.continue_ then
           (* latestSession: newest root, non-archived session in
              this directory. Continuing another project's newest
-             session fed its history to this project's prompt. *)
-          match
-            Session_store.list store ~parent:Session_store.Root
-              ~directory ~archived:false ~limit:50 ()
-          with
-          | listed :: _ ->
-              (* materialize with history; listed may be metadata *)
-              let session =
-                Option.value
-                  (Session_store.get store listed.Session.id)
-                  ~default:listed
-              in
+             session fed its history to this project's prompt.
+             Empty rows are skipped (continue_candidate): legacy
+             startup drafts must not shadow the real session. *)
+          match Session_store.continue_candidate store ~directory with
+          | Some session ->
               if options.fork then
                 (Some (fork_session store session), Some session.Session.id)
               else (Some session, None)
-          | [] -> (None, None)
+          | None -> (None, None)
         else (None, None)
   in
   match (options.session, selected) with
