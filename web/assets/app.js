@@ -1052,7 +1052,7 @@ async function loadTerminalPanel() {
       `${scheme}//${location.host}/api/pty/${encodeURIComponent(id)}/connect` +
       `?ticket=${encodeURIComponent(token.ticket)}&cursor=0`);
     ws.binaryType = "arraybuffer";
-    state.term = { id, ws, text: "", cursor: 0 };
+    state.term = { id, ws, text: "", cursor: 0, decoder: new TextDecoder() };
     body.innerHTML = `
       <div class="hint">Click the terminal and type. Ctrl+C interrupts.</div>
       <pre class="term" id="term-output" tabindex="0"></pre>
@@ -1066,7 +1066,7 @@ async function loadTerminalPanel() {
           state.term.cursor =
             JSON.parse(new TextDecoder().decode(bytes.slice(1))).cursor;
         } catch { /* meta frame */ }
-      } else termAppend(new TextDecoder().decode(bytes));
+      } else termAppend(state.term.decoder.decode(bytes, { stream: true }));
     };
     ws.onclose = () => termAppend("\n[terminal closed]\n");
     output.addEventListener("keydown", (e) => {

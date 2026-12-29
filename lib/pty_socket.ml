@@ -226,8 +226,15 @@ let empty_response status =
 
 (* Ordinary PTY connect (handlers/pty.ts): origin check, ticket or
    server auth, existence 404 before upgrade, cursor replay in
-   64KiB chunks, 0x00 cursor meta frame, then live output; exited
-   or vanished sessions close 4404 after upgrade. Meta frames
+   64KiB chunks, 0x00 cursor meta frame, then live output.
+   Output chunks are binary frames, never text: live reads and
+   replay slices cut at arbitrary byte offsets, so a chunk can
+   end mid-UTF-8-character -- a text frame would make the
+   browser fail/replace it before JS ever sees the bytes,
+   while binary lets the client streaming-decode across
+   frames and reconnects (the original likewise sends raw
+   terminal chunks as binary). Exited or vanished sessions
+   close 4404 after upgrade. Meta frames
    also precede the replay (its start offset, past the requested
    cursor when the retained buffer trimmed) and follow every
    replay/live chunk (offset just past it), so a client always
@@ -278,7 +285,7 @@ let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
           let attachment =
             Pty.attach registry pty_id ~cursor
               ~on_data:(fun chunk end_cursor ->
-                enqueue (Websocket.text_frame chunk);
+                enqueue (Websocket.binary_frame chunk);
                 enqueue
                   (Websocket.binary_frame (Pty.meta_frame end_cursor)))
               ~on_end:(fun _ ->
@@ -296,7 +303,7 @@ let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
                 let offset = ref attachment.Pty.replay_start in
                 List.iter
                   (fun chunk ->
-                    enqueue (Websocket.text_frame chunk);
+                    enqueue (Websocket.binary_frame chunk);
                     offset := !offset + String.length chunk;
                     enqueue
                       (Websocket.binary_frame (Pty.meta_frame !offset)))
