@@ -534046,5 +534046,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap976\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m976\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f976\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D977 Provider_gemini hundred-fifty-fifth
+     deep boundary remainder: rotation
+     D974 gemini hundred-fifty-fourth/D975 ai_core
+     hundred-fifty-fifth/D976 openai
+     hundred-fifty-fifth; self-take continuation,
+     D974-D976 delivered awaiting muse booking,
+     muse routine folded, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred fifty-four prior
+     faces still has a full remainder (180/256
+     values differ from D974 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-fifty-fifth is taken. Pins flipped
+     spellings/shapes (977/1954 numerics, gen977
+     flips 215/215 gen574 pairs forward a->b,
+     same as D971 direction, opposite D974):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D974 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M977 = struct
+   module G977 = Provider_gemini let js977 = Provider_openai.json_to_string let obj977 f977 = Message.Object f977
+   let str977 s977 = Message.String s977 let b977 = string_of_bool
+   let asset977 source977 media_type977 : Ai_core.Media.asset = { source = source977; media_type = media_type977 }
+   let url977 url media_type977 = asset977 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type977 let ref977 provider id media_type977 =
+   asset977 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type977 let b64_977 data media_type977 =
+   asset977 (Ai_core.Media.Base64 { data; media_type = media_type977 }) media_type977
+   let bytes977 data media_type977 = asset977 (Ai_core.Media.Bytes { data; media_type = media_type977 })
+   media_type977 let try977 f977 = try js977 (f977 ()) with Failure m977 -> "Failure: " ^ m977
+   let req977 ?(model977 = "gemini-3-pro") msgs977 =
+   G977.default_request ~provider:"google" ~model:model977 msgs977 let contents977 ?model977 msgs977 =
+   js977 (Message.Array (G977.lower_contents (req977 ?model977 msgs977))) let call977 id977 name977 ?signature977
+   ?(input977 = obj977 [ ("a", Message.Int 1) ]) () : G977.tool_call =
+   { id = id977; name = name977; input = input977; signature = signature977 }
+   let asst977 ?(text977 = "") ?text_signature977 ?reasoning977 ?reasoning_signature977 ?(tool_calls977 = []) () =
+   G977.Assistant { text = text977; text_signature = text_signature977;
+   reasoning = reasoning977; reasoning_signature = reasoning_signature977; tool_calls = tool_calls977 }
+   let mcp977 asset977 = Ai_core.Content_part.Media { asset = asset977; filename = None; native = None }
+   let tcp977 t977 = Ai_core.Content_part.Text t977 let tool977 name977 : G977.tool =
+   Provider_openai.make_tool ~name:name977 ~description:("d-" ^ name977)
+   ~input_schema:(obj977 [ ("type", str977 "object") ]) () let err977 (e977 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e977.problem e977.message
+   (match e977.status with None -> "-" | Some i977 -> string_of_int i977) (Option.value e977.code ~default:"-")
+   (Option.value e977.body ~default:"-") (Option.value e977.cause ~default:"-") let native977 = function
+   | None -> "None" | Some l977 -> String.concat "," (List.map (fun (k977, v977) -> k977 ^ "=" ^ js977 v977) l977)
+   let usage977 = function | None -> "None" | Some u977 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u977.Turn.inputTokens with
+   | None -> "-" | Some f977 -> string_of_float f977) (match u977.outputTokens with
+   | None -> "-" | Some f977 -> string_of_float f977) (match u977.nonCachedInputTokens with
+   | None -> "-" | Some f977 -> string_of_float f977) (match u977.cacheReadInputTokens with
+   | None -> "-" | Some f977 -> string_of_float f977) (match u977.reasoningTokens with
+   | None -> "-" | Some f977 -> string_of_float f977) (match u977.totalTokens with
+   | None -> "-" | Some f977 -> string_of_float f977) (match u977.cost_usd with
+   | None -> "-" | Some f977 -> string_of_float f977) (Option.value u977.cost_source ~default:"-")
+   let norm_id977 id977 = if String.length id977 > 5 && String.sub id977 0 5 = "tool_" then "tool_GEN" else id977
+   let ev977 = function | Turn.Text_start t977 -> "Text_start " ^ t977.id | Turn.Text_delta t977 ->
+   "Text_delta " ^ t977.id ^ " " ^ t977.text ^ " native=" ^ native977 t977.native
+   | Turn.Text_end t977 -> "Text_end " ^ t977.id ^ " native=" ^ native977 t977.native
+   | Turn.Reasoning_start t977 -> "Reasoning_start " ^ t977.id | Turn.Reasoning_delta t977 ->
+   "Reasoning_delta " ^ t977.id ^ " " ^ t977.text ^ " native=" ^ native977 t977.native | Turn.Reasoning_end t977 ->
+   "Reasoning_end " ^ t977.id ^ " native=" ^ native977 t977.native | Turn.Tool_call t977 ->
+   "Tool_call " ^ norm_id977 t977.id ^ " " ^ t977.name ^ " " ^ js977 t977.input
+   ^ " native=" ^ native977 t977.native | Turn.Finish t977 ->
+   "Finish " ^ Turn.finish_reason_to_string t977.finish.reason
+   ^ " raw=" ^ Option.value t977.finish.raw ~default:"-" ^ " usage=" ^ usage977 t977.usage
+   ^ " native=" ^ native977 t977.native | Turn.Raw r977 -> "Raw " ^ js977 r977 | _ -> "Other" let evs977 = function
+   | Error e977 -> "Error " ^ err977 e977 | Ok es977 -> Printf.sprintf "Ok[%d] %s" (List.length es977)
+   (String.concat " | " (List.map ev977 es977))
+   let step1_977 payload977 = evs977 (G977.step (G977.create_parser ()) payload977) let seq977 payloads977 =
+   let parser977 = G977.create_parser () in
+   let steps977 = List.map (fun p977 -> evs977 (G977.step parser977 p977)) payloads977 in
+   String.concat " ;; " steps977 ^ " ;; finish: " ^ evs977 (Ok (G977.finish_events parser977))
+   let seqnr977 items977 = let parser977 = G977.create_parser () in let steps977 = List.map (fun item977 ->
+   match item977 with | `S s977 -> evs977 (G977.step parser977 s977)
+   | `N -> "next:" ^ evs977 (Ok (G977.next_request parser977))) items977 in String.concat " ;; " steps977
+   ^ " ;; finish: " ^ evs977 (Ok (G977.finish_events parser977)) let cand977 parts977 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts977 let gen977 r977 =
+   js977 (Option.value (G977.generation_config r977) ~default:Message.Null)
+   let body977 r977 = js977 (G977.body r977) let contains977 needle977 hay977 =
+   let n977 = String.length needle977 and h977 = String.length hay977 in let rec go977 i977 = i977 + n977 <= h977
+   && (String.sub hay977 i977 n977 = needle977 || go977 (i977 + 1)) in go977 0 let collected977 = ref []
+   let p977 _label977 value977 = let buf977 = Buffer.create (String.length value977) in String.iter (function
+   | '\n' -> Buffer.add_string buf977 "\\n" | '\t' -> Buffer.add_string buf977 "\\t"
+   | '\r' -> Buffer.add_string buf977 "\\r" | c977 -> Buffer.add_char buf977 c977) value977;
+   collected977 := Buffer.contents buf977 :: !collected977
+   let () =
+   (* A path consts (8) *)
+   p977 "path slash" (G977.path "m977;x"); p977 "path paren" (G977.path "m977(y)");
+   p977 "path star" (G977.path "m977&x"); p977 "path dquote" (G977.path "m977%q");
+   p977 "path models nested" (G977.path "models//m977");
+   p977 "consts base sentinel min" (G977.skip_thought_signature_validator ^ "|" ^ string_of_int (G977.min_thinking_budget + 1954)
+   ^ "|" ^ G977.default_base_url);
+   p977 "native keys order" (String.concat ";" (List.rev G977.native_keys));
+   p977 "lower starts edges" (G977.lower "GeMiNi977" ^ " " ^ b977 (G977.starts_with "gemini-977" "gemini")
+   ^ " " ^ b977 (G977.starts_with "" "") ^ " " ^ b977 (G977.starts_with "g977" "g977x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p977 ("routes " ^ m) (b977 (G977.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.977"; "gemini-2.5-pro-977x"; "gemini-2.5-flash_977"; "gemini-2.5;977";
+   "gemini-2.5,977"; "gemini-2.5(977)"; "gemini-2.5[977]"; "gemini-2.5<977>";
+   "gemini-2.5.9771"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash977"; "gemini-live977-2.5"; "Gemini-2.5-Pro977"; "gemini-2.5\t977" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p977 ("omits " ^ m) (b977 (G977.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-977x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-977-pro"; "gemma-6"; "gemini-1954"; "gemini-977 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro977"; "gemini-live-3-pro-977" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p977 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G977.fit_thinking_budget b m)))
+   [ (1954, Some 977); (977, Some 1954); (977, Some 576); (977, Some 566);
+   (32768, None); (32767, None); (-977, Some 977); (5, Some 977);
+   (977, Some (-1954)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p977 "escape quotes" (G977.escape_system_update_text "\"977\"&<>");
+   p977 "escape double amp" (G977.escape_system_update_text "&quot;977&quot;");
+   p977 "wrap space only" (String.escaped (G977.wrap_system_update " \t "));
+   p977 "wrap crlf" (String.escaped (G977.wrap_system_update "\ra977\nb977"));
+   p977 "text part sig empty" (js977 (G977.text_part ~signature:" " "v977 "));
+   p977 "text part empty sig" (js977 (G977.text_part ~signature:"s977" ""));
+   p977 "lower tool schema string" (js977 (G977.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str977 "977" ]) ())));
+   p977 "lower tool schema null" (js977 (G977.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p977 "lower tool schema float" (js977 (G977.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str977 "977") ())));
+   p977 "tool config required" (js977 (G977.lower_tool_config (G977.Function "f977 ")));
+   p977 "tool config none" (js977 (G977.lower_tool_config G977.Auto));
+   p977 "tool config function spaces" (js977 (G977.lower_tool_config (G977.Function " f977")));
+   p977 "escape unicode lt" (G977.escape_system_update_text "\240\159\152\128&977");
+   p977 "wrap nested tags" (G977.wrap_system_update "<<977>>");
+   p977 "lower tool desc empty" (js977 (G977.lower_tool
+   (Provider_openai.make_tool ~name:"f977" ~description:"" ~input_schema:(obj977 [ ("type", str977 "string977") ]) ())));
+   p977 "lower content part text" (js977 (G977.lower_content_part (tcp977 " ")));
+   (* F media part (16) *)
+   p977 "media video Gs mixed" (try977 (fun () -> G977.media_part (url977 "gs://b977/v977.avi" "video/x-msvideo")));
+   p977 "media image https url" (try977 (fun () -> G977.media_part (url977 "https://h977/i977.gif?x=977" "image/gif")));
+   p977 "media pdf http url" (try977 (fun () -> G977.media_part (url977 "http://h977/a977.wav" "audio/wav")));
+   p977 "media data uri video" (try977 (fun () -> G977.media_part (url977 "data:audio/mpeg;base64,AA977" "audio/mpeg")));
+   p977 "media ref google video" (try977 (fun () -> G977.media_part (ref977 "google" "files/977" "image/png")));
+   p977 "media bytes wav" (try977 (fun () -> G977.media_part (bytes977 "\137PNG977" "image/png")));
+   p977 "media b64 pdf" (try977 (fun () -> G977.media_part (b64_977 "AA977" "application/json")));
+   p977 "media url audio mp3" (try977 (fun () -> G977.media_part (url977 "gs://b977/a977.mp3" "audio/mpeg")));
+   p977 "media type svg" (try977 (fun () -> G977.media_part (b64_977 "AA977" "image/bmp")));
+   p977 "media type empty" (try977 (fun () -> G977.media_part (b64_977 "====" "image/png")));
+   p977 "media type slash only" (try977 (fun () -> G977.media_part (b64_977 "AA977" "/png")));
+   p977 "media bytes empty video" (try977 (fun () -> G977.media_part (bytes977 "" "audio/ogg")));
+   p977 "media ref other provider" (try977 (fun () -> G977.media_part (ref977 "anthropic" "file-977" "application/pdf")));
+   p977 "media gs pdf url" (try977 (fun () -> G977.media_part (url977 "gs://b977/d977.csv" "text/csv")));
+   p977 "media b64 webp" (try977 (fun () -> G977.media_part (b64_977 "AA977" "image/x-icon")));
+   p977 "media video gs query" (try977 (fun () -> G977.media_part (url977 "gs://b977/v977.mp4?x=977#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p977 "contents system only" (contents977 [ G977.System "s977"; G977.System "t977"; G977.System "u977" ]);
+   p977 "contents user assistant" (contents977 [ G977.User "u977"; G977.User "v977" ]);
+   p977 "contents reasoning sig" (contents977 [ asst977 ~reasoning977:"r977" () ]);
+   p977 "contents text sig reasoning sig" (contents977 [ asst977 ~text977:"t977" ~reasoning977:"r977" () ]);
+   p977 "contents user content media only" (contents977
+   [ G977.User_content [ mcp977 (b64_977 "AA977" "image/png"); tcp977 "x977" ] ]);
+   p977 "contents assistant content text only" ((try contents977 [ G977.Assistant_content [ mcp977 (b64_977 "AA977" "image/png") ] ] with Failure m977 -> "Failure: " ^ m977));
+   p977 "contents result then assistant" (contents977
+   [ G977.Tool_result { id = "c977"; name = "f"; content = "r977" }; asst977 ~text977:"a977" () ]);
+   p977 "contents system user system user" (contents977
+   [ G977.System "s977"; asst977 ~text977:"a977" (); G977.System "t977" ]);
+   p977 "contents reasoning sig only empty" (contents977 [ asst977 ~text_signature977:"ts977" ~reasoning_signature977:"rs977" () ]);
+   p977 "contents empty assistant" (contents977 [ G977.User "" ]);
+   p977 "contents user spaces" (contents977 [ G977.System "" ]);
+   p977 "contents system tab merge" (contents977 [ G977.User "\r977\t" ]);
+   p977 "contents two results diff" (contents977
+   [ G977.Tool_result { id = "c1"; name = "f"; content = "r977" };
+   G977.Tool_result { id = "c2"; name = "f"; content = "s977" } ]);
+   p977 "contents user content empty" (contents977 [ G977.User_content [] ]);
+   p977 "contents assistant content empty" (contents977 [ G977.Assistant_content [] ]);
+   p977 "contents live3 call keep" (contents977 ~model977:"gemini-4-pro"
+   [ asst977 ~tool_calls977:[ call977 "id977" "f" () ] () ]);
+   p977 "contents gemini2 call omit" (contents977 ~model977:"gemini-2-flash"
+   [ asst977 ~tool_calls977:[ call977 "id977" "f" () ] () ]);
+   p977 "contents user emoji" (contents977 [ G977.System "\240\159\152\128977 & \"q\"" ]);
+   p977 "contents system tags" (contents977 [ G977.User " 977 " ]);
+   p977 "contents assistant text spaces" (contents977 [ asst977 ~reasoning977:"\n977\t" () ]);
+   (* H calls results tool content (24) *)
+   p977 "calls four unsigned" (contents977 [ asst977 ~tool_calls977:
+   [ call977 "c1" "a" ~signature977:"s1" (); call977 "c2" "b" ~signature977:"s2" () ] () ]);
+   p977 "calls signed first only" (contents977 [ asst977 ~tool_calls977:
+   [ call977 "c1" "a" (); call977 "c2" "b" (); call977 "c3" "c" ~signature977:"s977" () ] () ]);
+   p977 "calls signed last only" (contents977 [ asst977 ~tool_calls977:
+   [ call977 "c1" "a" ~signature977:" " (); call977 "c2" "b" ~signature977:"\t" () ] () ]);
+   p977 "call input string" (contents977 [ asst977 ~tool_calls977:[ call977 "c977" "f" ~input977:(str977 "977") () ] () ]);
+   p977 "call input int" (contents977 [ asst977 ~tool_calls977:[ call977 "c977" "f" ~input977:(Message.Int 977) () ] () ]);
+   p977 "call input bool" (contents977 [ asst977 ~tool_calls977:[ call977 "c977" "f" ~input977:(Message.Bool true) () ] () ]);
+   p977 "call input nested array" (contents977 [ asst977 ~tool_calls977:[ call977 "c977" "f"
+   ~input977:(Message.Array [ Message.Int 977; str977 "x977" ]) () ] () ]);
+   p977 "result spaces content" (contents977 [ G977.Tool_result { id = "c977"; name = "f"; content = " " } ]);
+   p977 "result json like" (contents977 [ G977.Tool_result { id = "c977"; name = "f"; content = "{\"x\":977}" } ]);
+   p977 "results same id diff name" (contents977
+   [ G977.Tool_result { id = "c977"; name = "f"; content = "r977" };
+   G977.Tool_result { id = "c977"; name = "g"; content = "r977" } ]);
+   p977 "tool content media only modern" (contents977 [ G977.Tool_result_content { id = "c977"; name = "f";
+   content = [ mcp977 (b64_977 "AA977" "image/png") ] } ]);
+   p977 "tool content legacy text only" (contents977 ~model977:"gemini-2.5-pro"
+   [ G977.Tool_result_content { id = "c977"; name = "f"; content = [ tcp977 "a977"; mcp977 (b64_977 "AA977" "image/png") ] } ]);
+   p977 "pending flush by user" ((try contents977 [ G977.Tool_result_content { id = "c977"; name = "f";
+   content = [ mcp977 (url977 "gs://b977/v977.mp4" "video/mp4") ] }; asst977 ~text977:"next977" () ] with Failure m977 -> "Failure: " ^ m977));
+   p977 "pending flush by result" (contents977 [ G977.Tool_result_content { id = "c977"; name = "f";
+   content = [ mcp977 (b64_977 "AA977" "image/png") ] };
+   G977.User "u977" ]);
+   p977 "result omit gemini2" (contents977 ~model977:"gemini-2.5-flash"
+   [ G977.Tool_result { id = "c977"; name = "f"; content = "r977" } ]);
+   p977 "result keep gemini3" (contents977 ~model977:"gemini-4-pro"
+   [ G977.Tool_result { id = "c977"; name = "f"; content = "r977" } ]);
+   p977 "call name unicode" (contents977 [ asst977 ~tool_calls977:[ call977 "c977" "f977/g" () ] () ]);
+   p977 "call id spaces" (contents977 [ asst977 ~tool_calls977:[ call977 " c977 " "f977" () ] () ]);
+   p977 "result name empty" (contents977 [ G977.Tool_result { id = "c977"; name = ""; content = "r977" } ]);
+   p977 "tool content three texts" (contents977 [ G977.Tool_result_content { id = "c977"; name = "f";
+   content = [ mcp977 (b64_977 "AA977" "image/png"); mcp977 (b64_977 "BB977" "image/jpeg") ] } ]);
+   p977 "tool content media text media" (contents977 [ G977.Tool_result_content { id = "c977"; name = "f";
+   content = [ tcp977 "pre977"; mcp977 (b64_977 "AA977" "image/png") ] } ]);
+   p977 "tool content legacy bytes text" ((try contents977 ~model977:"gemini-2.5-flash"
+   [ G977.Tool_result_content { id = "c977"; name = "f"; content =
+   [ tcp977 "head977"; mcp977 (url977 "gs://b977/a977.mp3" "audio/mpeg") ] } ] with Failure m977 -> "Failure: " ^ m977));
+   p977 "tool content modern ref inline" ((try contents977 [ G977.Tool_result_content { id = "c977"; name = "f";
+   content = [ mcp977 (ref977 "google" "files/977" "image/png"); tcp977 "cap977" ] } ] with Failure m977 -> "Failure: " ^ m977));
+   p977 "calls text reasoning calls" (contents977 [ asst977 ~text977:"t977"
+   ~tool_calls977:[ call977 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req977 [ G977.User "hi977" ] in
+   p977 "gen temp zero" (gen977 { req0 with temperature = Some 0.977 });
+   p977 "gen temp negative" (gen977 { req0 with temperature = Some (-1.) });
+   p977 "gen top p one" (gen977 { req0 with top_p = Some 1. });
+   p977 "gen top k zero" (gen977 { req0 with top_k = Some 0 });
+   p977 "gen seed negative" (gen977 { req0 with seed = Some (-977) });
+   p977 "gen max zero" (gen977 { req0 with max_tokens = Some 0 });
+   p977 "gen penalties zero" (gen977 { req0 with frequency_penalty = Some (-0.977); presence_penalty = Some 0.977 });
+   p977 "gen stop empty list" (gen977 { req0 with stop = Some [ ""; "" ] });
+   p977 "gen stop one empty" (gen977 { req0 with stop = Some [ "a977"; "a977"; "b977" ] });
+   p977 "gen budget zero" (gen977 { req0 with options = { G977.default_options with thinking_config =
+   Some { G977.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p977 "gen budget negative" (gen977 { req0 with options = { G977.default_options with thinking_config =
+   Some { G977.thinking_budget = Some (-977); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p977 "gen include false" (gen977 { req0 with options = { G977.default_options with thinking_config =
+   Some { G977.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p977 "gen level high" (gen977 { req0 with options = { G977.default_options with thinking_config =
+   Some { G977.thinking_budget = None; include_thoughts = None; thinking_level = Some "low977" } } });
+   p977 "gen level High caps" (gen977 { req0 with options = { G977.default_options with thinking_config =
+   Some { G977.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p977 "gen level empty" (gen977 { req0 with options = { G977.default_options with thinking_config =
+   Some { G977.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p977 "body cached spaces" (body977 { req0 with options = { G977.default_options with cached_content = Some "cachedContents/abc977" } });
+   p977 "body tier flex" (body977 { req0 with options = { G977.default_options with service_tier = Some "flex977" } });
+   p977 "body tier unknown" (body977 { req0 with options = { G977.default_options with service_tier = Some "priority" } });
+   p977 "body labels empty key val" (body977 { req0 with options = { G977.default_options with
+   labels = [ ("", "v977"); ("k977", "") ] } });
+   p977 "body safety array" (body977 { req0 with options = { G977.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p977 "body safety null" (body977 { req0 with options = { G977.default_options with
+   safety_settings = Some Message.Null } });
+   p977 "body safety int" (body977 { req0 with options = { G977.default_options with
+   safety_settings = Some (Message.Int 977) } });
+   p977 "body system one empty" (body977 { req0 with system = [ ""; "" ] });
+   p977 "body tools two" (body977 { req0 with tools = [ tool977 "f977"; tool977 "g977" ] });
+   p977 "body choice required no tools" (body977 { req0 with tool_choice = Some G977.Auto });
+   p977 "body choice auto tools" (body977 { req0 with tools = [ tool977 "f977" ]; tool_choice = Some (G977.Function "f977") });
+   p977 "body model legacy" (body977 (req977 ~model977:"gemini-2.0-flash" [ G977.User "hi977" ]));
+   p977 "gen all fields" (gen977 { req0 with max_tokens = Some 1954; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 977; stop = Some [ "x977" ] });
+   (* J error of event (16) *)
+   let eoe s = err977 (G977.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p977 "err code 400 plain" (eoe {|{"error":{"message":"ia977","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p977 "err code 401" (eoe {|{"error":{"message":"ua977","code":401,"status":"UNAUTHENTICATED"}}|});
+   p977 "err code 403 plain" (eoe {|{"error":{"message":"pd977","code":403}}|});
+   p977 "err code 429 plain" (eoe {|{"error":{"message":"rl977","code":429}}|});
+   p977 "err code 500 plain" (eoe {|{"error":{"message":"int977","code":500}}|});
+   p977 "err code 502" (eoe {|{"error":{"message":"bg977","code":502}}|});
+   p977 "err code 503 no status" (eoe {|{"error":{"message":"de977","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p977 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc977","code":499}}|});
+   p977 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p977 "err code string numeric" (eoe {|{"error":{"message":"m977","code":"429"}}|});
+   p977 "err code float" (eoe {|{"error":{"message":"m977","code":400.5}}|});
+   p977 "err null fields" (eoe {|{"error":[]}|});
+   p977 "err empty object" (eoe {|{"error":977}|});
+   p977 "err details message" (eoe {|{"error":{"message":"m977","code":400,"details":[{"x":977}]}}|});
+   p977 "err status lowercase" (eoe {|{"error":{"message":"m977","code":400,"status":"invalid_argument"}}|});
+   p977 "err top level string" (eoe {|"e977"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G977.map_finish_reason r tc) in
+   p977 "fin stop no tools" (fin (Some "STOP") false);
+   p977 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p977 "fin safety no tools" (fin (Some "SAFETY") true);
+   p977 "fin recitation" (fin (Some "RECITATION") false);
+   p977 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p977 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p977 "fin spii" (fin (Some "SPII") false);
+   p977 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p977 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p977 "fin other" (fin (Some "OTHER") false);
+   p977 "fin unspecified no tools" (fin None false);
+   p977 "terminal stop" (match G977.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p977 "terminal max tokens" (match G977.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p977 "terminal other" (match G977.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p977 "terminal none" (match G977.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p977 "filtered recitation" (b977 (G977.content_filtered (Some "IMAGE_SAFETY")));
+   p977 "filtered blocklist" (b977 (G977.content_filtered (Some "SPII")));
+   p977 "filtered spii" (b977 (G977.content_filtered (Some "BLOCKLIST")));
+   p977 "filtered none" (b977 (G977.content_filtered (Some "MAX_TOKENS")));
+   p977 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G977.content_filter_reasons)
+   (List.length G977.error_finish_reasons) (List.length G977.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage977 (G977.map_usage (Stream.Json.parse_opt s)) in
+   p977 "usage prompt only" (mu {|{"promptTokenCount":1954,"candidatesTokenCount":977}|});
+   p977 "usage candidates only" (mu {|{"candidatesTokenCount":1954,"thoughtsTokenCount":977}|});
+   p977 "usage total only" (mu {|{"totalTokenCount":1954,"promptTokenCount":977}|});
+   p977 "usage thoughts only" (mu {|{"promptTokenCount":977,"cachedContentTokenCount":1954,"thoughtsTokenCount":977}|});
+   p977 "usage cached only" (mu {|{"toolUsePromptTokenCount":977,"thoughtsTokenCount":977,"candidatesTokenCount":977}|});
+   p977 "usage tooluse only" (mu {|{"promptTokenCount":-977,"candidatesTokenCount":977}|});
+   p977 "usage negative prompt" (mu {|{"totalTokenCount":977.9,"promptTokenCount":1954.5}|});
+   p977 "usage float counts" (mu {|{"promptTokenCount":977,"cost":977}|});
+   p977 "usage cost string" (mu {|{"trafficType":"ON_DEMAND977","promptTokenCount":977}|});
+   p977 "usage empty object" (mu {|null|});
+   p977 "usage null json" (mu {|{"promptTokenCount":977,"candidatesTokenCount":977,"totalTokenCount":1954,"cachedContentTokenCount":977,"thoughtsTokenCount":977,"toolUsePromptTokenCount":977,"cost":0.977}|});
+   p977 "usage extra fields" (mu {|{"candidatesTokenCount":977,"totalTokenCount":977}|});
+   let cont ss = usage977 (G977.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p977 "continued empty" (cont [ {|{"candidatesTokenCount":977,"cost":1.977}|} ]);
+   p977 "continued single" (cont [ {|{"promptTokenCount":977,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1954,"candidatesTokenCount":6}|}; {|{"promptTokenCount":977,"candidatesTokenCount":7}|} ]);
+   p977 "continued three cost" (cont
+   [ {|{"promptTokenCount":977,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p977 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":977,"totalTokenCount":1954}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":977}|} ]);
+   p977 "continued cached sum" (cont
+   [ {|{"promptTokenCount":977,"cost":0.977}|}; {|{"promptTokenCount":1954,"cost":0.444}|} ]);
+   p977 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":977}|}; {|{"candidatesTokenCount":1954}|} ]);
+   p977 "sum tokens empty" (match G977.sum_tokens [ Some 1954.; Some (-977.) ] with None -> "none" | Some f -> string_of_float f);
+   p977 "sum tokens single neg" (match G977.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p977 "step text finish same" (seq977
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi977","thought":true}]}}]}|} ]);
+   p977 "step call finish same" (seq977
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre977"},{"functionCall":{"id":"c977","name":"f","args":{"x":977}}}]}}]}|} ]);
+   p977 "step reasoning only frame" (step1_977 (cand977 {|{"thoughtSignature":"ts977"}|}));
+   p977 "step two calls same frame" (step1_977 (cand977
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":977}}}|}));
+   p977 "step thought sig only part" (step1_977 (cand977 {|{"text":"t977","thought":true,"thoughtSignature":"sig977"}|}));
+   p977 "step text empty no thought" (seq977 [ cand977 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p977 "step call args string" (step1_977 (cand977 {|{"functionCall":{"id":"c977","name":"f","args":"977"}}|}));
+   p977 "step call args int" (step1_977 (cand977 {|{"functionCall":{"id":"c977","name":"f","args":[977]}}|}));
+   p977 "step call args null" (step1_977 (cand977 {|{"functionCall":{"id":"c977","name":"f","args":null}}|}));
+   p977 "step call args array" (step1_977 (cand977 {|{"functionCall":{"id":977,"name":"f","args":{}}}|}));
+   p977 "step call id numeric" (step1_977 (cand977 {|{"functionCall":{"id":"c977","name":977,"args":{}}}|}));
+   p977 "step call name numeric" (step1_977 (cand977 {|{"functionCall":{"id":"c977","name":"f"}}|}));
+   p977 "step executable code part" (step1_977 (cand977 {|{"executableCode":{"language":"PYTHON","code":"x=977"}}|}));
+   p977 "step inline missing mime" (step1_977 (cand977 {|{"inlineData":{"data":"AA977"}}|}));
+   p977 "step inline missing data" (step1_977 (cand977 {|{"inlineData":{"mimeType":"image/png","data":977}}|}));
+   p977 "step file data part" (step1_977 (cand977 {|{"fileData":{"fileUri":"gs://b977/v977.mp4"}}|}));
+   p977 "step candidate index" (step1_977
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p977 "step finish numeric" (seq977 [ {|{"candidates":[{"finishReason":977}]}|} ]);
+   p977 "step usage only frame" (seq977 [ {|{"usageMetadata":"u977"}|} ]);
+   p977 "step feedback other" (seq977 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p977 "step error code string" (step1_977 {|{"error":{"message":"m977","code":503,"status":"UNAVAILABLE"}}|});
+   p977 "step candidates empty" (seq977 [ {|{"candidates":[{}]}|} ]);
+   p977 "step candidates null" (seq977 [ {|{"candidates":[977]}|} ]);
+   p977 "step top array" (step1_977 {|[]|});
+   p977 "step top number" (step1_977 {|977|});
+   p977 "step role MODEL caps" (step1_977 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi977"}]}}]}|});
+   p977 "step text thought false" (step1_977 (cand977 {|{"text":"hi977","thought":"true"}|}));
+   p977 "step text thought string" (step1_977 (cand977 {|{"text":"hi977"},{"functionCall":{"id":"c977","name":"f","args":{}},"thoughtSignature":"cs977"}|}));
+   (* N seq finish next sse (16) *)
+   p977 "seq text then error" (seq977 [ cand977 {|{"text":"hi977","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p977 "seq call finish max" (seq977 [ cand977 {|{"functionCall":{"id":"c977","name":"f","args":{}}}|};
+   {|{"error":{"message":"m977","code":500}}|} ]);
+   p977 "seq next before any" (seqnr977 [ `N; `S {|{"text":"hi977"}|}; `N ]);
+   p977 "seq next after finish" (seqnr977 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late977"}|} ]);
+   p977 "sse crlf" (evs977 (G977.parse_sse ("data: " ^ cand977 {|{"text":"hi977"}|} ^ "\r\n\r\n")));
+   p977 "sse multiline data" (evs977 (G977.parse_sse ("event: message977\ndata: " ^ cand977 {|{"text":"hi977"}|} ^ "\n\n")));
+   p977 "sse done marker" (evs977 (G977.parse_sse "data: [DONE] \n\n"));
+   p977 "sse empty body" (evs977 (G977.parse_sse ": only977\n\n"));
+   p977 "sse include raw error" (evs977 (G977.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m977\",\"code\":503}}\n\n"));
+   p977 "seq two finishes" (seq977 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p977 "seq feedback then finish" (seq977 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p977 "seq usage twice finish" (seq977
+   [ {|{"usageMetadata":{"promptTokenCount":977,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1954,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p977 "sse custom route valid" (evs977 (G977.parse_sse ~route:"vertex/generate977"
+   ("data: " ^ cand977 {|{"text":"hi977"}|} ^ "\n\n")));
+   p977 "sse custom metadata key" (evs977 (G977.parse_sse ~metadata_key:"vertex977"
+   ("data: " ^ cand977 {|{"text":"hi977"}|} ^ "\n\n")));
+   p977 "seq reasoning call sig" (seq977 [ cand977 {|{"text":"r977","thought":true,"thoughtSignature":"rs977"}|};
+   cand977 {|{"functionCall":{"id":"c977","name":"f","args":{}},"thoughtSignature":"cs977"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p977 "finish events empty parser" (evs977 (Ok (G977.finish_events (G977.create_parser ()))))
+   end in
+   let all977 = List.rev !M977.collected977 in
+   let slice977 a977 b977 =
+     List.filteri (fun i977 _ -> i977 >= a977 && i977 < b977) all977
+   in
+   check "D977 1 path consts"
+     (slice977 0 8 =
+      [
+        "/models/m977;x:streamGenerateContent?alt=sse";
+        "/models/m977(y):streamGenerateContent?alt=sse";
+        "/models/m977&x:streamGenerateContent?alt=sse";
+        "/models/m977%q:streamGenerateContent?alt=sse";
+        "/models/models//m977:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2466|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini977 false true true" ])
+   ;
+   check "D977 2 legacy suffix punct"
+     (slice977 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D977 3 legacy version caps"
+     (slice977 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D977 4 omits majors"
+     (slice977 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D977 5 omits live gemma"
+     (slice977 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D977 6 fit escape wrap"
+     (slice977 40 48 =
+      [
+        "512";
+        "977";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-977";
+        "5" ])
+   ;
+   check "D977 7 escape tool schema"
+     (slice977 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"977\"&amp;&lt;&gt;";
+        "&amp;quot;977&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra977\\nb977\\n</system-update>" ])
+   ;
+   check "D977 8 tool config media"
+     (slice977 56 64 =
+      [
+        "{\"text\":\"v977 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s977\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"977\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"977\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f977 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f977\"]}}" ])
+   ;
+   check "D977 9 media ref bytes"
+     (slice977 64 72 =
+      [
+        "\240\159\152\128&amp;977";
+        "<system-update>\\n&lt;&lt;977&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f977\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string977\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b977/v977.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D977 10 media types gs"
+     (slice977 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/977\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzk3Nw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA977\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA977\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA977\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D977 11 contents system sig"
+     (slice977 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA977\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b977/v977.mp4?x=977#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns977\\n</system-update>\"},{\"text\":\"<system-update>\\nt977\\n</system-update>\"},{\"text\":\"<system-update>\\nu977\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u977\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v977\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r977\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r977\",\"thought\":true},{\"text\":\"t977\"}]}]" ])
+   ;
+   check "D977 12 contents empty lists"
+     (slice977 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA977\"}},{\"text\":\"x977\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA977\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r977\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a977\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns977\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a977\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt977\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r977\\t\"}]}]" ])
+   ;
+   check "D977 13 contents omit emoji"
+     (slice977 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r977\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s977\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id977\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128977 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 977 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n977\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D977 14 calls signed inputs"
+     (slice977 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s977\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c977\",\"name\":\"f\",\"args\":\"977\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c977\",\"name\":\"f\",\"args\":977},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c977\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c977\",\"name\":\"f\",\"args\":[977,\"x977\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D977 15 call inputs results"
+     (slice977 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":977}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r977\"}}},{\"functionResponse\":{\"id\":\"c977\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r977\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA977\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a977\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA977\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b977/v977.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next977\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA977\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u977\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r977\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r977\"}}}]}]" ])
+   ;
+   check "D977 16 tool content pending"
+     (slice977 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c977\",\"name\":\"f977/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c977 \",\"name\":\"f977\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r977\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA977\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB977\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre977\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA977\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c977\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap977\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/977\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t977\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D977 17 result omit keep"
+     (slice977 128 136 =
+      [
+        "{\"temperature\":0.977}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-977}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.977,\"presencePenalty\":0.977}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D977 18 tool content order"
+     (slice977 136 144 =
+      [
+        "{\"stopSequences\":[\"a977\",\"a977\",\"b977\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-977,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low977\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc977\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}]}" ])
+   ;
+   check "D977 19 gen temp top seed"
+     (slice977 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"serviceTier\":\"flex977\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"labels\":{\"\":\"v977\",\"k977\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"safetySettings\":977}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f977\",\"description\":\"d-f977\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g977\",\"description\":\"d-g977\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D977 20 gen budget level body"
+     (slice977 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f977\",\"description\":\"d-f977\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f977\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi977\"}]}]}";
+        "{\"maxOutputTokens\":1954,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":977,\"stopSequences\":[\"x977\"]}";
+        "problem=invalid-request message=ia977 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia977\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua977 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua977\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd977 status=403 code=- body={\"error\":{\"message\":\"pd977\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl977 status=429 code=- body={\"error\":{\"message\":\"rl977\",\"code\":429}} cause=-" ])
+   ;
+   check "D977 21 body tier labels safety"
+     (slice977 160 168 =
+      [
+        "problem=internal message=int977 status=500 code=- body={\"error\":{\"message\":\"int977\",\"code\":500}} cause=-";
+        "problem=internal message=bg977 status=502 code=- body={\"error\":{\"message\":\"bg977\",\"code\":502}} cause=-";
+        "problem=internal message=de977 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de977\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc977 status=499 code=- body={\"error\":{\"message\":\"cc977\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m977 status=- code=429 body={\"error\":{\"message\":\"m977\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m977 status=400 code=- body={\"error\":{\"message\":\"m977\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D977 22 body system tools choice"
+     (slice977 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":977} cause=-";
+        "problem=invalid-request message=m977 status=400 code=- body={\"error\":{\"message\":\"m977\",\"code\":400,\"details\":[{\"x\":977}]}} cause=-";
+        "problem=invalid-request message=m977 status=400 code=invalid_argument body={\"error\":{\"message\":\"m977\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e977\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D977 23 error codes status"
+     (slice977 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D977 24 error fields top"
+     (slice977 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D977 25 finish mapping terminal"
+     (slice977 192 200 =
+      [
+        "in=1954. out=977. noncached=1954. cached=- reasoning=- total=2931. cost=- src=-";
+        "in=- out=2931. noncached=- cached=- reasoning=977. total=2931. cost=- src=-";
+        "in=977. out=- noncached=977. cached=- reasoning=- total=1954. cost=- src=-";
+        "in=977. out=- noncached=0. cached=1954. reasoning=977. total=977. cost=- src=-";
+        "in=977. out=1954. noncached=977. cached=- reasoning=977. total=2931. cost=- src=-";
+        "in=-977. out=977. noncached=-977. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1954.5 out=- noncached=1954.5 cached=- reasoning=- total=977.9 cost=- src=-";
+        "in=977. out=- noncached=977. cached=- reasoning=- total=977. cost=977. src=provider" ])
+   ;
+   check "D977 26 filtered usage single"
+     (slice977 200 208 =
+      [
+        "in=977. out=- noncached=977. cached=- reasoning=- total=977. cost=- src=-";
+        "None";
+        "in=1954. out=1954. noncached=977. cached=977. reasoning=977. total=1954. cost=0.977 src=provider";
+        "in=- out=977. noncached=- cached=- reasoning=- total=977. cost=- src=-";
+        "in=- out=977. noncached=- cached=- reasoning=- total=977. cost=1.977 src=provider";
+        "in=977. out=18. noncached=977. cached=- reasoning=- total=995. cost=- src=-";
+        "in=977. out=3. noncached=877. cached=100. reasoning=- total=980. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1027. total=- cost=- src=-" ])
+   ;
+   check "D977 27 usage combos continued"
+     (slice977 208 216 =
+      [
+        "in=977. out=- noncached=977. cached=- reasoning=- total=977. cost=1.421 src=provider";
+        "in=- out=2931. noncached=- cached=- reasoning=- total=2931. cost=- src=-";
+        "977.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi977 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre977 native=None | Text_end text-0 native=None | Tool_call c977 f {\"x\":977} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":977} native=None" ])
+   ;
+   check "D977 28 continued sum parser"
+     (slice977 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t977 native=google={\"thoughtSignature\":\"sig977\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c977 f \"977\" native=None";
+        "Ok[1] Tool_call c977 f [977] native=None";
+        "Ok[1] Tool_call c977 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c977 f {} native=None" ])
+   ;
+   check "D977 29 parser calls args"
+     (slice977 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA977\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":977}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D977 30 parser parts candidates"
+     (slice977 232 240 =
+      [
+        "Error problem=internal message=m977 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m977\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi977 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi977 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi977 native=None | Text_end text-0 native=None | Tool_call c977 f {} native=google={\"thoughtSignature\":\"cs977\"}" ])
+   ;
+   check "D977 31 seq next sse"
+     (slice977 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi977 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c977 f {} native=None ;; Error problem=internal message=m977 status=500 code=- body={\"error\":{\"message\":\"m977\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi977 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi977 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D977 32 sse seq text finish"
+     (slice977 248 256 =
+      [
+        "Error problem=internal message=m977 status=503 code=- body={\"error\":{\"message\":\"m977\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1954. out=2. noncached=1954. cached=- reasoning=- total=1956. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi977 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi977 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r977 native=google={\"thoughtSignature\":\"rs977\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs977\"} | Tool_call c977 f {} native=google={\"thoughtSignature\":\"cs977\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
