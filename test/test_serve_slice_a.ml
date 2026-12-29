@@ -511679,5 +511679,817 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D949 Provider_openai hundred-forty-sixth
+     deep boundary remainder: rotation D946
+     openai hundred-forty-fifth/D947 gemini
+     hundred-forty-fifth/D948 ai_core
+     hundred-forty-sixth, next openai
+     hundred-forty-sixth; self-take
+     continuation, D946-D948 delivered
+     awaiting muse booking, member msgs
+     record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-forty-fifth prior
+     faces still has a full remainder (159/256
+     values differ from D946 after rotation
+     numeric normalization, generic-numeric
+     136/256), so Provider_openai
+     hundred-forty-sixth is taken.
+     Pins flipped spellings/shapes with
+     949/1898 values (255/255 gen573 shapes
+     flipped forward a->b, same as D943
+     direction, opposite D946, no exceptions;
+     pi/DBL_MAX literals measured in body946,
+     neither contains ren target 946, forward
+     flip gives e/DBL_MIN, see gen949.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body949.inc /
+     labels949.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P949 = Provider_openai in
+  let js949 = P949.json_to_string in
+  let obj949 f949 = Message.Object f949 in
+  let str949 s949 = Message.String s949 in
+  let so949 = function None -> "None" | Some s949 -> "Some " ^ s949 in
+  let fo949 = function
+    | None -> "None" | Some f949 -> "Some " ^ string_of_float f949 in
+  let io949 = function
+    | None -> "None" | Some i949 -> "Some " ^ string_of_int i949 in
+  let b949 = string_of_bool in
+  let req949 ?(provider949 = "openai") ?(base_url949 = "")
+      ?(model949 = "m949") msgs949 =
+    { (P949.default_request ~provider:provider949 ~model:model949 msgs949)
+      with P949.base_url = base_url949 } in
+  let err949 (e949 : P949.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e949.problem e949.message (io949 e949.status) (so949 e949.code)
+      (so949 e949.body)
+      (match e949.http with
+       | None -> "None"
+       | Some h949 ->
+           h949.Provider_error.url ^ "/" ^ string_of_int h949.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k949, v949) -> k949 ^ "=" ^ v949) h949.headers))
+      (io949 e949.retry_after_ms) (so949 e949.cause) in
+  let usage949 = function
+    | None -> "None"
+    | Some (u949 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo949 u949.inputTokens) (fo949 u949.outputTokens)
+          (fo949 u949.nonCachedInputTokens) (fo949 u949.cacheReadInputTokens)
+          (fo949 u949.cacheWriteInputTokens) (fo949 u949.reasoningTokens)
+          (fo949 u949.totalTokens) (fo949 u949.cost_usd)
+          (match u949.cost_source with None -> "-" | Some s949 -> s949) in
+  let ev949 = function
+    | Turn.Text_start t949 -> "Text_start " ^ t949.id
+    | Turn.Text_delta t949 -> "Text_delta " ^ t949.id ^ " " ^ t949.text
+    | Turn.Text_end t949 -> "Text_end " ^ t949.id
+    | Turn.Reasoning_start t949 -> "Reasoning_start " ^ t949.id
+    | Turn.Reasoning_delta t949 ->
+        "Reasoning_delta " ^ t949.id ^ " " ^ t949.text
+    | Turn.Reasoning_end t949 -> "Reasoning_end " ^ t949.id
+    | Turn.Tool_input_start t949 -> "Tool_input_start " ^ t949.id ^ " " ^ t949.name
+    | Turn.Tool_input_delta t949 ->
+        "Tool_input_delta " ^ t949.id ^ " " ^ t949.name ^ " " ^ t949.text
+    | Turn.Tool_input_end t949 -> "Tool_input_end " ^ t949.id ^ " " ^ t949.name
+    | Turn.Tool_input_error t949 ->
+        "Tool_input_error " ^ t949.id ^ " " ^ t949.name ^ " raw=" ^ t949.raw
+    | Turn.Tool_call t949 ->
+        "Tool_call " ^ t949.id ^ " " ^ t949.name ^ " " ^ js949 t949.input
+        ^ " pe=" ^ (match t949.providerExecuted with
+                    | None -> "-" | Some x949 -> b949 x949)
+        ^ " nat=" ^ (match t949.native with
+                     | None -> "-" | Some ns949 -> js949 (obj949 ns949))
+    | Turn.Finish t949 ->
+        "Finish " ^ Turn.finish_reason_to_string t949.finish.Turn.reason
+        ^ " raw=" ^ Option.value t949.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage949 t949.usage
+    | Turn.Raw r949 -> "Raw " ^ js949 r949
+    | _ -> "Other" in
+  let evs949 = function
+    | Ok es949 ->
+        "Ok[" ^ string_of_int (List.length es949) ^ "] "
+        ^ String.concat " | " (List.map ev949 es949)
+    | Error e949 -> "Error " ^ err949 e949 in
+  let seq949 ?(require949 = true) ?(raw949 = false) payloads949 =
+    let parser949 =
+      P949.create_parser ~require_finish_reason:require949
+        ~include_raw:raw949 () in
+    let steps949 =
+      List.map (fun p949 -> evs949 (P949.step parser949 p949)) payloads949 in
+    String.concat " ;; " steps949
+    ^ " ;; finish: " ^ evs949 (P949.finish_events parser949) in
+  let sse949 ?(require949 = true) ?(raw949 = false) body949 =
+    evs949
+      (P949.parse_sse ~require_finish_reason:require949 ~include_raw:raw949
+         body949) in
+  let expl949 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t949 ->
+        "targets[" ^ String.concat "," t949.targets ^ "]cap="
+        ^ io949 t949.max_breakpoints in
+  let asset949 source949 mt949 : Ai_core.Media.asset =
+    { source = source949; media_type = mt949 } in
+  let bytes949 mt949 data949 =
+    asset949 (Ai_core.Media.Bytes { data = data949; media_type = mt949 }) mt949 in
+  let b64_949 mt949 data949 =
+    asset949 (Ai_core.Media.Base64 { data = data949; media_type = mt949 }) mt949 in
+  let url949 mt949 u949 =
+    asset949
+      (Ai_core.Media.Url { url = u949; media_type = Some mt949; expires_at = None })
+      mt949 in
+  let ref949 mt949 =
+    asset949
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt949 })
+      mt949 in
+  let try949 f949 = try js949 (f949 ()) with Failure m949 -> "Failure:" ^ m949 in
+  let text949 t949 = Ai_core.Content_part.Text t949 in
+  let med949 ?filename949 a949 =
+    Ai_core.Content_part.Media { asset = a949; filename = filename949; native = None } in
+  let marker949 = Some (obj949 [ ("type", str949 "ephemeral") ]) in
+  let asst949 ?(text949 = "") ?reasoning949 ?(parts949 = []) ?(calls949 = []) () =
+    P949.Assistant
+      { text = text949; reasoning = reasoning949; reasoning_parts = parts949;
+        tool_calls = calls949 } in
+  let call949 id949 name949 input949 : P949.tool_call =
+    { id = id949; name = name949; input = input949; native = None } in
+  let tool949 name949 =
+    P949.make_tool ~name:name949 ~description:"d" ~input_schema:(obj949 []) () in
+  let body949 r949 = try949 (fun () -> P949.body r949) in
+  let schema949 =
+    obj949
+      [ ("type", str949 "object");
+        ("properties", obj949 [ ("input", obj949 [ ("type", str949 "string") ]) ]);
+        ("required", Message.Array [ str949 "input" ]) ] in
+  let ff949 name949 =
+    P949.make_tool ~name:name949 ~description:"d" ~input_schema:schema949
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl949 r949 = expl949 (P949.explicit_of_request r949) in
+  let fr949 r949 =
+    match P949.map_finish_reason r949 with
+    | Ok f949 -> Turn.finish_reason_to_string f949
+    | Error e949 -> "Error:" ^ e949.problem ^ ":" ^ e949.message in
+   let collected949 = ref [] in
+   let p949 _label949 value949 = collected949 := value949 :: !collected949 in
+  (
+  p949 "consts rev" (P949.path ^ "|" ^ P949.default_base_url ^ "|" ^ P949.adapter);
+  p949 "body empty model slash" (body949 (req949 ~model949:"949@Model:949;z=1898" []));
+  p949 "js float 0" (js949 (Message.Float (949.375)));
+  p949 "js float 1" (js949 (Message.Float (-0.949)));
+  p949 "js float 2" (js949 (Message.Float (9.49e11)));
+  p949 "js float 3" (js949 (Message.Float (-1.898e14)));
+  p949 "js float 4" (js949 (Message.Float (949.1898)));
+  p949 "js float 5" (js949 (Message.Float (2e-323)));
+  p949 "js float 6" (js949 (Message.Float (9.49e-308)));
+  p949 "js float 7" (js949 (Message.Float (2.2250738585072014e-308)));
+  p949 "mj '00'" (js949 (P949.message_of_json (Json.Number "94900")));
+  p949 "mj '-00'" (js949 (P949.message_of_json (Json.Number "+949.5")));
+  p949 "mj '+2'" (js949 (P949.message_of_json (Json.Number "949E3")));
+  p949 "mj '007'" (js949 (P949.message_of_json (Json.Number "949_000_949")));
+  p949 "mj '2.'" (js949 (P949.message_of_json (Json.Number "949.e2")));
+  p949 "mj '.25'" (js949 (P949.message_of_json (Json.Number "-.949")));
+  p949 "mj '2e'" (js949 (P949.message_of_json (Json.Number "949e")));
+  p949 "mj '2e-'" (js949 (P949.message_of_json (Json.Number "949e+")));
+  p949 "mj '0x1f'" (js949 (P949.message_of_json (Json.Number "0b101")));
+  p949 "mj '2_000'" (js949 (P949.message_of_json (Json.Number "949_")));
+  p949 "jom 0.2" (Json.to_string (P949.json_of_message (Message.Float (0.))));
+  p949 "jom 2e6" (Json.to_string (P949.json_of_message (Message.Float (-9.49e5))));
+  p949 "jom 2e7" (Json.to_string (P949.json_of_message (Message.Float (9.49e-7))));
+  p949 "jom -2e-7" (Json.to_string (P949.json_of_message (Message.Float (2.718281828459045))));
+  p949 "jom 5.491234949894923" (Json.to_string (P949.json_of_message (Message.Float (nan))));
+  p949 "jom nan" (Json.to_string (P949.json_of_message (Message.Float (neg_infinity))));
+  p949 "jom infinity" (Json.to_string (P949.json_of_message (Message.Float (949.949))));
+  p949 "jom neg_infinity" (Json.to_string (P949.json_of_message (Message.Float (-949949949949949949.))));
+  p949 "field shape" (js949 (obj949 (P949.opt_field "aa949" (Some Message.Null) [("bb949", Message.Int 949)])));
+  p949 "field shape" (io949 (P949.int_field "nn949" (obj949 [("nn949", Message.Bool false)])));
+  p949 "native header" ((match P949.native_header (Some [("a", obj949 [("header", Message.Array [])])]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "native header" ((match P949.native_header (Some [("a", str949 "header")]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "native header" ((match P949.native_header (Some [("a", obj949 [("header", Message.Int 1898)]); ("b", obj949 [("header", Message.Array [str949 "h949"])])]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "native header" ((match P949.native_header (Some [("a", obj949 [("Header", str949 "cap949")])]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "native header" ((match P949.native_header (Some [("a", obj949 [("header", obj949 [("z949", str949 "nested949")])])]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "native header" ((match P949.native_header (Some [("k949", obj949 [("header", obj949 [])])]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "native header" ((match P949.native_header (Some [("a", obj949 [("header", Message.Null); ("header", str949 "second949")])]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "native header" ((match P949.native_header (Some [("header", obj949 [("header", str949 "deep949")])]) with None -> "None" | Some j949 -> Json.to_string j949));
+  p949 "audio audio/aac949" (P949.audio_format "audio/opus949");
+  p949 "audio audio/x-aac949" (P949.audio_format "audio/x-opus949");
+  p949 "audio audio/xx-aac949" (P949.audio_format "audio/vnd.opus949");
+  p949 "audio audio/X-AAC949" (P949.audio_format "Audio/Opus949");
+  p949 "audio aac" (P949.audio_format "opus");
+  p949 "audio x-flac" (P949.audio_format "x-opus");
+  p949 "audio audio/vnd.wave;codecs=949" (P949.audio_format "audio/ogg; codecs=949");
+  p949 "audio audio/" (P949.audio_format "audio949");
+  p949 "audio /" (P949.audio_format "949/");
+  p949 "audio " (P949.audio_format " ");
+  p949 "media" (try949 (fun () -> P949.lower_media_part (bytes949 "image/jxl949" "zz949") None));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (b64_949 "image/bmp949" "Qk0=") (Some "x949.bmp")));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (url949 "video/webm949" "http://v949") None));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (bytes949 "video/mov949" "zz949") None));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (ref949 "audio/mpeg949") None));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (ref949 "image/gif949") (Some "n949.gif")));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (bytes949 "text/csv949" "a,949") None));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (url949 "audio/mpeg" "http://j949") None));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (bytes949 "audio/aac949" "zz949") (Some "a949.aac")));
+  p949 "media" (try949 (fun () -> P949.lower_media_part (b64_949 "audio/opus949" "T2dn") None));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content None [text949 "a949"; text949 "b949"]));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content marker949 [text949 "m949"; med949 (bytes949 "image/png" "zz")]));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content None [med949 (url949 "image/png" "http://i"); med949 (url949 "image/jpeg" "http://j")]));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content marker949 []));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content None [text949 ""]));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content None [med949 (url949 "image/png" "http://i"); text949 "after949"]));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content marker949 [text949 "x949"]));
+  p949 "luc" (try949 (fun () -> P949.lower_user_content (Some (obj949 [("type", str949 "ephemeral"); ("ttl", str949 "949")])) [text949 "b949"]));
+  p949 "wrap lower" (P949.wrap_system_update "&949;");
+  p949 "wrap lower" (P949.wrap_system_update "\"949\" & 'x'");
+  p949 "wrap lower" (P949.wrap_system_update "&quot;949&quot;");
+  p949 "wrap lower" (try949 (fun () -> P949.lower_message (P949.System "\r949")));
+  p949 "wrap lower" (try949 (fun () -> P949.lower_message (P949.User "\t u949 \n")));
+  p949 "wrap lower" (try949 (fun () -> P949.lower_message (P949.System_update "  ")));
+  p949 "wrap lower" (try949 (fun () -> P949.lower_message ~groq:true (P949.System_update "x949")));
+  p949 "wrap lower" (try949 (fun () -> P949.lower_message (P949.User_content [])));
+  p949 "wrap lower" (try949 (fun () -> P949.lower_message (P949.User_content [text949 "h949"; text949 "i949"])));
+  p949 "wrap lower" (try949 (fun () -> P949.lower_message ~custom:(P949.custom_tools [ff949 "f949"] ["grammar949"]) (P949.User "u949")));
+  p949 "assistant" (try949 (fun () -> P949.lower_message (asst949 ~text949:"a949" ~reasoning949:"r949" ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message (asst949 ~reasoning949:"" ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message ~groq:true (asst949 ~reasoning949:"r949" ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message (asst949 ~calls949:[call949 "949" "f949" (Message.Array [Message.Int 949])] ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message (asst949 ~text949:"t" ~calls949:[call949 "1" "f" (obj949 [("n949", str949 "v949")])] ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message (asst949 ~calls949:[call949 "1" "f" (Message.Float 9.49); call949 "22" "g" (Message.Bool false)] ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message ~custom:(P949.custom_tools [ff949 "f949"] ["text"]) (asst949 ~calls949:[call949 "1" "f" (obj949 [("input", str949 "hi949")])] ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message ~custom:(P949.custom_tools [ff949 "f949"] ["text"]) (asst949 ~calls949:[call949 "1" "f" (obj949 [("input", Message.Null)])] ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message ~custom:(P949.custom_tools [ff949 "f949"] ["text"]) (asst949 ~calls949:[call949 "1" "g" (obj949 [("input", obj949 [])])] ())));
+  p949 "assistant" (try949 (fun () -> P949.lower_message (asst949 ~parts949:[("p949", None); ("q949", Some [("openai", obj949 [("k949", str949 "v949")])])] ~text949:"t949" ())));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Tool_result {id="x949"; content="r949"})));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Tool_result {id=" "; content=" "})));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Tool_result_content {id="1"; content=[med949 (url949 "image/png" "http://i"); text949 "cap949 tail"]})));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Tool_result_content {id="1"; content=[text949 "only949"]})));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Assistant_content [])));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Assistant_content [text949 "a949"; med949 (url949 "image/png" "http://i")])));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Assistant_compaction {provider="r949"; id=None; encrypted=Some "e949"; text=None})));
+  p949 "toolcontent" (try949 (fun () -> P949.lower_message (P949.Effort_update (Some "low949"))));
+  p949 "cached" (try949 (fun () -> P949.lower_message_cached marker949 (P949.System "s949")));
+  p949 "cached" (try949 (fun () -> P949.lower_message_cached None (P949.User_content [text949 "c949"])));
+  p949 "cached" (try949 (fun () -> P949.lower_message_cached marker949 (P949.User "u949")));
+  p949 "cached" (try949 (fun () -> P949.lower_message_cached marker949 (P949.User_content [text949 "a949"; text949 "b949"])));
+  p949 "cached" (try949 (fun () -> P949.lower_message_cached marker949 (asst949 ~text949:"t949" ~reasoning949:"r949" ())));
+  p949 "cached" (try949 (fun () -> P949.lower_message_cached marker949 (P949.Tool_result {id="1"; content="r949"})));
+  p949 "cached" (js949 (Message.Array (P949.lower_messages_cached marker949 (P949.User "u949"))));
+  p949 "cached" (js949 (Message.Array (P949.lower_messages_cached None (P949.Tool_result_content {id="1"; content=[text949 "a949"; text949 "b949"]}))));
+  p949 "cached" (js949 (Message.Array (P949.lower_messages_cached None (P949.User_content [med949 (url949 "image/png" "http://i")]))));
+  p949 "cached" (try949 (fun () -> P949.lower_message_cached marker949 (P949.System_update "x949")));
+  p949 "has tool" (b949 (P949.has_tool_history [P949.Tool_result {id="1"; content="r949"}]));
+  p949 "has tool" (b949 (P949.has_tool_history [asst949 ~calls949:[call949 "1" "f949" (obj949 [])] ()]));
+  p949 "has tool" (b949 (P949.has_tool_history [P949.System_update "x949"]));
+  p949 "has tool" (b949 (P949.has_tool_history [P949.Assistant_content [med949 (url949 "image/png" "http://i")]]));
+  p949 "has tool" (b949 (P949.has_tool_history [asst949 ~parts949:[("p949", None)] ()]));
+  p949 "has tool" (b949 (P949.has_tool_history [P949.User "u949"; P949.Tool_result_content {id="1"; content=[text949 "r949"]}]));
+  p949 "contains" (b949 (P949.contains_sub "9495" "55"));
+  p949 "contains" (b949 (P949.contains_sub "abc" "c949"));
+  p949 "contains" (b949 (P949.contains_sub "" "949"));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"groq949" ~base_url949:"" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"groq949" ~base_url949:"" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"groq949" ~base_url949:"" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"openrouter949" ~base_url949:"" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"openrouter949" ~base_url949:"" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"openrouter949" ~base_url949:"" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"together949" ~base_url949:"" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"together949" ~base_url949:"" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"together949" ~base_url949:"" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"fireworks949" ~base_url949:"" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"fireworks949" ~base_url949:"" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"fireworks949" ~base_url949:"" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"cerebras949" ~base_url949:"" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"cerebras949" ~base_url949:"" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"cerebras949" ~base_url949:"" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"xai949" ~base_url949:"" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"xai949" ~base_url949:"" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"xai949" ~base_url949:"" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"perplexity949" ~base_url949:"" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"perplexity949" ~base_url949:"" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"perplexity949" ~base_url949:"" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"x" ~base_url949:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"x" ~base_url949:"https://api.deepseek.com/v1" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"x" ~base_url949:"https://api.deepseek.com/v1" [])));
+  p949 "detect" (P949.max_tokens_field (req949 ~provider949:"x" ~base_url949:"https://api.moonshot.cn/v1" []) ^ "/" ^ b949 (P949.supports_store (req949 ~provider949:"x" ~base_url949:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b949 (P949.supports_strict_mode (req949 ~provider949:"x" ~base_url949:"https://api.z.ai/api/paas/v4" [])));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"openai" ~base_url949:"" ~model949:"gpt-949" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"digitalocean" ~base_url949:"" ~model949:"m949" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"openrouter" ~base_url949:"" ~model949:"anthropic/claude-949" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"openrouter" ~base_url949:"" ~model949:"openai/gpt-949-mini" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"alibaba" ~base_url949:"" ~model949:"qwen3-949-max" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"alibaba" ~base_url949:"" ~model949:"qwq-949" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"alibaba" ~base_url949:"" ~model949:"glm-949" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"x" ~base_url949:"https://openrouter.ai/api/v1" ~model949:"google/gemini-949" []));
+  p949 "explicit" (show_expl949 (req949 ~provider949:"x" ~base_url949:"https://inference.do-ai.run/v1" ~model949:"claude949" []));
+  p949 "split" ((let (s949,o949,r949)=P949.split_system [P949.System "a949"] in String.concat "+" s949 ^ "@" ^ string_of_int o949 ^ "/" ^ string_of_int (List.length r949)));
+  p949 "split" ((let (s949,o949,r949)=P949.split_system [P949.System_update "x949"; P949.System "a949"; P949.User "u"] in String.concat "+" s949 ^ "@" ^ string_of_int o949 ^ "/" ^ string_of_int (List.length r949)));
+  p949 "split" ((let (s949,o949,r949)=P949.split_system [P949.User "u"; P949.System_update "x949"] in String.concat "+" s949 ^ "@" ^ string_of_int o949 ^ "/" ^ string_of_int (List.length r949)));
+  p949 "split" ((let (s949,o949,r949)=P949.split_system [P949.System ""; P949.User "u"; P949.System "d949"] in String.concat "+" s949 ^ "@" ^ string_of_int o949 ^ "/" ^ string_of_int (List.length r949)));
+  p949 "abstract" ((let a949=P949.abstract_message (P949.System "s949") in a949.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt949 -> pt949.Ai_core.Cache_policy.kind) a949.content)));
+  p949 "abstract" ((let a949=P949.abstract_message (P949.User "u949") in a949.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt949 -> pt949.Ai_core.Cache_policy.kind) a949.content)));
+  p949 "abstract" ((let a949=P949.abstract_message (P949.Tool_result {id="1"; content="r949"}) in a949.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt949 -> pt949.Ai_core.Cache_policy.kind) a949.content)));
+  p949 "abstract" ((let a949=P949.abstract_message (P949.Assistant_content [text949 "a949"]) in a949.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt949 -> pt949.Ai_core.Cache_policy.kind) a949.content)));
+  p949 "abstract" ((let a949=P949.abstract_message (P949.Effort_update None) in a949.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt949 -> pt949.Ai_core.Cache_policy.kind) a949.content)));
+  p949 "cache" ((let (mm949,tm949)=P949.cache_markers (req949 [P949.User "u949"]) in string_of_int (List.length mm949) ^ "/" ^ string_of_int (List.length tm949)));
+  p949 "cache" ((let (mm949,tm949)=P949.cache_markers { (req949 ~provider949:"openrouter" [P949.System "s"; P949.User "u"]) with P949.tools=[tool949 "f949"] } in String.concat "," (List.map (fun (i949,m949)->string_of_int i949 ^ "=" ^ (match m949 with None->"-"|Some v949->js949 v949)) mm949) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v949->js949 v949) tm949)));
+  p949 "cache" ((let p949=P949.cache_placement { (req949 ~provider949:"digitalocean" [P949.System "s"; P949.User "u"]) with P949.tools=[tool949 "f949"; tool949 "g949"] } in string_of_int (List.length p949.system_hints) ^ "/" ^ string_of_int (List.length p949.message_hints) ^ "/" ^ string_of_int (List.length p949.tool_hints)));
+  p949 "cache" (body949 { (req949 ~provider949:"openrouter" [P949.System "s"; P949.User "u"]) with P949.tools=[tool949 "f949"] });
+  p949 "cache" (body949 { (req949 [P949.System "s"; P949.User "u"]) with P949.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p949 "cache" (body949 { (req949 [P949.System "s"; P949.User "u"]) with P949.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.max_tokens=Some 949 });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.temperature=Some 0.949 });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.top_p=Some 0.949; frequency_penalty=Some 0.949; presence_penalty=Some (-0.949) });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.seed=Some 949; stop=Some ["b949"] });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.reasoning_effort=Some "low949" });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.store=Some true });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.parallel_tool_calls=Some false });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.metadata=Some [("k949","v949")]; safety_identifier=Some "s949"; prompt_cache_key=Some "k949"; service_tier=Some "default949"; verbosity=Some "low949" });
+  p949 "body opts" (body949 { (req949 [P949.User "u"]) with P949.stream_usage=true });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tools=[tool949 "f949"] });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tools=[tool949 "f949"; tool949 "g949"]; tool_choice=Some P949.Auto });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tools=[tool949 "f949"; tool949 "g949"]; tool_choice=Some P949.Required });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tools=[tool949 "f949"]; tool_choice=Some P949.None_choice });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tools=[tool949 "f949"]; tool_choice=Some (P949.Function "g949") });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tool_choice=Some P949.Auto });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tool_choice=Some P949.None_choice });
+  p949 "body tools" (body949 { (req949 [P949.User "u"]) with P949.tools=[P949.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p949 "body tools" (body949 { (req949 ~provider949:"groq" [P949.User "u"]) with P949.groq=true; tools=[tool949 "f949"] });
+  p949 "body msgs" (body949 (req949 [P949.System "s949"; P949.User "u949"; asst949 ~text949:"a949" (); P949.User "v949"]));
+  p949 "body msgs" (body949 (req949 [P949.User "u"; P949.System_update "x949"; P949.User "v949"]));
+  p949 "body msgs" (body949 (req949 [P949.System "s949"; P949.System_update "x949"; P949.User "u"]));
+  p949 "body msgs" (body949 (req949 [P949.System ""; P949.System "s949"; P949.User "u"]));
+  p949 "body msgs" (body949 { (req949 [P949.User "u"]) with P949.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u949" });
+  p949 "body msgs" (body949 { (req949 ~model949:"gpt-oss-949b" [P949.User "u"]) with P949.groq=true });
+  p949 "body msgs" (body949 { (req949 [asst949 ~text949:"t949" ~reasoning949:"r949" ()]) with P949.groq=true });
+  p949 "body msgs" (body949 (req949 [P949.Tool_result {id="1"; content="r949"}; P949.User "u949"]));
+  p949 "classify" (err949 (P949.classify ~message:"m949" ()));
+  p949 "classify" (err949 (P949.classify ~message:"" ~status:949 ()));
+  p949 "classify" (err949 (P949.classify ~message:"Rate limit exceeded949" ()));
+  p949 "classify" (err949 (P949.classify ~message:"insufficient quota949" ~status:402 ()));
+  p949 "classify" (err949 (P949.classify ~message:"m" ~status:949 ~code:"invalid api key949" ()));
+  p949 "classify" (err949 (P949.classify ~message:"m" ~status:949 ~code:"model not found949" ()));
+  p949 "classify" (err949 (P949.classify ~message:"m" ~status:949 ~retry_after_ms:949 ()));
+  p949 "classify" (err949 (P949.classify ~message:"m" ~status:949 ~headers:[("retry-after","949")] ~url:"https://api.openai.com/v949" ()));
+  p949 "classify" (err949 (P949.classify ~message:"Context length exceeded949" ~status:949 ()));
+  p949 "http ci" (err949 (P949.with_http (P949.classify ~message:"m949" ()) ~url:"https://c949" ~status:949 ~headers:[]));
+  p949 "http ci" (err949 (P949.with_http (P949.classify ~message:"m949b" ~status:949 ()) ~url:"https://d949" ~status:(-949) ~headers:[("Z949","w")]));
+  p949 "http ci" (b949 (P949.contains_ci "World949" "ORL"));
+  p949 "http ci" (b949 (P949.contains_ci "World949" "orld949 "));
+  p949 "http ci" (b949 (P949.contains_ci "" "a"));
+  p949 "http ci" (b949 (P949.contains_ci "xyz949" ""));
+  p949 "finish stop" (fr949 "STOP");
+  p949 "finish length" (fr949 "Length");
+  p949 "finish tool_calls" (fr949 "tool-calls");
+  p949 "finish content_filter" (fr949 "content-filter");
+  p949 "finish function_call" (fr949 "function-call");
+  p949 "finish eos" (fr949 "EOS");
+  p949 "finish end_turn" (fr949 "end-turn");
+  p949 "finish max_tokens" (fr949 "max-tokens");
+  p949 "finish refusal" (fr949 "Refusal");
+  p949 "usage" (fo949 (P949.sum_tokens [Some 949.; Some 9.49]));
+  p949 "usage" (fo949 (P949.sum_tokens [Some (-949.); Some 949.]));
+  p949 "usage" (usage949 (P949.map_usage None));
+  p949 "usage" (usage949 (P949.map_usage (Some (obj949 []))));
+  p949 "usage" (usage949 (P949.map_usage (Some (obj949 [("prompt_tokens",Message.Int 949);("completion_tokens",Message.Int 949);("total_tokens",Message.Int 1898)]))));
+  p949 "usage" (usage949 (P949.map_usage (Some (obj949 [("prompt_tokens",Message.Int 949);("prompt_tokens_details",obj949 [("cached_tokens",Message.Int 949)])]))));
+  p949 "usage" (usage949 (P949.map_usage (Some (obj949 [("completion_tokens",Message.Int 949);("completion_tokens_details",obj949 [("reasoning_tokens",Message.Int 949)])]))));
+  p949 "usage" (usage949 (P949.map_usage (Some (obj949 [("prompt_tokens",Message.Float 949.9);("completion_tokens",str949 "949")]))));
+  p949 "usage" (usage949 (P949.map_usage (Some (obj949 [("cost",Message.Float 0.949)]))));
+  p949 "reasoning" ((match P949.reasoning_delta (obj949 [("reasoning_content",str949 "r949")]) with None->"None"|Some (k949,t949)->k949^"="^t949));
+  p949 "reasoning" ((match P949.reasoning_delta (obj949 [("reasoning",str949 "r949")]) with None->"None"|Some (k949,t949)->k949^"="^t949));
+  p949 "reasoning" ((match P949.reasoning_delta (obj949 [("reasoning_text",str949 "r949b");("reasoning",str949 "r949")]) with None->"None"|Some (k949,t949)->k949^"="^t949));
+  p949 "reasoning" ((match P949.reasoning_delta (obj949 []) with None->"None"|Some (k949,t949)->k949^"="^t949));
+  p949 "reasoning" (so949 (P949.reasoning_detail_text (obj949 [("reasoning_details",Message.Array [obj949 [("type",str949 "reasoning.text");("text",str949 "T949")]])]) ~hide_summary:false));
+  p949 "reasoning" (so949 (P949.reasoning_detail_text (obj949 [("reasoning_details",Message.Array [obj949 [("type",str949 "summary");("summary",str949 "S949")]])]) ~hide_summary:true));
+  p949 "reasoning" (so949 (P949.reasoning_detail_text (obj949 [("reasoning_details",str949 "x949")]) ~hide_summary:false));
+  p949 "reasoning" (so949 (P949.reasoning_detail_text (obj949 [("reasoning_details",Message.Array [obj949 [("type",str949 "other949")]])]) ~hide_summary:false));
+  p949 "step" (seq949 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e949\",\"function\":{\"name\":\"g949\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p949 "step" (seq949 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p949 "step" (seq949 ["{\"choices\":[{\"delta\":{\"refusal\":\"no949\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p949 "step" (seq949 ["{\"error\":{\"message\":\"boom949\",\"code\":\"c949\"}}"]);
+  p949 "step" (seq949 ["garbage949"; "{\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p949 "step" (seq949 ["{\"choices\":[{\"delta\":{\"content\":949},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p949 "step" (seq949 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p949 "step" (seq949 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p949 "step" (seq949 ["{\"choices\":[{\"delta\":{\"content\":\"a949\",\"reasoning_content\":\"r949\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p949 "step usage" (seq949 ["{\"usage\":{\"prompt_tokens\":949,\"prompt_tokens_details\":{\"cached_tokens\":949}}}"; "[DONE]"]);
+  p949 "step usage" (seq949 ["{\"choices\":[{\"delta\":{\"content\":\"a949\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1898}}"; "[DONE]"]);
+  p949 "step usage" (seq949 ~raw949:true ["{\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p949 "step usage" (seq949 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r949\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p949 "step usage" (seq949 ["{\"choices\":[{\"delta\":{\"content\":\"x949\"},\"finish_reason\":\"eos949\"}]}"; "[DONE]"]);
+  p949 "step usage" (seq949 ["{\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":9.49}}"; "[DONE]"]);
+  p949 "step tools" (seq949 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d949\",\"function\":{\"name\":\"g949\",\"arguments\":\"{\\\"y\\\":949}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p949 "step tools" (seq949 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c949\",\"function\":{\"name\":\"f949\",\"arguments\":\"{\\\"x949\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"949\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p949 "step tools" (seq949 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c949\",\"function\":{\"name\":\"f949\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c949\",\"function\":{\"name\":\"f949\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p949 "step tools" (seq949 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c949\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p949 "step tools" (seq949 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":949,\"function\":{\"name\":\"f949\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p949 "step tools" (seq949 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c949\",\"function\":{\"name\":\"f949\",\"arguments\":\"not json949\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p949 "sse" (sse949 "id: 949\ndata: {\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p949 "sse" (sse949 "retry: 949\ndata: {\"choices\":[{\"delta\":{\"content\":\"b949\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p949 "sse" (sse949 "data: [DONE] \n\n");
+  p949 "sse" (sse949 "");
+  p949 "sse" (sse949 ~require949:false "data: {\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"length\"}]}\n\n");
+  p949 "sse" (sse949 "event: error949\ndata: {\"error\":{\"message\":\"boom949\"}}\n\n");
+  p949 "sse" (sse949 "data: {\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p949 "sse" (sse949 "data: {\"choices\":[{\"delta\":{\"content\":\"a949\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p949 "custom" (String.concat "," (List.map fst (P949.custom_tools [ff949 "f949"] ["text"; "grammar949"])));
+  p949 "custom" (String.concat "," (List.map fst (P949.custom_tools [ff949 "f949"; ff949 "g949"] ["text"])));
+  p949 "custom" (String.concat "," (List.map fst (P949.custom_tools [ff949 "f949"] [])));
+  p949 "custom" (body949 { (req949 [P949.User "u"]) with P949.tools=[ff949 "f949"]; freeform_formats=["grammar949"; "text"] });
+  p949 "custom" (body949 { (req949 [P949.User "u"]) with P949.tools=[tool949 "g949"; ff949 "f949"]; freeform_formats=["text"] });
+  p949 "custom" (body949 { (req949 [P949.User "u"; asst949 ~calls949:[call949 "c1" "f949" (obj949 [("input",str949 "hi949")])] ()]) with P949.tools=[ff949 "f949"]; freeform_formats=["text"] });
+  p949 "tail" (body949 (req949 ~provider949:"openrouter" ~base_url949:"https://example.org/v949" ~model949:"org949/m949" [P949.User "u"]));
+  p949 "tail" (js949 (Message.Array [Message.Array [Message.Int 949]; Message.Null; str949 "y949"]));
+  p949 "tail" (seq949 ["{\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late949\"}}"]);
+  p949 "tail" (usage949 (P949.map_usage (Some (obj949 [("cost",Message.Float 0.949);("prompt_tokens",Message.Int 1898)]))));
+  p949 "tail" (fr949 "length949");
+  p949 "tail" (P949.audio_format "audio/ogg; codecs=opus949");
+  p949 "tail" (try949 (fun () -> P949.lower_message (P949.User_content [med949 (url949 "image/png" "http://i"); text949 "cap949"])));
+  p949 "tail" (body949 { (req949 [P949.User "u"]) with P949.tools=[tool949 "f949"]; parallel_tool_calls=Some false; tool_choice=Some P949.None_choice })
+   );
+   let all949 = List.rev !collected949 in
+   let slice949 a949 b949 =
+     List.filteri (fun i949 _ -> i949 >= a949 && i949 < b949) all949
+   in
+   check "D949 1 consts rev"
+     (slice949 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"949@Model:949;z=1898\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "949.375";
+        "-0.949";
+        "949000000000.0";
+        "-189800000000000.0";
+        "949.19";
+        "1.97626e-323" ])
+   ;
+   check "D949 2 js float 6"
+     (slice949 8 16 =
+      [
+        "9.49e-308";
+        "2.22507e-308";
+        "94900";
+        "949.5";
+        "949000.0";
+        "949000949";
+        "94900.0";
+        "-0.949" ])
+   ;
+   check "D949 3 mj '2e'"
+     (slice949 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "949";
+        "0";
+        "-949000";
+        "9.49e-07";
+        "2.71828" ])
+   ;
+   check "D949 4 jom 5.491234949894923"
+     (slice949 24 32 =
+      [
+        "nan";
+        "-inf";
+        "949.949";
+        "-9.4995e+17";
+        "{\"bb949\":949,\"aa949\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D949 5 native header"
+     (slice949 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep949\"";
+        "opus949";
+        "opus949" ])
+   ;
+   check "D949 6 audio audio/xx-aac949"
+     (slice949 40 48 =
+      [
+        "vnd.opus949";
+        "Opus949";
+        "opus";
+        "opus";
+        "ogg; codecs=949";
+        "audio949";
+        "";
+        " " ])
+   ;
+   check "D949 7 media"
+     (slice949 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl949;base64,eno5NDk=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp949;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v949\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov949;base64,eno5NDk=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv949";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D949 8 media"
+     (slice949 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno5NDk=\",\"format\":\"aac949\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus949\"}}";
+        "\"a949b949\"";
+        "[{\"type\":\"text\",\"text\":\"m949\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after949\"}]" ])
+   ;
+   check "D949 9 luc"
+     (slice949 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x949\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b949\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"949\"}}]";
+        "<system-update>\010&amp;949;\010</system-update>";
+        "<system-update>\010\"949\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;949&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r949\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u949 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D949 10 wrap lower"
+     (slice949 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx949\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h949i949\"}";
+        "{\"role\":\"user\",\"content\":\"u949\"}";
+        "{\"role\":\"assistant\",\"content\":\"a949\",\"reasoning_content\":\"r949\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r949\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"949\",\"type\":\"function\",\"function\":{\"name\":\"f949\",\"arguments\":\"[949]\"}}]}" ])
+   ;
+   check "D949 11 assistant"
+     (slice949 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n949\\\":\\\"v949\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"9.49\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi949\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t949\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x949\",\"content\":\"r949\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D949 12 toolcontent"
+     (slice949 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap949 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only949\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s949\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c949\"}" ])
+   ;
+   check "D949 13 cached"
+     (slice949 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u949\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a949\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b949\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t949\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r949\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r949\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u949\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a949\\nb949\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx949\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D949 14 has tool"
+     (slice949 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D949 15 contains"
+     (slice949 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D949 16 detect"
+     (slice949 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D949 17 explicit"
+     (slice949 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a949@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D949 18 abstract"
+     (slice949 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D949 19 cache"
+     (slice949 144 152 =
+      [
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":949,\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.949,\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.949,\"frequency_penalty\":0.949,\"presence_penalty\":-0.949,\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":949,\"stop\":[\"b949\"],\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low949\",\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D949 20 body opts"
+     (slice949 152 160 =
+      [
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k949\",\"verbosity\":\"low949\",\"service_tier\":\"default949\",\"metadata\":{\"k949\":\"v949\"},\"safety_identifier\":\"s949\"}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g949\", which is not one of the request's tools" ])
+   ;
+   check "D949 21 body tools"
+     (slice949 160 168 =
+      [
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"system\",\"content\":\"s949\"},{\"role\":\"user\",\"content\":\"u949\"},{\"role\":\"assistant\",\"content\":\"a949\"},{\"role\":\"user\",\"content\":\"v949\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx949\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v949\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"system\",\"content\":\"s949\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx949\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s949\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D949 22 body msgs"
+     (slice949 168 176 =
+      [
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u949\"}";
+        "{\"model\":\"gpt-oss-949b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t949\",\"reasoning\":\"r949\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r949\"},{\"role\":\"user\",\"content\":\"u949\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m949 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 949 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded949 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota949 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D949 23 classify"
+     (slice949 176 184 =
+      [
+        "problem=internal msg=m status=Some 949 code=Some invalid api key949 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 949 code=Some model not found949 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 949 code=None body=None http=None retry=Some 949 cause=None";
+        "problem=internal msg=m status=Some 949 code=None body=None http=https://api.openai.com/v949/949/retry-after=949 retry=None cause=None";
+        "problem=internal msg=Context length exceeded949 status=Some 949 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m949 status=Some 949 code=None body=None http=https://c949/949/ retry=None cause=None";
+        "problem=internal msg=m949b status=Some 949 code=None body=None http=https://d949/-949/z949=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D949 24 http ci"
+     (slice949 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D949 25 finish eos"
+     (slice949 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 958.49";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D949 26 usage"
+     (slice949 200 208 =
+      [
+        "in=Some 949. out=Some 949. nonc=Some 949. cr=None cw=None rs=None tot=Some 1898. cost=None src=-";
+        "in=Some 949. out=None nonc=Some 0. cr=Some 949. cw=None rs=None tot=Some 949. cost=None src=-";
+        "in=None out=Some 949. nonc=None cr=None cw=None rs=Some 949. tot=Some 949. cost=None src=-";
+        "in=Some 949.9 out=None nonc=Some 949.9 cr=None cw=None rs=None tot=Some 949.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.949 src=provider";
+        "reasoning_content=r949";
+        "reasoning=r949";
+        "reasoning=r949" ])
+   ;
+   check "D949 27 reasoning"
+     (slice949 208 216 =
+      [
+        "None";
+        "Some T949";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e949 g949 | Tool_input_delta e949 g949 {} ;; Ok[3] Tool_input_end e949 g949 | Tool_call e949 g949 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no949 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D949 28 step"
+     (slice949 216 224 =
+      [
+        "Error problem=unknown msg=boom949 status=None code=Some c949 body=Some {\"error\":{\"message\":\"boom949\",\"code\":\"c949\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a949 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r949 | Text_start text-0 | Text_delta text-0 a949 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a949 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1898. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1898. cost=None src=-" ])
+   ;
+   check "D949 29 step usage"
+     (slice949 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a949\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a949 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r949 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x949 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos949 usage=None ;; finish: Ok[1] Finish unknown raw=eos949 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a949 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 9.49 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 9.49 src=provider";
+        "Ok[2] Tool_input_start d949 g949 | Tool_input_delta d949 g949 {\"y\":949} ;; Ok[3] Tool_input_end d949 g949 | Tool_call d949 g949 {\"y\":949} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c949 f949 | Tool_input_delta c949 f949 {} | Tool_input_delta c949 f949 {} ;; Ok[3] Tool_input_end c949 f949 | Tool_input_error c949 f949 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D949 30 step tools"
+     (slice949 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c949 f949 | Tool_input_delta c949 f949 not json949 ;; Ok[3] Tool_input_end c949 f949 | Tool_input_error c949 f949 raw=not json949 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a949 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b949 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a949 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom949 status=None code=None body=Some {\"error\":{\"message\":\"boom949\"}} http=None retry=None cause=None" ])
+   ;
+   check "D949 31 sse"
+     (slice949 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a949 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a949 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f949";
+        "f949,g949";
+        "";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f949\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f949\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f949\",\"input\":\"hi949\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f949\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D949 32 tail"
+     (slice949 248 256 =
+      [
+        "{\"model\":\"org949/m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[949],null,\"y949\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a949 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late949 status=None code=None body=Some {\"error\":{\"message\":\"late949\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1898. out=None nonc=Some 1898. cr=None cw=None rs=None tot=Some 1898. cost=Some 0.949 src=provider";
+        "unknown";
+        "ogg; codecs=opus949";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap949\"}]}";
+        "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
