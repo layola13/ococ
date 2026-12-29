@@ -474173,5 +474173,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap901\"}]}";
         "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D902 Provider_gemini hundred-thirtieth deep
+     boundary remainder: rotation
+     D899 gemini hundred-twenty-ninth/D900 ai_core
+     hundred-thirtieth/D901 openai
+     hundred-thirtieth; self-take continuation,
+     D899-D901 delivered awaiting muse booking,
+     no pause. explore measured Provider_gemini
+     1117 lines with one hundred twenty-nine prior
+     faces still has a full remainder (180/256
+     values differ from D899 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-thirtieth is taken. Pins flipped
+     spellings/shapes (902/1804 numerics, gen902
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D896 direction, opposite D899):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D899 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M902 = struct
+   module G902 = Provider_gemini let js902 = Provider_openai.json_to_string let obj902 f902 = Message.Object f902
+   let str902 s902 = Message.String s902 let b902 = string_of_bool
+   let asset902 source902 media_type902 : Ai_core.Media.asset = { source = source902; media_type = media_type902 }
+   let url902 url media_type902 = asset902 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type902 let ref902 provider id media_type902 =
+   asset902 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type902 let b64_902 data media_type902 =
+   asset902 (Ai_core.Media.Base64 { data; media_type = media_type902 }) media_type902
+   let bytes902 data media_type902 = asset902 (Ai_core.Media.Bytes { data; media_type = media_type902 })
+   media_type902 let try902 f902 = try js902 (f902 ()) with Failure m902 -> "Failure: " ^ m902
+   let req902 ?(model902 = "gemini-3-pro") msgs902 =
+   G902.default_request ~provider:"google" ~model:model902 msgs902 let contents902 ?model902 msgs902 =
+   js902 (Message.Array (G902.lower_contents (req902 ?model902 msgs902))) let call902 id902 name902 ?signature902
+   ?(input902 = obj902 [ ("a", Message.Int 1) ]) () : G902.tool_call =
+   { id = id902; name = name902; input = input902; signature = signature902 }
+   let asst902 ?(text902 = "") ?text_signature902 ?reasoning902 ?reasoning_signature902 ?(tool_calls902 = []) () =
+   G902.Assistant { text = text902; text_signature = text_signature902;
+   reasoning = reasoning902; reasoning_signature = reasoning_signature902; tool_calls = tool_calls902 }
+   let mcp902 asset902 = Ai_core.Content_part.Media { asset = asset902; filename = None; native = None }
+   let tcp902 t902 = Ai_core.Content_part.Text t902 let tool902 name902 : G902.tool =
+   Provider_openai.make_tool ~name:name902 ~description:("d-" ^ name902)
+   ~input_schema:(obj902 [ ("type", str902 "object") ]) () let err902 (e902 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e902.problem e902.message
+   (match e902.status with None -> "-" | Some i902 -> string_of_int i902) (Option.value e902.code ~default:"-")
+   (Option.value e902.body ~default:"-") (Option.value e902.cause ~default:"-") let native902 = function
+   | None -> "None" | Some l902 -> String.concat "," (List.map (fun (k902, v902) -> k902 ^ "=" ^ js902 v902) l902)
+   let usage902 = function | None -> "None" | Some u902 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u902.Turn.inputTokens with
+   | None -> "-" | Some f902 -> string_of_float f902) (match u902.outputTokens with
+   | None -> "-" | Some f902 -> string_of_float f902) (match u902.nonCachedInputTokens with
+   | None -> "-" | Some f902 -> string_of_float f902) (match u902.cacheReadInputTokens with
+   | None -> "-" | Some f902 -> string_of_float f902) (match u902.reasoningTokens with
+   | None -> "-" | Some f902 -> string_of_float f902) (match u902.totalTokens with
+   | None -> "-" | Some f902 -> string_of_float f902) (match u902.cost_usd with
+   | None -> "-" | Some f902 -> string_of_float f902) (Option.value u902.cost_source ~default:"-")
+   let norm_id902 id902 = if String.length id902 > 5 && String.sub id902 0 5 = "tool_" then "tool_GEN" else id902
+   let ev902 = function | Turn.Text_start t902 -> "Text_start " ^ t902.id | Turn.Text_delta t902 ->
+   "Text_delta " ^ t902.id ^ " " ^ t902.text ^ " native=" ^ native902 t902.native
+   | Turn.Text_end t902 -> "Text_end " ^ t902.id ^ " native=" ^ native902 t902.native
+   | Turn.Reasoning_start t902 -> "Reasoning_start " ^ t902.id | Turn.Reasoning_delta t902 ->
+   "Reasoning_delta " ^ t902.id ^ " " ^ t902.text ^ " native=" ^ native902 t902.native | Turn.Reasoning_end t902 ->
+   "Reasoning_end " ^ t902.id ^ " native=" ^ native902 t902.native | Turn.Tool_call t902 ->
+   "Tool_call " ^ norm_id902 t902.id ^ " " ^ t902.name ^ " " ^ js902 t902.input
+   ^ " native=" ^ native902 t902.native | Turn.Finish t902 ->
+   "Finish " ^ Turn.finish_reason_to_string t902.finish.reason
+   ^ " raw=" ^ Option.value t902.finish.raw ~default:"-" ^ " usage=" ^ usage902 t902.usage
+   ^ " native=" ^ native902 t902.native | Turn.Raw r902 -> "Raw " ^ js902 r902 | _ -> "Other" let evs902 = function
+   | Error e902 -> "Error " ^ err902 e902 | Ok es902 -> Printf.sprintf "Ok[%d] %s" (List.length es902)
+   (String.concat " | " (List.map ev902 es902))
+   let step1_902 payload902 = evs902 (G902.step (G902.create_parser ()) payload902) let seq902 payloads902 =
+   let parser902 = G902.create_parser () in
+   let steps902 = List.map (fun p902 -> evs902 (G902.step parser902 p902)) payloads902 in
+   String.concat " ;; " steps902 ^ " ;; finish: " ^ evs902 (Ok (G902.finish_events parser902))
+   let seqnr902 items902 = let parser902 = G902.create_parser () in let steps902 = List.map (fun item902 ->
+   match item902 with | `S s902 -> evs902 (G902.step parser902 s902)
+   | `N -> "next:" ^ evs902 (Ok (G902.next_request parser902))) items902 in String.concat " ;; " steps902
+   ^ " ;; finish: " ^ evs902 (Ok (G902.finish_events parser902)) let cand902 parts902 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts902 let gen902 r902 =
+   js902 (Option.value (G902.generation_config r902) ~default:Message.Null)
+   let body902 r902 = js902 (G902.body r902) let contains902 needle902 hay902 =
+   let n902 = String.length needle902 and h902 = String.length hay902 in let rec go902 i902 = i902 + n902 <= h902
+   && (String.sub hay902 i902 n902 = needle902 || go902 (i902 + 1)) in go902 0 let collected902 = ref []
+   let p902 _label902 value902 = let buf902 = Buffer.create (String.length value902) in String.iter (function
+   | '\n' -> Buffer.add_string buf902 "\\n" | '\t' -> Buffer.add_string buf902 "\\t"
+   | '\r' -> Buffer.add_string buf902 "\\r" | c902 -> Buffer.add_char buf902 c902) value902;
+   collected902 := Buffer.contents buf902 :: !collected902
+   let () =
+   (* A path consts (8) *)
+   p902 "path slash" (G902.path "m902:x"); p902 "path paren" (G902.path "m902{y}");
+   p902 "path star" (G902.path "m902@x"); p902 "path dquote" (G902.path "m902~q");
+   p902 "path models nested" (G902.path "models/m902/");
+   p902 "consts base sentinel min" (G902.default_base_url ^ "@" ^ string_of_int (G902.min_thinking_budget - 902)
+   ^ "@" ^ G902.skip_thought_signature_validator);
+   p902 "native keys order" (String.concat "|" G902.native_keys);
+   p902 "lower starts edges" (G902.lower "902GeMiNi" ^ " " ^ b902 (G902.starts_with "gemini" "gemini-902")
+   ^ " " ^ b902 (G902.starts_with "g" "") ^ " " ^ b902 (G902.starts_with "g" "g902"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p902 ("routes " ^ m) (b902 (G902.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-902x"; "gemini-2.5-pro902x"; "gemini-2.5_flash-902"; "gemini-2.5@902";
+   "gemini-2.5#902"; "gemini-2.5$902"; "gemini-2.5*902"; "gemini-2.5!902";
+   "gemini-2.5.9020"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash902"; "gemini-902-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r902" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p902 ("omits " ^ m) (b902 (G902.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-902-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-902-flash"; "gemma-5"; "gemini-1804-pro"; " gemini-902";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash902"; "gemini-live-3-flash-902" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p902 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G902.fit_thinking_budget b m)))
+   [ (1804, Some 563); (902, Some 1145); (902, Some 573); (902, Some 563);
+   (16384, None); (16383, None); (-902, Some 1804); (4, Some 902);
+   (902, Some (-902)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p902 "escape quotes" (G902.escape_system_update_text "'902'&");
+   p902 "escape double amp" (G902.escape_system_update_text "&lt;902&gt;");
+   p902 "wrap space only" (String.escaped (G902.wrap_system_update "\t"));
+   p902 "wrap crlf" (String.escaped (G902.wrap_system_update "a902\tb902\t"));
+   p902 "text part sig empty" (js902 (G902.text_part ~signature:"\n" "v902"));
+   p902 "text part empty sig" (js902 (G902.text_part ~signature:"" "x902"));
+   p902 "lower tool schema string" (js902 (G902.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj902 [ ("n902", Message.Int 902) ]) ())));
+   p902 "lower tool schema null" (js902 (G902.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p902 "lower tool schema float" (js902 (G902.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.02)) ())));
+   p902 "tool config required" (js902 (G902.lower_tool_config (G902.Function "")));
+   p902 "tool config none" (js902 (G902.lower_tool_config G902.None_choice));
+   p902 "tool config function spaces" (js902 (G902.lower_tool_config G902.Required));
+   p902 "escape unicode lt" (G902.escape_system_update_text "902>\240\159\152\128");
+   p902 "wrap nested tags" (G902.wrap_system_update "</system-update>902<system-update>");
+   p902 "lower tool desc empty" (js902 (G902.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d902" ~input_schema:(obj902 [ ("type", str902 "902") ]) ())));
+   p902 "lower content part text" (js902 (G902.lower_content_part (tcp902 "x902")));
+   (* F media part (16) *)
+   p902 "media video Gs mixed" (try902 (fun () -> G902.media_part (url902 "gs://b902/v902.mov" "video/quicktime")));
+   p902 "media image https url" (try902 (fun () -> G902.media_part (url902 "https://h902/i902.png#902" "image/png")));
+   p902 "media pdf http url" (try902 (fun () -> G902.media_part (url902 "http://h902/a902.flac" "audio/flac")));
+   p902 "media data uri video" (try902 (fun () -> G902.media_part (url902 "data:video/mp4;base64,AA902" "video/mp4")));
+   p902 "media ref google video" (try902 (fun () -> G902.media_part (ref902 "google" "files/902" "video/mp4")));
+   p902 "media bytes wav" (try902 (fun () -> G902.media_part (bytes902 "GIF902" "image/gif")));
+   p902 "media b64 pdf" (try902 (fun () -> G902.media_part (b64_902 "BB902" "application/pdf")));
+   p902 "media url audio mp3" (try902 (fun () -> G902.media_part (url902 "gs://b902/a902.ogg" "audio/ogg")));
+   p902 "media type svg" (try902 (fun () -> G902.media_part (b64_902 "AA902" "image/svg+xml")));
+   p902 "media type empty" (try902 (fun () -> G902.media_part (b64_902 "" "image/png")));
+   p902 "media type slash only" (try902 (fun () -> G902.media_part (b64_902 "AA902" "image/")));
+   p902 "media bytes empty video" (try902 (fun () -> G902.media_part (bytes902 "x902" "audio/wav")));
+   p902 "media ref other provider" (try902 (fun () -> G902.media_part (ref902 "openai" "file-902" "image/png")));
+   p902 "media gs pdf url" (try902 (fun () -> G902.media_part (url902 "gs://b902/d902.txt" "text/plain")));
+   p902 "media b64 webp" (try902 (fun () -> G902.media_part (b64_902 "AA902" "image/webp")));
+   p902 "media video gs query" (try902 (fun () -> G902.media_part (url902 "gs://b902/v902.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p902 "contents system only" (contents902 [ G902.System "s902"; G902.User "u902"; G902.System "t902" ]);
+   p902 "contents user assistant" (contents902 [ G902.User "u902"; asst902 ~text902:"a902" () ]);
+   p902 "contents reasoning sig" (contents902 [ asst902 ~reasoning902:"r902" ~reasoning_signature902:"rs902" () ]);
+   p902 "contents text sig reasoning sig" (contents902 [ asst902 ~text902:"t902" ~text_signature902:"ts902" () ]);
+   p902 "contents user content media only" (contents902
+   [ G902.User_content [ tcp902 "x902"; mcp902 (b64_902 "AA902" "image/png") ] ]);
+   p902 "contents assistant content text only" ((try contents902 [ G902.Assistant_content [ tcp902 "a902"; mcp902 (b64_902 "AA902" "image/png") ] ] with Failure m902 -> "Failure: " ^ m902));
+   p902 "contents result then assistant" (contents902
+   [ G902.User "u902"; G902.Tool_result { id = "c902"; name = "f"; content = "r902" } ]);
+   p902 "contents system user system user" (contents902
+   [ asst902 ~text902:"a902" (); G902.System "s902"; G902.User "u902" ]);
+   p902 "contents reasoning sig only empty" (contents902 [ asst902 ~text902:"" ~reasoning902:"" () ]);
+   p902 "contents empty assistant" (contents902 [ asst902 () ]);
+   p902 "contents user spaces" (contents902 [ G902.User "   " ]);
+   p902 "contents system tab merge" (contents902 [ G902.System "\t902\r" ]);
+   p902 "contents two results diff" (contents902
+   [ G902.Tool_result { id = "c1"; name = "f"; content = "r902" };
+   G902.Tool_result { id = "c2"; name = "g902"; content = "s902" } ]);
+   p902 "contents user content empty" (contents902 [ G902.User_content [ tcp902 "" ] ]);
+   p902 "contents assistant content empty" (contents902 [ G902.Assistant_content [ tcp902 "" ] ]);
+   p902 "contents live3 call keep" (contents902 ~model902:"gemini-3-flash"
+   [ asst902 ~tool_calls902:[ call902 "id902" "f" () ] () ]);
+   p902 "contents gemini2 call omit" (contents902 ~model902:"gemini-2.5-flash"
+   [ asst902 ~tool_calls902:[ call902 "id902" "f" () ] () ]);
+   p902 "contents user emoji" (contents902 [ G902.User "\240\159\152\128902 <x>" ]);
+   p902 "contents system tags" (contents902 [ G902.System " 902 " ]);
+   p902 "contents assistant text spaces" (contents902 [ asst902 ~text902:"\t902\n" () ]);
+   (* H calls results tool content (24) *)
+   p902 "calls four unsigned" (contents902 [ asst902 ~tool_calls902:
+   [ call902 "c1" "a" (); call902 "c2" "b" (); call902 "c3" "c" (); call902 "c4" "d" () ] () ]);
+   p902 "calls signed first only" (contents902 [ asst902 ~tool_calls902:
+   [ call902 "c1" "a" ~signature902:"s902" (); call902 "c2" "b" (); call902 "c3" "c" () ] () ]);
+   p902 "calls signed last only" (contents902 [ asst902 ~tool_calls902:
+   [ call902 "c1" "a" ~signature902:"" (); call902 "c2" "b" ~signature902:"s902" () ] () ]);
+   p902 "call input string" (contents902 [ asst902 ~tool_calls902:[ call902 "c902" "f" ~input902:(str902 "") () ] () ]);
+   p902 "call input int" (contents902 [ asst902 ~tool_calls902:[ call902 "c902" "f" ~input902:(Message.Float 9.02) () ] () ]);
+   p902 "call input bool" (contents902 [ asst902 ~tool_calls902:[ call902 "c902" "f" ~input902:(Message.Bool false) () ] () ]);
+   p902 "call input nested array" (contents902 [ asst902 ~tool_calls902:[ call902 "c902" "f"
+   ~input902:(obj902 [ ("x902", Message.Array [ Message.Int 1804 ]) ]) () ] () ]);
+   p902 "result spaces content" (contents902 [ G902.Tool_result { id = "c902"; name = "f"; content = "" } ]);
+   p902 "result json like" (contents902 [ G902.Tool_result { id = "c902"; name = "f"; content = "[902]" } ]);
+   p902 "results same id diff name" (contents902
+   [ G902.Tool_result { id = "c902"; name = "f"; content = "r902" };
+   G902.Tool_result { id = "c902"; name = "f"; content = "s902" } ]);
+   p902 "tool content media only modern" (contents902 [ G902.Tool_result_content { id = "c902"; name = "f";
+   content = [ tcp902 ""; mcp902 (b64_902 "AA902" "image/png") ] } ]);
+   p902 "tool content legacy text only" (contents902 ~model902:"gemini-2.5-pro"
+   [ G902.Tool_result_content { id = "c902"; name = "f"; content = [ mcp902 (b64_902 "AA902" "image/png"); tcp902 "a902" ] } ]);
+   p902 "pending flush by user" ((try contents902 [ G902.Tool_result_content { id = "c902"; name = "f";
+   content = [ mcp902 (url902 "gs://b902/v902.mov" "video/quicktime") ] }; G902.User "next902" ] with Failure m902 -> "Failure: " ^ m902));
+   p902 "pending flush by result" (contents902 [ G902.Tool_result_content { id = "c902"; name = "f";
+   content = [ mcp902 (b64_902 "AA902" "image/png") ] };
+   G902.Tool_result { id = "c2"; name = "g"; content = "r902" } ]);
+   p902 "result omit gemini2" (contents902 ~model902:"gemini-2-flash"
+   [ G902.Tool_result { id = "c902"; name = "f"; content = "r902" } ]);
+   p902 "result keep gemini3" (contents902 ~model902:"gemini-3-pro"
+   [ G902.Tool_result { id = "c902"; name = "f"; content = "r902" } ]);
+   p902 "call name unicode" (contents902 [ asst902 ~tool_calls902:[ call902 "c902" "f902.g" () ] () ]);
+   p902 "call id spaces" (contents902 [ asst902 ~tool_calls902:[ call902 "" "f902" () ] () ]);
+   p902 "result name empty" (contents902 [ G902.Tool_result { id = ""; name = "f902"; content = "r902" } ]);
+   p902 "tool content three texts" (contents902 [ G902.Tool_result_content { id = "c902"; name = "f";
+   content = [ tcp902 "a902"; tcp902 "b902"; tcp902 "c902" ] } ]);
+   p902 "tool content media text media" (contents902 [ G902.Tool_result_content { id = "c902"; name = "f";
+   content = [ mcp902 (b64_902 "AA902" "image/png"); tcp902 "post902"; mcp902 (b64_902 "BB902" "image/jpeg") ] } ]);
+   p902 "tool content legacy bytes text" ((try contents902 ~model902:"gemini-2.5-flash"
+   [ G902.Tool_result_content { id = "c902"; name = "f"; content =
+   [ mcp902 (bytes902 "x902" "audio/wav"); tcp902 "tail902" ] } ] with Failure m902 -> "Failure: " ^ m902));
+   p902 "tool content modern ref inline" ((try contents902 [ G902.Tool_result_content { id = "c902"; name = "f";
+   content = [ tcp902 "cap902"; mcp902 (ref902 "google" "files/902" "image/png") ] } ] with Failure m902 -> "Failure: " ^ m902));
+   p902 "calls text reasoning calls" (contents902 [ asst902 ~text902:"t902" ~reasoning902:"r902"
+   ~tool_calls902:[ call902 "c1" "a" ~signature902:"s902" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req902 [ G902.User "hi902" ] in
+   p902 "gen temp zero" (gen902 { req0 with temperature = Some 2.902 });
+   p902 "gen temp negative" (gen902 { req0 with temperature = Some 0. });
+   p902 "gen top p one" (gen902 { req0 with top_p = Some 0.902 });
+   p902 "gen top k zero" (gen902 { req0 with top_k = Some 902 });
+   p902 "gen seed negative" (gen902 { req0 with seed = Some 1804 });
+   p902 "gen max zero" (gen902 { req0 with max_tokens = Some (-902) });
+   p902 "gen penalties zero" (gen902 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p902 "gen stop empty list" (gen902 { req0 with stop = Some [] });
+   p902 "gen stop one empty" (gen902 { req0 with stop = Some [ "902" ] });
+   p902 "gen budget zero" (gen902 { req0 with options = { G902.default_options with thinking_config =
+   Some { G902.thinking_budget = Some 902; include_thoughts = Some true; thinking_level = None } } });
+   p902 "gen budget negative" (gen902 { req0 with options = { G902.default_options with thinking_config =
+   Some { G902.thinking_budget = Some 1804; include_thoughts = None; thinking_level = Some "high" } } });
+   p902 "gen include false" (gen902 { req0 with options = { G902.default_options with thinking_config =
+   Some { G902.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium902" } } });
+   p902 "gen level high" (gen902 { req0 with options = { G902.default_options with thinking_config =
+   Some { G902.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH902" } } });
+   p902 "gen level High caps" (gen902 { req0 with options = { G902.default_options with thinking_config =
+   Some { G902.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p902 "gen level empty" (gen902 { req0 with options = { G902.default_options with thinking_config =
+   Some { G902.thinking_budget = None; include_thoughts = None; thinking_level = Some "902" } } });
+   p902 "body cached spaces" (body902 { req0 with options = { G902.default_options with cached_content = Some "" } });
+   p902 "body tier flex" (body902 { req0 with options = { G902.default_options with service_tier = Some "standard902" } });
+   p902 "body tier unknown" (body902 { req0 with options = { G902.default_options with service_tier = Some "" } });
+   p902 "body labels empty key val" (body902 { req0 with options = { G902.default_options with
+   labels = [ ("k902", "v902"); ("k902", "w902") ] } });
+   p902 "body safety array" (body902 { req0 with options = { G902.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 902 ]) } });
+   p902 "body safety null" (body902 { req0 with options = { G902.default_options with
+   safety_settings = Some (str902 "902") } });
+   p902 "body safety int" (body902 { req0 with options = { G902.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p902 "body system one empty" (body902 { req0 with system = [ "s902" ] });
+   p902 "body tools two" (body902 { req0 with tools = [ tool902 "f902" ] });
+   p902 "body choice required no tools" (body902 { req0 with tool_choice = Some G902.Required });
+   p902 "body choice auto tools" (body902 { req0 with tools = [ tool902 "f902"; tool902 "g902" ]; tool_choice = Some G902.None_choice });
+   p902 "body model legacy" (body902 (req902 ~model902:"gemini-902" [ G902.User "hi902" ]));
+   p902 "gen all fields" (gen902 { req0 with max_tokens = Some 902; temperature = Some 9.02;
+   top_p = Some (-0.902); top_k = Some 1804; seed = Some (-1804); stop = Some [ ""; "x902" ] });
+   (* J error of event (16) *)
+   let eoe s = err902 (G902.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p902 "err code 400 plain" (eoe {|{"error":{"message":"ia902","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p902 "err code 401" (eoe {|{"error":{"message":"ua902","code":401,"status":"PERMISSION_DENIED"}}|});
+   p902 "err code 403 plain" (eoe {|{"error":{"message":"pd902","code":403,"status":"PERMISSION_DENIED902"}}|});
+   p902 "err code 429 plain" (eoe {|{"error":{"message":"rl902","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p902 "err code 500 plain" (eoe {|{"error":{"message":"int902","code":501}}|});
+   p902 "err code 502" (eoe {|{"error":{"message":"bg902","code":503}}|});
+   p902 "err code 503 no status" (eoe {|{"error":{"message":"de902","code":504,"status":"UNAVAILABLE"}}|});
+   p902 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc902","code":404}}|});
+   p902 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p902 "err code string numeric" (eoe {|{"error":{"message":"m902","code":"400"}}|});
+   p902 "err code float" (eoe {|{"error":{"message":"m902","code":429.9}}|});
+   p902 "err null fields" (eoe {|{"error":true}|});
+   p902 "err empty object" (eoe {|{"error":null}|});
+   p902 "err details message" (eoe {|{"error":{"message":"m902","code":400,"details":{"x":902}}}|});
+   p902 "err status lowercase" (eoe {|{"error":{"message":"m902","code":400,"status":""}}|});
+   p902 "err top level string" (eoe {|902|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G902.map_finish_reason r tc) in
+   p902 "fin stop no tools" (fin (Some "STOP") true);
+   p902 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p902 "fin safety no tools" (fin (Some "SAFETY") false);
+   p902 "fin recitation" (fin (Some "RECITATION902") false);
+   p902 "fin blocklist" (fin (Some "blocklist") true);
+   p902 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p902 "fin spii" (fin (Some "SPII902") true);
+   p902 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p902 "fin image other" (fin (Some "IMAGE_OTHER902") false);
+   p902 "fin other" (fin (Some "") false);
+   p902 "fin unspecified no tools" (fin None true);
+   p902 "terminal stop" (match G902.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p902 "terminal max tokens" (match G902.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p902 "terminal other" (match G902.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p902 "terminal none" (match G902.terminal_finish_reason (Some "902") with None -> "none" | Some s -> s);
+   p902 "filtered recitation" (b902 (G902.content_filtered (Some "RECITATION")));
+   p902 "filtered blocklist" (b902 (G902.content_filtered (Some "PROHIBITED_CONTENT")));
+   p902 "filtered spii" (b902 (G902.content_filtered (Some "STOP")));
+   p902 "filtered none" (b902 (G902.content_filtered None));
+   p902 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G902.error_finish_reasons)
+   (List.length G902.recoverable_finish_reasons) (List.length G902.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage902 (G902.map_usage (Stream.Json.parse_opt s)) in
+   p902 "usage prompt only" (mu {|{"promptTokenCount":902}|});
+   p902 "usage candidates only" (mu {|{"candidatesTokenCount":902}|});
+   p902 "usage total only" (mu {|{"totalTokenCount":902}|});
+   p902 "usage thoughts only" (mu {|{"thoughtsTokenCount":902}|});
+   p902 "usage cached only" (mu {|{"cachedContentTokenCount":902}|});
+   p902 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1804}|});
+   p902 "usage negative prompt" (mu {|{"promptTokenCount":-1804,"candidatesTokenCount":-902}|});
+   p902 "usage float counts" (mu {|{"promptTokenCount":902.5,"candidatesTokenCount":1804.5}|});
+   p902 "usage cost string" (mu {|{"cost":"902","promptTokenCount":902}|});
+   p902 "usage empty object" (mu {|{}|});
+   p902 "usage null json" (mu {|{"trafficType":"902","promptTokenCount":1804}|});
+   p902 "usage extra fields" (mu {|{"promptTokenCount":902,"candidatesTokenCount":902,"totalTokenCount":902,"cachedContentTokenCount":1804,"thoughtsTokenCount":1804,"toolUsePromptTokenCount":902,"cost":9.02}|});
+   let cont ss = usage902 (G902.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p902 "continued empty" (cont []);
+   p902 "continued single" (cont [ {|{"candidatesTokenCount":902,"cost":1.902}|} ]);
+   p902 "continued three cost" (cont
+   [ {|{"promptTokenCount":902,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1804,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":902,"candidatesTokenCount":7}|} ]);
+   p902 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1804,"cachedContentTokenCount":902,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":902,"candidatesTokenCount":2}|} ]);
+   p902 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1804,"totalTokenCount":902}|}; {|{"thoughtsTokenCount":902,"totalTokenCount":1804}|} ]);
+   p902 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":902,"cost":2.902}|}; {|{"promptTokenCount":1804,"cost":0.902}|} ]);
+   p902 "sum tokens empty" (match G902.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p902 "sum tokens single neg" (match G902.sum_tokens [ Some (-902.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p902 "step text finish same" (seq902
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi902"}]}}]}|} ]);
+   p902 "step call finish same" (seq902
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c902","name":"f","args":{"x":902}}},{"text":"post902"}]}}]}|} ]);
+   p902 "step reasoning only frame" (step1_902 (cand902 {|{"text":"t902","thoughtSignature":"ts902"}|}));
+   p902 "step two calls same frame" (step1_902 (cand902
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":902}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p902 "step thought sig only part" (step1_902 (cand902 {|{"text":"t902","thought":false,"thoughtSignature":"sig902"}|}));
+   p902 "step text empty no thought" (seq902 [ cand902 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p902 "step call args string" (step1_902 (cand902 {|{"functionCall":{"id":"c902","name":"f","args":902}}|}));
+   p902 "step call args int" (step1_902 (cand902 {|{"functionCall":{"id":"c902","name":"f","args":true}}|}));
+   p902 "step call args null" (step1_902 (cand902 {|{"functionCall":{"id":"c902","name":"f","args":"x902"}}|}));
+   p902 "step call args array" (step1_902 (cand902 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p902 "step call id numeric" (step1_902 (cand902 {|{"functionCall":{"id":"c902","args":{}}}|}));
+   p902 "step call name numeric" (step1_902 (cand902 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p902 "step executable code part" (step1_902 (cand902 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK902","output":"902"}}|}));
+   p902 "step inline missing mime" (step1_902 (cand902 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p902 "step inline missing data" (step1_902 (cand902 {|{"inlineData":{"mimeType":902,"data":"AA902"}}|}));
+   p902 "step file data part" (step1_902 (cand902 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b902/v902.mov"}}|}));
+   p902 "step candidate index" (step1_902
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p902 "step finish numeric" (seq902 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p902 "step usage only frame" (seq902 [ {|{"usageMetadata":{"promptTokenCount":902}}|} ]);
+   p902 "step feedback other" (seq902 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p902 "step error code string" (step1_902 {|{"error":{"message":"m902","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p902 "step candidates empty" (seq902 [ {|{"candidates":[]}|} ]);
+   p902 "step candidates null" (seq902 [ {|{"candidates":null}|} ]);
+   p902 "step top array" (step1_902 {|{}|});
+   p902 "step top number" (step1_902 {|"x902"|});
+   p902 "step role MODEL caps" (step1_902 {|{"candidates":[{"content":{"role":"MODEL902","parts":[{"text":"hi902"}]}}]}|});
+   p902 "step text thought false" (step1_902 (cand902 {|{"text":"hi902","thought":false}|}));
+   p902 "step text thought string" (step1_902 (cand902 {|{"functionCall":{"id":"c902","name":"f","args":{}},"thoughtSignature":"cs902"},{"text":"hi902"}|}));
+   (* N seq finish next sse (16) *)
+   p902 "seq text then error" (seq902 [ cand902 {|{"text":"hi902"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p902 "seq call finish max" (seq902 [ cand902 {|{"functionCall":{"id":"c902","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p902 "seq next before any" (seqnr902 [ `S {|{"text":"hi902"}|}; `N ]);
+   p902 "seq next after finish" (seqnr902 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p902 "sse crlf" (evs902 (G902.parse_sse ("data: " ^ cand902 {|{"text":"hi902"}|} ^ "\n")));
+   p902 "sse multiline data" (evs902 (G902.parse_sse ("id: 902\ndata: " ^ cand902 {|{"text":"hi902"}|} ^ "\n\n")));
+   p902 "sse done marker" (evs902 (G902.parse_sse "data: [DONE]\n\n"));
+   p902 "sse empty body" (evs902 (G902.parse_sse ""));
+   p902 "sse include raw error" (evs902 (G902.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m902\",\"code\":500}}\n\n"));
+   p902 "seq two finishes" (seq902 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p902 "seq feedback then finish" (seq902 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p902 "seq usage twice finish" (seq902
+   [ {|{"usageMetadata":{"promptTokenCount":1804,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":902,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p902 "sse custom route valid" (evs902 (G902.parse_sse ~route:"google/generate902"
+   ("data: " ^ cand902 {|{"text":"hi902"}|} ^ "\n\n")));
+   p902 "sse custom metadata key" (evs902 (G902.parse_sse ~metadata_key:"google902"
+   ("data: " ^ cand902 {|{"text":"hi902"}|} ^ "\n\n")));
+   p902 "seq reasoning call sig" (seq902 [ cand902 {|{"functionCall":{"id":"c902","name":"f","args":{}},"thoughtSignature":"cs902"}|};
+   cand902 {|{"text":"r902","thought":true,"thoughtSignature":"rs902"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p902 "finish events empty parser" (evs902 (Ok (G902.next_request (G902.create_parser ()))))
+   end in
+   let all902 = List.rev !M902.collected902 in
+   let slice902 a902 b902 =
+     List.filteri (fun i902 _ -> i902 >= a902 && i902 < b902) all902
+   in
+   check "D902 1 path consts"
+     (slice902 0 8 =
+      [
+        "/models/m902:x:streamGenerateContent?alt=sse";
+        "/models/m902{y}:streamGenerateContent?alt=sse";
+        "/models/m902@x:streamGenerateContent?alt=sse";
+        "/models/m902~q:streamGenerateContent?alt=sse";
+        "/models/models/m902/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-390@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "902gemini true false true" ])
+   ;
+   check "D902 2 legacy suffix punct"
+     (slice902 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D902 3 legacy version caps"
+     (slice902 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D902 4 omits majors"
+     (slice902 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D902 5 omits live gemma"
+     (slice902 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D902 6 fit escape wrap"
+     (slice902 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-902";
+        "4" ])
+   ;
+   check "D902 7 escape tool schema"
+     (slice902 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'902'&amp;";
+        "&amp;lt;902&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na902\\tb902\\t\\n</system-update>" ])
+   ;
+   check "D902 8 tool config media"
+     (slice902 56 64 =
+      [
+        "{\"text\":\"v902\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x902\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n902\":902}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.02}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D902 9 media ref bytes"
+     (slice902 64 72 =
+      [
+        "902&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;902&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d902\",\"parametersJsonSchema\":{\"type\":\"902\"}}";
+        "{\"text\":\"x902\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b902/v902.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D902 10 media types gs"
+     (slice902 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/902\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTAy\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB902\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA902\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA902\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDkwMg==\"}}" ])
+   ;
+   check "D902 11 contents system sig"
+     (slice902 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA902\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b902/v902.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns902\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u902\"},{\"text\":\"<system-update>\\nt902\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u902\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a902\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r902\",\"thought\":true,\"thoughtSignature\":\"rs902\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t902\",\"thoughtSignature\":\"ts902\"}]}]" ])
+   ;
+   check "D902 12 contents empty lists"
+     (slice902 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x902\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA902\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a902\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA902\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u902\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r902\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a902\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns902\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u902\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t902\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D902 13 contents omit emoji"
+     (slice902 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r902\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g902\",\"response\":{\"name\":\"g902\",\"content\":\"s902\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id902\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128902 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 902 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t902\\n\"}]}]" ])
+   ;
+   check "D902 14 calls signed inputs"
+     (slice902 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s902\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s902\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c902\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c902\",\"name\":\"f\",\"args\":9.02},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c902\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c902\",\"name\":\"f\",\"args\":{\"x902\":[1804]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D902 15 call inputs results"
+     (slice902 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[902]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r902\"}}},{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s902\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA902\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a902\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA902\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b902/v902.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next902\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA902\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r902\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r902\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r902\"}}}]}]" ])
+   ;
+   check "D902 16 tool content pending"
+     (slice902 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c902\",\"name\":\"f902.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f902\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f902\",\"response\":{\"name\":\"f902\",\"content\":\"r902\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a902\\nb902\\nc902\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post902\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA902\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB902\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail902\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDkwMg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c902\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap902\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/902\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r902\",\"thought\":true},{\"text\":\"t902\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s902\"}]}]" ])
+   ;
+   check "D902 17 result omit keep"
+     (slice902 128 136 =
+      [
+        "{\"temperature\":2.902}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.902}";
+        "{\"topK\":902}";
+        "{\"seed\":1804}";
+        "{\"maxOutputTokens\":-902}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D902 18 tool content order"
+     (slice902 136 144 =
+      [
+        "{\"stopSequences\":[\"902\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":902,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1804,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium902\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH902\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"902\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}]}" ])
+   ;
+   check "D902 19 gen temp top seed"
+     (slice902 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"serviceTier\":\"standard902\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"labels\":{\"k902\":\"v902\",\"k902\":\"w902\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"safetySettings\":[902]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"safetySettings\":\"902\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s902\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f902\",\"description\":\"d-f902\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D902 20 gen budget level body"
+     (slice902 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f902\",\"description\":\"d-f902\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g902\",\"description\":\"d-g902\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi902\"}]}]}";
+        "{\"maxOutputTokens\":902,\"temperature\":9.02,\"topP\":-0.902,\"topK\":1804,\"seed\":-1804,\"stopSequences\":[\"\",\"x902\"]}";
+        "problem=invalid-request message=ia902 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia902\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua902 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua902\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd902 status=403 code=PERMISSION_DENIED902 body={\"error\":{\"message\":\"pd902\",\"code\":403,\"status\":\"PERMISSION_DENIED902\"}} cause=-";
+        "problem=rate-limit message=rl902 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl902\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D902 21 body tier labels safety"
+     (slice902 160 168 =
+      [
+        "problem=internal message=int902 status=501 code=- body={\"error\":{\"message\":\"int902\",\"code\":501}} cause=-";
+        "problem=internal message=bg902 status=503 code=- body={\"error\":{\"message\":\"bg902\",\"code\":503}} cause=-";
+        "problem=internal message=de902 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de902\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc902 status=404 code=- body={\"error\":{\"message\":\"cc902\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m902 status=- code=400 body={\"error\":{\"message\":\"m902\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m902 status=429 code=- body={\"error\":{\"message\":\"m902\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D902 22 body system tools choice"
+     (slice902 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m902 status=400 code=- body={\"error\":{\"message\":\"m902\",\"code\":400,\"details\":{\"x\":902}}} cause=-";
+        "problem=invalid-request message=m902 status=400 code= body={\"error\":{\"message\":\"m902\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=902 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D902 23 error codes status"
+     (slice902 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D902 24 error fields top"
+     (slice902 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "902";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D902 25 finish mapping terminal"
+     (slice902 192 200 =
+      [
+        "in=902. out=- noncached=902. cached=- reasoning=- total=902. cost=- src=-";
+        "in=- out=902. noncached=- cached=- reasoning=- total=902. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=902. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=902. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=902. reasoning=- total=- cost=- src=-";
+        "in=1804. out=- noncached=1804. cached=- reasoning=- total=1804. cost=- src=-";
+        "in=-1804. out=-902. noncached=-1804. cached=- reasoning=- total=-2706. cost=- src=-";
+        "in=902.5 out=1804.5 noncached=902.5 cached=- reasoning=- total=2707. cost=- src=-" ])
+   ;
+   check "D902 26 filtered usage single"
+     (slice902 200 208 =
+      [
+        "in=902. out=- noncached=902. cached=- reasoning=- total=902. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1804. out=- noncached=1804. cached=- reasoning=- total=1804. cost=- src=-";
+        "in=1804. out=2706. noncached=0. cached=1804. reasoning=1804. total=902. cost=9.02 src=provider";
+        "None";
+        "in=- out=902. noncached=- cached=- reasoning=- total=902. cost=1.902 src=provider";
+        "in=902. out=18. noncached=902. cached=- reasoning=- total=920. cost=- src=-";
+        "in=1804. out=3. noncached=902. cached=902. reasoning=- total=1807. cost=- src=-" ])
+   ;
+   check "D902 27 usage combos continued"
+     (slice902 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2706. total=- cost=- src=-";
+        "in=902. out=- noncached=902. cached=- reasoning=- total=902. cost=3.804 src=provider";
+        "none";
+        "-902.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi902 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c902 f {\"x\":902} native=None | Text_start text-0 | Text_delta text-0 post902 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t902 native=google={\"thoughtSignature\":\"ts902\"}";
+        "Ok[2] Tool_call c1 f {\"y\":902} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D902 28 continued sum parser"
+     (slice902 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t902 native=google={\"thoughtSignature\":\"sig902\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c902 f 902 native=None";
+        "Ok[1] Tool_call c902 f true native=None";
+        "Ok[1] Tool_call c902 f \"x902\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D902 29 parser calls args"
+     (slice902 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":902,\"data\":\"AA902\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=902. out=- noncached=902. cached=- reasoning=- total=902. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D902 30 parser parts candidates"
+     (slice902 232 240 =
+      [
+        "Error problem=rate-limit message=m902 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m902\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi902 native=None";
+        "Ok[3] Tool_call c902 f {} native=google={\"thoughtSignature\":\"cs902\"} | Text_start text-0 | Text_delta text-0 hi902 native=None" ])
+   ;
+   check "D902 31 seq next sse"
+     (slice902 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi902 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c902 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi902 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D902 32 sse seq text finish"
+     (slice902 248 256 =
+      [
+        "Error problem=internal message=m902 status=500 code=- body={\"error\":{\"message\":\"m902\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=902. out=1. noncached=902. cached=- reasoning=- total=903. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi902 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi902 native=None";
+        "Ok[1] Tool_call c902 f {} native=google={\"thoughtSignature\":\"cs902\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r902 native=google={\"thoughtSignature\":\"rs902\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs902\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
