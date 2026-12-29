@@ -525258,5 +525258,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r965 native=google={\"thoughtSignature\":\"rs965\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs965\"} | Tool_call c965 f {} native=google={\"thoughtSignature\":\"cs965\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D966 Ai_core hundred-fifty-second deep
+     boundary remainder: rotation D963 Ai_core
+     hundred-fifty-first/D964 Provider_openai
+     hundred-fifty-first/D965 Provider_gemini
+     hundred-fifty-first, next Ai_core
+     hundred-fifty-second; self-take
+     continuation, D963-D965 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred fifty-one prior faces still has
+     a full remainder (167/256 values differ
+     from D963 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D963 with
+     966/1932 values (gen966 flips 190/190
+     gen572 pairs reverse b->a, same as D960,
+     opposite D963 direction; pair142 forward
+     per D963 state, see gen966.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A966 = Ai_core in
+   let module M966 = Ai_core.Media in
+   let module C966 = Ai_core.Cache_policy in
+   let js966 = Json.to_string in
+   let parse966 s966 =
+     match Json.parse s966 with Ok j966 -> j966 | Error _ -> failwith s966
+   in
+   let b966 = string_of_bool in
+   let mjs966 =
+     let rec go966 = function
+       | Message.Null -> "null"
+       | Message.Bool x966 -> string_of_bool x966
+       | Message.Int i966 -> string_of_int i966
+       | Message.Float f966 -> string_of_float f966
+       | Message.String s966 -> "\"" ^ s966 ^ "\""
+       | Message.Array xs966 ->
+           "[" ^ String.concat "," (List.map go966 xs966) ^ "]"
+       | Message.Object fs966 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k966, v966) -> "\"" ^ k966 ^ "\":" ^ go966 v966) fs966)
+           ^ "}"
+     in
+     go966
+   in
+   let fo966 = function None -> "None" | Some f966 -> string_of_float f966 in
+   let hex966 s966 =
+     String.concat ""
+       (List.init (String.length s966)
+          (fun i966 -> Printf.sprintf "%02x" (Char.code s966.[i966])))
+   in
+   let collected966 = ref [] in
+   let p966 _label966 v966 = collected966 := v966 :: !collected966 in
+  (
+  (* token *)
+  p966 "sub zero neg" (fo966 (A966.subtract_tokens (Some (-966.)) (Some 966.)));
+  p966 "sub inf neginf" (fo966 (A966.subtract_tokens (Some infinity) (Some infinity)));
+  p966 "sub nan" (fo966 (A966.subtract_tokens (Some 966.) (Some nan)));
+  p966 "sub tiny" (fo966 (A966.subtract_tokens (Some 966.5) (Some 1932.)));
+  p966 "sum frac pair" (fo966 (A966.sum_tokens [Some 0.966; Some 0.431; Some (-1.)]));
+  p966 "sum big" (fo966 (A966.sum_tokens [Some 1e308; Some (-1e308)]));
+  p966 "sum two none" (fo966 (A966.sum_tokens [None; Some 966.; None]));
+  p966 "sum cancel" (fo966 (A966.sum_tokens [Some (-966.); Some 966.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p966 "visible neg o" (string_of_float (A966.visible_output_tokens (usage (Some 2898.) (Some 966.))));
+  p966 "visible r half" (string_of_float (A966.visible_output_tokens (usage (Some 0.) (Some (-966.)))));
+  p966 "visible neg pos r" (string_of_float (A966.visible_output_tokens (usage None (Some 966.))));
+  p966 "visible none r" (string_of_float (A966.visible_output_tokens (usage (Some (-1932.)) (Some (-966.)))));
+  (* tool result *)
+  p966 "trv text type" (js966 (A966.tool_result_value ~result_type:"json" (Json.Array [])));
+  p966 "trv default type" (js966 (A966.tool_result_value (Json.Object [("a966", Json.Bool true)])));
+  p966 "trv empty type" (js966 (A966.tool_result_value ~result_type:"content" (Json.String "x966")));
+  p966 "trv caps error" (js966 (A966.tool_result_value ~result_type:"Error" (Json.Number "966")));
+  List.iter (fun s -> p966 ("is_trv2 "^s) (b966 (A966.is_tool_result_value (parse966 s))))
+    [{|{"type":"error","value":966}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"966"}|}; {|{"type":"content","value":[{"type":"file","id":"f966"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":966}]}|};
+     {|{"type":966,"value":"x"}|};
+     {|[]|}; {|"x966"|}; {|{"value":966}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p966 ("san2 "^l) (hex966 (A966.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y966\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p966 "sanjson str top" (js966 (A966.sanitize_json (Json.String "\xed\xa0\x80b966")));
+  p966 "sanjson key surrogate" (js966 (A966.sanitize_json (Json.Object [("\xed\xb0\x80k966",Json.Number "1932")])));
+  p966 "sanjson nested arr" (js966 (A966.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b966",Json.Array [Json.Object [("c966",Json.String "966\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p966 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A966.Allow.all land lnot A966.Allow.atom) (A966.Allow.atom land A966.Allow.collection) (A966.Allow.special lor A966.Allow.bool) 966 (A966.Allow.neg_infinity lor A966.Allow.infinity) (A966.Allow.obj land A966.Allow.arr) (A966.Allow.str land A966.Allow.bool) (A966.Allow.num lor A966.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p966 ("repair2 "^String.escaped s) (String.escaped (A966.repair_json s)))
+    [{|{"j":[966,],}|}; "{'k':1932}"; {|"\ud800\udc00"|}; {|"\u966x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js966 (match allow with None -> A966.parse_partial s | Some a -> A966.parse_partial ~allow:a s)
+    with A966.Partial_json m -> "Partial:"^m | A966.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p966 ("pp2 "^String.escaped s) (pp s))
+    ["0b966"; "[966,1932}"; {|{"a":966]|}; "\"x966\"y"; "[966;1932]"; "nul966"; "tru966"; "fals966";
+     "[966.]"; "-.966"; "966e-"; "966."; "\"s966"; "[966,1932,]"; {|{a:966}|};
+     "[966e-999]"; "\n [ 966 ] \n"];
+  p966 "pp allow num str2" (pp ~allow:A966.Allow.num "\"s966\"");
+  p966 "pp allow str num2" (pp ~allow:A966.Allow.str "966");
+  p966 "pp allow arr obj2" (pp ~allow:A966.Allow.arr "true");
+  p966 "pp allow obj arr2" (pp ~allow:A966.Allow.obj "[966]");
+  p966 "pp allow inf neg2" (pp ~allow:A966.Allow.infinity "Infinity");
+  p966 "pp allow neginf pos2" (pp ~allow:A966.Allow.neg_infinity "-Infinity");
+  p966 "pp allow zero arr2" (pp ~allow:0 "966");
+  p966 "pp allow atom arr2" (pp ~allow:A966.Allow.atom "[966]");
+  (* merge *)
+  p966 "merge patch scalar over obj" (js966 (A966.merge_json (parse966 {|{"a":{"b":966,"c":1932}}|}) (parse966 {|{"a":1932}|})));
+  p966 "merge arr over arr" (js966 (A966.merge_json (parse966 {|{"a":[966,1932]}|}) (parse966 {|{"a":[1932]}|})));
+  p966 "merge empty obj patch" (js966 (A966.merge_json (parse966 {|{"a":966,"b":1932}|}) (parse966 {|{"c":2898}|})));
+  p966 "merge null base" (js966 (A966.merge_json (Json.Array [Json.Number "966"]) (parse966 {|{"a":966}|})));
+  p966 "merge deep keep sibling" (js966 (A966.merge_json (parse966 {|{"a":{"b":{"d":966},"c":1932}}|}) (parse966 {|{"a":{"b":{"d":1932}}}|})));
+  p966 "merge when in patch only" (js966 (A966.merge_json (parse966 {|{"a":966}|}) (parse966 {|{"when":{"x":966},"a":1932}|})));
+  p966 "merge num base obj patch" (js966 (A966.merge_json (Json.Number "966") (parse966 {|{"a":966}|})));
+  (* cost_matches *)
+  let cm w facts = match A966.cost_matches (parse966 w) facts with None -> "None" | Some v -> b966 v in
+  p966 "cm any empty2" (cm {|{"all":[]}|} []);
+  p966 "cm all both true" (cm {|{"all":[{"x":{"equals":966}},{"y":{"equals":1932}}]}|} [("x",A966.Fact_number 966.);("y",A966.Fact_number 1932.)]);
+  p966 "cm any missing fact" (cm {|{"any":[{"x":{"equals":966}},{"y":{"equals":1932}}]}|} [("x",A966.Fact_number 966.)]);
+  p966 "cm not missing" (cm {|{"not":{"x":{"equals":966}}}|} []);
+  p966 "cm not scalar" (cm {|{"not":966}|} []);
+  p966 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A966.Fact_number 966.)]);
+  p966 "cm equals num vs str" (cm {|{"x":{"equals":"s966"}}|} [("x",A966.Fact_number 966.)]);
+  p966 "cm in nums" (cm {|{"x":{"in":["a966","b966"]}}|} [("x",A966.Fact_string "c966")]);
+  p966 "cm lt str bound" (cm {|{"x":{"lt":"1932"}}|} [("x",A966.Fact_number 966.)]);
+  p966 "cm gte eq bound" (cm {|{"x":{"gte":1932}}|} [("x",A966.Fact_number 1932.)]);
+  p966 "cm lte over" (cm {|{"x":{"lte":966}}|} [("x",A966.Fact_number 1932.)]);
+  p966 "cm unknown key cond" (cm {|{"x":{"between":966}}|} [("x",A966.Fact_number 1932.)]);
+  (* override/factor *)
+  p966 "override overrides null" (js966 (A966.cost_override (parse966 {|{"price":966,"overrides":"x966"}|}) []));
+  p966 "override string item" (js966 (A966.cost_override (parse966 {|{"price":966,"overrides":[966]}|}) []));
+  p966 "override no when match" (js966 (A966.cost_override (parse966 {|{"price":966,"overrides":[{"price":1932},{"when":{},"price":2898}]}|}) []));
+  p966 "override when missing fact" (js966 (A966.cost_override (parse966 {|{"price":966,"overrides":[{"when":{"x":{"equals":966}},"price":1932},{"price":2898}]}|}) [("x",A966.Fact_number 966.)]));
+  let cf f path = string_of_float (A966.cost_factor_at (parse966 f) path) in
+  p966 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p966 "cf deep num" (cf {|{"a":{"b":1932}}|} ["a";"b";"c"]);
+  p966 "cf scalar mid path" (cf {|{"a":[966]}|} ["a";"b"]);
+  p966 "cf numeric string" (cf {|{"a":"966.5x"}|} ["a"]);
+  p966 "cf empty path obj" (cf {|{"a":966}|} []);
+  p966 "cf arr leaf" (cf {|{"a":[966,1932]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A966.estimate_cost (parse966 cost) u facts) in
+  let u = A966.empty_cost_usage in
+  p966 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1932.; cache_read_input_tokens=Some 966.} []);
+  p966 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-966.)} []);
+  p966 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1932.; reasoning_tokens=Some 966.} []);
+  p966 "est websearch zero" (est {|{"webSearch":{"price":966}}|} {u with web_searches=Some 0.} []);
+  p966 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":966}]}|}
+    {u with input_tokens=Some 966.} [("x",A966.Fact_number 2.)]);
+  p966 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":966}}}|} {u with media=[("audio","input",[("minutes",1932.)])]} []);
+  p966 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1932000.; input_tokens=Some 1932.} []);
+  p966 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A966.Fact_string s->s|A966.Fact_number n->string_of_float n|A966.Fact_bool x->b966 x))
+    (A966.cost_facts ~usage:usg ~body:(parse966 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p966 "facts tier string" (facts {|{"service_tier":"priority966","speed":"slow966"}|} Turn.empty_usage None);
+  p966 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "966h"));
+  p966 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1932.; cacheReadInputTokens=Some 966.} None);
+  p966 "trim no slash" (String.escaped (A966.trim_base_url "http://h966/api"));
+  p966 "trim empty" (String.escaped (A966.trim_base_url ""));
+  p966 "encode reserved" (A966.encode_uri_component "a/b?c#d");
+  p966 "encode tilde bang" (A966.encode_uri_component "~966._-");
+  p966 "encode space pct" (A966.encode_uri_component "x y%z966");
+  List.iter (fun s -> p966 ("valid2 "^s) (b966 (A966.valid_url s)))
+    ["https://h966:443/x"; "ws://h/x966"; "http://h/%zz"; "http://-h966";
+     "https://h/p?966"; "http://[::1]:966"; "http://h:966x"; "http://h..966"];
+  p966 "query append second" (A966.apply_query "http://h/p?x=966#frag" [("z",[""])]);
+  p966 "query empty val" (A966.apply_query "http://h/p" [("b",["v966"])]);
+  p966 "query dup keys list" (A966.apply_query "http://h/p?a=0&a=1" [("a",["966"]);("b",["1932"])]);
+  p966 "query multi vals2" (A966.apply_query "http://h/p" [("a",["966";"1932"]);("b",[])]);
+  p966 "render slash path" (match A966.endpoint_render ~base_url:"http://h/api" ~path:"/v966" () with Ok s->s|Error e->e);
+  p966 "render query list" (match A966.endpoint_render ~base_url:"http://h" ~path:"/v966/" ~query:[("a",["966";"1932"])] () with Ok s->s|Error e->e);
+  p966 "render no base path" (match A966.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A966.history_message = { role; content } in
+  let call id name ns pe = A966.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A966.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A966.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A966.History_text t -> "text:"^t | A966.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A966.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js966 r.result | A966.History_file j -> "file:"^js966 j) m.content)^"]") msgs) in
+  let txt v = parse966 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p966 "norm call result same msg" (show (A966.normalize_tool_history [msg "user" [A966.History_text "first966"]; msg "assistant" [call "c966" "f966" None false];
+    msg "tool" [res "c966" "f966" None false (txt "ok966")]]));
+  p966 "norm pe call only" (show (A966.normalize_tool_history [msg "assistant" [call "966" "h966" None true]; msg "tool" [res "966" "h966" None true (txt "ok966")]]));
+  p966 "norm dup result" (show (A966.normalize_tool_history [msg "assistant" [call "966" "f" None false; call "1932" "g" None false];
+    msg "tool" [res "966" "f" None false (txt "a966"); res "1932" "g" None false (txt "dup966")]]));
+  p966 "norm system only" (show (A966.normalize_tool_history [msg "developer" [A966.History_text "dev966"]]));
+  p966 "norm file part" (show (A966.normalize_tool_history [msg "user" [A966.History_file (parse966 {|{"uri":"u966.pdf","mime":"application/pdf"}|})]]));
+  p966 "norm ns mismatch" (show (A966.normalize_tool_history [msg "assistant" [call "966" "f" (Some "a966") false];
+    msg "tool" [res "966" "f" (Some "b966") false (txt "x966")]]));
+  p966 "norm assistant mid" (show (A966.normalize_tool_history [msg "user" [A966.History_text "mid966"]; msg "tool" [res "966" "f" None false (txt "x966")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A966.Fold_text t -> "T:"^t.text | A966.Fold_reasoning r -> "R:"^r.text
+    | A966.Fold_tool_call c -> "C:"^c.id^":"^c.name | A966.Fold_tool_result r -> "Res:"^r.id
+    | A966.Fold_compaction c -> "Comp:"^c.provider) (A966.fold_content st)) in
+  let fold evs = let st = A966.fold_empty () in List.iter (fun e -> ignore (A966.fold_reduce st e)) evs; st in
+  p966 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="966";text="a966";native=None};
+    Turn.Reasoning_delta{id="966";text="r966";native=None}; Turn.Text_delta{id="966";text="b966";native=None}]));
+  p966 "fold complete stop" (match A966.fold_complete (fold [Turn.Text_delta{id="1";text="yo966";native=None};
+    Turn.Text_delta{id="2";text="more966";native=None}]) with Some _ -> "some" | None -> "none");
+  p966 "fold partial reasoning" (match A966.partial_of_fold (fold [Turn.Text_delta{id="966";text="part966";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p966 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t966a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t966a";name="g966";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A966.fold_tool_call) -> c.id) (A966.fold_tool_calls st)));
+  p966 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost966";native=None}]));
+  p966 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin966";native=None}; Turn.Text_delta{id="1";text="b966";native=None}]));
+  p966 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r966";native=None}]));
+  (* secret/auth *)
+  let module Au966 = A966.Auth in
+  p966 "secret placeholder2" (b966 (A966.Secret.is_placeholder (A966.Secret.make "changeme966")) ^ b966 (A966.Secret.is_placeholder (A966.Secret.make "966"))
+    ^ A966.Secret.to_string (A966.Secret.make "sk-real") ^ js966 (A966.Secret.to_json (A966.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au966.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p966 "auth get header exact" (match Au966.get_header [("X-A","966");("x-a","1932")] "X-A" with Some v -> v | None -> "none");
+  p966 "auth set replace dup" (hdrs (Au966.set_header [("X-A","966");("x-a","1932")] "X-C" "2898"));
+  p966 "auth remove exact" (hdrs (Au966.remove_header [("X-A","966");("X-B","1932")] "X-A"));
+  p966 "auth bearer value" (apply (Au966.bearer " ") []);
+  p966 "auth header empty name" (apply (Au966.header "" "v966") []);
+  p966 "auth api_key env first" (apply (Au966.from_authentication ~env:(fun n -> if n="K1" then Some "v966" else None) (Au966.api_key ["K1";"K2"]) None) []);
+  p966 "auth api_key env none" (apply (Au966.from_authentication ~env:(fun _ -> Some "env966") (Au966.api_key ["K966"]) (Some None)) []);
+  p966 "auth api_key explicit none" (apply (Au966.from_authentication ~env:(fun _ -> Some "env966") (Au966.api_key ["K"]) (Some (Some ""))) []);
+  p966 "auth custom error" (apply (Au966.custom (fun _ -> Error (Au966.missing ""))) [("a966","b966")]);
+  p966 "auth and_then both ok" (apply (Au966.and_then (Au966.header "a" "966") (Au966.header "b" "1932")) []);
+  p966 "auth or_else second" (apply (Au966.or_else (Au966.header "b" "966") (Au966.header "c" "1932")) []);
+  p966 "auth to_ai_error named" (let (t,m) = Au966.to_ai_error (Au966.missing "") in t^":"^m);
+  p966 "auth config env set" (apply (Au966.credential_bearer (Au966.config ~env:(fun _ -> None) "K966")) []);
+  (* media *)
+  p966 "kind forms4" (String.concat "," (List.map M966.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p966 ("detect2 "^l) (match M966.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf966","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p966 ("ext2 "^s) (match M966.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p966 "filetype upper ext" (match M966.file_media_type "junk966" "photo966.JPG" with Some t -> t | None -> "none");
+  p966 "filetype dotfile" (match M966.file_media_type "junk966" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M966.media_type ^ "|" ^ (match a.M966.source with M966.Bytes r -> "bytes:"^hex966 r.data | M966.Base64 r -> "b64:"^r.data | M966.Url r -> "url:"^r.url | M966.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M966.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p966 ("dataurl4 "^s) (tryasset (fun () -> M966.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/966"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi966"];
+  p966 "parse data url b64" (match M966.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p966 ("isb64d "^String.escaped s) (b966 (M966.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p966 ("decodeheadd "^String.escaped s) (hex966 (M966.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p966 "b64 encode3" (String.concat "," (List.map M966.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "966"]));
+  p966 "make string url" (tryasset (fun () -> M966.make (M966.String_input "https://h/x966.png")));
+  p966 "make bytes png" (tryasset (fun () -> M966.make (M966.Bytes_input "\x89PNG966")));
+  p966 "image data url" (tryasset (fun () -> M966.image (M966.String_input "https://h/x966.gif")));
+  p966 "inline bytes2" (match M966.inline (M966.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p966 "inline url" (match M966.inline (M966.url ~media_type:"image/png" "https://h/i966.png") with Some _ -> "some" | None -> "none");
+  p966 "is_image forms2" (String.concat "," (List.map (fun mt -> b966 (M966.is_image_asset (M966.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p966 "source b64 json" (js966 (M966.source_to_json (M966.Bytes {data="";media_type="image/png"})));
+  p966 "source ref json" (js966 (M966.source_to_json (M966.Url {url="https://h/y966.png";media_type=None;expires_at=None})));
+  p966 "source of json ref" (match M966.source_of_json (parse966 {|{"type":"ref","provider":"google","id":"f966"}|}) with Some s -> js966 (M966.source_to_json s) | None -> "none");
+  p966 "asset json plain" (js966 (M966.asset_to_json (M966.url ~media_type:"image/png" "https://h/a966.png")));
+  p966 "local https ok" (match M966.local_file_rejection (M966.url "https://h/x966.png") with Some m -> m | None -> "none");
+  p966 "expires set" (fo966 (M966.expires_at (M966.url "https://h/x")));
+  p966 "from tool file https" (asset (M966.from_tool_file ~uri:"https://h/t966.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C966.No_explicit -> "none" | C966.Explicit_all -> "all" | C966.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p966 ("gateway4 "^s) (expl (C966.gateway_cache s)))
+    ["anthropic/claude-966"; "openai/gpt-966"; "google/gemini-966"; "mistral/x966"; "groq/x966"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C966.r_tools r.C966.r_system
+    (match r.C966.r_messages with None -> "none" | Some C966.Latest_user_message -> "user" | Some C966.Latest_assistant -> "asst" | Some (C966.Tail n) -> "tail"^string_of_int n) in
+  p966 "resolve object tail" (resolved (C966.resolve (Some (C966.Object {tools=Some true;system=Some true;messages=Some (Some (C966.Tail 3));ttl=Some "5m"}))));
+  p966 "resolve object none-msg" (resolved (C966.resolve (Some (C966.Object {tools=Some true;system=Some true;messages=Some (Some C966.Latest_user_message);ttl=Some "1h"}))));
+  p966 "resolve absent" (resolved (C966.resolve (Some (C966.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p966 "select no-explicit auto" (resolved (C966.select_policy C966.Explicit_all None));
+  p966 "select targets auto2" (resolved (C966.select_policy (C966.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C966.part = { kind; cache } in
+  let hint ttl : C966.hint = { ttl } in
+  let req tools system messages cache explicit : C966.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p966:C966.part) = p966.kind^(match p966.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C966.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C966.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C966.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C966.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C966.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C966.messages)^"]" in
+  let msgc role kinds : C966.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p966 "cache auto tools sys" (showreq (C966.apply (req [C966.Namespace{name="ns966";tools=[C966.Tool{name="a966";cache=None}]};C966.Tool{name="b966";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C966.Auto) C966.Explicit_all)));
+  p966 "cache manual tool hint2" (showreq (C966.with_manual (req [C966.Tool{name="t966";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C966.Explicit_all)
+    {C966.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p966 "cache manual mixed oob" (showreq (C966.with_manual (req [] [] [] None C966.Explicit_all)
+    {C966.tool_hints=[(966,hint None)];system_hints=[(-1,hint None)];message_hints=[((966,0),hint None)]}));
+  p966 "breakpoints cap0" (let bp = C966.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C966.max_breakpoints);
+  p966 "cache control hint5m" (let bp = C966.new_breakpoints () in
+    match C966.cache_control bp (Some (hint None)) with Some j -> mjs966 j | None -> "none");
+  p966 "cache control drain" (let bp = C966.new_breakpoints ~cap:1 () in
+    let first = C966.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C966.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p966 "places none policy" (b966 (C966.places_markers (req [] [] [] (Some C966.Auto) C966.Explicit_all)));
+  p966 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs966 v) (C966.openai_ttl_fields C966.Explicit_all (Some (C966.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p966 "manual of applied2" (let r = C966.apply (req [C966.Tool{name="t966";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C966.Auto) C966.Explicit_all) in
+    let m = C966.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p966 "partial to json2" (js966 (A966.partial_to_json {A966.text="hi966"}));
+  p966 "partial of json text" (match A966.partial_of_json (parse966 {|{"text":"","extra":966}|}) with Some x -> x.text | None -> "none");
+  p966 "partial of json scalar" (match A966.partial_of_json (parse966 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p966 "with partial set" (let e = {A966.reason_tag="Y966";message="m966";partial=None} in
+    match (A966.with_partial e (Some {A966.text="new966"})).partial with Some x -> x.text | None -> "none");
+  p966 "with partial keep" (let e = {A966.reason_tag="Y966";message="m966";partial=Some {A966.text="old966"}} in
+    match (A966.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E966 = A966.Extraction in
+  p966 "ext consts2" (E966.provider ^ "|" ^ E966.route_name ^ "|" ^ string_of_int (List.length E966.answer_types));
+  p966 "ext endpoint plain" (E966.endpoint_path "a/b/c966" ^ "|" ^ E966.endpoint_path "/");
+  p966 "ext body plain" (js966 (E966.body ~model_id:"m966" ~input:"input966" ~fields:[("h966", parse966 {|{"type":"text"}|});("i966", parse966 {|{"type":"list"}|})] ()));
+  p966 "ext validate bogus" (match E966.validate_fields [("f966", parse966 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p966 "ext is answer3" (String.concat "," (List.map (fun t -> b966 (E966.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E966.decode_answer t (parse966 s) with Ok j -> js966 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p966 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x966"}|}); ("number",{|{"value":966.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[966]}|});
+     ("estimate",{|{"value":966}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E966.decode_response ~fields (parse966 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js966 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo966 u.inputTokens^"/"^fo966 u.outputTokens^"/"^fo966 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p966 "ext resp two fields" (resp [("f",parse966 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b966"}},"usage":{"inputTokens":966,"outputTokens":1932,"totalTokens":2898}}}|});
+  p966 "ext resp extra answer" (resp [("f",parse966 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x966"}}}}|});
+  p966 "ext resp empty env" (resp [("f",parse966 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp966 = A966.Compaction in
+  p966 "comp part full" (match Cp966.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q966");("id",Message.String "i966");("encrypted",Message.String "enc966")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p966 "comp part summary only2" (match Cp966.part_of_json (Message.Object [("provider",Message.String "p966")]) with
+    Some c -> c.provider | None -> "none");
+  p966 "comp part null" (match Cp966.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p966 "comp resp with usage" (match Cp966.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1932)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b966 (u <> None) | None -> "none");
+  p966 "comp resp scalar" (match Cp966.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p966 "comp can forms2" (String.concat "," (List.map (fun m -> b966 (Cp966.can_compact ?mechanism:m Cp966.no_compact_api))
+    [Some "trigger"; Some "auto966"; None]));
+  p966 "comp unsupported trigger2" (match Cp966.unsupported_compaction ~provider:"p966" ~route:"r966" ~mechanism:"trigger966" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p966 "comp unsupported endpoint2" (match Cp966.unsupported_compaction ~provider:"p966" ~route:"r966" ~mechanism:"auto966" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re966 = A966.Request_encoding in
+  p966 "enc of valid2" (String.concat "," (List.map (fun s -> match Re966.of_string s with Some e -> Re966.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none966"]));
+  p966 "enc threshold2" (string_of_int (Re966.fast_gzip_threshold mod 966));
+  p966 "enc headers gzip" (let (hs, body) = Re966.headers ~encoding:Re966.Gzip "hi966" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p966 "enc compress small" (match Re966.compress "x966" (Some Re966.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p966 "enc compress none enc" (match Re966.compress "" (Some Re966.None_encoding) with Some _ -> "some" | None -> "none");
+  p966 "enc decompress plain" (match Re966.decompress Re966.Zstd "not-zstd966" with Some s -> s | None -> "none");
+  (* route *)
+  let module R966 = A966.Route_adapter in
+  let proto : (Json.t, string, int) R966.protocol = { id="p1932";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R966.http ~name:"n966" ~kind:"k966" ~protocol:proto ~path:"/v966/" in
+  let model = { R966.id="m966"; provider="prov966"; api } in
+  let reqh = R966.request ~model:{model with api=R966.with_base_url api "http://h"} ~prompt:"yo966" in
+  p966 "route compile slash" (match R966.compile reqh with Ok pr -> pr.url ^ " " ^ js966 pr.body | Error e -> e.message);
+  p966 "route terminal ok" (match R966.require_terminal ~route:"r966"
+      [Turn.Text_delta{id="1";text="only966";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p966 "route terminal no finish" (match R966.require_terminal ~route:"r966"
+      [Turn.Text_delta{id="1";text="hi966";native=None}; Turn.Text_delta{id="2";text="more966";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p966 "route stream empty" (match R966.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p966 "route generate finish2" (match R966.generate ~send:(fun ~url:_ ~body:_ -> "x966\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all966 = List.rev !collected966 in
+   let slice966 a966 b966 =
+     List.filteri (fun i966 _ -> i966 >= a966 && i966 < b966) all966
+   in
+   check "D966 1 token sub sum"
+     (slice966 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.397";
+        "0.";
+        "966.";
+        "0.5" ])
+   ;
+   check "D966 2 visible tool-result"
+     (slice966 8 16 =
+      [
+        "1932.";
+        "966.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a966\":true}}";
+        "{\"type\":\"content\",\"value\":\"x966\"}";
+        "{\"type\":\"Error\",\"value\":966}" ])
+   ;
+   check "D966 3 is-value sanitize"
+     (slice966 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D966 4 sanitize json allow repair"
+     (slice966 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D966 5 repair parse-partial"
+     (slice966 32 40 =
+      [
+        "79393636090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b966\"";
+        "{\"\239\191\189k966\":1932}";
+        "{\"a\":[{\"b966\":[{\"c966\":\"966\239\191\189\"}]}]}";
+        "12 0 496 966 384 0 0 10";
+        "{\\\"j\\\":[966,],}" ])
+   ;
+   check "D966 6 parse-partial shapes"
+     (slice966 40 48 =
+      [
+        "{'k':1932}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u966x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[966,1932]";
+        "{\"a\":966}" ])
+   ;
+   check "D966 7 parse-partial allow merge"
+     (slice966 48 56 =
+      [
+        "\"x966\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "966" ])
+   ;
+   check "D966 8 merge cost-matches"
+     (slice966 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s966\"";
+        "[966,1932]";
+        "{}";
+        "[966e-999]";
+        "[966]";
+        "\"s966\"";
+        "966" ])
+   ;
+   check "D966 9 cost-matches ops"
+     (slice966 64 72 =
+      [
+        "true";
+        "[966]";
+        "Infinity";
+        "-Infinity";
+        "966";
+        "[966]";
+        "{\"a\":1932}";
+        "{\"a\":[1932]}" ])
+   ;
+   check "D966 10 override factor"
+     (slice966 72 80 =
+      [
+        "{\"a\":966,\"b\":1932,\"c\":2898}";
+        "{\"a\":966}";
+        "{\"a\":{\"b\":{\"d\":1932},\"c\":1932}}";
+        "{\"a\":1932,\"when\":{\"x\":966}}";
+        "{\"a\":966}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D966 11 factor estimate"
+     (slice966 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D966 12 estimate facts trim encode"
+     (slice966 88 96 =
+      [
+        "false";
+        "{\"price\":966,\"overrides\":\"x966\"}";
+        "{\"price\":966,\"overrides\":[966]}";
+        "{\"price\":2898,\"overrides\":[{\"price\":1932},{\"when\":{},\"price\":2898}],\"when\":{}}";
+        "{\"price\":1932,\"overrides\":[{\"when\":{\"x\":{\"equals\":966}},\"price\":1932},{\"price\":2898}],\"when\":{\"x\":{\"equals\":966}}}";
+        "1.";
+        "1932.";
+        "1." ])
+   ;
+   check "D966 13 encode valid-url"
+     (slice966 96 104 =
+      [
+        "1.";
+        "966.";
+        "1.";
+        "966.";
+        "0.";
+        "1932.";
+        "0.";
+        "966." ])
+   ;
+   check "D966 14 valid-url query endpoint"
+     (slice966 104 112 =
+      [
+        "0.";
+        "1932.";
+        "nan";
+        "serviceTier=priority966,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=966h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1932.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h966/api";
+        "" ])
+   ;
+   check "D966 15 endpoint normalize"
+     (slice966 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~966._-";
+        "x%20y%25z966";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D966 16 normalize fold"
+     (slice966 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=966#frag&z=";
+        "http://h/p?b=v966";
+        "http://h/p?a=966&b=1932";
+        "http://h/p?a=966&a=1932";
+        "http://h/api/v966" ])
+   ;
+   check "D966 17 fold secret auth"
+     (slice966 128 136 =
+      [
+        "http://h/v966/?a=966&a=1932";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first966] | assistant:[call:c966/f966] | tool:[res:c966/f966={\"type\":\"text\",\"value\":\"ok966\"}]";
+        "assistant:[call:966/h966] | tool:[res:966/h966={\"type\":\"text\",\"value\":\"ok966\"}]";
+        "assistant:[call:966/f,call:1932/g] | tool:[res:966/f={\"type\":\"text\",\"value\":\"a966\"},res:1932/g={\"type\":\"text\",\"value\":\"dup966\"}]";
+        "developer:[text:dev966]";
+        "user:[file:{\"uri\":\"u966.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:966/f] | tool:[res:966/f={\"type\":\"text\",\"value\":\"x966\"}]" ])
+   ;
+   check "D966 18 auth headers api-key"
+     (slice966 136 144 =
+      [
+        "user:[text:mid966] | tool:[res:966/f={\"type\":\"text\",\"value\":\"x966\"}]";
+        "T:a966b966,R:r966";
+        "none";
+        "Some:part966";
+        "t966a,t966a";
+        "T:ghost966";
+        "T:fin966b966";
+        "R:r966" ])
+   ;
+   check "D966 19 auth custom media kind"
+     (slice966 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "966";
+        "X-A=966,x-a=1932,x-c=2898";
+        "X-B=1932";
+        "Ok authorization=Bearer  ";
+        "Ok =v966";
+        "Ok authorization=Bearer v966";
+        "Ok " ])
+   ;
+   check "D966 20 media detect extension"
+     (slice966 152 160 =
+      [
+        "Ok authorization=Bearer env966";
+        "Err :Missing auth credential: ";
+        "Ok a=966,b=1932";
+        "Ok b=966";
+        "Authentication:Missing auth credential: ";
+        "Err K966:K966 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D966 21 media data-url base64"
+     (slice966 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D966 22 base64 make inline"
+     (slice966 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/966";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D966 23 inline source asset"
+     (slice966 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D966 24 asset gateway resolve"
+     (slice966 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTY2";
+        "application/octet-stream|url:https://h/x966.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x966.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D966 25 resolve select cache"
+     (slice966 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y966.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f966\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a966.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t966.png";
+        "all" ])
+   ;
+   check "D966 26 cache manual breakpoints"
+     (slice966 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D966 27 breakpoints places partial"
+     (slice966 208 216 =
+      [
+        "true false none";
+        "tools[ns966(1),b966*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t966*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D966 28 partial extraction"
+     (slice966 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi966\"}";
+        "";
+        "none";
+        "new966";
+        "old966";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D966 29 extraction decode response"
+     (slice966 224 232 =
+      [
+        "/a/b/c966|//";
+        "{\"model\":\"m966\",\"state\":\"input966\",\"fields\":{\"h966\":{\"type\":\"text\"},\"i966\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x966\"}";
+        "{\"value\":966.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[966]}" ])
+   ;
+   check "D966 30 compaction encoding"
+     (slice966 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b966\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q966/i966";
+        "none";
+        "none" ])
+   ;
+   check "D966 31 encoding route"
+     (slice966 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger966";
+        "Unknown compaction mechanism: auto966";
+        "gzip,zstd,none,none";
+        "932";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D966 32 route terminal stream"
+     (slice966 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v966/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
