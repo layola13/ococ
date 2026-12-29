@@ -759,6 +759,59 @@ DELETE 204，验完停进程。残留：浏览器真机未验
 旧值；CSS 像素非设备像素（口径如上）；跨屏时
 screen 尺寸随测量点更新、非实时。
 
+终端下划线样式与颜色已补（2026-12-29，划掉残留
+「Smulx/Setulc（下划线样式/颜色未实现）」，红探针先行：
+4:3 读成普通 4、4:0 不清除、58;2 操作数被重释为
+dim/bold、XTGETTCAP 不报 Smulx/Setulc 共 5 项全红后
+转绿）：kitty/xterm/WezTerm 通行语义，SGR 改按原始
+参数体 token 解析（冒号子参对通用 ;-split 数值参数
+不可见，旧解析把 4:0 读成 4、把 58;2;r;g;b 操作数
+当 dim/bold/fg）。样式枚举单一事实源（style.underline
+0 无/1 单/2 双/3 卷曲/4 点线/5 虚线 + style.
+underlineColor，旧布尔字段迁移）：SGR 4=4:1、4:0–4:5、
+24 只清样式不清色（58 色为独立属性，保留到 59 或
+SGR 0，再开下划线复活旧色，此口径明示）、SGR 0/裸
+CSI m 全清样式与色。SGR 58 下划线色分号与冒号形皆可：
+58;5;n、58;2;r;g;b、58:5:n、58:2::r:g:b（空色彩空间
+位）、58:2:r:g:b、58:2:cs:r:g:b（色彩空间忽略）、
+双冒号 terminfo 拼写 58::2::r::g::b；59 复位默认色
+（文本色）；38/48 冒号形同路补齐。分量钳制 0–255 同
+既有 38/48 口径；识别出的 5/2 引入符恒按位置消费
+操作数槽，截断/畸形色不设置且操作数永不重释为其他
+属性（58;2;10;31 的 31 不变 fg），未知色模式
+（58;1）非引入符、后续参数照常（同旧 38;1）。畸形
+子参整 token 忽略不误设：4:6+、4: 空、4:3:5、超长
+子参、未知冒号头（如 1:2 不置 bold）。渲染 styleCss
+输出 textDecoration + textDecorationStyle
+（solid/double/wavy/dotted/dashed）+ 有色时
+textDecorationColor，无下划线不输出任何残留装饰
+CSS（保留色不泄漏）。DECSC/DECRC 保存恢复样式+色
+（style spread + sgrUl 设置形态记录，同 sgrFg/sgrBg），
+alt 切换样式终端全局同 fg，擦除 cell 无装饰（无
+BCE，同既有），DECSTR/RIS 清除，分片到达（含冒号
+内切分）整序生效。DECRQSS m 如实回报：单下划线报
+普通 4、双/卷曲/点/虚报 4:n，58 色分号形
+58;5;n/58;2;r;g;b 随报（含样式已关但色保留时，
+回放可复原该状态）。XTGETTCAP 现如实报 Smulx 与
+Setulc 的 terminfo 值：Smulx=ESC[4:%p1%dm（参数为
+样式号），Setulc=ESC[58:2::%p1%{65536}%/%d:
+%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m（单参数打包
+24 位 RGB 分解，非三参数；tmux terminal-overrides
+的双冒号拼写是 override 分隔符转义，存储值与本终端
+解析的 SGR 均为单冒号形）；Ms/Sync/pairs 仍不报。
+web-src 测试 939 项（+39 净增，含旧 XTGETTCAP
+未声明清单移除 Smulx/Setulc 两项），bundle
+326,933B 重建两次字节一致（sha256 c6509367…），
+serve 真起（127.0.0.1:4257、隔离 HOME、密码鉴权）
+shell 与 bundle 字节一致、/cxu-web/api/status 与
+/api/pty 无 token 401、basic status 200、PTY create
+running、DELETE 204，验完停进程。残留：浏览器真机
+下划线渲染未验（wavy/double/dotted/dashed 的实际
+绘制与 textDecorationColor 在各浏览器表现未亲验）；
+下划线粗细/偏移无 SGR 语义不模拟；OSC 4 调色板
+改色后已设索引色同 fg/bg 口径不追溯重绘（设置形态
+记录保证 DECRQSS 回报不降格）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -936,6 +989,8 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   DECRQSS 的 DECSCA/DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
   XTGETTCAP 的 Ms（OSC 52 写入尽力而为、查询不答，
-  无法一致兑现）/Smulx/Setulc/Sync/pairs 等未实现
-  能力不报（答无效）；OSC 52 浏览器真机剪贴板权限
-  未验。
+  无法一致兑现）/Sync/pairs 等未实现
+  能力不报（答无效）；下划线样式/颜色（4:0–4:5、
+  58/59）与 XTGETTCAP Smulx/Setulc 已做（见 §7），
+  残留浏览器真机下划线渲染未验；OSC 52 浏览器真机
+  剪贴板权限未验。

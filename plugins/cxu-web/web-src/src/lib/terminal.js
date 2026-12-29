@@ -26,7 +26,14 @@ export function color256(n) {
 // a program set via OSC 10/11) instead of inventing colors.
 export const TERM_FG = "#e6e6e6";
 export const TERM_BG = "#0b0e14";
-const blankStyle = () => ({ fg: null, bg: null, bold: false, dim: false, italic: false, underline: false });
+// Underline is a style enum, not a boolean (kitty styled
+// underlines): 0 none, 1 single, 2 double, 3 curly,
+// 4 dotted, 5 dashed; underlineColor is its own CSS color
+// (SGR 58/59), independent of fg. This is the single
+// source of truth: SGR, DECSC/DECRC (style spread),
+// DECRQSS m and styleCss all read these two fields.
+const blankStyle = () => ({ fg: null, bg: null, bold: false, dim: false, italic: false, underline: 0, underlineColor: null });
+const UNDERLINE_CSS = ["solid", "double", "wavy", "dotted", "dashed"];
 export function styleCss(st) {
   if (!st) return undefined;
   const css = {};
@@ -35,7 +42,15 @@ export function styleCss(st) {
   if (st.bold) css.fontWeight = 700;
   if (st.dim) css.opacity = 0.65;
   if (st.italic) css.fontStyle = "italic";
-  if (st.underline) css.textDecoration = "underline";
+  const ul = st.underline === true ? 1 : st.underline | 0;
+  if (ul >= 1 && ul <= 5) {
+    css.textDecoration = "underline";
+    css.textDecorationStyle = UNDERLINE_CSS[ul - 1];
+    // No underline, no decoration color either: a retained
+    // SGR 58 color (24 / 4:0 keep it, see applySgr) must
+    // not leak residual CSS onto undecorated text.
+    if (st.underlineColor) css.textDecorationColor = st.underlineColor;
+  }
   return Object.keys(css).length ? css : undefined;
 }
 
@@ -269,11 +284,12 @@ export function createTerm(cols, screenRows) {
     // setTermWindowGeometry; null until measured, and a
     // report with no measured value is never answered.
     windowGeometry: null,
-    // How the current SGR fg/bg were set ("31", "38;5;196",
-    // "38;2;r;g;b"), for DECRQSS m: the style itself only
-    // keeps the rendered CSS color, which cannot tell a
-    // palette index from an equal-valued truecolor.
-    sgrFg: null, sgrBg: null,
+    // How the current SGR fg/bg/underline-color were set
+    // ("31", "38;5;196", "58;2;r;g;b"), for DECRQSS m: the
+    // style itself only keeps the rendered CSS color,
+    // which cannot tell a palette index from an
+    // equal-valued truecolor.
+    sgrFg: null, sgrBg: null, sgrUl: null,
     savedModes: {},
     // Kitty keyboard protocol flag stacks, one per screen
     // (main / alternate independent, spec requirement):
@@ -920,6 +936,7 @@ function saveCursor(term) {
     col: Math.min(effCol(term), term.cols - 1),
     style: { ...term.style }, alt: term.alt,
     sgrFg: term.sgrFg ?? null, sgrBg: term.sgrBg ?? null,
+    sgrUl: term.sgrUl ?? null,
     originMode: term.originMode, wrapMode: term.wrapMode,
     marginMode: !!term.marginMode, margins: { ...marginsOf(term) } };
 }
@@ -931,6 +948,7 @@ function restoreCursor(term) {
   term.style = { ...s.style };
   if (s.sgrFg !== undefined) term.sgrFg = s.sgrFg;
   if (s.sgrBg !== undefined) term.sgrBg = s.sgrBg;
+  if (s.sgrUl !== undefined) term.sgrUl = s.sgrUl;
   if (s.originMode !== undefined) term.originMode = s.originMode;
   if (s.wrapMode !== undefined) term.wrapMode = s.wrapMode;
   if (s.marginMode !== undefined) {
@@ -1231,33 +1249,106 @@ export function resizeTerm(term, cols, screenRows) {
 }
 
 const paletteColor = (term, n) => term.palette[n] || color256(n);
-function applySgr(term, params) {
-  const ps = params.length ? params : [0];
-  for (let i = 0; i < ps.length; i++) {
-    const p = ps[i];
-    const clamp255 = (v) => Math.max(0, Math.min(255, v | 0));
-    if (p === 0) { term.style = blankStyle(); term.sgrFg = null; term.sgrBg = null; }
+// SGR (CSI ... m), parsed from the raw parameter body:
+// colon sub-parameters (4:3 styled underline, 58:2::r:g:b
+// underline color, 38/48 colon colors) are invisible to
+// the generic ;-split numeric params, which would read
+// 4:0 as plain 4 and reinterpret 58;2;r;g;b operands as
+// dim/bold/fg. Semantics follow kitty/xterm/WezTerm:
+// 4 = 4:1 single, 4:0..4:5 none/single/double/curly/
+// dotted/dashed, 24 clears the style only (the SGR 58
+// color is an independent attribute, kept until 59 or
+// SGR 0, so re-enabling underline revives it), 59 resets
+// the underline color to default (the text color).
+// Extended colors (38/48/58) accept semicolon and colon
+// forms alike, components clamp to 0..255 (the existing
+// 38/48 caliber), and a recognized 5/2 introducer always
+// consumes its operand slots positionally: a truncated
+// or malformed color sets nothing and its operands are
+// never reinterpreted as other attributes. Malformed
+// colon tokens (4:6+, 4: with empty/overlong sub-param,
+// unknown sub-parameter heads) are ignored whole and
+// never mis-set; an unknown color mode (58;1) is not an
+// introducer, so the following parameter still applies,
+// as 38;1 always behaved here.
+function applySgr(term, body) {
+  const tokens = body === "" ? ["0"] : String(body).split(";");
+  const clamp255 = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.floor(n))) : 255;
+  };
+  const isNum = (t) => t != null && /^\d+$/.test(t);
+  const setColor = (head, css, spec) => {
+    if (head === 38) { term.style.fg = css; term.sgrFg = spec; }
+    else if (head === 48) { term.style.bg = css; term.sgrBg = spec; }
+    else { term.style.underlineColor = css; term.sgrUl = spec; }
+  };
+  const setIndexed = (head, v) => {
+    const idx = clamp255(v);
+    setColor(head, paletteColor(term, idx), `${head};5;${idx}`);
+  };
+  const setRgb = (head, r, g, b) => {
+    const [cr, cg, cb] = [clamp255(r), clamp255(g), clamp255(b)];
+    setColor(head, `rgb(${cr},${cg},${cb})`, `${head};2;${cr};${cg};${cb}`);
+  };
+  // Colon color token: 58:5:n, 58:2:r:g:b, 58:2::r:g:b
+  // (empty color-space slot), 58:2:cs:r:g:b (color space
+  // ignored), and the double-colon spellings some
+  // terminfo values emit (58::2::r::g::b). Empty slots
+  // are dropped before counting, so a missing component
+  // still fails the count and sets nothing.
+  const applyColonColor = (head, parts) => {
+    const nums = parts.slice(1).filter((x) => x !== "");
+    if (!nums.every(isNum)) return;
+    if (nums[0] === "5" && nums.length === 2) setIndexed(head, nums[1]);
+    else if (nums[0] === "2" && nums.length === 4)
+      setRgb(head, nums[1], nums[2], nums[3]);
+    else if (nums[0] === "2" && nums.length === 5)
+      setRgb(head, nums[2], nums[3], nums[4]); // drop color space
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.includes(":")) {
+      const parts = tok.split(":");
+      const head = isNum(parts[0]) ? Number(parts[0]) : null;
+      if (head === 4 && parts.length === 2 && /^\d{1,3}$/.test(parts[1])) {
+        const v = Number(parts[1]);
+        if (v <= 5) term.style.underline = v;
+      } else if (head === 38 || head === 48 || head === 58) {
+        applyColonColor(head, parts);
+      }
+      continue; // any other colon token: ignored whole
+    }
+    if (!isNum(tok)) continue; // empty parameter: ignored
+    const p = Number(tok);
+    if (p === 0) {
+      term.style = blankStyle();
+      term.sgrFg = null; term.sgrBg = null; term.sgrUl = null;
+    }
     else if (p === 1) term.style.bold = true;
     else if (p === 2) term.style.dim = true;
     else if (p === 3) term.style.italic = true;
-    else if (p === 4) term.style.underline = true;
+    else if (p === 4) term.style.underline = 1;
     else if (p === 22) { term.style.bold = false; term.style.dim = false; }
     else if (p === 23) term.style.italic = false;
-    else if (p === 24) term.style.underline = false;
+    else if (p === 24) term.style.underline = 0; // color kept (above)
     else if (p >= 30 && p <= 37) { term.style.fg = paletteColor(term, p - 30); term.sgrFg = String(p); }
     else if (p >= 90 && p <= 97) { term.style.fg = paletteColor(term, p - 90 + 8); term.sgrFg = String(p); }
     else if (p >= 40 && p <= 47) { term.style.bg = paletteColor(term, p - 40); term.sgrBg = String(p); }
     else if (p >= 100 && p <= 107) { term.style.bg = paletteColor(term, p - 100 + 8); term.sgrBg = String(p); }
     else if (p === 39) { term.style.fg = null; term.sgrFg = null; }
     else if (p === 49) { term.style.bg = null; term.sgrBg = null; }
-    else if ((p === 38 || p === 48) && ps[i + 1] === 5 && ps[i + 2] != null) {
-      const idx = clamp255(ps[i + 2]);
-      term.style[p === 38 ? "fg" : "bg"] = paletteColor(term, idx);
-      term[p === 38 ? "sgrFg" : "sgrBg"] = `${p};5;${idx}`; i += 2;
-    } else if ((p === 38 || p === 48) && ps[i + 1] === 2 && ps[i + 4] != null) {
-      const r = clamp255(ps[i + 2]), g = clamp255(ps[i + 3]), b = clamp255(ps[i + 4]);
-      term.style[p === 38 ? "fg" : "bg"] = `rgb(${r},${g},${b})`;
-      term[p === 38 ? "sgrFg" : "sgrBg"] = `${p};2;${r};${g};${b}`; i += 4;
+    else if (p === 59) { term.style.underlineColor = null; term.sgrUl = null; }
+    else if ((p === 38 || p === 48 || p === 58)
+        && (tokens[i + 1] === "5" || tokens[i + 1] === "2")) {
+      const mode = tokens[i + 1];
+      const need = mode === "5" ? 1 : 3;
+      const ops = tokens.slice(i + 2, i + 2 + need);
+      if (ops.length === need && ops.every(isNum)) {
+        if (mode === "5") setIndexed(p, ops[0]);
+        else setRgb(p, ops[0], ops[1], ops[2]);
+      }
+      i += 1 + ops.length; // operands consumed either way
     }
   }
 }
@@ -1516,7 +1607,8 @@ function applyCsi(term, params, prefix, inter, final, body) {
       const v = params[0] || 0;
       if (v >= 0 && v <= 6) term.cursorStyle = v;
     } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
-      term.style = blankStyle(); term.sgrFg = null; term.sgrBg = null;
+      term.style = blankStyle();
+      term.sgrFg = null; term.sgrBg = null; term.sgrUl = null;
       term.region = null; term.originMode = false;
       term.marginMode = false; term.margins = fullMargins(term);
       term.tabStops = defaultTabStops(term.cols);
@@ -1535,7 +1627,7 @@ function applyCsi(term, params, prefix, inter, final, body) {
     }
     return; // other intermediates (rect ops, protection...) unimplemented
   }
-  if (final === "m") { if (!priv) applySgr(term, params); return; }
+  if (final === "m") { if (!priv) applySgr(term, body || ""); return; }
   if (final === "h" || final === "l") {
     if (priv) applyDecMode(term, params, final === "h");
     else applyAnsiMode(term, params, final === "h");
@@ -1914,11 +2006,24 @@ function sgrReport(term) {
   if (st.bold) parts.push("1");
   if (st.dim) parts.push("2");
   if (st.italic) parts.push("3");
-  if (st.underline) parts.push("4");
+  // Underline style: plain 4 for single (the form every
+  // SGR parser accepts), 4:n for double/curly/dotted/
+  // dashed; the 58 color follows in semicolon form like
+  // fg/bg, reported whenever set -- including while the
+  // style is off, since 24 / 4:0 keep the color and a
+  // replay of this report must restore that state.
+  const ul = st.underline === true ? 1 : st.underline | 0;
+  if (ul === 1) parts.push("4");
+  else if (ul >= 2 && ul <= 5) parts.push(`4:${ul}`);
+  if (term.sgrUl) parts.push(term.sgrUl);
+  else if (st.underlineColor) {
+    const t = cssTriple(st.underlineColor);
+    if (t) parts.push(`58;2;${t[0]};${t[1]};${t[2]}`);
+  }
   // Attributes this terminal does not implement (blink,
-  // inverse, invisible, strikethrough, underline styles /
-  // color...) are never in the style, so never reported:
-  // a program probing them learns they did not take.
+  // inverse, invisible, strikethrough...) are never in
+  // the style, so never reported: a program probing them
+  // learns they did not take.
   const fg = term.sgrFg || sgrColorParam(term, st.fg, false);
   const bg = term.sgrBg || sgrColorParam(term, st.bg, true);
   if (fg) parts.push(fg);
@@ -1933,21 +2038,30 @@ function sgrReport(term) {
 // the PTY backend's TERM=xterm-256color: 256 palette
 // colors and truecolor SGR are really rendered (RGB is
 // the ncurses direct-color value, bits per channel; Tc
-// is its boolean form, empty value). Nothing else is
-// claimed: no Ms (OSC 52 writes are best-effort through
-// the permission/focus-gated async browser clipboard and
-// the query form is never answered, so the capability
-// cannot be promised consistently), no Smulx/Setulc
-// (underline styles/color unimplemented),
-// no Sync (2026 permanently reset in DECRQM), no pairs
-// (fg/bg combos are not pair-limited here), no key or
-// size capabilities (outside the ctlseqs XTGETTCAP scope;
+// is its boolean form, empty value), and styled/colored
+// underlines are really rendered, so Smulx/Setulc carry
+// their terminfo values: Smulx takes the style number,
+// Setulc takes ONE packed 24-bit RGB parameter and
+// decomposes it (the tmux terminal-overrides spelling
+// doubles every colon because colon separates override
+// entries there; the stored terminfo value -- and the
+// SGR this terminal parses -- is the single-colon form
+// below, empty color-space slot included). Nothing else
+// is claimed: no Ms (OSC 52 writes are best-effort
+// through the permission/focus-gated async browser
+// clipboard and the query form is never answered, so the
+// capability cannot be promised consistently), no Sync
+// (2026 permanently reset in DECRQM), no pairs (fg/bg
+// combos are not pair-limited here), no key or size
+// capabilities (outside the ctlseqs XTGETTCAP scope;
 // size is XTWINOPS 18t). Names are case-sensitive: co is
 // columns, not colors, and is not answered.
 const XTGETTCAP = {
   TN: "xterm-256color", name: "xterm-256color",
   Co: "256", colors: "256",
   RGB: "8/8/8", Tc: "",
+  Smulx: "\x1b[4:%p1%dm",
+  Setulc: "\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m",
 };
 const hexEncode = (s) => [...s]
   .map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");

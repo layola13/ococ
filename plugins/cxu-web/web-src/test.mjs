@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -1521,13 +1521,13 @@ ok(xq(dx, ["TN", "Co", "RGB"])
   === `\x1bP1+r${hx("TN")}=${hx("xterm-256color")};${hx("Co")}=${hx("256")};${hx("RGB")}=${hx("8/8/8")}\x1b\\`,
   "XTGETTCAP multi: one reply, request order");
 // unclaimed capabilities: invalid, never invented
-for (const cap of ["Ms", "Smulx", "Setulc", "Sync", "pairs", "cols",
+for (const cap of ["Ms", "Sync", "pairs", "cols",
     "lines", "co", "li", "tn", "rgb", "tc", "kcuu1", "ku", "Ss",
     "Se", "bce", "xenl", "setrgbf", "constructor", "__proto__"]) {
   ok(xq(dx, [cap]) === "\x1bP0+r\x1b\\", `XTGETTCAP ${cap}: not claimed`);
 }
 // mixed valid + invalid: only the valid pairs come back
-ok(xq(dx, ["Ms", "Co", "Smulx"])
+ok(xq(dx, ["Ms", "Co", "Sync"])
   === `\x1bP1+r${hx("Co")}=${hx("256")}\x1b\\`, "XTGETTCAP mixed: invalid omitted");
 // uppercase hex accepted, reply name canonical lowercase hex
 ok(ask(dx, `\x1bP+q${hx("TN").toUpperCase()}\x1b\\`)
@@ -2650,5 +2650,159 @@ setTermWindowGeometry(xgA, { windowX: 10, windowY: 20 });
 ok(ask(xgA, "\x1b[13t") === "\x1b[3;10;20t"
   && ask(xgB, "\x1b[13t") === "",
   "xtwinops geometry: per-term (per-tab) isolation");
+
+// --- styled / colored underlines (red probe first: 4:3
+// read as plain 4, 4:0 did not clear, 58;2 operands were
+// reinterpreted as dim/bold, XTGETTCAP Smulx/Setulc
+// unclaimed -- 5 failures, then green) ---
+const ulCss = (seq) => {
+  const t = createTerm(80, 24); feedTerm(t, seq + "X");
+  return styleCss(termLines(t)[0][0].style);
+};
+ok(ulCss("\x1b[4m")?.textDecorationStyle === "solid"
+  && ulCss("\x1b[4m")?.textDecoration === "underline",
+  "underline: SGR 4 single solid");
+for (const [v, css] of [[1, "solid"], [2, "double"], [3, "wavy"],
+    [4, "dotted"], [5, "dashed"]]) {
+  ok(ulCss(`\x1b[4:${v}m`)?.textDecorationStyle === css,
+    `underline: 4:${v} -> ${css}`);
+}
+ok(ulCss("\x1b[4:3m")?.textDecorationColor === undefined,
+  "underline: style without 58 has no decoration color");
+const ulOff = createTerm(80, 24);
+feedTerm(ulOff, "\x1b[4:3;58;2;255;10;20mA\x1b[31;4:0mB\x1b[32;4mC");
+ok(termLines(ulOff)[0][1].text === "B"
+  && !styleCss(termLines(ulOff)[0][1].style)?.textDecoration
+  && !styleCss(termLines(ulOff)[0][1].style)?.textDecorationColor,
+  "underline: 4:0 clears style, no residual CSS");
+ok(styleCss(termLines(ulOff)[0][2].style)?.textDecorationColor
+    === "rgb(255,10,20)",
+  "underline: 4:0 keeps 58 color, re-enable revives it");
+feedTerm(ulOff, "\x1b[24mD\x1b[4:5mE");
+ok(!styleCss(termLines(ulOff)[0].find((s) => s.text === "D").style)
+    ?.textDecoration
+  && styleCss(termLines(ulOff)[0].find((s) => s.text === "E").style)
+    ?.textDecorationColor === "rgb(255,10,20)",
+  "underline: 24 clears style only, color kept");
+feedTerm(ulOff, "\x1b[0mF\x1b[4mG");
+ok(!styleCss(termLines(ulOff)[0].find((s) => s.text === "G").style)
+    ?.textDecorationColor,
+  "underline: SGR 0 clears style and color");
+ok(ulCss("\x1b[4:3m\x1b[m") === undefined,
+  "underline: bare CSI m resets like SGR 0");
+// malformed sub-parameters: ignored whole, previous kept
+const ulBad = createTerm(80, 24);
+feedTerm(ulBad, "\x1b[4:3mA\x1b[4:6mB\x1b[4:9mC\x1b[4:mD"
+  + "\x1b[4:3:5mE\x1b[4:0003mF\x1b[1:2mG");
+ok(termLines(ulBad)[0].length >= 1
+  && termLines(ulBad)[0][0].text === "ABCDEFG"
+  && styleCss(termLines(ulBad)[0][0].style)?.textDecorationStyle === "wavy"
+  && !termLines(ulBad)[0][0].style.bold,
+  "underline: 4:6/4:9/4:/4:3:5/overlong/1:2 ignored, curly kept");
+// SGR 58 color: every通行 spelling, 59, clamping
+ok(ulCss("\x1b[4;58;5;196m")?.textDecorationColor === color256(196),
+  "underline color: 58;5;n indexed");
+ok(ulCss("\x1b[4;58;2;1;2;3m")?.textDecorationColor === "rgb(1,2,3)",
+  "underline color: 58;2;r;g;b truecolor");
+ok(ulCss("\x1b[4;58:5:196m")?.textDecorationColor === color256(196),
+  "underline color: 58:5:n colon indexed");
+ok(ulCss("\x1b[4;58:2::1:2:3m")?.textDecorationColor === "rgb(1,2,3)",
+  "underline color: 58:2::r:g:b empty color-space slot");
+ok(ulCss("\x1b[4;58:2:1:2:3m")?.textDecorationColor === "rgb(1,2,3)",
+  "underline color: 58:2:r:g:b no color-space slot");
+ok(ulCss("\x1b[4;58:2:0:1:2:3m")?.textDecorationColor === "rgb(1,2,3)",
+  "underline color: 58:2:cs:r:g:b color space ignored");
+ok(ulCss("\x1b[4;58::2::1::2::3m")?.textDecorationColor === "rgb(1,2,3)",
+  "underline color: double-colon terminfo spelling accepted");
+ok(ulCss("\x1b[4;58;5;300m")?.textDecorationColor === color256(255)
+  && ulCss("\x1b[4;58;2;999;0;0m")?.textDecorationColor === "rgb(255,0,0)",
+  "underline color: out-of-range clamped like 38/48");
+const ul59 = createTerm(80, 24);
+feedTerm(ul59, "\x1b[4:3;58;5;196mA\x1b[59mB");
+ok(styleCss(termLines(ul59)[0][1].style)?.textDecorationStyle === "wavy"
+  && styleCss(termLines(ul59)[0][1].style)?.textDecorationColor === undefined,
+  "underline color: 59 resets color, style kept");
+// truncated / malformed 58: nothing set, operands consumed
+const ulTrunc = createTerm(80, 24);
+feedTerm(ulTrunc, "\x1b[4;58;2;10;20mA");
+ok(styleCss(termLines(ulTrunc)[0][0].style)?.textDecorationColor === undefined
+  && !termLines(ulTrunc)[0][0].style.dim
+  && !termLines(ulTrunc)[0][0].style.bold,
+  "underline color: truncated 58;2 sets nothing, no dim/bold leak");
+feedTerm(ulTrunc, "\x1b[32m\x1b[58;2;10;31mB\x1b[33m\x1b[58;5mC");
+ok(termLines(ulTrunc)[0].find((s) => s.text === "B").style.fg
+    === color256(2)
+  && styleCss(termLines(ulTrunc)[0].find((s) => s.text === "C").style)
+    ?.textDecorationColor === undefined,
+  "underline color: truncated operands consumed, 31 not fg, 58;5 bare ignored");
+ok(ulCss("\x1b[58;1m")?.fontWeight === 700,
+  "underline color: unknown mode 58;1 not an introducer, bold applies");
+ok(ulCss("\x1b[58;2;1;2;3m") === undefined,
+  "underline color: 58 without underline leaves no CSS");
+// 38/48 colon forms ride the same parser (consistency)
+ok(ulCss("\x1b[38:5:196m")?.color === color256(196)
+  && ulCss("\x1b[48:2::1:2:3m")?.backgroundColor === "rgb(1,2,3)",
+  "SGR color: 38:5:n / 48:2::r:g:b colon forms");
+// DECSC/DECRC, alt screen, erase
+const ulSave = createTerm(80, 24);
+feedTerm(ulSave, "\x1b[4:4;58;5;42m\x1b7\x1b[0mA\x1b8B");
+ok(termLines(ulSave)[0][0].text === "B"
+  && styleCss(termLines(ulSave)[0][0].style)?.textDecorationStyle === "dotted"
+  && styleCss(termLines(ulSave)[0][0].style)?.textDecorationColor
+    === color256(42),
+  "underline: DECSC/DECRC saves and restores style+color");
+const ulAlt = createTerm(80, 24);
+feedTerm(ulAlt, "\x1b[4:2m\x1b[?1049hA\x1b[?1049lB");
+ok(styleCss(termLines(ulAlt)[0][0].style)?.textDecorationStyle === "double",
+  "underline: style is terminal-global across alt screen like fg");
+const ulErase = createTerm(80, 24);
+feedTerm(ulErase, "\x1b[4:3;58;5;196mAB\r\x1b[2K\x1b[0mC");
+ok(termText(ulErase) === "C"
+  && !styleCss(termLines(ulErase)[0][0].style)?.textDecoration,
+  "underline: erased cells carry no decoration (no BCE)");
+// DECRQSS m reports style + color truthfully, replayable
+const ulDq = createTerm(80, 24);
+feedTerm(ulDq, "\x1b[4:3;58;5;196m");
+ok(dq(ulDq, "m") === "\x1bP1$r0;4:3;58;5;196m\x1b\\",
+  "DECRQSS m: curly + indexed underline color");
+feedTerm(ulDq, "\x1b[4m");
+ok(dq(ulDq, "m") === "\x1bP1$r0;4;58;5;196m\x1b\\",
+  "DECRQSS m: single reported as plain 4");
+feedTerm(ulDq, "\x1b[24m");
+ok(dq(ulDq, "m") === "\x1bP1$r0;58;5;196m\x1b\\",
+  "DECRQSS m: 24 keeps color in report");
+feedTerm(ulDq, "\x1b[59m");
+ok(dq(ulDq, "m") === "\x1bP1$r0m\x1b\\",
+  "DECRQSS m: 59 drops underline color");
+feedTerm(ulDq, "\x1b[4:5;58:2::1:2:3m\x1b7\x1b[0m\x1b8");
+ok(dq(ulDq, "m") === "\x1bP1$r0;4:5;58;2;1;2;3m\x1b\\",
+  "DECRQSS m: dashed + truecolor, DECRC restores spec");
+feedTerm(ulDq, "\x1b[!p");
+ok(dq(ulDq, "m") === "\x1bP1$r0m\x1b\\", "DECRQSS m: DECSTR clears underline");
+// XTGETTCAP now claims Smulx/Setulc with terminfo values;
+// Ms/Sync/pairs still unclaimed (list above)
+ok(xq(dx, ["Smulx"])
+    === `\x1bP1+r${hx("Smulx")}=${hx("\x1b[4:%p1%dm")}\x1b\\`,
+  "XTGETTCAP Smulx terminfo value");
+ok(xq(dx, ["Setulc"]) === `\x1bP1+r${hx("Setulc")}=${hx(
+    "\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m")}\x1b\\`,
+  "XTGETTCAP Setulc packed-RGB terminfo value");
+ok(xq(dx, ["Ms", "Smulx", "Sync"])
+    === `\x1bP1+r${hx("Smulx")}=${hx("\x1b[4:%p1%dm")}\x1b\\`,
+  "XTGETTCAP mixed: Smulx claimed, Ms/Sync still omitted");
+// split across chunks, incl. inside the colon form
+const ulSplit = createTerm(80, 24);
+feedTerm(ulSplit, "\x1b[4:");
+feedTerm(ulSplit, "3;58:2:");
+feedTerm(ulSplit, ":255:0:0mX");
+ok(styleCss(termLines(ulSplit)[0][0].style)?.textDecorationStyle === "wavy"
+  && styleCss(termLines(ulSplit)[0][0].style)?.textDecorationColor
+    === "rgb(255,0,0)",
+  "underline: CSI 4:3 / 58:2:: split across chunks applies whole");
+// styleCss unit edges: retained color alone renders nothing
+ok(styleCss({ underline: 0, underlineColor: "rgb(1,2,3)" }) === undefined
+  && styleCss({ underline: 3 }).textDecorationColor === undefined
+  && styleCss(null) === undefined,
+  "styleCss: no residual decoration without a style");
 
 console.log(`cxu-web web-src tests: ${n} passed`);
