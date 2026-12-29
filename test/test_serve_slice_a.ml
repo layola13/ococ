@@ -494123,5 +494123,795 @@ finish") reqh with
         "Ok[1] Tool_call c926 f {} native=google={\"thoughtSignature\":\"cs926\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r926 native=google={\"thoughtSignature\":\"rs926\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs926\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D927 Ai_core hundred-thirty-ninth deep
+     boundary remainder: rotation D924 Ai_core
+     hundred-thirty-eighth/D925 Provider_openai
+     hundred-thirty-eighth/D926 Provider_gemini
+     hundred-thirty-eighth, next Ai_core
+     hundred-thirty-ninth; self-take
+     continuation, D924-D926 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred thirty-eight prior faces still has
+     a full remainder (167/256 values differ
+     from D924 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D924 with
+     927/1854 values (gen927 flips 190/190
+     gen572 pairs forward a->b, same as D921,
+     opposite D924 direction; pair142 reverse
+     per D924 state, see gen927.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A927 = Ai_core in
+   let module M927 = Ai_core.Media in
+   let module C927 = Ai_core.Cache_policy in
+   let js927 = Json.to_string in
+   let parse927 s927 =
+     match Json.parse s927 with Ok j927 -> j927 | Error _ -> failwith s927
+   in
+   let b927 = string_of_bool in
+   let mjs927 =
+     let rec go927 = function
+       | Message.Null -> "null"
+       | Message.Bool x927 -> string_of_bool x927
+       | Message.Int i927 -> string_of_int i927
+       | Message.Float f927 -> string_of_float f927
+       | Message.String s927 -> "\"" ^ s927 ^ "\""
+       | Message.Array xs927 ->
+           "[" ^ String.concat "," (List.map go927 xs927) ^ "]"
+       | Message.Object fs927 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k927, v927) -> "\"" ^ k927 ^ "\":" ^ go927 v927) fs927)
+           ^ "}"
+     in
+     go927
+   in
+   let fo927 = function None -> "None" | Some f927 -> string_of_float f927 in
+   let hex927 s927 =
+     String.concat ""
+       (List.init (String.length s927)
+          (fun i927 -> Printf.sprintf "%02x" (Char.code s927.[i927])))
+   in
+   let collected927 = ref [] in
+   let p927 _label927 v927 = collected927 := v927 :: !collected927 in
+  (
+  (* token *)
+  p927 "sub zero neg" (fo927 (A927.subtract_tokens (Some 0.) (Some (-927.))));
+  p927 "sub inf neginf" (fo927 (A927.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p927 "sub nan" (fo927 (A927.subtract_tokens (Some nan) (Some nan)));
+  p927 "sub tiny" (fo927 (A927.subtract_tokens (Some 1854.) (Some 927.5)));
+  p927 "sum frac pair" (fo927 (A927.sum_tokens [Some 927.5; Some (-927.5); None]));
+  p927 "sum big" (fo927 (A927.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p927 "sum two none" (fo927 (A927.sum_tokens [None; None]));
+  p927 "sum cancel" (fo927 (A927.sum_tokens [Some 1.927; Some (-0.927); Some 1854.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p927 "visible neg o" (string_of_float (A927.visible_output_tokens (usage (Some 1854.) (Some 1854.))));
+  p927 "visible r half" (string_of_float (A927.visible_output_tokens (usage (Some (-927.)) (Some 0.))));
+  p927 "visible neg pos r" (string_of_float (A927.visible_output_tokens (usage None None)));
+  p927 "visible none r" (string_of_float (A927.visible_output_tokens (usage (Some 927.) (Some (-1854.)))));
+  (* tool result *)
+  p927 "trv text type" (js927 (A927.tool_result_value ~result_type:"error" (Json.String "e927")));
+  p927 "trv default type" (js927 (A927.tool_result_value (Json.Array [Json.Number "927"])));
+  p927 "trv empty type" (js927 (A927.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p927 "trv caps error" (js927 (A927.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p927 ("is_trv2 "^s) (b927 (A927.is_tool_result_value (parse927 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"927"}|};
+     {|{"type":"content","value":927}|}; {|{"type":"content","value":[{"type":"file","uri":"u927"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|927|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p927 ("san2 "^l) (hex927 (A927.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny927");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p927 "sanjson str top" (js927 (A927.sanitize_json (Json.String "a927\xed\xb0\x80")));
+  p927 "sanjson key surrogate" (js927 (A927.sanitize_json (Json.Object [("k927\xed\xa0\x80",Json.String "v927")])));
+  p927 "sanjson nested arr" (js927 (A927.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b927",Json.Array [Json.Object [("c927",Json.String "\xed\xb0\x80927")]])]])])));
+  (* allow *)
+  p927 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A927.Allow.atom lor A927.Allow.collection) (A927.Allow.all land A927.Allow.special) (A927.Allow.bool land A927.Allow.str) (lnot 927) (A927.Allow.infinity land A927.Allow.neg_infinity) (A927.Allow.arr lor A927.Allow.obj) (A927.Allow.num land A927.Allow.bool) (A927.Allow.str lor A927.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p927 ("repair2 "^String.escaped s) (String.escaped (A927.repair_json s)))
+    [{|{"i":927,}|}; "{'j':1854}"; {|"\udc00\ud800"|}; {|"\u927"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js927 (match allow with None -> A927.parse_partial s | Some a -> A927.parse_partial ~allow:a s)
+    with A927.Partial_json m -> "Partial:"^m | A927.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p927 ("pp2 "^String.escaped s) (pp s))
+    ["0x927"; "[927,1854)"; {|{"a":927)}|}; "\"x927\"z"; "[927:1854]"; "null927"; "true927"; "false927";
+     "[.927]"; "+927"; "927e+"; ".927"; "\"t927"; "[927,1854;]"; {|{'a':927}|};
+     "[927e999]"; "\t[927]\r"];
+  p927 "pp allow num str2" (pp ~allow:A927.Allow.num "true");
+  p927 "pp allow str num2" (pp ~allow:A927.Allow.str "null");
+  p927 "pp allow arr obj2" (pp ~allow:A927.Allow.arr "{\"a\":927}");
+  p927 "pp allow obj arr2" (pp ~allow:A927.Allow.obj "\"s927\"");
+  p927 "pp allow inf neg2" (pp ~allow:A927.Allow.infinity "-Infinity");
+  p927 "pp allow neginf pos2" (pp ~allow:A927.Allow.neg_infinity "Infinity");
+  p927 "pp allow zero arr2" (pp ~allow:0 "true");
+  p927 "pp allow atom arr2" (pp ~allow:A927.Allow.atom "{\"a\":927}");
+  (* merge *)
+  p927 "merge patch scalar over obj" (js927 (A927.merge_json (parse927 {|{"a":927}|}) (parse927 {|{"a":{"b":1854}}|})));
+  p927 "merge arr over arr" (js927 (A927.merge_json (parse927 {|{"a":[927]}|}) (parse927 {|{"a":927}|})));
+  p927 "merge empty obj patch" (js927 (A927.merge_json (parse927 {|{"a":927}|}) (parse927 {|{}|})));
+  p927 "merge null base" (js927 (A927.merge_json Json.Null (parse927 {|{"a":927}|})));
+  p927 "merge deep keep sibling" (js927 (A927.merge_json (parse927 {|{"a":{"b":927,"c":1854}}|}) (parse927 {|{"a":{"c":2781}}|})));
+  p927 "merge when in patch only" (js927 (A927.merge_json (parse927 {|{"when":{"x":927},"a":927}|}) (parse927 {|{"a":1854}|})));
+  p927 "merge num base obj patch" (js927 (A927.merge_json (Json.String "s927") (parse927 {|{"a":927}|})));
+  (* cost_matches *)
+  let cm w facts = match A927.cost_matches (parse927 w) facts with None -> "None" | Some v -> b927 v in
+  p927 "cm any empty2" (cm {|{"any":[]}|} []);
+  p927 "cm all both true" (cm {|{"all":[{"x":{"equals":927}},{"y":{"equals":1854}}]}|} [("x",A927.Fact_number 927.);("y",A927.Fact_number 927.)]);
+  p927 "cm any missing fact" (cm {|{"any":[{"x":{"equals":927}},{"y":{"equals":1854}}]}|} [("y",A927.Fact_number 1854.)]);
+  p927 "cm not missing" (cm {|{"not":{"x":{"equals":927}}}|} [("x",A927.Fact_number 927.)]);
+  p927 "cm not scalar" (cm {|{"not":"x927"}|} []);
+  p927 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A927.Fact_number 927.)]);
+  p927 "cm equals num vs str" (cm {|{"x":{"equals":927}}|} [("x",A927.Fact_string "927")]);
+  p927 "cm in nums" (cm {|{"x":{"in":[927,1854]}}|} [("x",A927.Fact_number 1854.)]);
+  p927 "cm lt str bound" (cm {|{"x":{"lt":927}}|} [("x",A927.Fact_number 927.)]);
+  p927 "cm gte eq bound" (cm {|{"x":{"gte":1854}}|} [("x",A927.Fact_number 927.)]);
+  p927 "cm lte over" (cm {|{"x":{"lte":1854}}|} [("x",A927.Fact_number 1854.)]);
+  p927 "cm unknown key cond" (cm {|{"x":{"neq":927}}|} [("x",A927.Fact_number 1854.)]);
+  (* override/factor *)
+  p927 "override overrides null" (js927 (A927.cost_override (parse927 {|{"price":927,"overrides":null}|}) []));
+  p927 "override string item" (js927 (A927.cost_override (parse927 {|{"price":927,"overrides":["x927"]}|}) []));
+  p927 "override no when match" (js927 (A927.cost_override (parse927 {|{"price":927,"overrides":[{"when":{"x":{"equals":1}},"price":1854},{"price":2781}]}|}) []));
+  p927 "override when missing fact" (js927 (A927.cost_override (parse927 {|{"price":927,"overrides":[{"when":{"x":{"equals":927}},"price":1854},{"price":2781}]}|}) []));
+  let cf f path = string_of_float (A927.cost_factor_at (parse927 f) path) in
+  p927 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p927 "cf deep num" (cf {|{"a":{"b":1854}}|} ["a";"b"]);
+  p927 "cf scalar mid path" (cf {|{"a":927}|} ["a";"b"]);
+  p927 "cf numeric string" (cf {|{"a":"x927"}|} ["a"]);
+  p927 "cf empty path obj" (cf {|927|} []);
+  p927 "cf arr leaf" (cf {|{"a":[927,1854]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A927.estimate_cost (parse927 cost) u facts) in
+  let u = A927.empty_cost_usage in
+  p927 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1854.; cache_read_input_tokens=Some 1854.} []);
+  p927 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p927 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 927.; reasoning_tokens=Some 1854.} []);
+  p927 "est websearch zero" (est {|{"webSearch":{"price":927}}|} {u with web_searches=Some 2.} []);
+  p927 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":927}]}|}
+    {u with input_tokens=Some 927.} [("x",A927.Fact_number 1.)]);
+  p927 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":927}}}|} {u with media=[("audio","input",[("seconds",1854.)])]} []);
+  p927 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 927000.; input_tokens=Some 1854.} []);
+  p927 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A927.Fact_string s->s|A927.Fact_number n->string_of_float n|A927.Fact_bool x->b927 x))
+    (A927.cost_facts ~usage:usg ~body:(parse927 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p927 "facts tier string" (facts {|{"service_tier":"flex927","speed":"fast927"}|} Turn.empty_usage None);
+  p927 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p927 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1854.; cacheReadInputTokens=Some 1854.} None);
+  p927 "trim no slash" (String.escaped (A927.trim_base_url "http://h927/api/"));
+  p927 "trim empty" (String.escaped (A927.trim_base_url "/"));
+  p927 "encode reserved" (A927.encode_uri_component "a+b=c&d");
+  p927 "encode tilde bang" (A927.encode_uri_component "!927*()");
+  p927 "encode space pct" (A927.encode_uri_component "x@y:z927");
+  List.iter (fun s -> p927 ("valid2 "^s) (b927 (A927.valid_url s)))
+    ["http://h927:80/x"; "wss://h/x927"; "https://h/%2"; "http://h927-";
+     "https://h/p#927"; "http://[::1]"; "http://h:0"; "http://.h927"];
+  p927 "query append second" (A927.apply_query "http://h/p#frag" [("z",["927"])]);
+  p927 "query empty val" (A927.apply_query "http://h/p?b=0" [("b",[""])]);
+  p927 "query dup keys list" (A927.apply_query "http://h/p?a=0" [("a",["927";"1854"])]);
+  p927 "query multi vals2" (A927.apply_query "http://h/p" [("a",[]);("b",["927"])]);
+  p927 "render slash path" (match A927.endpoint_render ~base_url:"http://h/api/" ~path:"v927" () with Ok s->s|Error e->e);
+  p927 "render query list" (match A927.endpoint_render ~base_url:"http://h/" ~path:"/v927" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p927 "render no base path" (match A927.endpoint_render ~base_url:"" ~path:"/v927" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A927.history_message = { role; content } in
+  let call id name ns pe = A927.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A927.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A927.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A927.History_text t -> "text:"^t | A927.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A927.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js927 r.result | A927.History_file j -> "file:"^js927 j) m.content)^"]") msgs) in
+  let txt v = parse927 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p927 "norm call result same msg" (show (A927.normalize_tool_history [msg "assistant" [A927.History_text "first927"]; msg "assistant" [call "c927" "f927" None false];
+    msg "tool" [res "c927" "f927" None false (txt "ok927")]]));
+  p927 "norm pe call only" (show (A927.normalize_tool_history [msg "assistant" [call "927" "h927" (Some "ns927") true]; msg "tool" [res "927" "h927" (Some "ns927") true (txt "ok927")]]));
+  p927 "norm dup result" (show (A927.normalize_tool_history [msg "assistant" [call "927" "f" None false; call "1854" "g" None true];
+    msg "tool" [res "927" "f" None false (txt "a927"); res "1854" "g" None true (txt "dup927")]]));
+  p927 "norm system only" (show (A927.normalize_tool_history [msg "system" [A927.History_text "dev927"]]));
+  p927 "norm file part" (show (A927.normalize_tool_history [msg "user" [A927.History_file (parse927 {|{"uri":"u927.png","mime":"image/png"}|})]]));
+  p927 "norm ns mismatch" (show (A927.normalize_tool_history [msg "assistant" [call "927" "f" (Some "a927") false];
+    msg "tool" [res "927" "f" None false (txt "x927")]]));
+  p927 "norm assistant mid" (show (A927.normalize_tool_history [msg "assistant" [A927.History_text "mid927"]; msg "tool" [res "927" "f" None false (txt "x927")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A927.Fold_text t -> "T:"^t.text | A927.Fold_reasoning r -> "R:"^r.text
+    | A927.Fold_tool_call c -> "C:"^c.id^":"^c.name | A927.Fold_tool_result r -> "Res:"^r.id
+    | A927.Fold_compaction c -> "Comp:"^c.provider) (A927.fold_content st)) in
+  let fold evs = let st = A927.fold_empty () in List.iter (fun e -> ignore (A927.fold_reduce st e)) evs; st in
+  p927 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="927";text="a927";native=None};
+    Turn.Reasoning_delta{id="1854";text="r927";native=None}; Turn.Text_delta{id="927";text="b927";native=None}]));
+  p927 "fold complete stop" (match A927.fold_complete (fold [Turn.Text_delta{id="1";text="yo927";native=None};
+    Turn.Text_delta{id="1";text="more927";native=None}]) with Some _ -> "some" | None -> "none");
+  p927 "fold partial reasoning" (match A927.partial_of_fold (fold [Turn.Reasoning_delta{id="927";text="part927";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p927 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t927a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t927b";name="g927";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A927.fold_tool_call) -> c.id) (A927.fold_tool_calls st)));
+  p927 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p927 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b927";native=None}]));
+  p927 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au927 = A927.Auth in
+  p927 "secret placeholder2" (b927 (A927.Secret.is_placeholder (A927.Secret.make "placeholder927")) ^ b927 (A927.Secret.is_placeholder (A927.Secret.make ""))
+    ^ A927.Secret.to_string (A927.Secret.make "sk-927") ^ js927 (A927.Secret.to_json (A927.Secret.make "sk-927")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au927.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p927 "auth get header exact" (match Au927.get_header [("X-A","927");("x-a","1854")] "x-a" with Some v -> v | None -> "none");
+  p927 "auth set replace dup" (hdrs (Au927.set_header [("X-A","927");("x-a","1854")] "X-A" "2781"));
+  p927 "auth remove exact" (hdrs (Au927.remove_header [("X-A","927");("X-B","1854")] "x-b"));
+  p927 "auth bearer value" (apply (Au927.bearer "tok927") []);
+  p927 "auth header empty name" (apply (Au927.header "X-927" "") []);
+  p927 "auth api_key env first" (apply (Au927.from_authentication ~env:(fun n -> if n="K2" then Some "v927" else None) (Au927.api_key ["K1";"K2"]) None) []);
+  p927 "auth api_key env none" (apply (Au927.from_authentication ~env:(fun _ -> Some "env927") (Au927.api_key ["K927"]) None) []);
+  p927 "auth api_key explicit none" (apply (Au927.from_authentication ~env:(fun _ -> Some "env927") (Au927.api_key ["K"]) (Some (Some "tok927"))) []);
+  p927 "auth custom error" (apply (Au927.custom (fun hs -> Ok hs)) [("a927","b927")]);
+  p927 "auth and_then both ok" (apply (Au927.and_then (Au927.header "a" "927") (Au927.header "a" "1854")) []);
+  p927 "auth or_else second" (apply (Au927.or_else (Au927.custom (fun _ -> Error (Au927.missing "x927"))) (Au927.header "c" "1854")) []);
+  p927 "auth to_ai_error named" (let (t,m) = Au927.to_ai_error (Au927.missing "K927") in t^":"^m);
+  p927 "auth config env set" (apply (Au927.credential_bearer (Au927.config ~env:(fun _ -> Some "env927") "K927")) []);
+  (* media *)
+  p927 "kind forms4" (String.concat "," (List.map M927.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p927 ("detect2 "^l) (match M927.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf927","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p927 ("ext2 "^s) (match M927.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p927 "filetype upper ext" (match M927.file_media_type "junk927" "photo927.PNG" with Some t -> t | None -> "none");
+  p927 "filetype dotfile" (match M927.file_media_type "junk927" "noext927" with Some t -> t | None -> "none");
+  let asset a = a.M927.media_type ^ "|" ^ (match a.M927.source with M927.Bytes r -> "bytes:"^hex927 r.data | M927.Base64 r -> "b64:"^r.data | M927.Url r -> "url:"^r.url | M927.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M927.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p927 ("dataurl4 "^s) (tryasset (fun () -> M927.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p927 "parse data url b64" (match M927.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p927 ("isb64d "^String.escaped s) (b927 (M927.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p927 ("decodeheadd "^String.escaped s) (hex927 (M927.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p927 "b64 encode3" (String.concat "," (List.map M927.base64_encode [""; "a"; "ab"; "\x00\x01"; "1854"]));
+  p927 "make string url" (tryasset (fun () -> M927.make (M927.String_input "https://h/x927.jpg")));
+  p927 "make bytes png" (tryasset (fun () -> M927.make (M927.Bytes_input "GIF89a927")));
+  p927 "image data url" (tryasset (fun () -> M927.image (M927.String_input "https://h/x927.mp4")));
+  p927 "inline bytes2" (match M927.inline (M927.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p927 "inline url" (match M927.inline (M927.url ~media_type:"video/mp4" "https://h/i927.mp4") with Some _ -> "some" | None -> "none");
+  p927 "is_image forms2" (String.concat "," (List.map (fun mt -> b927 (M927.is_image_asset (M927.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p927 "source b64 json" (js927 (M927.source_to_json (M927.Base64 {data="QQ==";media_type="image/gif"})));
+  p927 "source ref json" (js927 (M927.source_to_json (M927.Ref {provider="openai";id="f927";media_type=Some "image/png"})));
+  p927 "source of json ref" (match M927.source_of_json (parse927 {|{"type":"url","url":"https://h/z927.png"}|}) with Some s -> js927 (M927.source_to_json s) | None -> "none");
+  p927 "asset json plain" (js927 (M927.asset_to_json (M927.bytes ~media_type:"image/gif" "GIF89a")));
+  p927 "local https ok" (match M927.local_file_rejection (M927.url "file:///tmp/x927.png") with Some m -> m | None -> "none");
+  p927 "expires set" (fo927 (M927.expires_at (M927.url ~expires_at:927. "https://h/x")));
+  p927 "from tool file https" (asset (M927.from_tool_file ~uri:"https://h/t927.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C927.No_explicit -> "none" | C927.Explicit_all -> "all" | C927.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p927 ("gateway4 "^s) (expl (C927.gateway_cache s)))
+    ["anthropic/claude-927"; "azure/gpt-927"; "vertex/gemini-927"; "cohere/x927"; "xai/x927"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C927.r_tools r.C927.r_system
+    (match r.C927.r_messages with None -> "none" | Some C927.Latest_user_message -> "user" | Some C927.Latest_assistant -> "asst" | Some (C927.Tail n) -> "tail"^string_of_int n) in
+  p927 "resolve object tail" (resolved (C927.resolve (Some (C927.Object {tools=Some true;system=Some true;messages=Some (Some (C927.Tail 0));ttl=Some "1h"}))));
+  p927 "resolve object none-msg" (resolved (C927.resolve (Some (C927.Object {tools=Some true;system=Some true;messages=Some (Some C927.Latest_assistant);ttl=Some "24h"}))));
+  p927 "resolve absent" (resolved (C927.resolve None));
+  p927 "select no-explicit auto" (resolved (C927.select_policy C927.No_explicit None));
+  p927 "select targets auto2" (resolved (C927.select_policy (C927.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C927.part = { kind; cache } in
+  let hint ttl : C927.hint = { ttl } in
+  let req tools system messages cache explicit : C927.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p927:C927.part) = p927.kind^(match p927.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C927.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C927.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C927.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C927.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C927.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C927.messages)^"]" in
+  let msgc role kinds : C927.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p927 "cache auto tools sys" (showreq (C927.apply (req [C927.Tool{name="b927";cache=None};C927.Namespace{name="ns927";tools=[C927.Tool{name="a927";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C927.Auto) C927.Explicit_all)));
+  p927 "cache manual tool hint2" (showreq (C927.with_manual (req [C927.Tool{name="t927";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C927.Explicit_all)
+    {C927.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p927 "cache manual mixed oob" (showreq (C927.with_manual (req [] [] [] None C927.Explicit_all)
+    {C927.tool_hints=[(-1,hint None)];system_hints=[(927,hint None)];message_hints=[((0,927),hint None)]}));
+  p927 "breakpoints cap0" (let bp = C927.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C927.max_breakpoints);
+  p927 "cache control hint5m" (let bp = C927.new_breakpoints () in
+    match C927.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs927 j | None -> "none");
+  p927 "cache control drain" (let bp = C927.new_breakpoints ~cap:2 () in
+    let first = C927.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C927.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p927 "places none policy" (b927 (C927.places_markers (req [] [] [] None C927.No_explicit)));
+  p927 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs927 v) (C927.openai_ttl_fields C927.Explicit_all (Some (C927.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p927 "manual of applied2" (let r = C927.apply (req [C927.Tool{name="t927";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C927.Auto) C927.Explicit_all) in
+    let m = C927.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p927 "partial to json2" (js927 (A927.partial_to_json {A927.text=""}));
+  p927 "partial of json text" (match A927.partial_of_json (parse927 {|{"text":"hi927"}|}) with Some x -> x.text | None -> "none");
+  p927 "partial of json scalar" (match A927.partial_of_json (parse927 {|{"text":927}|}) with Some x -> x.text | None -> "none");
+  p927 "with partial set" (let e = {A927.reason_tag="Y927";message="m927";partial=None} in
+    match (A927.with_partial e (Some {A927.text=""})).partial with Some x -> x.text | None -> "none");
+  p927 "with partial keep" (let e = {A927.reason_tag="Y927";message="m927";partial=Some {A927.text=""}} in
+    match (A927.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E927 = A927.Extraction in
+  p927 "ext consts2" (E927.provider ^ "|" ^ E927.route_name ^ "|" ^ string_of_int (List.length E927.answer_types));
+  p927 "ext endpoint plain" (E927.endpoint_path "/a/b927/" ^ "|" ^ E927.endpoint_path "");
+  p927 "ext body plain" (js927 (E927.body ~model_id:"m927" ~input:"" ~fields:[] ()));
+  p927 "ext validate bogus" (match E927.validate_fields [("f927", parse927 {|{"type":"bogus927"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p927 "ext is answer3" (String.concat "," (List.map (fun t -> b927 (E927.is_answer_type t)) ["boolean";"estimate";"bogus927";""]));
+  let dec t s = match E927.decode_answer t (parse927 s) with Ok j -> js927 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p927 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":927}|}); ("number",{|{"value":"927"}|});
+     ("date",{|{"value":927}|}); ("list",{|{"value":"x927"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E927.decode_response ~fields (parse927 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js927 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo927 u.inputTokens^"/"^fo927 u.outputTokens^"/"^fo927 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p927 "ext resp two fields" (resp [("f",parse927 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b927"}}}}|});
+  p927 "ext resp extra answer" (resp [("f",parse927 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":927}}}}|});
+  p927 "ext resp empty env" (resp [("f",parse927 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp927 = A927.Compaction in
+  p927 "comp part full" (match Cp927.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q927");("encrypted",Message.String "enc927")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p927 "comp part summary only2" (match Cp927.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p927")]) with
+    Some c -> c.provider | None -> "none");
+  p927 "comp part null" (match Cp927.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p927 "comp resp with usage" (match Cp927.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b927 (u <> None) | None -> "none");
+  p927 "comp resp scalar" (match Cp927.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p927 "comp can forms2" (String.concat "," (List.map (fun m -> b927 (Cp927.can_compact ?mechanism:m Cp927.no_compact_api))
+    [Some "endpoint"; Some "trigger927"; Some ""]));
+  p927 "comp unsupported trigger2" (match Cp927.unsupported_compaction ~provider:"p927" ~route:"r927" ~mechanism:"endpoint927" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p927 "comp unsupported endpoint2" (match Cp927.unsupported_compaction ~provider:"p927" ~route:"r927" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re927 = A927.Request_encoding in
+  p927 "enc of valid2" (String.concat "," (List.map (fun s -> match Re927.of_string s with Some e -> Re927.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p927 "enc threshold2" (string_of_int (Re927.fast_gzip_threshold / 927));
+  p927 "enc headers gzip" (let (hs, body) = Re927.headers ~encoding:Re927.Zstd "hi927" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p927 "enc compress small" (match Re927.compress "x927" (Some Re927.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p927 "enc compress none enc" (match Re927.compress "x927" (Some Re927.None_encoding) with Some _ -> "some" | None -> "none");
+  p927 "enc decompress plain" (match Re927.decompress Re927.Gzip "not-gzip927" with Some s -> s | None -> "none");
+  (* route *)
+  let module R927 = A927.Route_adapter in
+  let proto : (Json.t, string, int) R927.protocol = { id="p927";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R927.http ~name:"n927" ~kind:"k927" ~protocol:proto ~path:"v927" in
+  let model = { R927.id="m927"; provider="prov927"; api } in
+  let reqh = R927.request ~model:{model with api=R927.with_base_url api "http://h/base927/"} ~prompt:"hi927" in
+  p927 "route compile slash" (match R927.compile reqh with Ok pr -> pr.url ^ " " ^ js927 pr.body | Error e -> e.message);
+  p927 "route terminal ok" (match R927.require_terminal ~route:"r927"
+      [Turn.Text_delta{id="1";text="hi927";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p927 "route terminal no finish" (match R927.require_terminal ~route:"r927"
+      [Turn.Text_delta{id="1";text="hi927";native=None}; Turn.Text_delta{id="2";text="more927";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p927 "route stream empty" (match R927.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p927 "route generate finish2" (match R927.generate ~send:(fun ~url:_ ~body:_ -> "a927\nb927\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all927 = List.rev !collected927 in
+   let slice927 a927 b927 =
+     List.filteri (fun i927 _ -> i927 >= a927 && i927 < b927) all927
+   in
+   check "D927 1 token sub sum"
+     (slice927 0 8 =
+      [
+        "927.";
+        "0.";
+        "nan";
+        "926.5";
+        "0.";
+        "-inf";
+        "None";
+        "1855." ])
+   ;
+   check "D927 2 visible tool-result"
+     (slice927 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2781.";
+        "{\"type\":\"error\",\"value\":\"e927\"}";
+        "{\"type\":\"json\",\"value\":[927]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D927 3 is-value sanitize"
+     (slice927 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D927 4 sanitize json allow repair"
+     (slice927 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D927 5 repair parse-partial"
+     (slice927 32 40 =
+      [
+        "780d0a79393237";
+        "0b1b";
+        "e29da4";
+        "\"a927\239\191\189\"";
+        "{\"k927\239\191\189\":\"v927\"}";
+        "{\"a\":[{\"b927\":[{\"c927\":\"\239\191\189927\"}]}]}";
+        "511 496 0 -928 0 12 0 13";
+        "{\\\"i\\\":927,}" ])
+   ;
+   check "D927 6 parse-partial shapes"
+     (slice927 40 48 =
+      [
+        "{'j':1854}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u927\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[927]";
+        "{}" ])
+   ;
+   check "D927 7 parse-partial allow merge"
+     (slice927 48 56 =
+      [
+        "\"x927\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "927" ])
+   ;
+   check "D927 8 merge cost-matches"
+     (slice927 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t927\"";
+        "[927]";
+        "{}";
+        "[927e999]";
+        "[927]";
+        "true";
+        "null" ])
+   ;
+   check "D927 9 cost-matches ops"
+     (slice927 64 72 =
+      [
+        "{\"a\":927}";
+        "\"s927\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":927}";
+        "{\"a\":{\"b\":1854}}";
+        "{\"a\":927}" ])
+   ;
+   check "D927 10 override factor"
+     (slice927 72 80 =
+      [
+        "{\"a\":927}";
+        "{\"a\":927}";
+        "{\"a\":{\"b\":927,\"c\":2781}}";
+        "{\"when\":{\"x\":927},\"a\":1854}";
+        "{\"a\":927}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D927 11 factor estimate"
+     (slice927 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D927 12 estimate facts trim encode"
+     (slice927 88 96 =
+      [
+        "false";
+        "{\"price\":927,\"overrides\":null}";
+        "{\"price\":927,\"overrides\":[\"x927\"]}";
+        "{\"price\":927,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1854},{\"price\":2781}]}";
+        "{\"price\":927,\"overrides\":[{\"when\":{\"x\":{\"equals\":927}},\"price\":1854},{\"price\":2781}]}";
+        "1.";
+        "1854.";
+        "927." ])
+   ;
+   check "D927 13 encode valid-url"
+     (slice927 96 104 =
+      [
+        "1.";
+        "927.";
+        "1.";
+        "0.";
+        "0.";
+        "1854.";
+        "1.854";
+        "1854." ])
+   ;
+   check "D927 14 valid-url query endpoint"
+     (slice927 104 112 =
+      [
+        "1718658.";
+        "927.";
+        "inf";
+        "serviceTier=flex927,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1854.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h927/api";
+        "" ])
+   ;
+   check "D927 15 endpoint normalize"
+     (slice927 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!927*()";
+        "x%40y%3Az927";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D927 16 normalize fold"
+     (slice927 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=927";
+        "http://h/p?b=";
+        "http://h/p?a=927&a=1854";
+        "http://h/p?b=927";
+        "http://h/apiv927" ])
+   ;
+   check "D927 17 fold secret auth"
+     (slice927 128 136 =
+      [
+        "http://h/v927?";
+        "InvalidRequest: Invalid request URL: /v927";
+        "assistant:[text:first927] | assistant:[call:c927/f927] | tool:[res:c927/f927={\"type\":\"text\",\"value\":\"ok927\"}]";
+        "assistant:[call:927/h927] | tool:[res:927/h927={\"type\":\"text\",\"value\":\"ok927\"}]";
+        "assistant:[call:927/f,call:1854/g] | tool:[res:927/f={\"type\":\"text\",\"value\":\"a927\"},res:1854/g={\"type\":\"text\",\"value\":\"dup927\"}]";
+        "system:[text:dev927]";
+        "user:[file:{\"uri\":\"u927.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:927/f] | tool:[res:927/f={\"type\":\"text\",\"value\":\"x927\"}]" ])
+   ;
+   check "D927 18 auth headers api-key"
+     (slice927 136 144 =
+      [
+        "assistant:[text:mid927] | tool:[res:927/f={\"type\":\"text\",\"value\":\"x927\"}]";
+        "T:a927b927,R:r927";
+        "none";
+        "None";
+        "t927a,t927b";
+        "";
+        "T:ab927";
+        "R:r" ])
+   ;
+   check "D927 19 auth custom media kind"
+     (slice927 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "927";
+        "x-a=2781";
+        "X-A=927";
+        "Ok authorization=Bearer tok927";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v927";
+        "Ok authorization=Bearer env927" ])
+   ;
+   check "D927 20 media detect extension"
+     (slice927 152 160 =
+      [
+        "Ok authorization=Bearer tok927";
+        "Ok a927=b927";
+        "Ok a=1854";
+        "Ok c=1854";
+        "Authentication:Missing auth credential: K927";
+        "Ok authorization=Bearer env927";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D927 21 media data-url base64"
+     (slice927 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D927 22 base64 make inline"
+     (slice927 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D927 23 inline source asset"
+     (slice927 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D927 24 asset gateway resolve"
+     (slice927 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTg1NA==";
+        "application/octet-stream|url:https://h/x927.jpg";
+        "image/gif|bytes:474946383961393237";
+        "application/octet-stream|url:https://h/x927.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D927 25 resolve select cache"
+     (slice927 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f927\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z927.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "927.";
+        "audio/mpeg|url:https://h/t927.mp3";
+        "all" ])
+   ;
+   check "D927 26 cache manual breakpoints"
+     (slice927 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D927 27 breakpoints places partial"
+     (slice927 208 216 =
+      [
+        "false true none";
+        "tools[b927,ns927(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t927] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D927 28 partial extraction"
+     (slice927 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi927";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D927 29 extraction decode response"
+     (slice927 224 232 =
+      [
+        "//a/b927/|/";
+        "{\"model\":\"m927\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D927 30 compaction encoding"
+     (slice927 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b927\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q927/-";
+        "none";
+        "none" ])
+   ;
+   check "D927 31 encoding route"
+     (slice927 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint927";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2262";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D927 32 route terminal stream"
+     (slice927 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base927/v927 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
