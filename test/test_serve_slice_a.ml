@@ -463789,5 +463789,816 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D889 Provider_openai hundred-twenty-sixth deep
+     boundary remainder: rotation D886 openai
+     hundred-twenty-fifth/D887 gemini
+     hundred-twenty-fifth/D888 ai_core
+     hundred-twenty-sixth, next openai
+     hundred-twenty-sixth; self-take continuation,
+     D886-D888 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twenty-fifth prior
+     faces still has a full remainder (159/256
+     values differ from D886 after rotation
+     numeric normalization, generic-numeric
+     136/256), so Provider_openai
+     hundred-twenty-sixth is taken.
+     Pins flipped spellings/shapes with
+     889/1778 values (255/255 gen573 shapes
+     flipped forward a->b, same as D883
+     direction, opposite D886, no exceptions;
+     pi/DBL_MAX literals measured in body886,
+     neither contains ren target 886, see
+     gen889.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body889.inc /
+     labels889.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P889 = Provider_openai in
+  let js889 = P889.json_to_string in
+  let obj889 f889 = Message.Object f889 in
+  let str889 s889 = Message.String s889 in
+  let so889 = function None -> "None" | Some s889 -> "Some " ^ s889 in
+  let fo889 = function
+    | None -> "None" | Some f889 -> "Some " ^ string_of_float f889 in
+  let io889 = function
+    | None -> "None" | Some i889 -> "Some " ^ string_of_int i889 in
+  let b889 = string_of_bool in
+  let req889 ?(provider889 = "openai") ?(base_url889 = "")
+      ?(model889 = "m889") msgs889 =
+    { (P889.default_request ~provider:provider889 ~model:model889 msgs889)
+      with P889.base_url = base_url889 } in
+  let err889 (e889 : P889.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e889.problem e889.message (io889 e889.status) (so889 e889.code)
+      (so889 e889.body)
+      (match e889.http with
+       | None -> "None"
+       | Some h889 ->
+           h889.Provider_error.url ^ "/" ^ string_of_int h889.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k889, v889) -> k889 ^ "=" ^ v889) h889.headers))
+      (io889 e889.retry_after_ms) (so889 e889.cause) in
+  let usage889 = function
+    | None -> "None"
+    | Some (u889 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo889 u889.inputTokens) (fo889 u889.outputTokens)
+          (fo889 u889.nonCachedInputTokens) (fo889 u889.cacheReadInputTokens)
+          (fo889 u889.cacheWriteInputTokens) (fo889 u889.reasoningTokens)
+          (fo889 u889.totalTokens) (fo889 u889.cost_usd)
+          (match u889.cost_source with None -> "-" | Some s889 -> s889) in
+  let ev889 = function
+    | Turn.Text_start t889 -> "Text_start " ^ t889.id
+    | Turn.Text_delta t889 -> "Text_delta " ^ t889.id ^ " " ^ t889.text
+    | Turn.Text_end t889 -> "Text_end " ^ t889.id
+    | Turn.Reasoning_start t889 -> "Reasoning_start " ^ t889.id
+    | Turn.Reasoning_delta t889 ->
+        "Reasoning_delta " ^ t889.id ^ " " ^ t889.text
+    | Turn.Reasoning_end t889 -> "Reasoning_end " ^ t889.id
+    | Turn.Tool_input_start t889 -> "Tool_input_start " ^ t889.id ^ " " ^ t889.name
+    | Turn.Tool_input_delta t889 ->
+        "Tool_input_delta " ^ t889.id ^ " " ^ t889.name ^ " " ^ t889.text
+    | Turn.Tool_input_end t889 -> "Tool_input_end " ^ t889.id ^ " " ^ t889.name
+    | Turn.Tool_input_error t889 ->
+        "Tool_input_error " ^ t889.id ^ " " ^ t889.name ^ " raw=" ^ t889.raw
+    | Turn.Tool_call t889 ->
+        "Tool_call " ^ t889.id ^ " " ^ t889.name ^ " " ^ js889 t889.input
+        ^ " pe=" ^ (match t889.providerExecuted with
+                    | None -> "-" | Some x889 -> b889 x889)
+        ^ " nat=" ^ (match t889.native with
+                     | None -> "-" | Some ns889 -> js889 (obj889 ns889))
+    | Turn.Finish t889 ->
+        "Finish " ^ Turn.finish_reason_to_string t889.finish.Turn.reason
+        ^ " raw=" ^ Option.value t889.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage889 t889.usage
+    | Turn.Raw r889 -> "Raw " ^ js889 r889
+    | _ -> "Other" in
+  let evs889 = function
+    | Ok es889 ->
+        "Ok[" ^ string_of_int (List.length es889) ^ "] "
+        ^ String.concat " | " (List.map ev889 es889)
+    | Error e889 -> "Error " ^ err889 e889 in
+  let seq889 ?(require889 = true) ?(raw889 = false) payloads889 =
+    let parser889 =
+      P889.create_parser ~require_finish_reason:require889
+        ~include_raw:raw889 () in
+    let steps889 =
+      List.map (fun p889 -> evs889 (P889.step parser889 p889)) payloads889 in
+    String.concat " ;; " steps889
+    ^ " ;; finish: " ^ evs889 (P889.finish_events parser889) in
+  let sse889 ?(require889 = true) ?(raw889 = false) body889 =
+    evs889
+      (P889.parse_sse ~require_finish_reason:require889 ~include_raw:raw889
+         body889) in
+  let expl889 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t889 ->
+        "targets[" ^ String.concat "," t889.targets ^ "]cap="
+        ^ io889 t889.max_breakpoints in
+  let asset889 source889 mt889 : Ai_core.Media.asset =
+    { source = source889; media_type = mt889 } in
+  let bytes889 mt889 data889 =
+    asset889 (Ai_core.Media.Bytes { data = data889; media_type = mt889 }) mt889 in
+  let b64_889 mt889 data889 =
+    asset889 (Ai_core.Media.Base64 { data = data889; media_type = mt889 }) mt889 in
+  let url889 mt889 u889 =
+    asset889
+      (Ai_core.Media.Url { url = u889; media_type = Some mt889; expires_at = None })
+      mt889 in
+  let ref889 mt889 =
+    asset889
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt889 })
+      mt889 in
+  let try889 f889 = try js889 (f889 ()) with Failure m889 -> "Failure:" ^ m889 in
+  let text889 t889 = Ai_core.Content_part.Text t889 in
+  let med889 ?filename889 a889 =
+    Ai_core.Content_part.Media { asset = a889; filename = filename889; native = None } in
+  let marker889 = Some (obj889 [ ("type", str889 "ephemeral") ]) in
+  let asst889 ?(text889 = "") ?reasoning889 ?(parts889 = []) ?(calls889 = []) () =
+    P889.Assistant
+      { text = text889; reasoning = reasoning889; reasoning_parts = parts889;
+        tool_calls = calls889 } in
+  let call889 id889 name889 input889 : P889.tool_call =
+    { id = id889; name = name889; input = input889; native = None } in
+  let tool889 name889 =
+    P889.make_tool ~name:name889 ~description:"d" ~input_schema:(obj889 []) () in
+  let body889 r889 = try889 (fun () -> P889.body r889) in
+  let schema889 =
+    obj889
+      [ ("type", str889 "object");
+        ("properties", obj889 [ ("input", obj889 [ ("type", str889 "string") ]) ]);
+        ("required", Message.Array [ str889 "input" ]) ] in
+  let ff889 name889 =
+    P889.make_tool ~name:name889 ~description:"d" ~input_schema:schema889
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl889 r889 = expl889 (P889.explicit_of_request r889) in
+  let fr889 r889 =
+    match P889.map_finish_reason r889 with
+    | Ok f889 -> Turn.finish_reason_to_string f889
+    | Error e889 -> "Error:" ^ e889.problem ^ ":" ^ e889.message in
+   let collected889 = ref [] in
+   let p889 _label889 value889 = collected889 := value889 :: !collected889 in
+  (
+  p889 "consts rev" (P889.path ^ "|" ^ P889.default_base_url ^ "|" ^ P889.adapter);
+  p889 "body empty model slash" (body889 (req889 ~model889:"889@Model:889;z=1778" []));
+  p889 "js float 0" (js889 (Message.Float (889.375)));
+  p889 "js float 1" (js889 (Message.Float (-0.889)));
+  p889 "js float 2" (js889 (Message.Float (8.89e11)));
+  p889 "js float 3" (js889 (Message.Float (-1.778e14)));
+  p889 "js float 4" (js889 (Message.Float (889.1778)));
+  p889 "js float 5" (js889 (Message.Float (2e-323)));
+  p889 "js float 6" (js889 (Message.Float (8.89e-308)));
+  p889 "js float 7" (js889 (Message.Float (2.2250738585072014e-308)));
+  p889 "mj '00'" (js889 (P889.message_of_json (Json.Number "88900")));
+  p889 "mj '-00'" (js889 (P889.message_of_json (Json.Number "+889.5")));
+  p889 "mj '+2'" (js889 (P889.message_of_json (Json.Number "889E3")));
+  p889 "mj '007'" (js889 (P889.message_of_json (Json.Number "889_000_889")));
+  p889 "mj '2.'" (js889 (P889.message_of_json (Json.Number "889.e2")));
+  p889 "mj '.25'" (js889 (P889.message_of_json (Json.Number "-.889")));
+  p889 "mj '2e'" (js889 (P889.message_of_json (Json.Number "889e")));
+  p889 "mj '2e-'" (js889 (P889.message_of_json (Json.Number "889e+")));
+  p889 "mj '0x1f'" (js889 (P889.message_of_json (Json.Number "0b101")));
+  p889 "mj '2_000'" (js889 (P889.message_of_json (Json.Number "889_")));
+  p889 "jom 0.2" (Json.to_string (P889.json_of_message (Message.Float (0.))));
+  p889 "jom 2e6" (Json.to_string (P889.json_of_message (Message.Float (-8.89e5))));
+  p889 "jom 2e7" (Json.to_string (P889.json_of_message (Message.Float (8.89e-7))));
+  p889 "jom -2e-7" (Json.to_string (P889.json_of_message (Message.Float (2.718281828459045))));
+  p889 "jom 5.491234889890123" (Json.to_string (P889.json_of_message (Message.Float (nan))));
+  p889 "jom nan" (Json.to_string (P889.json_of_message (Message.Float (neg_infinity))));
+  p889 "jom infinity" (Json.to_string (P889.json_of_message (Message.Float (889.889))));
+  p889 "jom neg_infinity" (Json.to_string (P889.json_of_message (Message.Float (-889889889889889889.))));
+  p889 "field shape" (js889 (obj889 (P889.opt_field "aa889" (Some Message.Null) [("bb889", Message.Int 889)])));
+  p889 "field shape" (io889 (P889.int_field "nn889" (obj889 [("nn889", Message.Bool false)])));
+  p889 "native header" ((match P889.native_header (Some [("a", obj889 [("header", Message.Array [])])]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "native header" ((match P889.native_header (Some [("a", str889 "header")]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "native header" ((match P889.native_header (Some [("a", obj889 [("header", Message.Int 1778)]); ("b", obj889 [("header", Message.Array [str889 "h889"])])]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "native header" ((match P889.native_header (Some [("a", obj889 [("Header", str889 "cap889")])]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "native header" ((match P889.native_header (Some [("a", obj889 [("header", obj889 [("z889", str889 "nested889")])])]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "native header" ((match P889.native_header (Some [("k889", obj889 [("header", obj889 [])])]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "native header" ((match P889.native_header (Some [("a", obj889 [("header", Message.Null); ("header", str889 "second889")])]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "native header" ((match P889.native_header (Some [("header", obj889 [("header", str889 "deep889")])]) with None -> "None" | Some j889 -> Json.to_string j889));
+  p889 "audio audio/aac889" (P889.audio_format "audio/opus889");
+  p889 "audio audio/x-aac889" (P889.audio_format "audio/x-opus889");
+  p889 "audio audio/xx-aac889" (P889.audio_format "audio/vnd.opus889");
+  p889 "audio audio/X-AAC889" (P889.audio_format "Audio/Opus889");
+  p889 "audio aac" (P889.audio_format "opus");
+  p889 "audio x-flac" (P889.audio_format "x-opus");
+  p889 "audio audio/vnd.wave;codecs=889" (P889.audio_format "audio/ogg; codecs=889");
+  p889 "audio audio/" (P889.audio_format "audio889");
+  p889 "audio /" (P889.audio_format "889/");
+  p889 "audio " (P889.audio_format " ");
+  p889 "media" (try889 (fun () -> P889.lower_media_part (bytes889 "image/jxl889" "zz889") None));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (b64_889 "image/bmp889" "Qk0=") (Some "x889.bmp")));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (url889 "video/webm889" "http://v889") None));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (bytes889 "video/mov889" "zz889") None));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (ref889 "audio/mpeg889") None));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (ref889 "image/gif889") (Some "n889.gif")));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (bytes889 "text/csv889" "a,889") None));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (url889 "audio/mpeg" "http://j889") None));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (bytes889 "audio/aac889" "zz889") (Some "a889.aac")));
+  p889 "media" (try889 (fun () -> P889.lower_media_part (b64_889 "audio/opus889" "T2dn") None));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content None [text889 "a889"; text889 "b889"]));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content marker889 [text889 "m889"; med889 (bytes889 "image/png" "zz")]));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content None [med889 (url889 "image/png" "http://i"); med889 (url889 "image/jpeg" "http://j")]));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content marker889 []));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content None [text889 ""]));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content None [med889 (url889 "image/png" "http://i"); text889 "after889"]));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content marker889 [text889 "x889"]));
+  p889 "luc" (try889 (fun () -> P889.lower_user_content (Some (obj889 [("type", str889 "ephemeral"); ("ttl", str889 "889")])) [text889 "b889"]));
+  p889 "wrap lower" (P889.wrap_system_update "&889;");
+  p889 "wrap lower" (P889.wrap_system_update "\"889\" & 'x'");
+  p889 "wrap lower" (P889.wrap_system_update "&quot;889&quot;");
+  p889 "wrap lower" (try889 (fun () -> P889.lower_message (P889.System "\r889")));
+  p889 "wrap lower" (try889 (fun () -> P889.lower_message (P889.User "\t u889 \n")));
+  p889 "wrap lower" (try889 (fun () -> P889.lower_message (P889.System_update "  ")));
+  p889 "wrap lower" (try889 (fun () -> P889.lower_message ~groq:true (P889.System_update "x889")));
+  p889 "wrap lower" (try889 (fun () -> P889.lower_message (P889.User_content [])));
+  p889 "wrap lower" (try889 (fun () -> P889.lower_message (P889.User_content [text889 "h889"; text889 "i889"])));
+  p889 "wrap lower" (try889 (fun () -> P889.lower_message ~custom:(P889.custom_tools [ff889 "f889"] ["grammar889"]) (P889.User "u889")));
+  p889 "assistant" (try889 (fun () -> P889.lower_message (asst889 ~text889:"a889" ~reasoning889:"r889" ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message (asst889 ~reasoning889:"" ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message ~groq:true (asst889 ~reasoning889:"r889" ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message (asst889 ~calls889:[call889 "889" "f889" (Message.Array [Message.Int 889])] ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message (asst889 ~text889:"t" ~calls889:[call889 "1" "f" (obj889 [("n889", str889 "v889")])] ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message (asst889 ~calls889:[call889 "1" "f" (Message.Float 8.89); call889 "22" "g" (Message.Bool false)] ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message ~custom:(P889.custom_tools [ff889 "f889"] ["text"]) (asst889 ~calls889:[call889 "1" "f" (obj889 [("input", str889 "hi889")])] ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message ~custom:(P889.custom_tools [ff889 "f889"] ["text"]) (asst889 ~calls889:[call889 "1" "f" (obj889 [("input", Message.Null)])] ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message ~custom:(P889.custom_tools [ff889 "f889"] ["text"]) (asst889 ~calls889:[call889 "1" "g" (obj889 [("input", obj889 [])])] ())));
+  p889 "assistant" (try889 (fun () -> P889.lower_message (asst889 ~parts889:[("p889", None); ("q889", Some [("openai", obj889 [("k889", str889 "v889")])])] ~text889:"t889" ())));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Tool_result {id="x889"; content="r889"})));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Tool_result {id=" "; content=" "})));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Tool_result_content {id="1"; content=[med889 (url889 "image/png" "http://i"); text889 "cap889 tail"]})));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Tool_result_content {id="1"; content=[text889 "only889"]})));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Assistant_content [])));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Assistant_content [text889 "a889"; med889 (url889 "image/png" "http://i")])));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Assistant_compaction {provider="r889"; id=None; encrypted=Some "e889"; text=None})));
+  p889 "toolcontent" (try889 (fun () -> P889.lower_message (P889.Effort_update (Some "low889"))));
+  p889 "cached" (try889 (fun () -> P889.lower_message_cached marker889 (P889.System "s889")));
+  p889 "cached" (try889 (fun () -> P889.lower_message_cached None (P889.User_content [text889 "c889"])));
+  p889 "cached" (try889 (fun () -> P889.lower_message_cached marker889 (P889.User "u889")));
+  p889 "cached" (try889 (fun () -> P889.lower_message_cached marker889 (P889.User_content [text889 "a889"; text889 "b889"])));
+  p889 "cached" (try889 (fun () -> P889.lower_message_cached marker889 (asst889 ~text889:"t889" ~reasoning889:"r889" ())));
+  p889 "cached" (try889 (fun () -> P889.lower_message_cached marker889 (P889.Tool_result {id="1"; content="r889"})));
+  p889 "cached" (js889 (Message.Array (P889.lower_messages_cached marker889 (P889.User "u889"))));
+  p889 "cached" (js889 (Message.Array (P889.lower_messages_cached None (P889.Tool_result_content {id="1"; content=[text889 "a889"; text889 "b889"]}))));
+  p889 "cached" (js889 (Message.Array (P889.lower_messages_cached None (P889.User_content [med889 (url889 "image/png" "http://i")]))));
+  p889 "cached" (try889 (fun () -> P889.lower_message_cached marker889 (P889.System_update "x889")));
+  p889 "has tool" (b889 (P889.has_tool_history [P889.Tool_result {id="1"; content="r889"}]));
+  p889 "has tool" (b889 (P889.has_tool_history [asst889 ~calls889:[call889 "1" "f889" (obj889 [])] ()]));
+  p889 "has tool" (b889 (P889.has_tool_history [P889.System_update "x889"]));
+  p889 "has tool" (b889 (P889.has_tool_history [P889.Assistant_content [med889 (url889 "image/png" "http://i")]]));
+  p889 "has tool" (b889 (P889.has_tool_history [asst889 ~parts889:[("p889", None)] ()]));
+  p889 "has tool" (b889 (P889.has_tool_history [P889.User "u889"; P889.Tool_result_content {id="1"; content=[text889 "r889"]}]));
+  p889 "contains" (b889 (P889.contains_sub "8895" "55"));
+  p889 "contains" (b889 (P889.contains_sub "abc" "c889"));
+  p889 "contains" (b889 (P889.contains_sub "" "889"));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"groq889" ~base_url889:"" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"groq889" ~base_url889:"" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"groq889" ~base_url889:"" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"openrouter889" ~base_url889:"" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"openrouter889" ~base_url889:"" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"openrouter889" ~base_url889:"" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"together889" ~base_url889:"" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"together889" ~base_url889:"" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"together889" ~base_url889:"" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"fireworks889" ~base_url889:"" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"fireworks889" ~base_url889:"" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"fireworks889" ~base_url889:"" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"cerebras889" ~base_url889:"" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"cerebras889" ~base_url889:"" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"cerebras889" ~base_url889:"" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"xai889" ~base_url889:"" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"xai889" ~base_url889:"" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"xai889" ~base_url889:"" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"perplexity889" ~base_url889:"" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"perplexity889" ~base_url889:"" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"perplexity889" ~base_url889:"" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"x" ~base_url889:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"x" ~base_url889:"https://api.deepseek.com/v1" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"x" ~base_url889:"https://api.deepseek.com/v1" [])));
+  p889 "detect" (P889.max_tokens_field (req889 ~provider889:"x" ~base_url889:"https://api.moonshot.cn/v1" []) ^ "/" ^ b889 (P889.supports_store (req889 ~provider889:"x" ~base_url889:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b889 (P889.supports_strict_mode (req889 ~provider889:"x" ~base_url889:"https://api.z.ai/api/paas/v4" [])));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"openai" ~base_url889:"" ~model889:"gpt-889" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"digitalocean" ~base_url889:"" ~model889:"m889" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"openrouter" ~base_url889:"" ~model889:"anthropic/claude-889" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"openrouter" ~base_url889:"" ~model889:"openai/gpt-889-mini" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"alibaba" ~base_url889:"" ~model889:"qwen3-889-max" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"alibaba" ~base_url889:"" ~model889:"qwq-889" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"alibaba" ~base_url889:"" ~model889:"glm-889" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"x" ~base_url889:"https://openrouter.ai/api/v1" ~model889:"google/gemini-889" []));
+  p889 "explicit" (show_expl889 (req889 ~provider889:"x" ~base_url889:"https://inference.do-ai.run/v1" ~model889:"claude889" []));
+  p889 "split" ((let (s889,o889,r889)=P889.split_system [P889.System "a889"] in String.concat "+" s889 ^ "@" ^ string_of_int o889 ^ "/" ^ string_of_int (List.length r889)));
+  p889 "split" ((let (s889,o889,r889)=P889.split_system [P889.System_update "x889"; P889.System "a889"; P889.User "u"] in String.concat "+" s889 ^ "@" ^ string_of_int o889 ^ "/" ^ string_of_int (List.length r889)));
+  p889 "split" ((let (s889,o889,r889)=P889.split_system [P889.User "u"; P889.System_update "x889"] in String.concat "+" s889 ^ "@" ^ string_of_int o889 ^ "/" ^ string_of_int (List.length r889)));
+  p889 "split" ((let (s889,o889,r889)=P889.split_system [P889.System ""; P889.User "u"; P889.System "d889"] in String.concat "+" s889 ^ "@" ^ string_of_int o889 ^ "/" ^ string_of_int (List.length r889)));
+  p889 "abstract" ((let a889=P889.abstract_message (P889.System "s889") in a889.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt889 -> pt889.Ai_core.Cache_policy.kind) a889.content)));
+  p889 "abstract" ((let a889=P889.abstract_message (P889.User "u889") in a889.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt889 -> pt889.Ai_core.Cache_policy.kind) a889.content)));
+  p889 "abstract" ((let a889=P889.abstract_message (P889.Tool_result {id="1"; content="r889"}) in a889.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt889 -> pt889.Ai_core.Cache_policy.kind) a889.content)));
+  p889 "abstract" ((let a889=P889.abstract_message (P889.Assistant_content [text889 "a889"]) in a889.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt889 -> pt889.Ai_core.Cache_policy.kind) a889.content)));
+  p889 "abstract" ((let a889=P889.abstract_message (P889.Effort_update None) in a889.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt889 -> pt889.Ai_core.Cache_policy.kind) a889.content)));
+  p889 "cache" ((let (mm889,tm889)=P889.cache_markers (req889 [P889.User "u889"]) in string_of_int (List.length mm889) ^ "/" ^ string_of_int (List.length tm889)));
+  p889 "cache" ((let (mm889,tm889)=P889.cache_markers { (req889 ~provider889:"openrouter" [P889.System "s"; P889.User "u"]) with P889.tools=[tool889 "f889"] } in String.concat "," (List.map (fun (i889,m889)->string_of_int i889 ^ "=" ^ (match m889 with None->"-"|Some v889->js889 v889)) mm889) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v889->js889 v889) tm889)));
+  p889 "cache" ((let p889=P889.cache_placement { (req889 ~provider889:"digitalocean" [P889.System "s"; P889.User "u"]) with P889.tools=[tool889 "f889"; tool889 "g889"] } in string_of_int (List.length p889.system_hints) ^ "/" ^ string_of_int (List.length p889.message_hints) ^ "/" ^ string_of_int (List.length p889.tool_hints)));
+  p889 "cache" (body889 { (req889 ~provider889:"openrouter" [P889.System "s"; P889.User "u"]) with P889.tools=[tool889 "f889"] });
+  p889 "cache" (body889 { (req889 [P889.System "s"; P889.User "u"]) with P889.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p889 "cache" (body889 { (req889 [P889.System "s"; P889.User "u"]) with P889.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.max_tokens=Some 889 });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.temperature=Some 0.889 });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.top_p=Some 0.889; frequency_penalty=Some 0.889; presence_penalty=Some (-0.889) });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.seed=Some 889; stop=Some ["b889"] });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.reasoning_effort=Some "low889" });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.store=Some true });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.parallel_tool_calls=Some false });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.metadata=Some [("k889","v889")]; safety_identifier=Some "s889"; prompt_cache_key=Some "k889"; service_tier=Some "default889"; verbosity=Some "low889" });
+  p889 "body opts" (body889 { (req889 [P889.User "u"]) with P889.stream_usage=true });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tools=[tool889 "f889"] });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tools=[tool889 "f889"; tool889 "g889"]; tool_choice=Some P889.Auto });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tools=[tool889 "f889"; tool889 "g889"]; tool_choice=Some P889.Required });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tools=[tool889 "f889"]; tool_choice=Some P889.None_choice });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tools=[tool889 "f889"]; tool_choice=Some (P889.Function "g889") });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tool_choice=Some P889.Auto });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tool_choice=Some P889.None_choice });
+  p889 "body tools" (body889 { (req889 [P889.User "u"]) with P889.tools=[P889.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p889 "body tools" (body889 { (req889 ~provider889:"groq" [P889.User "u"]) with P889.groq=true; tools=[tool889 "f889"] });
+  p889 "body msgs" (body889 (req889 [P889.System "s889"; P889.User "u889"; asst889 ~text889:"a889" (); P889.User "v889"]));
+  p889 "body msgs" (body889 (req889 [P889.User "u"; P889.System_update "x889"; P889.User "v889"]));
+  p889 "body msgs" (body889 (req889 [P889.System "s889"; P889.System_update "x889"; P889.User "u"]));
+  p889 "body msgs" (body889 (req889 [P889.System ""; P889.System "s889"; P889.User "u"]));
+  p889 "body msgs" (body889 { (req889 [P889.User "u"]) with P889.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u889" });
+  p889 "body msgs" (body889 { (req889 ~model889:"gpt-oss-889b" [P889.User "u"]) with P889.groq=true });
+  p889 "body msgs" (body889 { (req889 [asst889 ~text889:"t889" ~reasoning889:"r889" ()]) with P889.groq=true });
+  p889 "body msgs" (body889 (req889 [P889.Tool_result {id="1"; content="r889"}; P889.User "u889"]));
+  p889 "classify" (err889 (P889.classify ~message:"m889" ()));
+  p889 "classify" (err889 (P889.classify ~message:"" ~status:889 ()));
+  p889 "classify" (err889 (P889.classify ~message:"Rate limit exceeded889" ()));
+  p889 "classify" (err889 (P889.classify ~message:"insufficient quota889" ~status:402 ()));
+  p889 "classify" (err889 (P889.classify ~message:"m" ~status:889 ~code:"invalid api key889" ()));
+  p889 "classify" (err889 (P889.classify ~message:"m" ~status:889 ~code:"model not found889" ()));
+  p889 "classify" (err889 (P889.classify ~message:"m" ~status:889 ~retry_after_ms:889 ()));
+  p889 "classify" (err889 (P889.classify ~message:"m" ~status:889 ~headers:[("retry-after","889")] ~url:"https://api.openai.com/v889" ()));
+  p889 "classify" (err889 (P889.classify ~message:"Context length exceeded889" ~status:889 ()));
+  p889 "http ci" (err889 (P889.with_http (P889.classify ~message:"m889" ()) ~url:"https://c889" ~status:889 ~headers:[]));
+  p889 "http ci" (err889 (P889.with_http (P889.classify ~message:"m889b" ~status:889 ()) ~url:"https://d889" ~status:(-889) ~headers:[("Z889","w")]));
+  p889 "http ci" (b889 (P889.contains_ci "World889" "ORL"));
+  p889 "http ci" (b889 (P889.contains_ci "World889" "orld889 "));
+  p889 "http ci" (b889 (P889.contains_ci "" "a"));
+  p889 "http ci" (b889 (P889.contains_ci "xyz889" ""));
+  p889 "finish stop" (fr889 "STOP");
+  p889 "finish length" (fr889 "Length");
+  p889 "finish tool_calls" (fr889 "tool-calls");
+  p889 "finish content_filter" (fr889 "content-filter");
+  p889 "finish function_call" (fr889 "function-call");
+  p889 "finish eos" (fr889 "EOS");
+  p889 "finish end_turn" (fr889 "end-turn");
+  p889 "finish max_tokens" (fr889 "max-tokens");
+  p889 "finish refusal" (fr889 "Refusal");
+  p889 "usage" (fo889 (P889.sum_tokens [Some 889.; Some 8.89]));
+  p889 "usage" (fo889 (P889.sum_tokens [Some (-889.); Some 889.]));
+  p889 "usage" (usage889 (P889.map_usage None));
+  p889 "usage" (usage889 (P889.map_usage (Some (obj889 []))));
+  p889 "usage" (usage889 (P889.map_usage (Some (obj889 [("prompt_tokens",Message.Int 889);("completion_tokens",Message.Int 889);("total_tokens",Message.Int 1778)]))));
+  p889 "usage" (usage889 (P889.map_usage (Some (obj889 [("prompt_tokens",Message.Int 889);("prompt_tokens_details",obj889 [("cached_tokens",Message.Int 889)])]))));
+  p889 "usage" (usage889 (P889.map_usage (Some (obj889 [("completion_tokens",Message.Int 889);("completion_tokens_details",obj889 [("reasoning_tokens",Message.Int 889)])]))));
+  p889 "usage" (usage889 (P889.map_usage (Some (obj889 [("prompt_tokens",Message.Float 889.9);("completion_tokens",str889 "889")]))));
+  p889 "usage" (usage889 (P889.map_usage (Some (obj889 [("cost",Message.Float 0.889)]))));
+  p889 "reasoning" ((match P889.reasoning_delta (obj889 [("reasoning_content",str889 "r889")]) with None->"None"|Some (k889,t889)->k889^"="^t889));
+  p889 "reasoning" ((match P889.reasoning_delta (obj889 [("reasoning",str889 "r889")]) with None->"None"|Some (k889,t889)->k889^"="^t889));
+  p889 "reasoning" ((match P889.reasoning_delta (obj889 [("reasoning_text",str889 "r889b");("reasoning",str889 "r889")]) with None->"None"|Some (k889,t889)->k889^"="^t889));
+  p889 "reasoning" ((match P889.reasoning_delta (obj889 []) with None->"None"|Some (k889,t889)->k889^"="^t889));
+  p889 "reasoning" (so889 (P889.reasoning_detail_text (obj889 [("reasoning_details",Message.Array [obj889 [("type",str889 "reasoning.text");("text",str889 "T889")]])]) ~hide_summary:false));
+  p889 "reasoning" (so889 (P889.reasoning_detail_text (obj889 [("reasoning_details",Message.Array [obj889 [("type",str889 "summary");("summary",str889 "S889")]])]) ~hide_summary:true));
+  p889 "reasoning" (so889 (P889.reasoning_detail_text (obj889 [("reasoning_details",str889 "x889")]) ~hide_summary:false));
+  p889 "reasoning" (so889 (P889.reasoning_detail_text (obj889 [("reasoning_details",Message.Array [obj889 [("type",str889 "other889")]])]) ~hide_summary:false));
+  p889 "step" (seq889 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e889\",\"function\":{\"name\":\"g889\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p889 "step" (seq889 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p889 "step" (seq889 ["{\"choices\":[{\"delta\":{\"refusal\":\"no889\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p889 "step" (seq889 ["{\"error\":{\"message\":\"boom889\",\"code\":\"c889\"}}"]);
+  p889 "step" (seq889 ["garbage889"; "{\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p889 "step" (seq889 ["{\"choices\":[{\"delta\":{\"content\":889},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p889 "step" (seq889 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p889 "step" (seq889 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p889 "step" (seq889 ["{\"choices\":[{\"delta\":{\"content\":\"a889\",\"reasoning_content\":\"r889\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p889 "step usage" (seq889 ["{\"usage\":{\"prompt_tokens\":889,\"prompt_tokens_details\":{\"cached_tokens\":889}}}"; "[DONE]"]);
+  p889 "step usage" (seq889 ["{\"choices\":[{\"delta\":{\"content\":\"a889\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1778}}"; "[DONE]"]);
+  p889 "step usage" (seq889 ~raw889:true ["{\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p889 "step usage" (seq889 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r889\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p889 "step usage" (seq889 ["{\"choices\":[{\"delta\":{\"content\":\"x889\"},\"finish_reason\":\"eos889\"}]}"; "[DONE]"]);
+  p889 "step usage" (seq889 ["{\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":8.89}}"; "[DONE]"]);
+  p889 "step tools" (seq889 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d889\",\"function\":{\"name\":\"g889\",\"arguments\":\"{\\\"y\\\":889}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p889 "step tools" (seq889 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c889\",\"function\":{\"name\":\"f889\",\"arguments\":\"{\\\"x889\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"889\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p889 "step tools" (seq889 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c889\",\"function\":{\"name\":\"f889\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c889\",\"function\":{\"name\":\"f889\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p889 "step tools" (seq889 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c889\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p889 "step tools" (seq889 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":889,\"function\":{\"name\":\"f889\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p889 "step tools" (seq889 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c889\",\"function\":{\"name\":\"f889\",\"arguments\":\"not json889\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p889 "sse" (sse889 "id: 889\ndata: {\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p889 "sse" (sse889 "retry: 889\ndata: {\"choices\":[{\"delta\":{\"content\":\"b889\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p889 "sse" (sse889 "data: [DONE] \n\n");
+  p889 "sse" (sse889 "");
+  p889 "sse" (sse889 ~require889:false "data: {\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"length\"}]}\n\n");
+  p889 "sse" (sse889 "event: error889\ndata: {\"error\":{\"message\":\"boom889\"}}\n\n");
+  p889 "sse" (sse889 "data: {\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p889 "sse" (sse889 "data: {\"choices\":[{\"delta\":{\"content\":\"a889\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p889 "custom" (String.concat "," (List.map fst (P889.custom_tools [ff889 "f889"] ["text"; "grammar889"])));
+  p889 "custom" (String.concat "," (List.map fst (P889.custom_tools [ff889 "f889"; ff889 "g889"] ["text"])));
+  p889 "custom" (String.concat "," (List.map fst (P889.custom_tools [ff889 "f889"] [])));
+  p889 "custom" (body889 { (req889 [P889.User "u"]) with P889.tools=[ff889 "f889"]; freeform_formats=["grammar889"; "text"] });
+  p889 "custom" (body889 { (req889 [P889.User "u"]) with P889.tools=[tool889 "g889"; ff889 "f889"]; freeform_formats=["text"] });
+  p889 "custom" (body889 { (req889 [P889.User "u"; asst889 ~calls889:[call889 "c1" "f889" (obj889 [("input",str889 "hi889")])] ()]) with P889.tools=[ff889 "f889"]; freeform_formats=["text"] });
+  p889 "tail" (body889 (req889 ~provider889:"openrouter" ~base_url889:"https://example.org/v889" ~model889:"org889/m889" [P889.User "u"]));
+  p889 "tail" (js889 (Message.Array [Message.Array [Message.Int 889]; Message.Null; str889 "y889"]));
+  p889 "tail" (seq889 ["{\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late889\"}}"]);
+  p889 "tail" (usage889 (P889.map_usage (Some (obj889 [("cost",Message.Float 0.889);("prompt_tokens",Message.Int 1778)]))));
+  p889 "tail" (fr889 "length889");
+  p889 "tail" (P889.audio_format "audio/ogg; codecs=opus889");
+  p889 "tail" (try889 (fun () -> P889.lower_message (P889.User_content [med889 (url889 "image/png" "http://i"); text889 "cap889"])));
+  p889 "tail" (body889 { (req889 [P889.User "u"]) with P889.tools=[tool889 "f889"]; parallel_tool_calls=Some false; tool_choice=Some P889.None_choice })
+   );
+   let all889 = List.rev !collected889 in
+   let slice889 a889 b889 =
+     List.filteri (fun i889 _ -> i889 >= a889 && i889 < b889) all889
+   in
+   check "D889 1 consts rev"
+     (slice889 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"889@Model:889;z=1778\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "889.375";
+        "-0.889";
+        "889000000000.0";
+        "-177800000000000.0";
+        "889.178";
+        "1.97626e-323" ])
+   ;
+   check "D889 2 js float 6"
+     (slice889 8 16 =
+      [
+        "8.89e-308";
+        "2.22507e-308";
+        "88900";
+        "889.5";
+        "889000.0";
+        "889000889";
+        "88900.0";
+        "-0.889" ])
+   ;
+   check "D889 3 mj '2e'"
+     (slice889 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "889";
+        "0";
+        "-889000";
+        "8.89e-07";
+        "2.71828" ])
+   ;
+   check "D889 4 jom 5.491234889890123"
+     (slice889 24 32 =
+      [
+        "nan";
+        "-inf";
+        "889.889";
+        "-8.8989e+17";
+        "{\"bb889\":889,\"aa889\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D889 5 native header"
+     (slice889 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep889\"";
+        "opus889";
+        "opus889" ])
+   ;
+   check "D889 6 audio audio/xx-aac889"
+     (slice889 40 48 =
+      [
+        "vnd.opus889";
+        "Opus889";
+        "opus";
+        "opus";
+        "ogg; codecs=889";
+        "audio889";
+        "";
+        " " ])
+   ;
+   check "D889 7 media"
+     (slice889 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl889;base64,eno4ODk=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp889;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v889\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov889;base64,eno4ODk=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv889";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D889 8 media"
+     (slice889 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4ODk=\",\"format\":\"aac889\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus889\"}}";
+        "\"a889b889\"";
+        "[{\"type\":\"text\",\"text\":\"m889\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after889\"}]" ])
+   ;
+   check "D889 9 luc"
+     (slice889 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x889\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b889\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"889\"}}]";
+        "<system-update>\010&amp;889;\010</system-update>";
+        "<system-update>\010\"889\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;889&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r889\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u889 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D889 10 wrap lower"
+     (slice889 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx889\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h889i889\"}";
+        "{\"role\":\"user\",\"content\":\"u889\"}";
+        "{\"role\":\"assistant\",\"content\":\"a889\",\"reasoning_content\":\"r889\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r889\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"889\",\"type\":\"function\",\"function\":{\"name\":\"f889\",\"arguments\":\"[889]\"}}]}" ])
+   ;
+   check "D889 11 assistant"
+     (slice889 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n889\\\":\\\"v889\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"8.89\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi889\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t889\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x889\",\"content\":\"r889\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D889 12 toolcontent"
+     (slice889 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap889 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only889\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s889\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c889\"}" ])
+   ;
+   check "D889 13 cached"
+     (slice889 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u889\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a889\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b889\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t889\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r889\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r889\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u889\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a889\\nb889\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx889\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D889 14 has tool"
+     (slice889 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D889 15 contains"
+     (slice889 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D889 16 detect"
+     (slice889 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D889 17 explicit"
+     (slice889 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a889@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D889 18 abstract"
+     (slice889 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D889 19 cache"
+     (slice889 144 152 =
+      [
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":889,\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.889,\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.889,\"frequency_penalty\":0.889,\"presence_penalty\":-0.889,\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":889,\"stop\":[\"b889\"],\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low889\",\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D889 20 body opts"
+     (slice889 152 160 =
+      [
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k889\",\"verbosity\":\"low889\",\"service_tier\":\"default889\",\"metadata\":{\"k889\":\"v889\"},\"safety_identifier\":\"s889\"}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g889\", which is not one of the request's tools" ])
+   ;
+   check "D889 21 body tools"
+     (slice889 160 168 =
+      [
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"system\",\"content\":\"s889\"},{\"role\":\"user\",\"content\":\"u889\"},{\"role\":\"assistant\",\"content\":\"a889\"},{\"role\":\"user\",\"content\":\"v889\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx889\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v889\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"system\",\"content\":\"s889\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx889\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s889\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D889 22 body msgs"
+     (slice889 168 176 =
+      [
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u889\"}";
+        "{\"model\":\"gpt-oss-889b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t889\",\"reasoning\":\"r889\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r889\"},{\"role\":\"user\",\"content\":\"u889\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m889 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 889 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded889 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota889 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D889 23 classify"
+     (slice889 176 184 =
+      [
+        "problem=internal msg=m status=Some 889 code=Some invalid api key889 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 889 code=Some model not found889 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 889 code=None body=None http=None retry=Some 889 cause=None";
+        "problem=internal msg=m status=Some 889 code=None body=None http=https://api.openai.com/v889/889/retry-after=889 retry=None cause=None";
+        "problem=internal msg=Context length exceeded889 status=Some 889 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m889 status=Some 889 code=None body=None http=https://c889/889/ retry=None cause=None";
+        "problem=internal msg=m889b status=Some 889 code=None body=None http=https://d889/-889/z889=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D889 24 http ci"
+     (slice889 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D889 25 finish eos"
+     (slice889 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 897.89";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D889 26 usage"
+     (slice889 200 208 =
+      [
+        "in=Some 889. out=Some 889. nonc=Some 889. cr=None cw=None rs=None tot=Some 1778. cost=None src=-";
+        "in=Some 889. out=None nonc=Some 0. cr=Some 889. cw=None rs=None tot=Some 889. cost=None src=-";
+        "in=None out=Some 889. nonc=None cr=None cw=None rs=Some 889. tot=Some 889. cost=None src=-";
+        "in=Some 889.9 out=None nonc=Some 889.9 cr=None cw=None rs=None tot=Some 889.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.889 src=provider";
+        "reasoning_content=r889";
+        "reasoning=r889";
+        "reasoning=r889" ])
+   ;
+   check "D889 27 reasoning"
+     (slice889 208 216 =
+      [
+        "None";
+        "Some T889";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e889 g889 | Tool_input_delta e889 g889 {} ;; Ok[3] Tool_input_end e889 g889 | Tool_call e889 g889 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no889 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D889 28 step"
+     (slice889 216 224 =
+      [
+        "Error problem=unknown msg=boom889 status=None code=Some c889 body=Some {\"error\":{\"message\":\"boom889\",\"code\":\"c889\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a889 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r889 | Text_start text-0 | Text_delta text-0 a889 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a889 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1778. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1778. cost=None src=-" ])
+   ;
+   check "D889 29 step usage"
+     (slice889 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a889\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a889 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r889 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x889 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos889 usage=None ;; finish: Ok[1] Finish unknown raw=eos889 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a889 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.89 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.89 src=provider";
+        "Ok[2] Tool_input_start d889 g889 | Tool_input_delta d889 g889 {\"y\":889} ;; Ok[3] Tool_input_end d889 g889 | Tool_call d889 g889 {\"y\":889} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c889 f889 | Tool_input_delta c889 f889 {} | Tool_input_delta c889 f889 {} ;; Ok[3] Tool_input_end c889 f889 | Tool_input_error c889 f889 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D889 30 step tools"
+     (slice889 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c889 f889 | Tool_input_delta c889 f889 not json889 ;; Ok[3] Tool_input_end c889 f889 | Tool_input_error c889 f889 raw=not json889 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a889 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b889 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a889 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom889 status=None code=None body=Some {\"error\":{\"message\":\"boom889\"}} http=None retry=None cause=None" ])
+   ;
+   check "D889 31 sse"
+     (slice889 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a889 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a889 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f889";
+        "f889,g889";
+        "";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f889\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f889\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f889\",\"input\":\"hi889\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f889\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D889 32 tail"
+     (slice889 248 256 =
+      [
+        "{\"model\":\"org889/m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[889],null,\"y889\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a889 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late889 status=None code=None body=Some {\"error\":{\"message\":\"late889\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1778. out=None nonc=Some 1778. cr=None cw=None rs=None tot=Some 1778. cost=Some 0.889 src=provider";
+        "unknown";
+        "ogg; codecs=opus889";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap889\"}]}";
+        "{\"model\":\"m889\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f889\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
