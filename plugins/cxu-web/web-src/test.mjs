@@ -4935,8 +4935,8 @@ feedTerm(atDq, "\x1b[25;27;28;29;55m");
 ok(dq(atDq, "m") === "\x1bP1$r0;1;4:3;58;5;196;31;42m\x1b\\",
   "DECRQSS m: off codes drop their attributes");
 feedTerm(atDq, "\x1b[0;10;11;20;26;50;51;52;54m");
-ok(dq(atDq, "m") === "\x1bP1$r0m\x1b\\",
-  "DECRQSS m: unimplemented attributes still never reported");
+ok(dq(atDq, "m") === "\x1bP1$r0;11;20m\x1b\\",
+  "DECRQSS m: font/fraktur reported, 50/54 cleared theirs");
 // XTGETTCAP: terminfo names claimed, overline none exists
 for (const [cap, val] of [["rev", "\x1b[7m"], ["blink", "\x1b[5m"],
     ["invis", "\x1b[8m"], ["smxx", "\x1b[9m"], ["rmxx", "\x1b[29m"]]) {
@@ -4978,6 +4978,141 @@ feedTab(atTabs, atTB.key, "B");
 ok(styleCss(termLines(atTA.term)[0][0].style)?.backgroundColor === TERM_FG
   && styleCss(termLines(atTB.term)[0][0].style) === undefined,
   "attributes: per-tab isolation");
+
+// --- SGR font/fraktur/proportional/framed/ideogram/script
+// attributes (red probe first: 11-21/26/51/52/60-64/73/74
+// all swallowed, styleCss emitted nothing, DECRQSS m
+// reported plain 0m -- 12 failures; the old "unimplemented
+// never reported" DECRQSS assertion above is repinned) ---
+// alternate fonts 11-19: nine distinct faces, one slot,
+// 10 back to primary (inherit mono, no fontFamily)
+const saFonts = new Set();
+for (let p = 11; p <= 19; p++) saFonts.add(atCss(`\x1b[${p}m`)?.fontFamily);
+ok(saFonts.size === 9 && !saFonts.has(undefined),
+  "alt fonts: 11-19 nine distinct faces");
+ok(atCss("\x1b[11;19m")?.fontFamily === atCss("\x1b[19m")?.fontFamily
+  && atCss("\x1b[19;11m")?.fontFamily === atCss("\x1b[11m")?.fontFamily
+  && atCss("\x1b[11;10m") === undefined && atCss("\x1b[10m") === undefined,
+  "alt fonts: last wins in one slot, 10 primary clears");
+// fraktur 20: blackletter stack, alternative to italic,
+// 23 clears both, font slot independent underneath
+ok(/Unifraktur|Old English/.test(atCss("\x1b[20m")?.fontFamily || "")
+  && atCss("\x1b[3;20m")?.fontStyle === undefined
+  && atCss("\x1b[20;3m")?.fontFamily === undefined
+  && atCss("\x1b[20;3m")?.fontStyle === "italic",
+  "fraktur: renders, replaces italic and vice versa");
+ok(atCss("\x1b[20;23m") === undefined && atCss("\x1b[3;23m") === undefined
+  && atCss("\x1b[11;20;23m")?.fontFamily === atCss("\x1b[11m")?.fontFamily,
+  "23: clears italic+fraktur, alt font underneath survives");
+// 21 doubly underlined = underline enum double (4:2 state)
+ok(atCss("\x1b[21m")?.textDecoration === "underline"
+  && atCss("\x1b[21m")?.textDecorationStyle === "double"
+  && atCss("\x1b[4;21m")?.textDecorationStyle === "double"
+  && atCss("\x1b[21;4m")?.textDecorationStyle === "solid"
+  && atCss("\x1b[21;24m") === undefined
+  && atCss("\x1b[1;21m")?.fontWeight === 700,
+  "21: double underline, 4/24 interplay, bold untouched");
+// proportional spacing 26/50; font/fraktur faces win over it
+ok(atCss("\x1b[26m")?.fontFamily
+  && atCss("\x1b[26;50m") === undefined
+  && atCss("\x1b[50;26m")?.fontFamily === atCss("\x1b[26m")?.fontFamily
+  && atCss("\x1b[26;11m")?.fontFamily === atCss("\x1b[11m")?.fontFamily
+  && atCss("\x1b[11;26;50m")?.fontFamily === atCss("\x1b[11m")?.fontFamily,
+  "proportional: 26 on / 50 off, alt font face takes precedence");
+// framed 51 / encircled 52: one slot, 54 clears either,
+// overline composes, conceal hides the outline too
+ok(atCss("\x1b[51m")?.outline === "1px solid currentColor"
+  && atCss("\x1b[51m")?.borderRadius === undefined
+  && atCss("\x1b[52m")?.outline === "1px solid currentColor"
+  && atCss("\x1b[52m")?.borderRadius === "50%",
+  "framed/encircled: outline, encircled rounded");
+ok(atCss("\x1b[51;52m")?.borderRadius === "50%"
+  && atCss("\x1b[52;51m")?.borderRadius === undefined
+  && atCss("\x1b[51;54m") === undefined
+  && atCss("\x1b[52;54m") === undefined
+  && atCss("\x1b[51;53;54m")?.textDecoration === "overline"
+  && atCss("\x1b[51;53;55m")?.outline !== undefined,
+  "framed/encircled: mutually exclusive, 54/55 scope exact");
+ok(atCss("\x1b[8;51m")?.color === "transparent"
+  && atCss("\x1b[7;51m")?.color === TERM_BG,
+  "framed: conceal/inverse compose via currentColor");
+// ideogram 60-65: sides compose, replace within a side,
+// independent of underline/overline, 65 clears all three
+ok(atCss("\x1b[60m")?.textDecoration === "underline"
+  && atCss("\x1b[61m")?.textDecorationStyle === "double"
+  && atCss("\x1b[62m")?.textDecoration === "overline"
+  && atCss("\x1b[63m")?.textDecoration === "overline"
+  && atCss("\x1b[63m")?.textDecorationStyle === "double"
+  && atCss("\x1b[64m")?.textEmphasis === "filled dot",
+  "ideogram: 60-64 render under/over/stress");
+ok(atCss("\x1b[60;62m")?.textDecoration === "underline overline"
+  && atCss("\x1b[61;60m")?.textDecorationStyle === undefined
+  && atCss("\x1b[60;61m")?.textDecorationStyle === "double"
+  && atCss("\x1b[60;62;64;65m") === undefined,
+  "ideogram: sides compose, within-side replace, 65 clears");
+ok(atCss("\x1b[4;60;24m")?.textDecoration === "underline"
+  && atCss("\x1b[53;62;55m")?.textDecoration === "overline"
+  && atCss("\x1b[60;65m") === undefined
+  && atCss("\x1b[4:3;61m")?.textDecorationStyle === "wavy"
+  && atCss("\x1b[58;5;196;60m")?.textDecorationColor === undefined,
+  "ideogram: independent of 4/53, styled underline owns style, 58 not leaked");
+// superscript 73 / subscript 74: one slot, 75 clears
+ok(atCss("\x1b[73m")?.verticalAlign === "super"
+  && atCss("\x1b[74m")?.verticalAlign === "sub"
+  && atCss("\x1b[73m")?.fontSize === "0.75em"
+  && atCss("\x1b[73;74m")?.verticalAlign === "sub"
+  && atCss("\x1b[74;73m")?.verticalAlign === "super"
+  && atCss("\x1b[73;75m") === undefined
+  && atCss("\x1b[74;75m") === undefined,
+  "script: 73/74 mutually exclusive, 75 clears either");
+// batch order, SGR 0 scope, reserved codes stay inert
+ok(atCss("\x1b[11;20;26;51;60;73;0m") === undefined
+  && atCss("\x1b[0;51m")?.outline !== undefined
+  && atCss("\x1b[56;57;66;72;76m") === undefined,
+  "SGR 0 clears new attributes; reserved 56/57/66/72/76 inert");
+// DECRQSS m: full new matrix numeric order, replayable,
+// off codes drop theirs, 21 reports as 4:2
+const saDq = createTerm(80, 24);
+feedTerm(saDq, "\x1b[11;20;26;51;60;62;64;73m");
+ok(dq(saDq, "m") === "\x1bP1$r0;11;20;26;51;60;62;64;73m\x1b\\",
+  "DECRQSS m: font/fraktur/proportional/framed/ideogram/script");
+feedTerm(saDq, "\x1b[10;23;50;54;65;75m");
+ok(dq(saDq, "m") === "\x1bP1$r0m\x1b\\",
+  "DECRQSS m: 10/23/50/54/65/75 drop their attributes");
+feedTerm(saDq, "\x1b[21;31m");
+ok(dq(saDq, "m") === "\x1bP1$r0;4:2;31m\x1b\\",
+  "DECRQSS m: 21 double underline reports as 4:2 with color");
+// DECSC/DECRC, DECSTR, RIS, alt rendition global
+const saSave = createTerm(80, 24);
+feedTerm(saSave, "\x1b[12;26;52;61;74m\x1b7\x1b[0mA\x1b8B");
+ok(dq(saSave, "m") === "\x1bP1$r0;12;26;52;61;74m\x1b\\"
+  && styleCss(termLines(saSave)[0].find((s) => s.text === "B").style)
+    ?.borderRadius === "50%",
+  "new attributes: DECSC/DECRC saves and restores");
+feedTerm(saSave, "\x1b[!p");
+ok(dq(saSave, "m") === "\x1bP1$r0m\x1b\\", "new attributes: DECSTR resets");
+feedTerm(saSave, "\x1b[20;51;73m\x1bc");
+ok(dq(saSave, "m") === "\x1bP1$r0m\x1b\\", "new attributes: RIS resets");
+const saAlt = createTerm(80, 24);
+feedTerm(saAlt, "main\x1b[?47h\x1b[51;73mALT\x1b[?47l");
+ok(termText(saAlt) === "main"
+  && dq(saAlt, "m") === "\x1bP1$r0;51;73m\x1b\\",
+  "new attributes: alt cells gone on exit, rendition global");
+// wide char + trailing framed/ideogram blanks paint
+const saWide = createTerm(20, 4);
+feedTerm(saWide, "\x1b[51m\u4e2d\x1b[0m\r\n\x1b[52mAB   \x1b[0m\r\n\x1b[60mCD   \x1b[0m\r\nplain   \r\nx");
+ok(termLines(saWide)[0][0].text === "\u4e2d"
+  && styleCss(termLines(saWide)[0][0].style)?.outline !== undefined
+  && termLines(saWide)[1][0].text === "AB   "
+  && termLines(saWide)[2][0].text === "CD   "
+  && termLines(saWide)[3][0].text === "plain",
+  "framed wide char whole; trailing framed/ideogram blanks kept");
+// split across chunks
+const saSplit = createTerm(80, 24);
+feedTerm(saSplit, "\x1b[5"); feedTerm(saSplit, "1;7"); feedTerm(saSplit, "3mX");
+ok(styleCss(termLines(saSplit)[0][0].style)?.outline !== undefined
+  && styleCss(termLines(saSplit)[0][0].style)?.verticalAlign === "super",
+  "new attributes: SGR split across chunks applies whole");
 
 
 // --- PTY UTF-8 split across frames / reconnect ---

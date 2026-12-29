@@ -31,14 +31,50 @@ export const TERM_BG = "#0b0e14";
 // 4 dotted, 5 dashed; underlineColor is its own CSS color
 // (SGR 58/59), independent of fg. Blink is likewise an
 // enum (ECMA-48): 0 off, 5 slow, 6 fast. The remaining
-// rendition attributes are booleans: inverse (7/27),
-// conceal (8/28), strikethrough (9/29), overline (53/55).
+// ECMA-48 rendition attributes: booleans inverse (7/27),
+// conceal (8/28), strikethrough (9/29), overline (53/55),
+// fraktur (20, cleared by 23 with italic -- the two are
+// alternatives), proportional spacing (26/50) and ideogram
+// stress marking (64, cleared by 65); enums font (10
+// primary = 0, 11-19 alternate fonts 1-9), frame (51
+// framed / 52 encircled, mutually exclusive, 54 clears
+// either), ideogram underline-or-right-line (60 single /
+// 61 double) and overline-or-left-line (62 single / 63
+// double, 65 clears both plus stress) and script (73
+// superscript / 74 subscript, mutually exclusive, 75
+// clears either). SGR 21 (doubly underlined) is the
+// underline enum's double value, the same state as 4:2.
 // This object is the single source of truth: SGR,
 // DECSC/DECRC (style spread), DECRQSS m and styleCss all
 // read these fields, so saved/restored/reset rendition
 // can never drift from what is rendered or reported.
-const blankStyle = () => ({ fg: null, bg: null, bold: false, dim: false, italic: false, underline: 0, underlineColor: null, blink: 0, inverse: false, conceal: false, strike: false, overline: false });
+const blankStyle = () => ({ fg: null, bg: null, bold: false, dim: false, italic: false, underline: 0, underlineColor: null, blink: 0, inverse: false, conceal: false, strike: false, overline: false, font: 0, fraktur: false, proportional: false, frame: 0, ideoUnder: 0, ideoOver: 0, ideoStress: false, script: 0 });
 const UNDERLINE_CSS = ["solid", "double", "wavy", "dotted", "dashed"];
+// Alternate fonts (SGR 11-19) are implementation-defined
+// in ECMA-48; these are this terminal's nine faces, all
+// proportional generic stacks (no webfont is fetched, so
+// a face the browser lacks falls back within its stack).
+// Fraktur (20) asks for a blackletter face and falls back
+// to serif. Proportional spacing (26) alone swaps the
+// monospace cell font for a proportional sans; with an
+// alternate font or fraktur selected that face already
+// spaces proportionally, so it wins. The cell grid model
+// never changes: only the painted advance of such a span
+// differs, shifting following spans on the line.
+const ALT_FONT_CSS = [null,
+  "Georgia,'Times New Roman',serif",
+  "'Helvetica Neue',Helvetica,Arial,sans-serif",
+  "'Segoe Script','Brush Script MT',cursive",
+  "Impact,'Arial Black',fantasy",
+  "'Palatino Linotype',Palatino,'Book Antiqua',serif",
+  "Verdana,Geneva,sans-serif",
+  "'Trebuchet MS',Helvetica,sans-serif",
+  "Didot,'Bodoni MT','Playfair Display',serif",
+  "'Lucida Sans Unicode','Lucida Grande',sans-serif"];
+const FRAKTUR_CSS =
+  "'UnifrakturMaguntia','Old English Text MT','Cloister Black',serif";
+const PROPORTIONAL_CSS =
+  "system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 // [opts] carries the presented frame's default colors and
 // DECSCNM reverse-video flag ({ fg, bg, reverseVideo },
 // from termPresentation) so inverse can resolve against
@@ -67,31 +103,71 @@ export function styleCss(st, opts) {
   if (st.bold) css.fontWeight = 700;
   if (st.dim) css.opacity = 0.65;
   if (st.italic) css.fontStyle = "italic";
+  // Font selection: fraktur (20) over alternate font
+  // (11-19) over proportional spacing (26); primary font
+  // (10) with none of them inherits the terminal mono.
+  if (st.fraktur) css.fontFamily = FRAKTUR_CSS;
+  else if (st.font >= 1 && st.font <= 9)
+    css.fontFamily = ALT_FONT_CSS[st.font];
+  else if (st.proportional) css.fontFamily = PROPORTIONAL_CSS;
+  // Framed (51) / encircled (52): an outline in the
+  // (possibly inverse-swapped) foreground around the
+  // span; encircled rounds it to an ellipse. Outline
+  // paints without reflowing the line; adjacent framed
+  // cells merge into one span, so the frame wraps the
+  // run, not each cell (documented residual).
+  if (st.frame === 51 || st.frame === 52) {
+    css.outline = "1px solid currentColor";
+    css.outlineOffset = "-1px";
+    if (st.frame === 52) css.borderRadius = "50%";
+  }
+  // Superscript (73) / subscript (74): raised/lowered
+  // smaller glyphs; the grid cell is unchanged.
+  if (st.script === 73 || st.script === 74) {
+    css.verticalAlign = st.script === 73 ? "super" : "sub";
+    css.fontSize = "0.75em";
+  }
+  // Ideogram stress marking (64): emphasis dots, colored
+  // by currentColor (so conceal/inverse compose as with
+  // decorations).
+  if (st.ideoStress) css.textEmphasis = "filled dot";
   // Decorations compose: underline / line-through /
-  // overline stack in one textDecoration. CSS has a single
-  // decoration style/color per element, so a styled or
-  // colored underline lends its style/color to a strike or
-  // overline on the same cell (documented residual); the
-  // underline itself is never displaced by them.
+  // overline stack in one textDecoration, and the
+  // ideogram lines (60/61 under-or-right, 62/63
+  // over-or-left; horizontal text takes the under/over
+  // reading) add their line to the same stack. CSS has a
+  // single decoration style/color per element, so a
+  // styled or colored underline lends its style/color to
+  // a strike or overline on the same cell (documented
+  // residual); the underline itself is never displaced
+  // by them. A double ideogram line (61/63) likewise
+  // lends "double" when no styled underline (4:2-4:5)
+  // already owns the style.
   const ul = st.underline === true ? 1 : st.underline | 0;
   const lines = [];
-  if (ul >= 1 && ul <= 5) lines.push("underline");
+  if ((ul >= 1 && ul <= 5) || st.ideoUnder) lines.push("underline");
   if (st.strike) lines.push("line-through");
-  if (st.overline) lines.push("overline");
+  if (st.overline || st.ideoOver) lines.push("overline");
   if (lines.length) {
     css.textDecoration = lines.join(" ");
-    if (ul >= 1 && ul <= 5) {
+    if (ul >= 2 && ul <= 5)
       css.textDecorationStyle = UNDERLINE_CSS[ul - 1];
+    else if (st.ideoUnder === 61 || st.ideoOver === 63)
+      css.textDecorationStyle = "double";
+    else if (ul === 1) css.textDecorationStyle = "solid";
+    if (ul >= 1 && ul <= 5) {
       // No underline, no decoration color either: a retained
       // SGR 58 color (24 / 4:0 keep it, see applySgr) must
       // not leak residual CSS onto undecorated text, and it
-      // never colors a lone strike/overline.
+      // never colors a lone strike/overline/ideogram line.
       if (st.underlineColor) css.textDecorationColor = st.underlineColor;
     }
   }
-  // Conceal (SGR 8): glyphs and decorations transparent,
-  // background untouched, text itself retained in the span
-  // (selection/copy still yields it, as in xterm).
+  // Conceal (SGR 8): glyphs and decorations transparent
+  // (the frame outline and stress dots follow currentColor,
+  // so they hide with the glyphs), background untouched,
+  // text itself retained in the span (selection/copy still
+  // yields it, as in xterm).
   if (st.conceal) {
     css.color = "transparent";
     if (lines.length) css.textDecorationColor = "transparent";
@@ -2031,7 +2107,10 @@ function applySgr(term, body) {
     }
     else if (p === 1) term.style.bold = true;
     else if (p === 2) term.style.dim = true;
-    else if (p === 3) term.style.italic = true;
+    // Italic (3) and fraktur (20) are alternatives: each
+    // replaces the other, 23 clears both (ECMA-48 "not
+    // italicized, not fraktur").
+    else if (p === 3) { term.style.italic = true; term.style.fraktur = false; }
     else if (p === 4) term.style.underline = 1;
     // ECMA-48 rendition attributes, each with its own off
     // code; blink slow/fast share one field (6 replaces 5
@@ -2043,15 +2122,47 @@ function applySgr(term, body) {
     else if (p === 7) term.style.inverse = true;
     else if (p === 8) term.style.conceal = true;
     else if (p === 9) term.style.strike = true;
+    // Font selection: 10 primary, 11-19 alternate 1-9
+    // (last wins, one slot); 20 fraktur (above); 21
+    // doubly underlined, the underline enum's double
+    // value (the same state 4:2 sets; 24 clears either
+    // spelling, DECRQSS reports it as 4:2).
+    else if (p === 10) term.style.font = 0;
+    else if (p >= 11 && p <= 19) term.style.font = p - 10;
+    else if (p === 20) { term.style.fraktur = true; term.style.italic = false; }
+    else if (p === 21) term.style.underline = 2;
     else if (p === 22) { term.style.bold = false; term.style.dim = false; }
-    else if (p === 23) term.style.italic = false;
+    else if (p === 23) { term.style.italic = false; term.style.fraktur = false; }
     else if (p === 24) term.style.underline = 0; // color kept (above)
     else if (p === 25) term.style.blink = 0;
+    else if (p === 26) term.style.proportional = true;
     else if (p === 27) term.style.inverse = false;
     else if (p === 28) term.style.conceal = false;
     else if (p === 29) term.style.strike = false;
+    else if (p === 50) term.style.proportional = false;
+    // Framed (51) / encircled (52) share one slot, last
+    // wins; 54 clears either. Overline (53/55) is its
+    // own attribute and composes with both.
+    else if (p === 51 || p === 52) term.style.frame = p;
     else if (p === 53) term.style.overline = true;
+    else if (p === 54) term.style.frame = 0;
     else if (p === 55) term.style.overline = false;
+    // Ideogram lines: 60/61 underline-or-right (single /
+    // double) and 62/63 overline-or-left replace within
+    // their side and compose across sides; 64 stress
+    // marking; 65 clears all three. They are independent
+    // of underline (4/21/24) and overline (53/55).
+    else if (p === 60 || p === 61) term.style.ideoUnder = p;
+    else if (p === 62 || p === 63) term.style.ideoOver = p;
+    else if (p === 64) term.style.ideoStress = true;
+    else if (p === 65) {
+      term.style.ideoUnder = 0; term.style.ideoOver = 0;
+      term.style.ideoStress = false;
+    }
+    // Superscript (73) / subscript (74) share one slot,
+    // last wins; 75 clears either.
+    else if (p === 73 || p === 74) term.style.script = p;
+    else if (p === 75) term.style.script = 0;
     else if (p >= 30 && p <= 37) { term.style.fg = paletteColor(term, p - 30); term.sgrFg = String(p); }
     else if (p >= 90 && p <= 97) { term.style.fg = paletteColor(term, p - 90 + 8); term.sgrFg = String(p); }
     else if (p >= 40 && p <= 47) { term.style.bg = paletteColor(term, p - 40); term.sgrBg = String(p); }
@@ -2913,17 +3024,26 @@ function sgrReport(term) {
   const ul = st.underline === true ? 1 : st.underline | 0;
   if (ul === 1) parts.push("4");
   else if (ul >= 2 && ul <= 5) parts.push(`4:${ul}`);
-  // Blink/inverse/conceal/strike/overline are really
-  // rendered (styleCss), so they report in numeric order;
-  // blink reports its rate (5 slow / 6 fast). Attributes
-  // still unimplemented (fraktur, framed, proportional
-  // spacing...) are never in the style, so never reported:
-  // a program probing them learns they did not take.
+  // Every rendition attribute is really rendered
+  // (styleCss), so all report in numeric order before
+  // the colors; blink reports its rate (5 slow / 6
+  // fast), the font slot its 11-19 selection (primary
+  // 10 is the 0 default, unreported), frame/ideogram/
+  // script slots their set code. A replay of the report
+  // restores the same style (21 comes back as 4:2).
   if (st.blink === 5 || st.blink === 6) parts.push(String(st.blink));
   if (st.inverse) parts.push("7");
   if (st.conceal) parts.push("8");
   if (st.strike) parts.push("9");
+  if (st.font >= 1 && st.font <= 9) parts.push(String(10 + st.font));
+  if (st.fraktur) parts.push("20");
+  if (st.proportional) parts.push("26");
+  if (st.frame === 51 || st.frame === 52) parts.push(String(st.frame));
   if (st.overline) parts.push("53");
+  if (st.ideoUnder) parts.push(String(st.ideoUnder));
+  if (st.ideoOver) parts.push(String(st.ideoOver));
+  if (st.ideoStress) parts.push("64");
+  if (st.script === 73 || st.script === 74) parts.push(String(st.script));
   if (term.sgrUl) parts.push(term.sgrUl);
   else if (st.underlineColor) {
     const t = cssTriple(st.underlineColor);
@@ -3217,12 +3337,15 @@ function computeTermLines(term) {
   return term.rows.map((line, r) => {
     let end = line.length;
     // Trailing blanks trim only when nothing would paint:
-    // a bg, an inverse swap, or a decoration line (under/
-    // strike/overline all draw across spaces) keeps them.
+    // a bg, an inverse swap, a decoration line (under/
+    // strike/overline/ideogram lines all draw across
+    // spaces), a frame outline or stress dots keep them.
     while (end > 0 && (line[end - 1].ch === " " || line[end - 1].ch === "")
         && !line[end - 1].st?.bg && !line[end - 1].st?.inverse
         && !line[end - 1].st?.strike && !line[end - 1].st?.overline
-        && !line[end - 1].st?.underline) end--;
+        && !line[end - 1].st?.underline && !line[end - 1].st?.frame
+        && !line[end - 1].st?.ideoUnder && !line[end - 1].st?.ideoOver
+        && !line[end - 1].st?.ideoStress) end--;
     if (r === curRow) end = Math.max(end, curCol + 1);
     const spans = [];
     for (let c = 0; c < end; c++) {

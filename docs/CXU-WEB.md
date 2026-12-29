@@ -1068,8 +1068,9 @@ rendition 终端全局同 fg（1049 退出恢复入 alt 前
 rendition）；?2026 快照 span 含新属性、同步中
 DECRQSS 回报活 SGR；尾部 inverse/装饰空格保留不
 修剪。DECRQSS m 如实回报 5/6/7/8/9/53（数字序，
-与颜色同报可重放），未实现属性（10/20/26/50-52/54
-等）仍不报。XTGETTCAP 新增如实报 rev/blink/invis/
+与颜色同报可重放）；其余 ECMA-48 属性（10/20/26/
+50-52/54 等）当时未实现、不报，后已补齐（见下段）。
+XTGETTCAP 新增如实报 rev/blink/invis/
 smxx/rmxx（terminfo 标准名+ncurses 扩展名，
 xterm-256color 扩展条目实证）；overline 无 terminfo
 能力名（Smol/Rmol 仅库糖名、无条目）不报不编，
@@ -1083,6 +1084,47 @@ status 200、PTY create running、DELETE 204，验完停
 reduced-motion、conceal 选区复制、inverse 与 ?5
 叠加观感未亲验）；CSS 装饰样式/色单元素共享（上）；
 显式 58 色下划线在 blink 隐藏相不随 fg 熄灭。
+
+终端 SGR 其余 ECMA-48 属性已补齐（2026-12-30，划掉
+上段「10/20/26/50-52/54 等未实现」残留，红探针先行：
+11-21/26/51/52/60-64/73/74 全被吞、styleCss 无输出、
+DECRQSS 答 plain 0m 共 12 项红后转绿；旧「未实现不报」
+断言按新真值改钉）：10 primary font / 11-19 alternate
+font 1-9（单槽 last-wins，ECMA 实现定义面：九种通用
+字体栈、不拉 webfont，浏览器缺面时栈内回退）、20
+fraktur（blackletter 栈回退 serif；与 italic 互为替代、
+23 同关两者，alt font 槽在下层独立保留）、21 doubly
+underlined（即 underline 枚举 double，与 4:2 同状态、
+24 同关、DECRQSS 报 4:2）、26/50 proportional spacing
+（等宽换比例 sans；alt font/fraktur 面本身比例排版
+优先；cell 网格模型不变、仅 span 绘制前进宽变化）、
+51 framed / 52 encircled（单槽互斥、54 同关；CSS
+outline 随 currentColor，encircled 圆角成椭圆，conceal
+随字形隐、inverse 随交换后 fg；相邻同属性 cell 合并
+span 故框围整段而非逐 cell）、60/61 ideogram underline
+或右线（单/双）、62/63 overline 或左线（单/双，横排取
+下/上读法）、64 stress marking（CSS emphasis dots），
+两侧可叠、同侧互替、65 全关，与 underline/overline
+独立（58 色不染 ideogram 线；双线 ideogram 在无样式
+下划线时借 double 样式，CSS 单装饰样式共享残留同
+上）、73 superscript / 74 subscript（单槽互斥、75
+同关，vertical-align + 0.75em）。保留码 56/57/66-72/76
+仍惰性不报。SGR 0 全清、DECSC/DECRC 随样式 spread、
+DECSTR/RIS 复位、alt 细胞不串而 rendition 全局、宽字
+符整格、尾部 framed/ideogram 空格保留不修剪，均同既
+有属性。DECRQSS m 数字序如实回报 11-19/20/26/51/52/
+60-64/73/74 与颜色同报可重放（10 为默认不报）；
+XTGETTCAP 无对应 terminfo 能力名，不报不编。至此
+ECMA-48 SGR 属性表除保留码外无未实现项。web-src 测
+试 1486 项（+23 净增），bundle 350,224B 重建两次字
+节一致（sha256 986ad9a5…），serve 真起（127.0.0.1:
+4361、隔离 HOME、密码鉴权）shell 与 bundle 字节一
+致、/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204，验完停
+进程。残留：浏览器真机未验（alt font/fraktur 实际面
+与回退、proportional 前进宽挤压后续 span、framed/
+encircled 框形、ideogram 线/emphasis dots、上下标行
+高观感未亲验）；CSS 装饰样式单元素共享（上）。
 
 首开/切会话 pending permission/form 补拉已补（2026-12-29，
 划掉联通性复扫残留 8，红探针先行 0 pass/6 fail 后转绿）：
@@ -1575,4 +1617,8 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   三线叠加、blink CSS animation+reduced-motion、
   conceal 透明保文本、DECRQSS/XTGETTCAP 如实报），
   残留浏览器真机未验与 CSS 装饰样式/色单元素共享；
+  SGR 字体/fraktur/21 双下划线/proportional/framed/
+  encircled/ideogram/上下标已做（见 §7：互斥与关码
+  按 ECMA-48、DECRQSS 如实报、保留码惰性），残留
+  浏览器真机未验（字体面回退、框围整段、比例前进宽）；
   OSC 52 浏览器真机剪贴板权限未验。
