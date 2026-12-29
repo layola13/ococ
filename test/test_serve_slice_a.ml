@@ -541235,5 +541235,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap985\"}]}";
         "{\"model\":\"m985\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f985\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D986 Provider_gemini hundred-fifty-eighth
+     deep boundary remainder: rotation
+     D983 gemini hundred-fifty-seventh/D984 ai_core
+     hundred-fifty-eighth/D985 openai
+     hundred-fifty-eighth; self-take continuation,
+     D983-D985 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred fifty-seven prior
+     faces still has a full remainder (180/256
+     values differ from D983 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-fifty-eighth is taken. Pins flipped
+     spellings/shapes (986/1972 numerics, gen986
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D980 direction, opposite D983):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D983 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M986 = struct
+   module G986 = Provider_gemini let js986 = Provider_openai.json_to_string let obj986 f986 = Message.Object f986
+   let str986 s986 = Message.String s986 let b986 = string_of_bool
+   let asset986 source986 media_type986 : Ai_core.Media.asset = { source = source986; media_type = media_type986 }
+   let url986 url media_type986 = asset986 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type986 let ref986 provider id media_type986 =
+   asset986 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type986 let b64_986 data media_type986 =
+   asset986 (Ai_core.Media.Base64 { data; media_type = media_type986 }) media_type986
+   let bytes986 data media_type986 = asset986 (Ai_core.Media.Bytes { data; media_type = media_type986 })
+   media_type986 let try986 f986 = try js986 (f986 ()) with Failure m986 -> "Failure: " ^ m986
+   let req986 ?(model986 = "gemini-3-pro") msgs986 =
+   G986.default_request ~provider:"google" ~model:model986 msgs986 let contents986 ?model986 msgs986 =
+   js986 (Message.Array (G986.lower_contents (req986 ?model986 msgs986))) let call986 id986 name986 ?signature986
+   ?(input986 = obj986 [ ("a", Message.Int 1) ]) () : G986.tool_call =
+   { id = id986; name = name986; input = input986; signature = signature986 }
+   let asst986 ?(text986 = "") ?text_signature986 ?reasoning986 ?reasoning_signature986 ?(tool_calls986 = []) () =
+   G986.Assistant { text = text986; text_signature = text_signature986;
+   reasoning = reasoning986; reasoning_signature = reasoning_signature986; tool_calls = tool_calls986 }
+   let mcp986 asset986 = Ai_core.Content_part.Media { asset = asset986; filename = None; native = None }
+   let tcp986 t986 = Ai_core.Content_part.Text t986 let tool986 name986 : G986.tool =
+   Provider_openai.make_tool ~name:name986 ~description:("d-" ^ name986)
+   ~input_schema:(obj986 [ ("type", str986 "object") ]) () let err986 (e986 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e986.problem e986.message
+   (match e986.status with None -> "-" | Some i986 -> string_of_int i986) (Option.value e986.code ~default:"-")
+   (Option.value e986.body ~default:"-") (Option.value e986.cause ~default:"-") let native986 = function
+   | None -> "None" | Some l986 -> String.concat "," (List.map (fun (k986, v986) -> k986 ^ "=" ^ js986 v986) l986)
+   let usage986 = function | None -> "None" | Some u986 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u986.Turn.inputTokens with
+   | None -> "-" | Some f986 -> string_of_float f986) (match u986.outputTokens with
+   | None -> "-" | Some f986 -> string_of_float f986) (match u986.nonCachedInputTokens with
+   | None -> "-" | Some f986 -> string_of_float f986) (match u986.cacheReadInputTokens with
+   | None -> "-" | Some f986 -> string_of_float f986) (match u986.reasoningTokens with
+   | None -> "-" | Some f986 -> string_of_float f986) (match u986.totalTokens with
+   | None -> "-" | Some f986 -> string_of_float f986) (match u986.cost_usd with
+   | None -> "-" | Some f986 -> string_of_float f986) (Option.value u986.cost_source ~default:"-")
+   let norm_id986 id986 = if String.length id986 > 5 && String.sub id986 0 5 = "tool_" then "tool_GEN" else id986
+   let ev986 = function | Turn.Text_start t986 -> "Text_start " ^ t986.id | Turn.Text_delta t986 ->
+   "Text_delta " ^ t986.id ^ " " ^ t986.text ^ " native=" ^ native986 t986.native
+   | Turn.Text_end t986 -> "Text_end " ^ t986.id ^ " native=" ^ native986 t986.native
+   | Turn.Reasoning_start t986 -> "Reasoning_start " ^ t986.id | Turn.Reasoning_delta t986 ->
+   "Reasoning_delta " ^ t986.id ^ " " ^ t986.text ^ " native=" ^ native986 t986.native | Turn.Reasoning_end t986 ->
+   "Reasoning_end " ^ t986.id ^ " native=" ^ native986 t986.native | Turn.Tool_call t986 ->
+   "Tool_call " ^ norm_id986 t986.id ^ " " ^ t986.name ^ " " ^ js986 t986.input
+   ^ " native=" ^ native986 t986.native | Turn.Finish t986 ->
+   "Finish " ^ Turn.finish_reason_to_string t986.finish.reason
+   ^ " raw=" ^ Option.value t986.finish.raw ~default:"-" ^ " usage=" ^ usage986 t986.usage
+   ^ " native=" ^ native986 t986.native | Turn.Raw r986 -> "Raw " ^ js986 r986 | _ -> "Other" let evs986 = function
+   | Error e986 -> "Error " ^ err986 e986 | Ok es986 -> Printf.sprintf "Ok[%d] %s" (List.length es986)
+   (String.concat " | " (List.map ev986 es986))
+   let step1_986 payload986 = evs986 (G986.step (G986.create_parser ()) payload986) let seq986 payloads986 =
+   let parser986 = G986.create_parser () in
+   let steps986 = List.map (fun p986 -> evs986 (G986.step parser986 p986)) payloads986 in
+   String.concat " ;; " steps986 ^ " ;; finish: " ^ evs986 (Ok (G986.finish_events parser986))
+   let seqnr986 items986 = let parser986 = G986.create_parser () in let steps986 = List.map (fun item986 ->
+   match item986 with | `S s986 -> evs986 (G986.step parser986 s986)
+   | `N -> "next:" ^ evs986 (Ok (G986.next_request parser986))) items986 in String.concat " ;; " steps986
+   ^ " ;; finish: " ^ evs986 (Ok (G986.finish_events parser986)) let cand986 parts986 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts986 let gen986 r986 =
+   js986 (Option.value (G986.generation_config r986) ~default:Message.Null)
+   let body986 r986 = js986 (G986.body r986) let contains986 needle986 hay986 =
+   let n986 = String.length needle986 and h986 = String.length hay986 in let rec go986 i986 = i986 + n986 <= h986
+   && (String.sub hay986 i986 n986 = needle986 || go986 (i986 + 1)) in go986 0 let collected986 = ref []
+   let p986 _label986 value986 = let buf986 = Buffer.create (String.length value986) in String.iter (function
+   | '\n' -> Buffer.add_string buf986 "\\n" | '\t' -> Buffer.add_string buf986 "\\t"
+   | '\r' -> Buffer.add_string buf986 "\\r" | c986 -> Buffer.add_char buf986 c986) value986;
+   collected986 := Buffer.contents buf986 :: !collected986
+   let () =
+   (* A path consts (8) *)
+   p986 "path slash" (G986.path "m986:x"); p986 "path paren" (G986.path "m986{y}");
+   p986 "path star" (G986.path "m986@x"); p986 "path dquote" (G986.path "m986~q");
+   p986 "path models nested" (G986.path "models/m986/");
+   p986 "consts base sentinel min" (G986.default_base_url ^ "@" ^ string_of_int (G986.min_thinking_budget - 986)
+   ^ "@" ^ G986.skip_thought_signature_validator);
+   p986 "native keys order" (String.concat "|" G986.native_keys);
+   p986 "lower starts edges" (G986.lower "986GeMiNi" ^ " " ^ b986 (G986.starts_with "gemini" "gemini-986")
+   ^ " " ^ b986 (G986.starts_with "g" "") ^ " " ^ b986 (G986.starts_with "g" "g986"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p986 ("routes " ^ m) (b986 (G986.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-986x"; "gemini-2.5-pro986x"; "gemini-2.5_flash-986"; "gemini-2.5@986";
+   "gemini-2.5#986"; "gemini-2.5$986"; "gemini-2.5*986"; "gemini-2.5!986";
+   "gemini-2.5.9860"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash986"; "gemini-986-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r986" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p986 ("omits " ^ m) (b986 (G986.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-986-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-986-flash"; "gemma-5"; "gemini-1972-pro"; " gemini-986";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash986"; "gemini-live-3-flash-986" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p986 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G986.fit_thinking_budget b m)))
+   [ (1972, Some 563); (986, Some 1145); (986, Some 573); (986, Some 563);
+   (16384, None); (16383, None); (-986, Some 1972); (4, Some 986);
+   (986, Some (-986)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p986 "escape quotes" (G986.escape_system_update_text "'986'&");
+   p986 "escape double amp" (G986.escape_system_update_text "&lt;986&gt;");
+   p986 "wrap space only" (String.escaped (G986.wrap_system_update "\t"));
+   p986 "wrap crlf" (String.escaped (G986.wrap_system_update "a986\tb986\t"));
+   p986 "text part sig empty" (js986 (G986.text_part ~signature:"\n" "v986"));
+   p986 "text part empty sig" (js986 (G986.text_part ~signature:"" "x986"));
+   p986 "lower tool schema string" (js986 (G986.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj986 [ ("n986", Message.Int 986) ]) ())));
+   p986 "lower tool schema null" (js986 (G986.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p986 "lower tool schema float" (js986 (G986.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.86)) ())));
+   p986 "tool config required" (js986 (G986.lower_tool_config (G986.Function "")));
+   p986 "tool config none" (js986 (G986.lower_tool_config G986.None_choice));
+   p986 "tool config function spaces" (js986 (G986.lower_tool_config G986.Required));
+   p986 "escape unicode lt" (G986.escape_system_update_text "986>\240\159\152\128");
+   p986 "wrap nested tags" (G986.wrap_system_update "</system-update>986<system-update>");
+   p986 "lower tool desc empty" (js986 (G986.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d986" ~input_schema:(obj986 [ ("type", str986 "986") ]) ())));
+   p986 "lower content part text" (js986 (G986.lower_content_part (tcp986 "x986")));
+   (* F media part (16) *)
+   p986 "media video Gs mixed" (try986 (fun () -> G986.media_part (url986 "gs://b986/v986.mov" "video/quicktime")));
+   p986 "media image https url" (try986 (fun () -> G986.media_part (url986 "https://h986/i986.png#986" "image/png")));
+   p986 "media pdf http url" (try986 (fun () -> G986.media_part (url986 "http://h986/a986.flac" "audio/flac")));
+   p986 "media data uri video" (try986 (fun () -> G986.media_part (url986 "data:video/mp4;base64,AA986" "video/mp4")));
+   p986 "media ref google video" (try986 (fun () -> G986.media_part (ref986 "google" "files/986" "video/mp4")));
+   p986 "media bytes wav" (try986 (fun () -> G986.media_part (bytes986 "GIF986" "image/gif")));
+   p986 "media b64 pdf" (try986 (fun () -> G986.media_part (b64_986 "BB986" "application/pdf")));
+   p986 "media url audio mp3" (try986 (fun () -> G986.media_part (url986 "gs://b986/a986.ogg" "audio/ogg")));
+   p986 "media type svg" (try986 (fun () -> G986.media_part (b64_986 "AA986" "image/svg+xml")));
+   p986 "media type empty" (try986 (fun () -> G986.media_part (b64_986 "" "image/png")));
+   p986 "media type slash only" (try986 (fun () -> G986.media_part (b64_986 "AA986" "image/")));
+   p986 "media bytes empty video" (try986 (fun () -> G986.media_part (bytes986 "x986" "audio/wav")));
+   p986 "media ref other provider" (try986 (fun () -> G986.media_part (ref986 "openai" "file-986" "image/png")));
+   p986 "media gs pdf url" (try986 (fun () -> G986.media_part (url986 "gs://b986/d986.txt" "text/plain")));
+   p986 "media b64 webp" (try986 (fun () -> G986.media_part (b64_986 "AA986" "image/webp")));
+   p986 "media video gs query" (try986 (fun () -> G986.media_part (url986 "gs://b986/v986.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p986 "contents system only" (contents986 [ G986.System "s986"; G986.User "u986"; G986.System "t986" ]);
+   p986 "contents user assistant" (contents986 [ G986.User "u986"; asst986 ~text986:"a986" () ]);
+   p986 "contents reasoning sig" (contents986 [ asst986 ~reasoning986:"r986" ~reasoning_signature986:"rs986" () ]);
+   p986 "contents text sig reasoning sig" (contents986 [ asst986 ~text986:"t986" ~text_signature986:"ts986" () ]);
+   p986 "contents user content media only" (contents986
+   [ G986.User_content [ tcp986 "x986"; mcp986 (b64_986 "AA986" "image/png") ] ]);
+   p986 "contents assistant content text only" ((try contents986 [ G986.Assistant_content [ tcp986 "a986"; mcp986 (b64_986 "AA986" "image/png") ] ] with Failure m986 -> "Failure: " ^ m986));
+   p986 "contents result then assistant" (contents986
+   [ G986.User "u986"; G986.Tool_result { id = "c986"; name = "f"; content = "r986" } ]);
+   p986 "contents system user system user" (contents986
+   [ asst986 ~text986:"a986" (); G986.System "s986"; G986.User "u986" ]);
+   p986 "contents reasoning sig only empty" (contents986 [ asst986 ~text986:"" ~reasoning986:"" () ]);
+   p986 "contents empty assistant" (contents986 [ asst986 () ]);
+   p986 "contents user spaces" (contents986 [ G986.User "   " ]);
+   p986 "contents system tab merge" (contents986 [ G986.System "\t986\r" ]);
+   p986 "contents two results diff" (contents986
+   [ G986.Tool_result { id = "c1"; name = "f"; content = "r986" };
+   G986.Tool_result { id = "c2"; name = "g986"; content = "s986" } ]);
+   p986 "contents user content empty" (contents986 [ G986.User_content [ tcp986 "" ] ]);
+   p986 "contents assistant content empty" (contents986 [ G986.Assistant_content [ tcp986 "" ] ]);
+   p986 "contents live3 call keep" (contents986 ~model986:"gemini-3-flash"
+   [ asst986 ~tool_calls986:[ call986 "id986" "f" () ] () ]);
+   p986 "contents gemini2 call omit" (contents986 ~model986:"gemini-2.5-flash"
+   [ asst986 ~tool_calls986:[ call986 "id986" "f" () ] () ]);
+   p986 "contents user emoji" (contents986 [ G986.User "\240\159\152\128986 <x>" ]);
+   p986 "contents system tags" (contents986 [ G986.System " 986 " ]);
+   p986 "contents assistant text spaces" (contents986 [ asst986 ~text986:"\t986\n" () ]);
+   (* H calls results tool content (24) *)
+   p986 "calls four unsigned" (contents986 [ asst986 ~tool_calls986:
+   [ call986 "c1" "a" (); call986 "c2" "b" (); call986 "c3" "c" (); call986 "c4" "d" () ] () ]);
+   p986 "calls signed first only" (contents986 [ asst986 ~tool_calls986:
+   [ call986 "c1" "a" ~signature986:"s986" (); call986 "c2" "b" (); call986 "c3" "c" () ] () ]);
+   p986 "calls signed last only" (contents986 [ asst986 ~tool_calls986:
+   [ call986 "c1" "a" ~signature986:"" (); call986 "c2" "b" ~signature986:"s986" () ] () ]);
+   p986 "call input string" (contents986 [ asst986 ~tool_calls986:[ call986 "c986" "f" ~input986:(str986 "") () ] () ]);
+   p986 "call input int" (contents986 [ asst986 ~tool_calls986:[ call986 "c986" "f" ~input986:(Message.Float 9.86) () ] () ]);
+   p986 "call input bool" (contents986 [ asst986 ~tool_calls986:[ call986 "c986" "f" ~input986:(Message.Bool false) () ] () ]);
+   p986 "call input nested array" (contents986 [ asst986 ~tool_calls986:[ call986 "c986" "f"
+   ~input986:(obj986 [ ("x986", Message.Array [ Message.Int 1972 ]) ]) () ] () ]);
+   p986 "result spaces content" (contents986 [ G986.Tool_result { id = "c986"; name = "f"; content = "" } ]);
+   p986 "result json like" (contents986 [ G986.Tool_result { id = "c986"; name = "f"; content = "[986]" } ]);
+   p986 "results same id diff name" (contents986
+   [ G986.Tool_result { id = "c986"; name = "f"; content = "r986" };
+   G986.Tool_result { id = "c986"; name = "f"; content = "s986" } ]);
+   p986 "tool content media only modern" (contents986 [ G986.Tool_result_content { id = "c986"; name = "f";
+   content = [ tcp986 ""; mcp986 (b64_986 "AA986" "image/png") ] } ]);
+   p986 "tool content legacy text only" (contents986 ~model986:"gemini-2.5-pro"
+   [ G986.Tool_result_content { id = "c986"; name = "f"; content = [ mcp986 (b64_986 "AA986" "image/png"); tcp986 "a986" ] } ]);
+   p986 "pending flush by user" ((try contents986 [ G986.Tool_result_content { id = "c986"; name = "f";
+   content = [ mcp986 (url986 "gs://b986/v986.mov" "video/quicktime") ] }; G986.User "next986" ] with Failure m986 -> "Failure: " ^ m986));
+   p986 "pending flush by result" (contents986 [ G986.Tool_result_content { id = "c986"; name = "f";
+   content = [ mcp986 (b64_986 "AA986" "image/png") ] };
+   G986.Tool_result { id = "c2"; name = "g"; content = "r986" } ]);
+   p986 "result omit gemini2" (contents986 ~model986:"gemini-2-flash"
+   [ G986.Tool_result { id = "c986"; name = "f"; content = "r986" } ]);
+   p986 "result keep gemini3" (contents986 ~model986:"gemini-3-pro"
+   [ G986.Tool_result { id = "c986"; name = "f"; content = "r986" } ]);
+   p986 "call name unicode" (contents986 [ asst986 ~tool_calls986:[ call986 "c986" "f986.g" () ] () ]);
+   p986 "call id spaces" (contents986 [ asst986 ~tool_calls986:[ call986 "" "f986" () ] () ]);
+   p986 "result name empty" (contents986 [ G986.Tool_result { id = ""; name = "f986"; content = "r986" } ]);
+   p986 "tool content three texts" (contents986 [ G986.Tool_result_content { id = "c986"; name = "f";
+   content = [ tcp986 "a986"; tcp986 "b986"; tcp986 "c986" ] } ]);
+   p986 "tool content media text media" (contents986 [ G986.Tool_result_content { id = "c986"; name = "f";
+   content = [ mcp986 (b64_986 "AA986" "image/png"); tcp986 "post986"; mcp986 (b64_986 "BB986" "image/jpeg") ] } ]);
+   p986 "tool content legacy bytes text" ((try contents986 ~model986:"gemini-2.5-flash"
+   [ G986.Tool_result_content { id = "c986"; name = "f"; content =
+   [ mcp986 (bytes986 "x986" "audio/wav"); tcp986 "tail986" ] } ] with Failure m986 -> "Failure: " ^ m986));
+   p986 "tool content modern ref inline" ((try contents986 [ G986.Tool_result_content { id = "c986"; name = "f";
+   content = [ tcp986 "cap986"; mcp986 (ref986 "google" "files/986" "image/png") ] } ] with Failure m986 -> "Failure: " ^ m986));
+   p986 "calls text reasoning calls" (contents986 [ asst986 ~text986:"t986" ~reasoning986:"r986"
+   ~tool_calls986:[ call986 "c1" "a" ~signature986:"s986" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req986 [ G986.User "hi986" ] in
+   p986 "gen temp zero" (gen986 { req0 with temperature = Some 2.986 });
+   p986 "gen temp negative" (gen986 { req0 with temperature = Some 0. });
+   p986 "gen top p one" (gen986 { req0 with top_p = Some 0.986 });
+   p986 "gen top k zero" (gen986 { req0 with top_k = Some 986 });
+   p986 "gen seed negative" (gen986 { req0 with seed = Some 1972 });
+   p986 "gen max zero" (gen986 { req0 with max_tokens = Some (-986) });
+   p986 "gen penalties zero" (gen986 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p986 "gen stop empty list" (gen986 { req0 with stop = Some [] });
+   p986 "gen stop one empty" (gen986 { req0 with stop = Some [ "986" ] });
+   p986 "gen budget zero" (gen986 { req0 with options = { G986.default_options with thinking_config =
+   Some { G986.thinking_budget = Some 986; include_thoughts = Some true; thinking_level = None } } });
+   p986 "gen budget negative" (gen986 { req0 with options = { G986.default_options with thinking_config =
+   Some { G986.thinking_budget = Some 1972; include_thoughts = None; thinking_level = Some "high" } } });
+   p986 "gen include false" (gen986 { req0 with options = { G986.default_options with thinking_config =
+   Some { G986.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium986" } } });
+   p986 "gen level high" (gen986 { req0 with options = { G986.default_options with thinking_config =
+   Some { G986.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH986" } } });
+   p986 "gen level High caps" (gen986 { req0 with options = { G986.default_options with thinking_config =
+   Some { G986.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p986 "gen level empty" (gen986 { req0 with options = { G986.default_options with thinking_config =
+   Some { G986.thinking_budget = None; include_thoughts = None; thinking_level = Some "986" } } });
+   p986 "body cached spaces" (body986 { req0 with options = { G986.default_options with cached_content = Some "" } });
+   p986 "body tier flex" (body986 { req0 with options = { G986.default_options with service_tier = Some "standard986" } });
+   p986 "body tier unknown" (body986 { req0 with options = { G986.default_options with service_tier = Some "" } });
+   p986 "body labels empty key val" (body986 { req0 with options = { G986.default_options with
+   labels = [ ("k986", "v986"); ("k986", "w986") ] } });
+   p986 "body safety array" (body986 { req0 with options = { G986.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 986 ]) } });
+   p986 "body safety null" (body986 { req0 with options = { G986.default_options with
+   safety_settings = Some (str986 "986") } });
+   p986 "body safety int" (body986 { req0 with options = { G986.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p986 "body system one empty" (body986 { req0 with system = [ "s986" ] });
+   p986 "body tools two" (body986 { req0 with tools = [ tool986 "f986" ] });
+   p986 "body choice required no tools" (body986 { req0 with tool_choice = Some G986.Required });
+   p986 "body choice auto tools" (body986 { req0 with tools = [ tool986 "f986"; tool986 "g986" ]; tool_choice = Some G986.None_choice });
+   p986 "body model legacy" (body986 (req986 ~model986:"gemini-986" [ G986.User "hi986" ]));
+   p986 "gen all fields" (gen986 { req0 with max_tokens = Some 986; temperature = Some 9.86;
+   top_p = Some (-0.986); top_k = Some 1972; seed = Some (-1972); stop = Some [ ""; "x986" ] });
+   (* J error of event (16) *)
+   let eoe s = err986 (G986.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p986 "err code 400 plain" (eoe {|{"error":{"message":"ia986","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p986 "err code 401" (eoe {|{"error":{"message":"ua986","code":401,"status":"PERMISSION_DENIED"}}|});
+   p986 "err code 403 plain" (eoe {|{"error":{"message":"pd986","code":403,"status":"PERMISSION_DENIED986"}}|});
+   p986 "err code 429 plain" (eoe {|{"error":{"message":"rl986","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p986 "err code 500 plain" (eoe {|{"error":{"message":"int986","code":501}}|});
+   p986 "err code 502" (eoe {|{"error":{"message":"bg986","code":503}}|});
+   p986 "err code 503 no status" (eoe {|{"error":{"message":"de986","code":504,"status":"UNAVAILABLE"}}|});
+   p986 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc986","code":404}}|});
+   p986 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p986 "err code string numeric" (eoe {|{"error":{"message":"m986","code":"400"}}|});
+   p986 "err code float" (eoe {|{"error":{"message":"m986","code":429.9}}|});
+   p986 "err null fields" (eoe {|{"error":true}|});
+   p986 "err empty object" (eoe {|{"error":null}|});
+   p986 "err details message" (eoe {|{"error":{"message":"m986","code":400,"details":{"x":986}}}|});
+   p986 "err status lowercase" (eoe {|{"error":{"message":"m986","code":400,"status":""}}|});
+   p986 "err top level string" (eoe {|986|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G986.map_finish_reason r tc) in
+   p986 "fin stop no tools" (fin (Some "STOP") true);
+   p986 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p986 "fin safety no tools" (fin (Some "SAFETY") false);
+   p986 "fin recitation" (fin (Some "RECITATION986") false);
+   p986 "fin blocklist" (fin (Some "blocklist") true);
+   p986 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p986 "fin spii" (fin (Some "SPII986") true);
+   p986 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p986 "fin image other" (fin (Some "IMAGE_OTHER986") false);
+   p986 "fin other" (fin (Some "") false);
+   p986 "fin unspecified no tools" (fin None true);
+   p986 "terminal stop" (match G986.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p986 "terminal max tokens" (match G986.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p986 "terminal other" (match G986.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p986 "terminal none" (match G986.terminal_finish_reason (Some "986") with None -> "none" | Some s -> s);
+   p986 "filtered recitation" (b986 (G986.content_filtered (Some "RECITATION")));
+   p986 "filtered blocklist" (b986 (G986.content_filtered (Some "PROHIBITED_CONTENT")));
+   p986 "filtered spii" (b986 (G986.content_filtered (Some "STOP")));
+   p986 "filtered none" (b986 (G986.content_filtered None));
+   p986 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G986.error_finish_reasons)
+   (List.length G986.recoverable_finish_reasons) (List.length G986.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage986 (G986.map_usage (Stream.Json.parse_opt s)) in
+   p986 "usage prompt only" (mu {|{"promptTokenCount":986}|});
+   p986 "usage candidates only" (mu {|{"candidatesTokenCount":986}|});
+   p986 "usage total only" (mu {|{"totalTokenCount":986}|});
+   p986 "usage thoughts only" (mu {|{"thoughtsTokenCount":986}|});
+   p986 "usage cached only" (mu {|{"cachedContentTokenCount":986}|});
+   p986 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1972}|});
+   p986 "usage negative prompt" (mu {|{"promptTokenCount":-1972,"candidatesTokenCount":-986}|});
+   p986 "usage float counts" (mu {|{"promptTokenCount":986.5,"candidatesTokenCount":1972.5}|});
+   p986 "usage cost string" (mu {|{"cost":"986","promptTokenCount":986}|});
+   p986 "usage empty object" (mu {|{}|});
+   p986 "usage null json" (mu {|{"trafficType":"986","promptTokenCount":1972}|});
+   p986 "usage extra fields" (mu {|{"promptTokenCount":986,"candidatesTokenCount":986,"totalTokenCount":986,"cachedContentTokenCount":1972,"thoughtsTokenCount":1972,"toolUsePromptTokenCount":986,"cost":9.86}|});
+   let cont ss = usage986 (G986.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p986 "continued empty" (cont []);
+   p986 "continued single" (cont [ {|{"candidatesTokenCount":986,"cost":1.986}|} ]);
+   p986 "continued three cost" (cont
+   [ {|{"promptTokenCount":986,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1972,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":986,"candidatesTokenCount":7}|} ]);
+   p986 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1972,"cachedContentTokenCount":986,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":986,"candidatesTokenCount":2}|} ]);
+   p986 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1972,"totalTokenCount":986}|}; {|{"thoughtsTokenCount":986,"totalTokenCount":1972}|} ]);
+   p986 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":986,"cost":2.986}|}; {|{"promptTokenCount":1972,"cost":0.986}|} ]);
+   p986 "sum tokens empty" (match G986.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p986 "sum tokens single neg" (match G986.sum_tokens [ Some (-986.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p986 "step text finish same" (seq986
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi986"}]}}]}|} ]);
+   p986 "step call finish same" (seq986
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c986","name":"f","args":{"x":986}}},{"text":"post986"}]}}]}|} ]);
+   p986 "step reasoning only frame" (step1_986 (cand986 {|{"text":"t986","thoughtSignature":"ts986"}|}));
+   p986 "step two calls same frame" (step1_986 (cand986
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":986}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p986 "step thought sig only part" (step1_986 (cand986 {|{"text":"t986","thought":false,"thoughtSignature":"sig986"}|}));
+   p986 "step text empty no thought" (seq986 [ cand986 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p986 "step call args string" (step1_986 (cand986 {|{"functionCall":{"id":"c986","name":"f","args":986}}|}));
+   p986 "step call args int" (step1_986 (cand986 {|{"functionCall":{"id":"c986","name":"f","args":true}}|}));
+   p986 "step call args null" (step1_986 (cand986 {|{"functionCall":{"id":"c986","name":"f","args":"x986"}}|}));
+   p986 "step call args array" (step1_986 (cand986 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p986 "step call id numeric" (step1_986 (cand986 {|{"functionCall":{"id":"c986","args":{}}}|}));
+   p986 "step call name numeric" (step1_986 (cand986 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p986 "step executable code part" (step1_986 (cand986 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK986","output":"986"}}|}));
+   p986 "step inline missing mime" (step1_986 (cand986 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p986 "step inline missing data" (step1_986 (cand986 {|{"inlineData":{"mimeType":986,"data":"AA986"}}|}));
+   p986 "step file data part" (step1_986 (cand986 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b986/v986.mov"}}|}));
+   p986 "step candidate index" (step1_986
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p986 "step finish numeric" (seq986 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p986 "step usage only frame" (seq986 [ {|{"usageMetadata":{"promptTokenCount":986}}|} ]);
+   p986 "step feedback other" (seq986 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p986 "step error code string" (step1_986 {|{"error":{"message":"m986","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p986 "step candidates empty" (seq986 [ {|{"candidates":[]}|} ]);
+   p986 "step candidates null" (seq986 [ {|{"candidates":null}|} ]);
+   p986 "step top array" (step1_986 {|{}|});
+   p986 "step top number" (step1_986 {|"x986"|});
+   p986 "step role MODEL caps" (step1_986 {|{"candidates":[{"content":{"role":"MODEL986","parts":[{"text":"hi986"}]}}]}|});
+   p986 "step text thought false" (step1_986 (cand986 {|{"text":"hi986","thought":false}|}));
+   p986 "step text thought string" (step1_986 (cand986 {|{"functionCall":{"id":"c986","name":"f","args":{}},"thoughtSignature":"cs986"},{"text":"hi986"}|}));
+   (* N seq finish next sse (16) *)
+   p986 "seq text then error" (seq986 [ cand986 {|{"text":"hi986"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p986 "seq call finish max" (seq986 [ cand986 {|{"functionCall":{"id":"c986","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p986 "seq next before any" (seqnr986 [ `S {|{"text":"hi986"}|}; `N ]);
+   p986 "seq next after finish" (seqnr986 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p986 "sse crlf" (evs986 (G986.parse_sse ("data: " ^ cand986 {|{"text":"hi986"}|} ^ "\n")));
+   p986 "sse multiline data" (evs986 (G986.parse_sse ("id: 986\ndata: " ^ cand986 {|{"text":"hi986"}|} ^ "\n\n")));
+   p986 "sse done marker" (evs986 (G986.parse_sse "data: [DONE]\n\n"));
+   p986 "sse empty body" (evs986 (G986.parse_sse ""));
+   p986 "sse include raw error" (evs986 (G986.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m986\",\"code\":500}}\n\n"));
+   p986 "seq two finishes" (seq986 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p986 "seq feedback then finish" (seq986 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p986 "seq usage twice finish" (seq986
+   [ {|{"usageMetadata":{"promptTokenCount":1972,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":986,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p986 "sse custom route valid" (evs986 (G986.parse_sse ~route:"google/generate986"
+   ("data: " ^ cand986 {|{"text":"hi986"}|} ^ "\n\n")));
+   p986 "sse custom metadata key" (evs986 (G986.parse_sse ~metadata_key:"google986"
+   ("data: " ^ cand986 {|{"text":"hi986"}|} ^ "\n\n")));
+   p986 "seq reasoning call sig" (seq986 [ cand986 {|{"functionCall":{"id":"c986","name":"f","args":{}},"thoughtSignature":"cs986"}|};
+   cand986 {|{"text":"r986","thought":true,"thoughtSignature":"rs986"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p986 "finish events empty parser" (evs986 (Ok (G986.next_request (G986.create_parser ()))))
+   end in
+   let all986 = List.rev !M986.collected986 in
+   let slice986 a986 b986 =
+     List.filteri (fun i986 _ -> i986 >= a986 && i986 < b986) all986
+   in
+   check "D986 1 path consts"
+     (slice986 0 8 =
+      [
+        "/models/m986:x:streamGenerateContent?alt=sse";
+        "/models/m986{y}:streamGenerateContent?alt=sse";
+        "/models/m986@x:streamGenerateContent?alt=sse";
+        "/models/m986~q:streamGenerateContent?alt=sse";
+        "/models/models/m986/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-474@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "986gemini true false true" ])
+   ;
+   check "D986 2 legacy suffix punct"
+     (slice986 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D986 3 legacy version caps"
+     (slice986 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D986 4 omits majors"
+     (slice986 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D986 5 omits live gemma"
+     (slice986 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D986 6 fit escape wrap"
+     (slice986 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-986";
+        "4" ])
+   ;
+   check "D986 7 escape tool schema"
+     (slice986 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'986'&amp;";
+        "&amp;lt;986&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na986\\tb986\\t\\n</system-update>" ])
+   ;
+   check "D986 8 tool config media"
+     (slice986 56 64 =
+      [
+        "{\"text\":\"v986\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x986\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n986\":986}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.86}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D986 9 media ref bytes"
+     (slice986 64 72 =
+      [
+        "986&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;986&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d986\",\"parametersJsonSchema\":{\"type\":\"986\"}}";
+        "{\"text\":\"x986\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b986/v986.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D986 10 media types gs"
+     (slice986 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/986\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTg2\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB986\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA986\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA986\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk4Ng==\"}}" ])
+   ;
+   check "D986 11 contents system sig"
+     (slice986 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA986\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b986/v986.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns986\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u986\"},{\"text\":\"<system-update>\\nt986\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u986\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a986\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r986\",\"thought\":true,\"thoughtSignature\":\"rs986\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t986\",\"thoughtSignature\":\"ts986\"}]}]" ])
+   ;
+   check "D986 12 contents empty lists"
+     (slice986 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x986\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA986\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a986\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA986\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u986\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r986\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a986\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns986\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u986\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t986\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D986 13 contents omit emoji"
+     (slice986 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r986\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g986\",\"response\":{\"name\":\"g986\",\"content\":\"s986\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id986\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128986 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 986 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t986\\n\"}]}]" ])
+   ;
+   check "D986 14 calls signed inputs"
+     (slice986 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s986\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s986\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c986\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c986\",\"name\":\"f\",\"args\":9.86},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c986\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c986\",\"name\":\"f\",\"args\":{\"x986\":[1972]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D986 15 call inputs results"
+     (slice986 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[986]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r986\"}}},{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s986\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA986\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a986\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA986\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b986/v986.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next986\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA986\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r986\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r986\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r986\"}}}]}]" ])
+   ;
+   check "D986 16 tool content pending"
+     (slice986 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c986\",\"name\":\"f986.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f986\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f986\",\"response\":{\"name\":\"f986\",\"content\":\"r986\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a986\\nb986\\nc986\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post986\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA986\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB986\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail986\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk4Ng==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c986\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap986\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/986\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r986\",\"thought\":true},{\"text\":\"t986\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s986\"}]}]" ])
+   ;
+   check "D986 17 result omit keep"
+     (slice986 128 136 =
+      [
+        "{\"temperature\":2.986}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.986}";
+        "{\"topK\":986}";
+        "{\"seed\":1972}";
+        "{\"maxOutputTokens\":-986}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D986 18 tool content order"
+     (slice986 136 144 =
+      [
+        "{\"stopSequences\":[\"986\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":986,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1972,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium986\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH986\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"986\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}]}" ])
+   ;
+   check "D986 19 gen temp top seed"
+     (slice986 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"serviceTier\":\"standard986\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"labels\":{\"k986\":\"v986\",\"k986\":\"w986\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"safetySettings\":[986]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"safetySettings\":\"986\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s986\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f986\",\"description\":\"d-f986\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D986 20 gen budget level body"
+     (slice986 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f986\",\"description\":\"d-f986\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g986\",\"description\":\"d-g986\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi986\"}]}]}";
+        "{\"maxOutputTokens\":986,\"temperature\":9.86,\"topP\":-0.986,\"topK\":1972,\"seed\":-1972,\"stopSequences\":[\"\",\"x986\"]}";
+        "problem=invalid-request message=ia986 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia986\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua986 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua986\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd986 status=403 code=PERMISSION_DENIED986 body={\"error\":{\"message\":\"pd986\",\"code\":403,\"status\":\"PERMISSION_DENIED986\"}} cause=-";
+        "problem=rate-limit message=rl986 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl986\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D986 21 body tier labels safety"
+     (slice986 160 168 =
+      [
+        "problem=internal message=int986 status=501 code=- body={\"error\":{\"message\":\"int986\",\"code\":501}} cause=-";
+        "problem=internal message=bg986 status=503 code=- body={\"error\":{\"message\":\"bg986\",\"code\":503}} cause=-";
+        "problem=internal message=de986 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de986\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc986 status=404 code=- body={\"error\":{\"message\":\"cc986\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m986 status=- code=400 body={\"error\":{\"message\":\"m986\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m986 status=429 code=- body={\"error\":{\"message\":\"m986\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D986 22 body system tools choice"
+     (slice986 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m986 status=400 code=- body={\"error\":{\"message\":\"m986\",\"code\":400,\"details\":{\"x\":986}}} cause=-";
+        "problem=invalid-request message=m986 status=400 code= body={\"error\":{\"message\":\"m986\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=986 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D986 23 error codes status"
+     (slice986 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D986 24 error fields top"
+     (slice986 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "986";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D986 25 finish mapping terminal"
+     (slice986 192 200 =
+      [
+        "in=986. out=- noncached=986. cached=- reasoning=- total=986. cost=- src=-";
+        "in=- out=986. noncached=- cached=- reasoning=- total=986. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=986. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=986. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=986. reasoning=- total=- cost=- src=-";
+        "in=1972. out=- noncached=1972. cached=- reasoning=- total=1972. cost=- src=-";
+        "in=-1972. out=-986. noncached=-1972. cached=- reasoning=- total=-2958. cost=- src=-";
+        "in=986.5 out=1972.5 noncached=986.5 cached=- reasoning=- total=2959. cost=- src=-" ])
+   ;
+   check "D986 26 filtered usage single"
+     (slice986 200 208 =
+      [
+        "in=986. out=- noncached=986. cached=- reasoning=- total=986. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1972. out=- noncached=1972. cached=- reasoning=- total=1972. cost=- src=-";
+        "in=1972. out=2958. noncached=0. cached=1972. reasoning=1972. total=986. cost=9.86 src=provider";
+        "None";
+        "in=- out=986. noncached=- cached=- reasoning=- total=986. cost=1.986 src=provider";
+        "in=986. out=18. noncached=986. cached=- reasoning=- total=1004. cost=- src=-";
+        "in=1972. out=3. noncached=986. cached=986. reasoning=- total=1975. cost=- src=-" ])
+   ;
+   check "D986 27 usage combos continued"
+     (slice986 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2958. total=- cost=- src=-";
+        "in=986. out=- noncached=986. cached=- reasoning=- total=986. cost=3.972 src=provider";
+        "none";
+        "-986.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi986 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c986 f {\"x\":986} native=None | Text_start text-0 | Text_delta text-0 post986 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t986 native=google={\"thoughtSignature\":\"ts986\"}";
+        "Ok[2] Tool_call c1 f {\"y\":986} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D986 28 continued sum parser"
+     (slice986 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t986 native=google={\"thoughtSignature\":\"sig986\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c986 f 986 native=None";
+        "Ok[1] Tool_call c986 f true native=None";
+        "Ok[1] Tool_call c986 f \"x986\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D986 29 parser calls args"
+     (slice986 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":986,\"data\":\"AA986\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=986. out=- noncached=986. cached=- reasoning=- total=986. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D986 30 parser parts candidates"
+     (slice986 232 240 =
+      [
+        "Error problem=rate-limit message=m986 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m986\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi986 native=None";
+        "Ok[3] Tool_call c986 f {} native=google={\"thoughtSignature\":\"cs986\"} | Text_start text-0 | Text_delta text-0 hi986 native=None" ])
+   ;
+   check "D986 31 seq next sse"
+     (slice986 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi986 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c986 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi986 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D986 32 sse seq text finish"
+     (slice986 248 256 =
+      [
+        "Error problem=internal message=m986 status=500 code=- body={\"error\":{\"message\":\"m986\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=986. out=1. noncached=986. cached=- reasoning=- total=987. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi986 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi986 native=None";
+        "Ok[1] Tool_call c986 f {} native=google={\"thoughtSignature\":\"cs986\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r986 native=google={\"thoughtSignature\":\"rs986\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs986\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
