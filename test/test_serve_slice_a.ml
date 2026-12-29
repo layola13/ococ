@@ -506098,5 +506098,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r941 native=google={\"thoughtSignature\":\"rs941\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs941\"} | Tool_call c941 f {} native=google={\"thoughtSignature\":\"cs941\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D942 Ai_core hundred-forty-fourth deep
+     boundary remainder: rotation D939 Ai_core
+     hundred-forty-third/D940 Provider_openai
+     hundred-forty-third/D941 Provider_gemini
+     hundred-forty-third, next Ai_core
+     hundred-forty-fourth; self-take
+     continuation, D939-D941 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred forty-three prior faces still has
+     a full remainder (167/256 values differ
+     from D939 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D939 with
+     942/1884 values (gen942 flips 190/190
+     gen572 pairs reverse b->a, same as D936,
+     opposite D939 direction; pair142 forward
+     per D939 state, see gen942.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A942 = Ai_core in
+   let module M942 = Ai_core.Media in
+   let module C942 = Ai_core.Cache_policy in
+   let js942 = Json.to_string in
+   let parse942 s942 =
+     match Json.parse s942 with Ok j942 -> j942 | Error _ -> failwith s942
+   in
+   let b942 = string_of_bool in
+   let mjs942 =
+     let rec go942 = function
+       | Message.Null -> "null"
+       | Message.Bool x942 -> string_of_bool x942
+       | Message.Int i942 -> string_of_int i942
+       | Message.Float f942 -> string_of_float f942
+       | Message.String s942 -> "\"" ^ s942 ^ "\""
+       | Message.Array xs942 ->
+           "[" ^ String.concat "," (List.map go942 xs942) ^ "]"
+       | Message.Object fs942 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k942, v942) -> "\"" ^ k942 ^ "\":" ^ go942 v942) fs942)
+           ^ "}"
+     in
+     go942
+   in
+   let fo942 = function None -> "None" | Some f942 -> string_of_float f942 in
+   let hex942 s942 =
+     String.concat ""
+       (List.init (String.length s942)
+          (fun i942 -> Printf.sprintf "%02x" (Char.code s942.[i942])))
+   in
+   let collected942 = ref [] in
+   let p942 _label942 v942 = collected942 := v942 :: !collected942 in
+  (
+  (* token *)
+  p942 "sub zero neg" (fo942 (A942.subtract_tokens (Some (-942.)) (Some 942.)));
+  p942 "sub inf neginf" (fo942 (A942.subtract_tokens (Some infinity) (Some infinity)));
+  p942 "sub nan" (fo942 (A942.subtract_tokens (Some 942.) (Some nan)));
+  p942 "sub tiny" (fo942 (A942.subtract_tokens (Some 942.5) (Some 1884.)));
+  p942 "sum frac pair" (fo942 (A942.sum_tokens [Some 0.942; Some 0.431; Some (-1.)]));
+  p942 "sum big" (fo942 (A942.sum_tokens [Some 1e308; Some (-1e308)]));
+  p942 "sum two none" (fo942 (A942.sum_tokens [None; Some 942.; None]));
+  p942 "sum cancel" (fo942 (A942.sum_tokens [Some (-942.); Some 942.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p942 "visible neg o" (string_of_float (A942.visible_output_tokens (usage (Some 2826.) (Some 942.))));
+  p942 "visible r half" (string_of_float (A942.visible_output_tokens (usage (Some 0.) (Some (-942.)))));
+  p942 "visible neg pos r" (string_of_float (A942.visible_output_tokens (usage None (Some 942.))));
+  p942 "visible none r" (string_of_float (A942.visible_output_tokens (usage (Some (-1884.)) (Some (-942.)))));
+  (* tool result *)
+  p942 "trv text type" (js942 (A942.tool_result_value ~result_type:"json" (Json.Array [])));
+  p942 "trv default type" (js942 (A942.tool_result_value (Json.Object [("a942", Json.Bool true)])));
+  p942 "trv empty type" (js942 (A942.tool_result_value ~result_type:"content" (Json.String "x942")));
+  p942 "trv caps error" (js942 (A942.tool_result_value ~result_type:"Error" (Json.Number "942")));
+  List.iter (fun s -> p942 ("is_trv2 "^s) (b942 (A942.is_tool_result_value (parse942 s))))
+    [{|{"type":"error","value":942}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"942"}|}; {|{"type":"content","value":[{"type":"file","id":"f942"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":942}]}|};
+     {|{"type":942,"value":"x"}|};
+     {|[]|}; {|"x942"|}; {|{"value":942}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p942 ("san2 "^l) (hex942 (A942.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y942\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p942 "sanjson str top" (js942 (A942.sanitize_json (Json.String "\xed\xa0\x80b942")));
+  p942 "sanjson key surrogate" (js942 (A942.sanitize_json (Json.Object [("\xed\xb0\x80k942",Json.Number "1884")])));
+  p942 "sanjson nested arr" (js942 (A942.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b942",Json.Array [Json.Object [("c942",Json.String "942\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p942 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A942.Allow.all land lnot A942.Allow.atom) (A942.Allow.atom land A942.Allow.collection) (A942.Allow.special lor A942.Allow.bool) 942 (A942.Allow.neg_infinity lor A942.Allow.infinity) (A942.Allow.obj land A942.Allow.arr) (A942.Allow.str land A942.Allow.bool) (A942.Allow.num lor A942.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p942 ("repair2 "^String.escaped s) (String.escaped (A942.repair_json s)))
+    [{|{"j":[942,],}|}; "{'k':1884}"; {|"\ud800\udc00"|}; {|"\u942x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js942 (match allow with None -> A942.parse_partial s | Some a -> A942.parse_partial ~allow:a s)
+    with A942.Partial_json m -> "Partial:"^m | A942.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p942 ("pp2 "^String.escaped s) (pp s))
+    ["0b942"; "[942,1884}"; {|{"a":942]|}; "\"x942\"y"; "[942;1884]"; "nul942"; "tru942"; "fals942";
+     "[942.]"; "-.942"; "942e-"; "942."; "\"s942"; "[942,1884,]"; {|{a:942}|};
+     "[942e-999]"; "\n [ 942 ] \n"];
+  p942 "pp allow num str2" (pp ~allow:A942.Allow.num "\"s942\"");
+  p942 "pp allow str num2" (pp ~allow:A942.Allow.str "942");
+  p942 "pp allow arr obj2" (pp ~allow:A942.Allow.arr "true");
+  p942 "pp allow obj arr2" (pp ~allow:A942.Allow.obj "[942]");
+  p942 "pp allow inf neg2" (pp ~allow:A942.Allow.infinity "Infinity");
+  p942 "pp allow neginf pos2" (pp ~allow:A942.Allow.neg_infinity "-Infinity");
+  p942 "pp allow zero arr2" (pp ~allow:0 "942");
+  p942 "pp allow atom arr2" (pp ~allow:A942.Allow.atom "[942]");
+  (* merge *)
+  p942 "merge patch scalar over obj" (js942 (A942.merge_json (parse942 {|{"a":{"b":942,"c":1884}}|}) (parse942 {|{"a":1884}|})));
+  p942 "merge arr over arr" (js942 (A942.merge_json (parse942 {|{"a":[942,1884]}|}) (parse942 {|{"a":[1884]}|})));
+  p942 "merge empty obj patch" (js942 (A942.merge_json (parse942 {|{"a":942,"b":1884}|}) (parse942 {|{"c":2826}|})));
+  p942 "merge null base" (js942 (A942.merge_json (Json.Array [Json.Number "942"]) (parse942 {|{"a":942}|})));
+  p942 "merge deep keep sibling" (js942 (A942.merge_json (parse942 {|{"a":{"b":{"d":942},"c":1884}}|}) (parse942 {|{"a":{"b":{"d":1884}}}|})));
+  p942 "merge when in patch only" (js942 (A942.merge_json (parse942 {|{"a":942}|}) (parse942 {|{"when":{"x":942},"a":1884}|})));
+  p942 "merge num base obj patch" (js942 (A942.merge_json (Json.Number "942") (parse942 {|{"a":942}|})));
+  (* cost_matches *)
+  let cm w facts = match A942.cost_matches (parse942 w) facts with None -> "None" | Some v -> b942 v in
+  p942 "cm any empty2" (cm {|{"all":[]}|} []);
+  p942 "cm all both true" (cm {|{"all":[{"x":{"equals":942}},{"y":{"equals":1884}}]}|} [("x",A942.Fact_number 942.);("y",A942.Fact_number 1884.)]);
+  p942 "cm any missing fact" (cm {|{"any":[{"x":{"equals":942}},{"y":{"equals":1884}}]}|} [("x",A942.Fact_number 942.)]);
+  p942 "cm not missing" (cm {|{"not":{"x":{"equals":942}}}|} []);
+  p942 "cm not scalar" (cm {|{"not":942}|} []);
+  p942 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A942.Fact_number 942.)]);
+  p942 "cm equals num vs str" (cm {|{"x":{"equals":"s942"}}|} [("x",A942.Fact_number 942.)]);
+  p942 "cm in nums" (cm {|{"x":{"in":["a942","b942"]}}|} [("x",A942.Fact_string "c942")]);
+  p942 "cm lt str bound" (cm {|{"x":{"lt":"1884"}}|} [("x",A942.Fact_number 942.)]);
+  p942 "cm gte eq bound" (cm {|{"x":{"gte":1884}}|} [("x",A942.Fact_number 1884.)]);
+  p942 "cm lte over" (cm {|{"x":{"lte":942}}|} [("x",A942.Fact_number 1884.)]);
+  p942 "cm unknown key cond" (cm {|{"x":{"between":942}}|} [("x",A942.Fact_number 1884.)]);
+  (* override/factor *)
+  p942 "override overrides null" (js942 (A942.cost_override (parse942 {|{"price":942,"overrides":"x942"}|}) []));
+  p942 "override string item" (js942 (A942.cost_override (parse942 {|{"price":942,"overrides":[942]}|}) []));
+  p942 "override no when match" (js942 (A942.cost_override (parse942 {|{"price":942,"overrides":[{"price":1884},{"when":{},"price":2826}]}|}) []));
+  p942 "override when missing fact" (js942 (A942.cost_override (parse942 {|{"price":942,"overrides":[{"when":{"x":{"equals":942}},"price":1884},{"price":2826}]}|}) [("x",A942.Fact_number 942.)]));
+  let cf f path = string_of_float (A942.cost_factor_at (parse942 f) path) in
+  p942 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p942 "cf deep num" (cf {|{"a":{"b":1884}}|} ["a";"b";"c"]);
+  p942 "cf scalar mid path" (cf {|{"a":[942]}|} ["a";"b"]);
+  p942 "cf numeric string" (cf {|{"a":"942.5x"}|} ["a"]);
+  p942 "cf empty path obj" (cf {|{"a":942}|} []);
+  p942 "cf arr leaf" (cf {|{"a":[942,1884]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A942.estimate_cost (parse942 cost) u facts) in
+  let u = A942.empty_cost_usage in
+  p942 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1884.; cache_read_input_tokens=Some 942.} []);
+  p942 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-942.)} []);
+  p942 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1884.; reasoning_tokens=Some 942.} []);
+  p942 "est websearch zero" (est {|{"webSearch":{"price":942}}|} {u with web_searches=Some 0.} []);
+  p942 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":942}]}|}
+    {u with input_tokens=Some 942.} [("x",A942.Fact_number 2.)]);
+  p942 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":942}}}|} {u with media=[("audio","input",[("minutes",1884.)])]} []);
+  p942 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1884000.; input_tokens=Some 1884.} []);
+  p942 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A942.Fact_string s->s|A942.Fact_number n->string_of_float n|A942.Fact_bool x->b942 x))
+    (A942.cost_facts ~usage:usg ~body:(parse942 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p942 "facts tier string" (facts {|{"service_tier":"priority942","speed":"slow942"}|} Turn.empty_usage None);
+  p942 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "942h"));
+  p942 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1884.; cacheReadInputTokens=Some 942.} None);
+  p942 "trim no slash" (String.escaped (A942.trim_base_url "http://h942/api"));
+  p942 "trim empty" (String.escaped (A942.trim_base_url ""));
+  p942 "encode reserved" (A942.encode_uri_component "a/b?c#d");
+  p942 "encode tilde bang" (A942.encode_uri_component "~942._-");
+  p942 "encode space pct" (A942.encode_uri_component "x y%z942");
+  List.iter (fun s -> p942 ("valid2 "^s) (b942 (A942.valid_url s)))
+    ["https://h942:443/x"; "ws://h/x942"; "http://h/%zz"; "http://-h942";
+     "https://h/p?942"; "http://[::1]:942"; "http://h:942x"; "http://h..942"];
+  p942 "query append second" (A942.apply_query "http://h/p?x=942#frag" [("z",[""])]);
+  p942 "query empty val" (A942.apply_query "http://h/p" [("b",["v942"])]);
+  p942 "query dup keys list" (A942.apply_query "http://h/p?a=0&a=1" [("a",["942"]);("b",["1884"])]);
+  p942 "query multi vals2" (A942.apply_query "http://h/p" [("a",["942";"1884"]);("b",[])]);
+  p942 "render slash path" (match A942.endpoint_render ~base_url:"http://h/api" ~path:"/v942" () with Ok s->s|Error e->e);
+  p942 "render query list" (match A942.endpoint_render ~base_url:"http://h" ~path:"/v942/" ~query:[("a",["942";"1884"])] () with Ok s->s|Error e->e);
+  p942 "render no base path" (match A942.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A942.history_message = { role; content } in
+  let call id name ns pe = A942.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A942.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A942.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A942.History_text t -> "text:"^t | A942.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A942.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js942 r.result | A942.History_file j -> "file:"^js942 j) m.content)^"]") msgs) in
+  let txt v = parse942 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p942 "norm call result same msg" (show (A942.normalize_tool_history [msg "user" [A942.History_text "first942"]; msg "assistant" [call "c942" "f942" None false];
+    msg "tool" [res "c942" "f942" None false (txt "ok942")]]));
+  p942 "norm pe call only" (show (A942.normalize_tool_history [msg "assistant" [call "942" "h942" None true]; msg "tool" [res "942" "h942" None true (txt "ok942")]]));
+  p942 "norm dup result" (show (A942.normalize_tool_history [msg "assistant" [call "942" "f" None false; call "1884" "g" None false];
+    msg "tool" [res "942" "f" None false (txt "a942"); res "1884" "g" None false (txt "dup942")]]));
+  p942 "norm system only" (show (A942.normalize_tool_history [msg "developer" [A942.History_text "dev942"]]));
+  p942 "norm file part" (show (A942.normalize_tool_history [msg "user" [A942.History_file (parse942 {|{"uri":"u942.pdf","mime":"application/pdf"}|})]]));
+  p942 "norm ns mismatch" (show (A942.normalize_tool_history [msg "assistant" [call "942" "f" (Some "a942") false];
+    msg "tool" [res "942" "f" (Some "b942") false (txt "x942")]]));
+  p942 "norm assistant mid" (show (A942.normalize_tool_history [msg "user" [A942.History_text "mid942"]; msg "tool" [res "942" "f" None false (txt "x942")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A942.Fold_text t -> "T:"^t.text | A942.Fold_reasoning r -> "R:"^r.text
+    | A942.Fold_tool_call c -> "C:"^c.id^":"^c.name | A942.Fold_tool_result r -> "Res:"^r.id
+    | A942.Fold_compaction c -> "Comp:"^c.provider) (A942.fold_content st)) in
+  let fold evs = let st = A942.fold_empty () in List.iter (fun e -> ignore (A942.fold_reduce st e)) evs; st in
+  p942 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="942";text="a942";native=None};
+    Turn.Reasoning_delta{id="942";text="r942";native=None}; Turn.Text_delta{id="942";text="b942";native=None}]));
+  p942 "fold complete stop" (match A942.fold_complete (fold [Turn.Text_delta{id="1";text="yo942";native=None};
+    Turn.Text_delta{id="2";text="more942";native=None}]) with Some _ -> "some" | None -> "none");
+  p942 "fold partial reasoning" (match A942.partial_of_fold (fold [Turn.Text_delta{id="942";text="part942";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p942 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t942a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t942a";name="g942";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A942.fold_tool_call) -> c.id) (A942.fold_tool_calls st)));
+  p942 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost942";native=None}]));
+  p942 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin942";native=None}; Turn.Text_delta{id="1";text="b942";native=None}]));
+  p942 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r942";native=None}]));
+  (* secret/auth *)
+  let module Au942 = A942.Auth in
+  p942 "secret placeholder2" (b942 (A942.Secret.is_placeholder (A942.Secret.make "changeme942")) ^ b942 (A942.Secret.is_placeholder (A942.Secret.make "942"))
+    ^ A942.Secret.to_string (A942.Secret.make "sk-real") ^ js942 (A942.Secret.to_json (A942.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au942.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p942 "auth get header exact" (match Au942.get_header [("X-A","942");("x-a","1884")] "X-A" with Some v -> v | None -> "none");
+  p942 "auth set replace dup" (hdrs (Au942.set_header [("X-A","942");("x-a","1884")] "X-C" "2826"));
+  p942 "auth remove exact" (hdrs (Au942.remove_header [("X-A","942");("X-B","1884")] "X-A"));
+  p942 "auth bearer value" (apply (Au942.bearer " ") []);
+  p942 "auth header empty name" (apply (Au942.header "" "v942") []);
+  p942 "auth api_key env first" (apply (Au942.from_authentication ~env:(fun n -> if n="K1" then Some "v942" else None) (Au942.api_key ["K1";"K2"]) None) []);
+  p942 "auth api_key env none" (apply (Au942.from_authentication ~env:(fun _ -> Some "env942") (Au942.api_key ["K942"]) (Some None)) []);
+  p942 "auth api_key explicit none" (apply (Au942.from_authentication ~env:(fun _ -> Some "env942") (Au942.api_key ["K"]) (Some (Some ""))) []);
+  p942 "auth custom error" (apply (Au942.custom (fun _ -> Error (Au942.missing ""))) [("a942","b942")]);
+  p942 "auth and_then both ok" (apply (Au942.and_then (Au942.header "a" "942") (Au942.header "b" "1884")) []);
+  p942 "auth or_else second" (apply (Au942.or_else (Au942.header "b" "942") (Au942.header "c" "1884")) []);
+  p942 "auth to_ai_error named" (let (t,m) = Au942.to_ai_error (Au942.missing "") in t^":"^m);
+  p942 "auth config env set" (apply (Au942.credential_bearer (Au942.config ~env:(fun _ -> None) "K942")) []);
+  (* media *)
+  p942 "kind forms4" (String.concat "," (List.map M942.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p942 ("detect2 "^l) (match M942.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf942","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p942 ("ext2 "^s) (match M942.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p942 "filetype upper ext" (match M942.file_media_type "junk942" "photo942.JPG" with Some t -> t | None -> "none");
+  p942 "filetype dotfile" (match M942.file_media_type "junk942" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M942.media_type ^ "|" ^ (match a.M942.source with M942.Bytes r -> "bytes:"^hex942 r.data | M942.Base64 r -> "b64:"^r.data | M942.Url r -> "url:"^r.url | M942.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M942.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p942 ("dataurl4 "^s) (tryasset (fun () -> M942.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/942"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi942"];
+  p942 "parse data url b64" (match M942.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p942 ("isb64d "^String.escaped s) (b942 (M942.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p942 ("decodeheadd "^String.escaped s) (hex942 (M942.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p942 "b64 encode3" (String.concat "," (List.map M942.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "942"]));
+  p942 "make string url" (tryasset (fun () -> M942.make (M942.String_input "https://h/x942.png")));
+  p942 "make bytes png" (tryasset (fun () -> M942.make (M942.Bytes_input "\x89PNG942")));
+  p942 "image data url" (tryasset (fun () -> M942.image (M942.String_input "https://h/x942.gif")));
+  p942 "inline bytes2" (match M942.inline (M942.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p942 "inline url" (match M942.inline (M942.url ~media_type:"image/png" "https://h/i942.png") with Some _ -> "some" | None -> "none");
+  p942 "is_image forms2" (String.concat "," (List.map (fun mt -> b942 (M942.is_image_asset (M942.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p942 "source b64 json" (js942 (M942.source_to_json (M942.Bytes {data="";media_type="image/png"})));
+  p942 "source ref json" (js942 (M942.source_to_json (M942.Url {url="https://h/y942.png";media_type=None;expires_at=None})));
+  p942 "source of json ref" (match M942.source_of_json (parse942 {|{"type":"ref","provider":"google","id":"f942"}|}) with Some s -> js942 (M942.source_to_json s) | None -> "none");
+  p942 "asset json plain" (js942 (M942.asset_to_json (M942.url ~media_type:"image/png" "https://h/a942.png")));
+  p942 "local https ok" (match M942.local_file_rejection (M942.url "https://h/x942.png") with Some m -> m | None -> "none");
+  p942 "expires set" (fo942 (M942.expires_at (M942.url "https://h/x")));
+  p942 "from tool file https" (asset (M942.from_tool_file ~uri:"https://h/t942.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C942.No_explicit -> "none" | C942.Explicit_all -> "all" | C942.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p942 ("gateway4 "^s) (expl (C942.gateway_cache s)))
+    ["anthropic/claude-942"; "openai/gpt-942"; "google/gemini-942"; "mistral/x942"; "groq/x942"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C942.r_tools r.C942.r_system
+    (match r.C942.r_messages with None -> "none" | Some C942.Latest_user_message -> "user" | Some C942.Latest_assistant -> "asst" | Some (C942.Tail n) -> "tail"^string_of_int n) in
+  p942 "resolve object tail" (resolved (C942.resolve (Some (C942.Object {tools=Some true;system=Some true;messages=Some (Some (C942.Tail 3));ttl=Some "5m"}))));
+  p942 "resolve object none-msg" (resolved (C942.resolve (Some (C942.Object {tools=Some true;system=Some true;messages=Some (Some C942.Latest_user_message);ttl=Some "1h"}))));
+  p942 "resolve absent" (resolved (C942.resolve (Some (C942.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p942 "select no-explicit auto" (resolved (C942.select_policy C942.Explicit_all None));
+  p942 "select targets auto2" (resolved (C942.select_policy (C942.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C942.part = { kind; cache } in
+  let hint ttl : C942.hint = { ttl } in
+  let req tools system messages cache explicit : C942.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p942:C942.part) = p942.kind^(match p942.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C942.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C942.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C942.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C942.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C942.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C942.messages)^"]" in
+  let msgc role kinds : C942.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p942 "cache auto tools sys" (showreq (C942.apply (req [C942.Namespace{name="ns942";tools=[C942.Tool{name="a942";cache=None}]};C942.Tool{name="b942";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C942.Auto) C942.Explicit_all)));
+  p942 "cache manual tool hint2" (showreq (C942.with_manual (req [C942.Tool{name="t942";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C942.Explicit_all)
+    {C942.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p942 "cache manual mixed oob" (showreq (C942.with_manual (req [] [] [] None C942.Explicit_all)
+    {C942.tool_hints=[(942,hint None)];system_hints=[(-1,hint None)];message_hints=[((942,0),hint None)]}));
+  p942 "breakpoints cap0" (let bp = C942.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C942.max_breakpoints);
+  p942 "cache control hint5m" (let bp = C942.new_breakpoints () in
+    match C942.cache_control bp (Some (hint None)) with Some j -> mjs942 j | None -> "none");
+  p942 "cache control drain" (let bp = C942.new_breakpoints ~cap:1 () in
+    let first = C942.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C942.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p942 "places none policy" (b942 (C942.places_markers (req [] [] [] (Some C942.Auto) C942.Explicit_all)));
+  p942 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs942 v) (C942.openai_ttl_fields C942.Explicit_all (Some (C942.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p942 "manual of applied2" (let r = C942.apply (req [C942.Tool{name="t942";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C942.Auto) C942.Explicit_all) in
+    let m = C942.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p942 "partial to json2" (js942 (A942.partial_to_json {A942.text="hi942"}));
+  p942 "partial of json text" (match A942.partial_of_json (parse942 {|{"text":"","extra":942}|}) with Some x -> x.text | None -> "none");
+  p942 "partial of json scalar" (match A942.partial_of_json (parse942 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p942 "with partial set" (let e = {A942.reason_tag="Y942";message="m942";partial=None} in
+    match (A942.with_partial e (Some {A942.text="new942"})).partial with Some x -> x.text | None -> "none");
+  p942 "with partial keep" (let e = {A942.reason_tag="Y942";message="m942";partial=Some {A942.text="old942"}} in
+    match (A942.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E942 = A942.Extraction in
+  p942 "ext consts2" (E942.provider ^ "|" ^ E942.route_name ^ "|" ^ string_of_int (List.length E942.answer_types));
+  p942 "ext endpoint plain" (E942.endpoint_path "a/b/c942" ^ "|" ^ E942.endpoint_path "/");
+  p942 "ext body plain" (js942 (E942.body ~model_id:"m942" ~input:"input942" ~fields:[("h942", parse942 {|{"type":"text"}|});("i942", parse942 {|{"type":"list"}|})] ()));
+  p942 "ext validate bogus" (match E942.validate_fields [("f942", parse942 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p942 "ext is answer3" (String.concat "," (List.map (fun t -> b942 (E942.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E942.decode_answer t (parse942 s) with Ok j -> js942 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p942 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x942"}|}); ("number",{|{"value":942.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[942]}|});
+     ("estimate",{|{"value":942}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E942.decode_response ~fields (parse942 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js942 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo942 u.inputTokens^"/"^fo942 u.outputTokens^"/"^fo942 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p942 "ext resp two fields" (resp [("f",parse942 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b942"}},"usage":{"inputTokens":942,"outputTokens":1884,"totalTokens":2826}}}|});
+  p942 "ext resp extra answer" (resp [("f",parse942 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x942"}}}}|});
+  p942 "ext resp empty env" (resp [("f",parse942 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp942 = A942.Compaction in
+  p942 "comp part full" (match Cp942.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q942");("id",Message.String "i942");("encrypted",Message.String "enc942")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p942 "comp part summary only2" (match Cp942.part_of_json (Message.Object [("provider",Message.String "p942")]) with
+    Some c -> c.provider | None -> "none");
+  p942 "comp part null" (match Cp942.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p942 "comp resp with usage" (match Cp942.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1884)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b942 (u <> None) | None -> "none");
+  p942 "comp resp scalar" (match Cp942.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p942 "comp can forms2" (String.concat "," (List.map (fun m -> b942 (Cp942.can_compact ?mechanism:m Cp942.no_compact_api))
+    [Some "trigger"; Some "auto942"; None]));
+  p942 "comp unsupported trigger2" (match Cp942.unsupported_compaction ~provider:"p942" ~route:"r942" ~mechanism:"trigger942" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p942 "comp unsupported endpoint2" (match Cp942.unsupported_compaction ~provider:"p942" ~route:"r942" ~mechanism:"auto942" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re942 = A942.Request_encoding in
+  p942 "enc of valid2" (String.concat "," (List.map (fun s -> match Re942.of_string s with Some e -> Re942.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none942"]));
+  p942 "enc threshold2" (string_of_int (Re942.fast_gzip_threshold mod 942));
+  p942 "enc headers gzip" (let (hs, body) = Re942.headers ~encoding:Re942.Gzip "hi942" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p942 "enc compress small" (match Re942.compress "x942" (Some Re942.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p942 "enc compress none enc" (match Re942.compress "" (Some Re942.None_encoding) with Some _ -> "some" | None -> "none");
+  p942 "enc decompress plain" (match Re942.decompress Re942.Zstd "not-zstd942" with Some s -> s | None -> "none");
+  (* route *)
+  let module R942 = A942.Route_adapter in
+  let proto : (Json.t, string, int) R942.protocol = { id="p1884";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R942.http ~name:"n942" ~kind:"k942" ~protocol:proto ~path:"/v942/" in
+  let model = { R942.id="m942"; provider="prov942"; api } in
+  let reqh = R942.request ~model:{model with api=R942.with_base_url api "http://h"} ~prompt:"yo942" in
+  p942 "route compile slash" (match R942.compile reqh with Ok pr -> pr.url ^ " " ^ js942 pr.body | Error e -> e.message);
+  p942 "route terminal ok" (match R942.require_terminal ~route:"r942"
+      [Turn.Text_delta{id="1";text="only942";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p942 "route terminal no finish" (match R942.require_terminal ~route:"r942"
+      [Turn.Text_delta{id="1";text="hi942";native=None}; Turn.Text_delta{id="2";text="more942";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p942 "route stream empty" (match R942.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p942 "route generate finish2" (match R942.generate ~send:(fun ~url:_ ~body:_ -> "x942\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all942 = List.rev !collected942 in
+   let slice942 a942 b942 =
+     List.filteri (fun i942 _ -> i942 >= a942 && i942 < b942) all942
+   in
+   check "D942 1 token sub sum"
+     (slice942 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.373";
+        "0.";
+        "942.";
+        "0.5" ])
+   ;
+   check "D942 2 visible tool-result"
+     (slice942 8 16 =
+      [
+        "1884.";
+        "942.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a942\":true}}";
+        "{\"type\":\"content\",\"value\":\"x942\"}";
+        "{\"type\":\"Error\",\"value\":942}" ])
+   ;
+   check "D942 3 is-value sanitize"
+     (slice942 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D942 4 sanitize json allow repair"
+     (slice942 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D942 5 repair parse-partial"
+     (slice942 32 40 =
+      [
+        "79393432090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b942\"";
+        "{\"\239\191\189k942\":1884}";
+        "{\"a\":[{\"b942\":[{\"c942\":\"942\239\191\189\"}]}]}";
+        "12 0 496 942 384 0 0 10";
+        "{\\\"j\\\":[942,],}" ])
+   ;
+   check "D942 6 parse-partial shapes"
+     (slice942 40 48 =
+      [
+        "{'k':1884}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u942x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[942,1884]";
+        "{\"a\":942}" ])
+   ;
+   check "D942 7 parse-partial allow merge"
+     (slice942 48 56 =
+      [
+        "\"x942\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "942" ])
+   ;
+   check "D942 8 merge cost-matches"
+     (slice942 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s942\"";
+        "[942,1884]";
+        "{}";
+        "[942e-999]";
+        "[942]";
+        "\"s942\"";
+        "942" ])
+   ;
+   check "D942 9 cost-matches ops"
+     (slice942 64 72 =
+      [
+        "true";
+        "[942]";
+        "Infinity";
+        "-Infinity";
+        "942";
+        "[942]";
+        "{\"a\":1884}";
+        "{\"a\":[1884]}" ])
+   ;
+   check "D942 10 override factor"
+     (slice942 72 80 =
+      [
+        "{\"a\":942,\"b\":1884,\"c\":2826}";
+        "{\"a\":942}";
+        "{\"a\":{\"b\":{\"d\":1884},\"c\":1884}}";
+        "{\"a\":1884,\"when\":{\"x\":942}}";
+        "{\"a\":942}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D942 11 factor estimate"
+     (slice942 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D942 12 estimate facts trim encode"
+     (slice942 88 96 =
+      [
+        "false";
+        "{\"price\":942,\"overrides\":\"x942\"}";
+        "{\"price\":942,\"overrides\":[942]}";
+        "{\"price\":2826,\"overrides\":[{\"price\":1884},{\"when\":{},\"price\":2826}],\"when\":{}}";
+        "{\"price\":1884,\"overrides\":[{\"when\":{\"x\":{\"equals\":942}},\"price\":1884},{\"price\":2826}],\"when\":{\"x\":{\"equals\":942}}}";
+        "1.";
+        "1884.";
+        "1." ])
+   ;
+   check "D942 13 encode valid-url"
+     (slice942 96 104 =
+      [
+        "1.";
+        "942.";
+        "1.";
+        "942.";
+        "0.";
+        "1884.";
+        "0.";
+        "942." ])
+   ;
+   check "D942 14 valid-url query endpoint"
+     (slice942 104 112 =
+      [
+        "0.";
+        "1884.";
+        "nan";
+        "serviceTier=priority942,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=942h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1884.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h942/api";
+        "" ])
+   ;
+   check "D942 15 endpoint normalize"
+     (slice942 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~942._-";
+        "x%20y%25z942";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D942 16 normalize fold"
+     (slice942 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=942#frag&z=";
+        "http://h/p?b=v942";
+        "http://h/p?a=942&b=1884";
+        "http://h/p?a=942&a=1884";
+        "http://h/api/v942" ])
+   ;
+   check "D942 17 fold secret auth"
+     (slice942 128 136 =
+      [
+        "http://h/v942/?a=942&a=1884";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first942] | assistant:[call:c942/f942] | tool:[res:c942/f942={\"type\":\"text\",\"value\":\"ok942\"}]";
+        "assistant:[call:942/h942] | tool:[res:942/h942={\"type\":\"text\",\"value\":\"ok942\"}]";
+        "assistant:[call:942/f,call:1884/g] | tool:[res:942/f={\"type\":\"text\",\"value\":\"a942\"},res:1884/g={\"type\":\"text\",\"value\":\"dup942\"}]";
+        "developer:[text:dev942]";
+        "user:[file:{\"uri\":\"u942.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:942/f] | tool:[res:942/f={\"type\":\"text\",\"value\":\"x942\"}]" ])
+   ;
+   check "D942 18 auth headers api-key"
+     (slice942 136 144 =
+      [
+        "user:[text:mid942] | tool:[res:942/f={\"type\":\"text\",\"value\":\"x942\"}]";
+        "T:a942b942,R:r942";
+        "none";
+        "Some:part942";
+        "t942a,t942a";
+        "T:ghost942";
+        "T:fin942b942";
+        "R:r942" ])
+   ;
+   check "D942 19 auth custom media kind"
+     (slice942 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "942";
+        "X-A=942,x-a=1884,x-c=2826";
+        "X-B=1884";
+        "Ok authorization=Bearer  ";
+        "Ok =v942";
+        "Ok authorization=Bearer v942";
+        "Ok " ])
+   ;
+   check "D942 20 media detect extension"
+     (slice942 152 160 =
+      [
+        "Ok authorization=Bearer env942";
+        "Err :Missing auth credential: ";
+        "Ok a=942,b=1884";
+        "Ok b=942";
+        "Authentication:Missing auth credential: ";
+        "Err K942:K942 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D942 21 media data-url base64"
+     (slice942 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D942 22 base64 make inline"
+     (slice942 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/942";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D942 23 inline source asset"
+     (slice942 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D942 24 asset gateway resolve"
+     (slice942 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTQy";
+        "application/octet-stream|url:https://h/x942.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x942.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D942 25 resolve select cache"
+     (slice942 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y942.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f942\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a942.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t942.png";
+        "all" ])
+   ;
+   check "D942 26 cache manual breakpoints"
+     (slice942 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D942 27 breakpoints places partial"
+     (slice942 208 216 =
+      [
+        "true false none";
+        "tools[ns942(1),b942*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t942*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D942 28 partial extraction"
+     (slice942 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi942\"}";
+        "";
+        "none";
+        "new942";
+        "old942";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D942 29 extraction decode response"
+     (slice942 224 232 =
+      [
+        "/a/b/c942|//";
+        "{\"model\":\"m942\",\"state\":\"input942\",\"fields\":{\"h942\":{\"type\":\"text\"},\"i942\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x942\"}";
+        "{\"value\":942.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[942]}" ])
+   ;
+   check "D942 30 compaction encoding"
+     (slice942 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b942\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q942/i942";
+        "none";
+        "none" ])
+   ;
+   check "D942 31 encoding route"
+     (slice942 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger942";
+        "Unknown compaction mechanism: auto942";
+        "gzip,zstd,none,none";
+        "260";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D942 32 route terminal stream"
+     (slice942 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v942/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
