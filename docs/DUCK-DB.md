@@ -34403,3 +34403,167 @@ respawn 计时项（29/30），隔离复跑
 缺失语义回归（fresh pinned-mode 会话
 与挂载 vanished），修复后隔离复跑
 40/40、64/64 并入最终全量全绿。TMPDIR 钉 .tmp301 并清理。
+
+## 第三百零二阶段（2026-12-29，lion 维护排序正确性维度：外部截断/收缩与锁文件被删；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段自选正确性维度：数据库文件被
+外部 truncate 到更小/零（journal 尾被截、
+截入 snapshot、截到零）、.lock/serve.lock
+在持有期间被删后另一进程取锁的双写风险。
+两真阻塞（真实 opencode.db 本体差分、
+Win/mac CI 实跑）等用户裁定，不触发 CI、
+不碰真实库。合成数据；ack 前 fsync 未降。
+
+探针（合成小库）：stale_base 尺寸信号本就
+拒绝截断后的 save，但报错误称 concurrent
+writer；daemon 拒绝写后的 reload 采用被截
+文件——journal 尾在帧界干净截断时 load 为
+旧态，acked journal 行从内存消失、后续写
+在截断 base 上 ack；截入 snapshot/帧中时
+reload corrupt 失败、拒绝 op 留在保留
+journal 里，恢复文件重试把同一 op 再应用
+一次（重复行，亲测 dm2=2）。删
+<db>.serve.lock 后第二 daemon 在新 lock
+inode 上取锁成功、与第一 daemon 同库双
+服务（stale_base 挡第二写者 save，但读
+服务旧态、socket 可被抢）。对照 sqlite：
+外部 truncate 到 10B 后骑 page cache/fd
+读写照常 ack、文件保持 10B、acked 写消失
+（python oracle 亲测）。
+
+修复：base_shrunk（base 已建立且文件尺寸
+< base_len）入 stale_base_error 分类
+「base file truncated/shrunk under us」，
+save/compact/checkpoint/snapshot/no-op 全
+入口同拒、journal 保留、恢复 identical
+字节同 db 值重试落地恰一次；daemon reload
+在 shrunk 时拒绝并保留内存态（同
+phase301 vanished），写帧 dispatch 预检
+拒绝 shrunk（拒绝 op 不进 journal，恢复
+重试不重复；已持有 applied 写的事务仍在
+commit 拒绝，恢复后重放可能重复，界同
+phase301 明列）。shrunk 只认同 inode 变小：更小文件
+rename 覆盖 base 仍是 replaced（phase136
+合同），daemon reload 采用照旧；外部
+compact 的 rename 覆盖因此可被采用，同
+inode 原地收缩才保留状态拒绝。sealed 不变（work 文件持全态，信封
+收缩在 reload 认证失败）。serve.lock：
+daemon 持 lock fd 入 srv，写帧预检与
+commit 均核 lock 路径仍指向所持 inode，
+被删/替换即分类拒绝「serve lock
+vanished/replaced under us」、ping/读照常、
+重启 daemon 重取；try_acquire 在 lockf 后
+核路径 inode，不符报 busy 重试当前路径
+（关 open 与 lockf 之间删/换的竞态）。
+backend .lock 同法：take_lock 后核路径
+inode，不符有界重试当前路径；[f] 执行中
+被删仍由 stale_base 兜底（界明列）。相对
+sqlite cache/fd 语义，分类拒绝为明列偏离
+（优于 ack 后消失；lazy 行只在被截区域
+时读 io/corrupt 为界，恢复后同 db 值可读）。
+
+亲测：journal 尾帧界截断/帧中截断/截零/
+截 10B 全 shrunk 拒绝、文件不动、resident
+行可读、恢复重试恰一次；snapshot/
+compact/checkpoint/no-op 同拒；lazy 读截后
+界、恢复再读；daemon journal 截断与
+snapshot 截断均写拒绝、ping 存活、恢复
+重试恰一次、acked 行完整；serve.lock 被
+删后旧 daemon 写分类拒绝、ping 存活、新
+daemon（现 lock 持有者）写正常、旧 daemon
+拒绝行不落盘。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25909KiB（约 25.3MiB），create 中位
+116.4ms、first 约 5.4ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB
+（loadavg 约 1.0）。fts_create 委托中位
+116.4ms 对 sqlite external-content FTS5
+rebuild 中位 175.4ms（WAL+synchronous=
+FULL 含 commit fsync）：本轮 duck 低，
+历轮互有高低，不报稳定反超，口径差异
+明记，挂着不摘。checkpoint 尾界默认
+倍数单 rep：8x50 写 p50/p95/max
+36.7/106.6/434.3ms、checkpoints 14、
+file 5413567B、reload 2.2ms，默认 16
+不变（单 rep 不作趋势）。CJK 小样本同
+phase279-301：含 CJK 叶查询 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.30ms / on 4.40ms（20MiB 一次性约
++4.1ms），append save off 61.68 / on
+41.14ms（fsync 方差内）。指纹失配比对
+O(base) 界不变。hardlink 界复钉
+（append 共享、snapshot 断链）。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变；外部截断 shrunk 拒绝与
+daemon 状态保留、serve.lock/.lock inode
+核验入守成耐久行；lion 维护模式不开新
+性能 phase；热态峰幅度、checkpoint
+16x、含 CJK 叶查询超集、fts_create/
+build 口径仍挂；其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.3MiB、历轮至约
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 36.7ms）；含 CJK 叶
+查询超集偏离在；fts_create/build 口径
+未摘挂（本轮 116.4 对 175.4、历轮互有
+高低不报稳定反超）；大 base load 全区
+哈希约 +4.1ms/20MiB、指纹失配比对
+O(base)；plaintext vanished/shrunk 拒绝
+相对 sqlite fd/cache 语义偏离明列，lazy
+读删/截后 io 界、事务内 applied 写
+vanished/shrunk 后重放可能重复界、外部
+compact rename 覆盖可采用界、.lock 执行
+中被删 stale_base 兜底界明列；SIGXFSZ
+ignore 子进程继承界与宿主 handler 界
+明列；新文件 0600 对 sqlite umask 0644
+偏离明列；只读目录 append 落地对 sqlite
+拒绝偏离明列；sealed complete-invalid 无
+截断入口明列；ACL/xattr rename 丢失界
+明列；零字节文件拒绝（sqlite 开空库）
+偏离明列；hardlink snapshot 断链界
+明列；identical rename 重绑定界（off
+臂/torn/表级内部 fold）明列；其余挂着
+项同 phase275 清单。真阻塞仍在，先于
+性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（截断/锁 inode 语义为 POSIX，Windows
+打开文件截断/删除语义未验）；粗粒度
+时间戳 fs 真机未验；真断电介质未验
+（kill-9 与 fault injection 亲测，ack
+前 fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase302 21/21
+（docs/PIE、journal 尾/帧中/零/10B 截断
+拒绝与恢复重试恰一次、全入口拒绝、lazy
+界、daemon 两形截断拒绝存活重试不重复、
+serve.lock 删后旧 daemon 拒绝新 daemon
+写、sqlite truncate oracle、hardlink 复
+钉、热峰/fts_create 对照/checkpoint/CJK/
+大 base load 守成）。相关 phase292
+45/45、293 57/57、294 76/76、295
+78/78、296 58/58、297 33/33、298
+50/50、299 72/72、300 34/34、301
+22/22。顺序全量 test_duck_*
+285 文件（非并行、
+OPENCODE_DUCK_DAEMON=off）：284 pass/
+1 fail，唯一 fail 为 phase136 更小文件
+rename 覆盖的 replaced 文案被 shrunk
+误报（27/28），shrunk 收窄为同 inode
+后隔离复跑 28/28、phase302 21/21，
+不冒充单次全量全过。
+TMPDIR 钉 .tmp302 并清理。

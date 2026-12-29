@@ -327,6 +327,18 @@ let take_lock lock_path fd =
    reloads under the lock). *)
 let with_file_lock path f =
   let lock_path = path ^ ".lock" in
+  (* Phase 302: if the lock file is deleted/replaced
+     between open and lockf (or while waiting on
+     F_LOCK), the acquired lock sits on an unlinked
+     inode and another process can lock the fresh
+     path inode concurrently.  Verify the path still
+     names the held inode after taking the lock and
+     retry against the current path on mismatch
+     (bounded; a contender on the real inode then
+     queues/times out as before).  Deletion during
+     [f] itself remains backstopped by [stale_base]
+     on the data file. *)
+  let rec attempt retries_left =
   match
     try
       let fd =
@@ -355,7 +367,25 @@ let with_file_lock path f =
         (fun () ->
           match take_lock lock_path fd with
           | Error e -> Error e
-          | Ok () -> Ok (f ()))
+          | Ok () ->
+              let path_names_held =
+                match Unix.stat lock_path with
+                | st ->
+                    let held = Unix.fstat fd in
+                    st.Unix.st_ino = held.Unix.st_ino
+                    && st.Unix.st_dev = held.Unix.st_dev
+                | exception Unix.Unix_error _ -> false
+              in
+              if path_names_held then Ok (f ())
+              else if retries_left > 0 then attempt (retries_left - 1)
+              else
+                Error
+                  (Duck_db.classified Duck_db.Io_error
+                     (Printf.sprintf
+                        "lock %s replaced under us repeatedly"
+                        lock_path)))
+  in
+  attempt 100
 
 (* Phase 71: init_tables failures are in-memory schema
    setup on an already-loaded db -- [Other_error], never

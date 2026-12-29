@@ -412,6 +412,17 @@ type snap_generation = {
 type server = {
   db_path : string;
   socket_path : string;
+  (* Phase 302: the held [<db>.serve.lock] fd, so a
+     write can verify the lock path still names the
+     inode this daemon locked.  Deleting the lock
+     file under a live daemon split the lock domain:
+     a second daemon created a fresh lock inode,
+     acquired it, and both served the same database
+     (probe-measured; [stale_base] refused the second
+     writer's save, but reads served stale state and
+     the socket could be stolen).  [None] only where
+     no lock was taken. *)
+  lock_fd : Unix.file_descr option;
   (* Phase 191: [shutdown] op exits the process, so it
      is enabled only for a real daemon process (CLI
      serve / auto-spawned, i.e. install_signal_handlers),
@@ -616,6 +627,24 @@ let idle_close_message =
 
 let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0)
 
+(* Phase 302: does [<db>.serve.lock] still name the
+   inode this daemon holds locked?  A deleted or
+   replaced lock path means another daemon may now
+   hold a fresh lock inode on the same database;
+   writes refuse classified instead of acking into
+   a split-brain (reads/ping still serve, restart
+   the daemon to re-acquire). *)
+let serve_lock_intact srv =
+  match srv.lock_fd with
+  | None -> true
+  | Some fd -> (
+      match Unix.stat (srv.db_path ^ ".serve.lock") with
+      | st ->
+          let held = Unix.fstat fd in
+          st.Unix.st_ino = held.Unix.st_ino
+          && st.Unix.st_dev = held.Unix.st_dev
+      | exception Unix.Unix_error _ -> false)
+
 let reload_core srv =
   match srv.sealed with
   | Some session ->
@@ -730,9 +759,33 @@ let reload srv =
         && not (Sys.file_exists srv.db_path)
     | None -> D.base_vanished srv.db srv.db_path
   in
+  (* Phase 302: same retention for an externally
+     truncated/shrunk plaintext base.  Adopting the
+     truncated file reset memory to an older state
+     (acked journal rows gone, later writes acked
+     on the truncated base) or failed corrupt with
+     the refused op left in the journal (restore +
+     retry duplicated it).  An external compaction
+     also shrinks; indistinguishable by size, so
+     adopting one is by daemon restart (stated
+     bound).  Sealed keeps its contract: the work
+     file carries the full state and a shrunk
+     envelope fails authentication on reload. *)
+  let shrunk =
+    match srv.sealed with
+    | Some _ -> false
+    | None -> D.base_shrunk srv.db srv.db_path
+  in
   if vanished then
     err D.Io_error
       ("database file vanished under the daemon: "
+       ^ srv.db_path
+       ^ "; in-memory state retained, restore the file \
+          and retry")
+  else if shrunk then
+    err D.Io_error
+      ("database file truncated/shrunk under the \
+        daemon: "
        ^ srv.db_path
        ^ "; in-memory state retained, restore the file \
           and retry")
@@ -874,7 +927,7 @@ let flush_fts_pending srv =
    keep the existing in-commit eviction/reseal rhythm
    and never report a deferred checkpoint.  Every
    other caller uses [commit], unchanged. *)
-let commit_gen srv ~defer_checkpoint =
+let commit_gen_body srv ~defer_checkpoint =
   (* Phase 225 memory: checkpoint threshold 256 KiB of
      journal (was 1 MiB), with the checkpoint folded
      into the save itself (one fsync, see
@@ -1063,6 +1116,23 @@ let commit_gen srv ~defer_checkpoint =
   | Error _ as e ->
       ignore (reload srv);
       (e, false)
+
+(* Phase 302: a transaction/batch frame applied
+   before the serve lock was deleted/replaced
+   reaches commit without the dispatch pre-check;
+   refuse here too rather than ack into a possible
+   split-brain.  No reload: memory is retained for
+   a restart to sort out, exactly as the dispatch
+   refusal leaves it. *)
+let commit_gen srv ~defer_checkpoint =
+  if not (serve_lock_intact srv) then
+    ( err D.Other_error
+        "save: serve lock vanished/replaced under us \
+         (lock file deleted or replaced; another \
+         daemon may be serving); journal retained, \
+         restart the daemon and retry",
+      false )
+  else commit_gen_body srv ~defer_checkpoint
 
 let commit srv = fst (commit_gen srv ~defer_checkpoint:false)
 
@@ -4829,16 +4899,34 @@ let is_fts_helper_op = function
    retrying its ops after restore can duplicate,
    stated in docs. *)
 let vanished_write_refusal srv =
-  match srv.sealed with
-  | Some _ -> None
-  | None ->
-      if D.base_vanished srv.db srv.db_path then
-        Some
-          (err D.Other_error
-             "save: base file vanished under us (deleted \
-              or moved away); journal retained, restore \
-              the file or reload and retry")
-      else None
+  if not (serve_lock_intact srv) then
+    Some
+      (err D.Other_error
+         "save: serve lock vanished/replaced under us \
+          (lock file deleted or replaced; another \
+          daemon may be serving); journal retained, \
+          restart the daemon and retry")
+  else
+    match srv.sealed with
+    | Some _ -> None
+    | None ->
+        if D.base_vanished srv.db srv.db_path then
+          Some
+            (err D.Other_error
+               "save: base file vanished under us (deleted \
+                or moved away); journal retained, restore \
+                the file or reload and retry")
+        else if D.base_shrunk srv.db srv.db_path then
+          (* phase 302: pre-check shrink exactly like
+             vanish, so the refused frame never enters
+             the journal and restore + retry cannot
+             duplicate it *)
+          Some
+            (err D.Other_error
+               "save: base file truncated/shrunk under us \
+                (external truncation); journal retained, \
+                restore the file or reload and retry")
+        else None
 
 let dispatch_body srv session op args =
   (* Phase 255: FTS ops carry the daemon's memory
@@ -5147,7 +5235,35 @@ let try_acquire db_path =
            alone; listen/accept fds below likewise. *)
         Unix.set_close_on_exec fd;
         match Unix.lockf fd Unix.F_TLOCK 0 with
-        | () -> `Acquired fd
+        | () ->
+            (* Phase 302: the lock path may have been
+               deleted/replaced between open and lockf,
+               leaving this daemon holding a lock on an
+               unlinked inode while another daemon locks
+               the fresh path inode.  Verify the path
+               still names the held inode; on mismatch
+               report busy so [acquire] retries against
+               the current path (and queues on the real
+               holder).  Deletion after acquire is caught
+               per-write by [serve_lock_intact]. *)
+            let path_names_held =
+              match Unix.stat lock_path with
+              | st ->
+                  let held = Unix.fstat fd in
+                  st.Unix.st_ino = held.Unix.st_ino
+                  && st.Unix.st_dev = held.Unix.st_dev
+              | exception Unix.Unix_error _ -> false
+            in
+            if path_names_held then `Acquired fd
+            else begin
+              (try Unix.lockf fd Unix.F_ULOCK 0
+               with Unix.Unix_error _ -> ());
+              Unix.close fd;
+              Mutex.lock registry_mutex;
+              Hashtbl.remove registry db_path;
+              Mutex.unlock registry_mutex;
+              `Busy
+            end
         | exception Unix.Unix_error _ ->
             Unix.close fd;
             Mutex.lock registry_mutex;
@@ -6328,6 +6444,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
             (fun () ->
           let srv =
             { db_path; socket_path;
+              lock_fd = Some lock_fd;
               allow_shutdown = install_signal_handlers;
               sealed;
               mount_factors =

@@ -24212,12 +24212,53 @@ let base_vanished db path =
       true
   | exception Unix.Unix_error _ -> false
 
+(* Phase 302: external truncation / shrink of the
+   base file under a live db value.  [stale_base]
+   already refused every save (size moved), but the
+   message blamed a concurrent writer, and the
+   daemon reload after the refused write adopted
+   the truncated file -- cleanly at a frame
+   boundary it loads as an older state, so acked
+   journal rows vanished from memory and later
+   writes acked on the truncated base; mid-frame
+   or into the snapshot the reload failed corrupt
+   and the refused op stayed in the retained
+   journal, so the restore-and-retry applied it a
+   second time (duplicate row, probe-measured).
+   libsqlite rides its page cache / fd here too:
+   read and write ack after an external truncate
+   to 10 bytes and the acked write is simply gone
+   (oracle pinned in phase302).  Duck names the
+   shrink, refuses classified, and the daemon
+   retains state (see duck_serve reload).  An
+   external compaction also shrinks the file; it
+   is indistinguishable from truncation by size
+   alone, so the daemon bound is stated: adopt an
+   externally compacted file by restarting the
+   daemon (the embedded backend reloads under its
+   lock and adopts it as before). *)
+let base_shrunk db path =
+  db.base_path = Some path && db.base_len > 0
+  &&
+  match Unix.stat path with
+  | st ->
+      (* same inode only: a smaller file renamed over
+         the base is a replacement (phase136 contract),
+         not a truncation of the base itself *)
+      st.Unix.st_size < db.base_len
+      && (db.base_ino = None || db.base_ino = Some st.Unix.st_ino)
+  | exception Unix.Unix_error _ -> false
+
 let stale_base_error db path =
   classified Other_error
     (if base_vanished db path then
        "save: base file vanished under us (deleted or \
         moved away); journal retained, restore the file \
         or reload and retry"
+     else if base_shrunk db path then
+       "save: base file truncated/shrunk under us \
+        (external truncation); journal retained, \
+        restore the file or reload and retry"
      else
        "save: base file replaced under us (concurrent \
         writer changed it); journal retained, reload \
@@ -30937,6 +30978,10 @@ let stale_refused db path = Error (stale_base_error db path)
 
 let base_vanished db a1 =
   with_db_lock db (fun () -> base_vanished db a1)
+
+
+let base_shrunk db a1 =
+  with_db_lock db (fun () -> base_shrunk db a1)
 
 let save_snapshot ?follow_symlink db a1 =
   with_db_lock db (fun () ->
