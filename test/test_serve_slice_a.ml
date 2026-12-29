@@ -468576,5 +468576,816 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D895 Provider_openai hundred-twenty-eighth deep
+     boundary remainder: rotation D892 openai
+     hundred-twenty-seventh/D893 gemini
+     hundred-twenty-seventh/D894 ai_core
+     hundred-twenty-eighth, next openai
+     hundred-twenty-eighth; self-take continuation,
+     D892-D894 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twenty-seventh prior
+     faces still has a full remainder (160/256
+     values differ from D892 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     hundred-twenty-eighth is taken.
+     Pins flipped spellings/shapes with
+     895/1790 values (255/255 gen573 shapes
+     flipped forward a->b, same as D889
+     direction, opposite D892, no exceptions;
+     pi/DBL_MAX literals measured in body892,
+     neither contains ren target 892, see
+     gen895.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body895.inc /
+     labels895.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P895 = Provider_openai in
+  let js895 = P895.json_to_string in
+  let obj895 f895 = Message.Object f895 in
+  let str895 s895 = Message.String s895 in
+  let so895 = function None -> "None" | Some s895 -> "Some " ^ s895 in
+  let fo895 = function
+    | None -> "None" | Some f895 -> "Some " ^ string_of_float f895 in
+  let io895 = function
+    | None -> "None" | Some i895 -> "Some " ^ string_of_int i895 in
+  let b895 = string_of_bool in
+  let req895 ?(provider895 = "openai") ?(base_url895 = "")
+      ?(model895 = "m895") msgs895 =
+    { (P895.default_request ~provider:provider895 ~model:model895 msgs895)
+      with P895.base_url = base_url895 } in
+  let err895 (e895 : P895.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e895.problem e895.message (io895 e895.status) (so895 e895.code)
+      (so895 e895.body)
+      (match e895.http with
+       | None -> "None"
+       | Some h895 ->
+           h895.Provider_error.url ^ "/" ^ string_of_int h895.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k895, v895) -> k895 ^ "=" ^ v895) h895.headers))
+      (io895 e895.retry_after_ms) (so895 e895.cause) in
+  let usage895 = function
+    | None -> "None"
+    | Some (u895 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo895 u895.inputTokens) (fo895 u895.outputTokens)
+          (fo895 u895.nonCachedInputTokens) (fo895 u895.cacheReadInputTokens)
+          (fo895 u895.cacheWriteInputTokens) (fo895 u895.reasoningTokens)
+          (fo895 u895.totalTokens) (fo895 u895.cost_usd)
+          (match u895.cost_source with None -> "-" | Some s895 -> s895) in
+  let ev895 = function
+    | Turn.Text_start t895 -> "Text_start " ^ t895.id
+    | Turn.Text_delta t895 -> "Text_delta " ^ t895.id ^ " " ^ t895.text
+    | Turn.Text_end t895 -> "Text_end " ^ t895.id
+    | Turn.Reasoning_start t895 -> "Reasoning_start " ^ t895.id
+    | Turn.Reasoning_delta t895 ->
+        "Reasoning_delta " ^ t895.id ^ " " ^ t895.text
+    | Turn.Reasoning_end t895 -> "Reasoning_end " ^ t895.id
+    | Turn.Tool_input_start t895 -> "Tool_input_start " ^ t895.id ^ " " ^ t895.name
+    | Turn.Tool_input_delta t895 ->
+        "Tool_input_delta " ^ t895.id ^ " " ^ t895.name ^ " " ^ t895.text
+    | Turn.Tool_input_end t895 -> "Tool_input_end " ^ t895.id ^ " " ^ t895.name
+    | Turn.Tool_input_error t895 ->
+        "Tool_input_error " ^ t895.id ^ " " ^ t895.name ^ " raw=" ^ t895.raw
+    | Turn.Tool_call t895 ->
+        "Tool_call " ^ t895.id ^ " " ^ t895.name ^ " " ^ js895 t895.input
+        ^ " pe=" ^ (match t895.providerExecuted with
+                    | None -> "-" | Some x895 -> b895 x895)
+        ^ " nat=" ^ (match t895.native with
+                     | None -> "-" | Some ns895 -> js895 (obj895 ns895))
+    | Turn.Finish t895 ->
+        "Finish " ^ Turn.finish_reason_to_string t895.finish.Turn.reason
+        ^ " raw=" ^ Option.value t895.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage895 t895.usage
+    | Turn.Raw r895 -> "Raw " ^ js895 r895
+    | _ -> "Other" in
+  let evs895 = function
+    | Ok es895 ->
+        "Ok[" ^ string_of_int (List.length es895) ^ "] "
+        ^ String.concat " | " (List.map ev895 es895)
+    | Error e895 -> "Error " ^ err895 e895 in
+  let seq895 ?(require895 = true) ?(raw895 = false) payloads895 =
+    let parser895 =
+      P895.create_parser ~require_finish_reason:require895
+        ~include_raw:raw895 () in
+    let steps895 =
+      List.map (fun p895 -> evs895 (P895.step parser895 p895)) payloads895 in
+    String.concat " ;; " steps895
+    ^ " ;; finish: " ^ evs895 (P895.finish_events parser895) in
+  let sse895 ?(require895 = true) ?(raw895 = false) body895 =
+    evs895
+      (P895.parse_sse ~require_finish_reason:require895 ~include_raw:raw895
+         body895) in
+  let expl895 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t895 ->
+        "targets[" ^ String.concat "," t895.targets ^ "]cap="
+        ^ io895 t895.max_breakpoints in
+  let asset895 source895 mt895 : Ai_core.Media.asset =
+    { source = source895; media_type = mt895 } in
+  let bytes895 mt895 data895 =
+    asset895 (Ai_core.Media.Bytes { data = data895; media_type = mt895 }) mt895 in
+  let b64_895 mt895 data895 =
+    asset895 (Ai_core.Media.Base64 { data = data895; media_type = mt895 }) mt895 in
+  let url895 mt895 u895 =
+    asset895
+      (Ai_core.Media.Url { url = u895; media_type = Some mt895; expires_at = None })
+      mt895 in
+  let ref895 mt895 =
+    asset895
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt895 })
+      mt895 in
+  let try895 f895 = try js895 (f895 ()) with Failure m895 -> "Failure:" ^ m895 in
+  let text895 t895 = Ai_core.Content_part.Text t895 in
+  let med895 ?filename895 a895 =
+    Ai_core.Content_part.Media { asset = a895; filename = filename895; native = None } in
+  let marker895 = Some (obj895 [ ("type", str895 "ephemeral") ]) in
+  let asst895 ?(text895 = "") ?reasoning895 ?(parts895 = []) ?(calls895 = []) () =
+    P895.Assistant
+      { text = text895; reasoning = reasoning895; reasoning_parts = parts895;
+        tool_calls = calls895 } in
+  let call895 id895 name895 input895 : P895.tool_call =
+    { id = id895; name = name895; input = input895; native = None } in
+  let tool895 name895 =
+    P895.make_tool ~name:name895 ~description:"d" ~input_schema:(obj895 []) () in
+  let body895 r895 = try895 (fun () -> P895.body r895) in
+  let schema895 =
+    obj895
+      [ ("type", str895 "object");
+        ("properties", obj895 [ ("input", obj895 [ ("type", str895 "string") ]) ]);
+        ("required", Message.Array [ str895 "input" ]) ] in
+  let ff895 name895 =
+    P895.make_tool ~name:name895 ~description:"d" ~input_schema:schema895
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl895 r895 = expl895 (P895.explicit_of_request r895) in
+  let fr895 r895 =
+    match P895.map_finish_reason r895 with
+    | Ok f895 -> Turn.finish_reason_to_string f895
+    | Error e895 -> "Error:" ^ e895.problem ^ ":" ^ e895.message in
+   let collected895 = ref [] in
+   let p895 _label895 value895 = collected895 := value895 :: !collected895 in
+  (
+  p895 "consts rev" (P895.path ^ "|" ^ P895.default_base_url ^ "|" ^ P895.adapter);
+  p895 "body empty model slash" (body895 (req895 ~model895:"895@Model:895;z=1790" []));
+  p895 "js float 0" (js895 (Message.Float (895.375)));
+  p895 "js float 1" (js895 (Message.Float (-0.895)));
+  p895 "js float 2" (js895 (Message.Float (8.95e11)));
+  p895 "js float 3" (js895 (Message.Float (-1.790e14)));
+  p895 "js float 4" (js895 (Message.Float (895.1790)));
+  p895 "js float 5" (js895 (Message.Float (2e-323)));
+  p895 "js float 6" (js895 (Message.Float (8.95e-308)));
+  p895 "js float 7" (js895 (Message.Float (2.2250738585072014e-308)));
+  p895 "mj '00'" (js895 (P895.message_of_json (Json.Number "89500")));
+  p895 "mj '-00'" (js895 (P895.message_of_json (Json.Number "+895.5")));
+  p895 "mj '+2'" (js895 (P895.message_of_json (Json.Number "895E3")));
+  p895 "mj '007'" (js895 (P895.message_of_json (Json.Number "895_000_895")));
+  p895 "mj '2.'" (js895 (P895.message_of_json (Json.Number "895.e2")));
+  p895 "mj '.25'" (js895 (P895.message_of_json (Json.Number "-.895")));
+  p895 "mj '2e'" (js895 (P895.message_of_json (Json.Number "895e")));
+  p895 "mj '2e-'" (js895 (P895.message_of_json (Json.Number "895e+")));
+  p895 "mj '0x1f'" (js895 (P895.message_of_json (Json.Number "0b101")));
+  p895 "mj '2_000'" (js895 (P895.message_of_json (Json.Number "895_")));
+  p895 "jom 0.2" (Json.to_string (P895.json_of_message (Message.Float (0.))));
+  p895 "jom 2e6" (Json.to_string (P895.json_of_message (Message.Float (-8.95e5))));
+  p895 "jom 2e7" (Json.to_string (P895.json_of_message (Message.Float (8.95e-7))));
+  p895 "jom -2e-7" (Json.to_string (P895.json_of_message (Message.Float (2.718281828459045))));
+  p895 "jom 5.491234895890123" (Json.to_string (P895.json_of_message (Message.Float (nan))));
+  p895 "jom nan" (Json.to_string (P895.json_of_message (Message.Float (neg_infinity))));
+  p895 "jom infinity" (Json.to_string (P895.json_of_message (Message.Float (895.895))));
+  p895 "jom neg_infinity" (Json.to_string (P895.json_of_message (Message.Float (-895895895895895895.))));
+  p895 "field shape" (js895 (obj895 (P895.opt_field "aa895" (Some Message.Null) [("bb895", Message.Int 895)])));
+  p895 "field shape" (io895 (P895.int_field "nn895" (obj895 [("nn895", Message.Bool false)])));
+  p895 "native header" ((match P895.native_header (Some [("a", obj895 [("header", Message.Array [])])]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "native header" ((match P895.native_header (Some [("a", str895 "header")]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "native header" ((match P895.native_header (Some [("a", obj895 [("header", Message.Int 1790)]); ("b", obj895 [("header", Message.Array [str895 "h895"])])]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "native header" ((match P895.native_header (Some [("a", obj895 [("Header", str895 "cap895")])]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "native header" ((match P895.native_header (Some [("a", obj895 [("header", obj895 [("z895", str895 "nested895")])])]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "native header" ((match P895.native_header (Some [("k895", obj895 [("header", obj895 [])])]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "native header" ((match P895.native_header (Some [("a", obj895 [("header", Message.Null); ("header", str895 "second895")])]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "native header" ((match P895.native_header (Some [("header", obj895 [("header", str895 "deep895")])]) with None -> "None" | Some j895 -> Json.to_string j895));
+  p895 "audio audio/aac895" (P895.audio_format "audio/opus895");
+  p895 "audio audio/x-aac895" (P895.audio_format "audio/x-opus895");
+  p895 "audio audio/xx-aac895" (P895.audio_format "audio/vnd.opus895");
+  p895 "audio audio/X-AAC895" (P895.audio_format "Audio/Opus895");
+  p895 "audio aac" (P895.audio_format "opus");
+  p895 "audio x-flac" (P895.audio_format "x-opus");
+  p895 "audio audio/vnd.wave;codecs=895" (P895.audio_format "audio/ogg; codecs=895");
+  p895 "audio audio/" (P895.audio_format "audio895");
+  p895 "audio /" (P895.audio_format "895/");
+  p895 "audio " (P895.audio_format " ");
+  p895 "media" (try895 (fun () -> P895.lower_media_part (bytes895 "image/jxl895" "zz895") None));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (b64_895 "image/bmp895" "Qk0=") (Some "x895.bmp")));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (url895 "video/webm895" "http://v895") None));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (bytes895 "video/mov895" "zz895") None));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (ref895 "audio/mpeg895") None));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (ref895 "image/gif895") (Some "n895.gif")));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (bytes895 "text/csv895" "a,895") None));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (url895 "audio/mpeg" "http://j895") None));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (bytes895 "audio/aac895" "zz895") (Some "a895.aac")));
+  p895 "media" (try895 (fun () -> P895.lower_media_part (b64_895 "audio/opus895" "T2dn") None));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content None [text895 "a895"; text895 "b895"]));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content marker895 [text895 "m895"; med895 (bytes895 "image/png" "zz")]));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content None [med895 (url895 "image/png" "http://i"); med895 (url895 "image/jpeg" "http://j")]));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content marker895 []));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content None [text895 ""]));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content None [med895 (url895 "image/png" "http://i"); text895 "after895"]));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content marker895 [text895 "x895"]));
+  p895 "luc" (try895 (fun () -> P895.lower_user_content (Some (obj895 [("type", str895 "ephemeral"); ("ttl", str895 "895")])) [text895 "b895"]));
+  p895 "wrap lower" (P895.wrap_system_update "&895;");
+  p895 "wrap lower" (P895.wrap_system_update "\"895\" & 'x'");
+  p895 "wrap lower" (P895.wrap_system_update "&quot;895&quot;");
+  p895 "wrap lower" (try895 (fun () -> P895.lower_message (P895.System "\r895")));
+  p895 "wrap lower" (try895 (fun () -> P895.lower_message (P895.User "\t u895 \n")));
+  p895 "wrap lower" (try895 (fun () -> P895.lower_message (P895.System_update "  ")));
+  p895 "wrap lower" (try895 (fun () -> P895.lower_message ~groq:true (P895.System_update "x895")));
+  p895 "wrap lower" (try895 (fun () -> P895.lower_message (P895.User_content [])));
+  p895 "wrap lower" (try895 (fun () -> P895.lower_message (P895.User_content [text895 "h895"; text895 "i895"])));
+  p895 "wrap lower" (try895 (fun () -> P895.lower_message ~custom:(P895.custom_tools [ff895 "f895"] ["grammar895"]) (P895.User "u895")));
+  p895 "assistant" (try895 (fun () -> P895.lower_message (asst895 ~text895:"a895" ~reasoning895:"r895" ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message (asst895 ~reasoning895:"" ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message ~groq:true (asst895 ~reasoning895:"r895" ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message (asst895 ~calls895:[call895 "895" "f895" (Message.Array [Message.Int 895])] ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message (asst895 ~text895:"t" ~calls895:[call895 "1" "f" (obj895 [("n895", str895 "v895")])] ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message (asst895 ~calls895:[call895 "1" "f" (Message.Float 8.95); call895 "22" "g" (Message.Bool false)] ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message ~custom:(P895.custom_tools [ff895 "f895"] ["text"]) (asst895 ~calls895:[call895 "1" "f" (obj895 [("input", str895 "hi895")])] ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message ~custom:(P895.custom_tools [ff895 "f895"] ["text"]) (asst895 ~calls895:[call895 "1" "f" (obj895 [("input", Message.Null)])] ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message ~custom:(P895.custom_tools [ff895 "f895"] ["text"]) (asst895 ~calls895:[call895 "1" "g" (obj895 [("input", obj895 [])])] ())));
+  p895 "assistant" (try895 (fun () -> P895.lower_message (asst895 ~parts895:[("p895", None); ("q895", Some [("openai", obj895 [("k895", str895 "v895")])])] ~text895:"t895" ())));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Tool_result {id="x895"; content="r895"})));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Tool_result {id=" "; content=" "})));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Tool_result_content {id="1"; content=[med895 (url895 "image/png" "http://i"); text895 "cap895 tail"]})));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Tool_result_content {id="1"; content=[text895 "only895"]})));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Assistant_content [])));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Assistant_content [text895 "a895"; med895 (url895 "image/png" "http://i")])));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Assistant_compaction {provider="r895"; id=None; encrypted=Some "e895"; text=None})));
+  p895 "toolcontent" (try895 (fun () -> P895.lower_message (P895.Effort_update (Some "low895"))));
+  p895 "cached" (try895 (fun () -> P895.lower_message_cached marker895 (P895.System "s895")));
+  p895 "cached" (try895 (fun () -> P895.lower_message_cached None (P895.User_content [text895 "c895"])));
+  p895 "cached" (try895 (fun () -> P895.lower_message_cached marker895 (P895.User "u895")));
+  p895 "cached" (try895 (fun () -> P895.lower_message_cached marker895 (P895.User_content [text895 "a895"; text895 "b895"])));
+  p895 "cached" (try895 (fun () -> P895.lower_message_cached marker895 (asst895 ~text895:"t895" ~reasoning895:"r895" ())));
+  p895 "cached" (try895 (fun () -> P895.lower_message_cached marker895 (P895.Tool_result {id="1"; content="r895"})));
+  p895 "cached" (js895 (Message.Array (P895.lower_messages_cached marker895 (P895.User "u895"))));
+  p895 "cached" (js895 (Message.Array (P895.lower_messages_cached None (P895.Tool_result_content {id="1"; content=[text895 "a895"; text895 "b895"]}))));
+  p895 "cached" (js895 (Message.Array (P895.lower_messages_cached None (P895.User_content [med895 (url895 "image/png" "http://i")]))));
+  p895 "cached" (try895 (fun () -> P895.lower_message_cached marker895 (P895.System_update "x895")));
+  p895 "has tool" (b895 (P895.has_tool_history [P895.Tool_result {id="1"; content="r895"}]));
+  p895 "has tool" (b895 (P895.has_tool_history [asst895 ~calls895:[call895 "1" "f895" (obj895 [])] ()]));
+  p895 "has tool" (b895 (P895.has_tool_history [P895.System_update "x895"]));
+  p895 "has tool" (b895 (P895.has_tool_history [P895.Assistant_content [med895 (url895 "image/png" "http://i")]]));
+  p895 "has tool" (b895 (P895.has_tool_history [asst895 ~parts895:[("p895", None)] ()]));
+  p895 "has tool" (b895 (P895.has_tool_history [P895.User "u895"; P895.Tool_result_content {id="1"; content=[text895 "r895"]}]));
+  p895 "contains" (b895 (P895.contains_sub "8955" "55"));
+  p895 "contains" (b895 (P895.contains_sub "abc" "c895"));
+  p895 "contains" (b895 (P895.contains_sub "" "895"));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"groq895" ~base_url895:"" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"groq895" ~base_url895:"" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"groq895" ~base_url895:"" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"openrouter895" ~base_url895:"" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"openrouter895" ~base_url895:"" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"openrouter895" ~base_url895:"" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"together895" ~base_url895:"" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"together895" ~base_url895:"" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"together895" ~base_url895:"" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"fireworks895" ~base_url895:"" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"fireworks895" ~base_url895:"" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"fireworks895" ~base_url895:"" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"cerebras895" ~base_url895:"" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"cerebras895" ~base_url895:"" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"cerebras895" ~base_url895:"" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"xai895" ~base_url895:"" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"xai895" ~base_url895:"" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"xai895" ~base_url895:"" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"perplexity895" ~base_url895:"" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"perplexity895" ~base_url895:"" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"perplexity895" ~base_url895:"" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"x" ~base_url895:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"x" ~base_url895:"https://api.deepseek.com/v1" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"x" ~base_url895:"https://api.deepseek.com/v1" [])));
+  p895 "detect" (P895.max_tokens_field (req895 ~provider895:"x" ~base_url895:"https://api.moonshot.cn/v1" []) ^ "/" ^ b895 (P895.supports_store (req895 ~provider895:"x" ~base_url895:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b895 (P895.supports_strict_mode (req895 ~provider895:"x" ~base_url895:"https://api.z.ai/api/paas/v4" [])));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"openai" ~base_url895:"" ~model895:"gpt-895" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"digitalocean" ~base_url895:"" ~model895:"m895" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"openrouter" ~base_url895:"" ~model895:"anthropic/claude-895" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"openrouter" ~base_url895:"" ~model895:"openai/gpt-895-mini" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"alibaba" ~base_url895:"" ~model895:"qwen3-895-max" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"alibaba" ~base_url895:"" ~model895:"qwq-895" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"alibaba" ~base_url895:"" ~model895:"glm-895" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"x" ~base_url895:"https://openrouter.ai/api/v1" ~model895:"google/gemini-895" []));
+  p895 "explicit" (show_expl895 (req895 ~provider895:"x" ~base_url895:"https://inference.do-ai.run/v1" ~model895:"claude895" []));
+  p895 "split" ((let (s895,o895,r895)=P895.split_system [P895.System "a895"] in String.concat "+" s895 ^ "@" ^ string_of_int o895 ^ "/" ^ string_of_int (List.length r895)));
+  p895 "split" ((let (s895,o895,r895)=P895.split_system [P895.System_update "x895"; P895.System "a895"; P895.User "u"] in String.concat "+" s895 ^ "@" ^ string_of_int o895 ^ "/" ^ string_of_int (List.length r895)));
+  p895 "split" ((let (s895,o895,r895)=P895.split_system [P895.User "u"; P895.System_update "x895"] in String.concat "+" s895 ^ "@" ^ string_of_int o895 ^ "/" ^ string_of_int (List.length r895)));
+  p895 "split" ((let (s895,o895,r895)=P895.split_system [P895.System ""; P895.User "u"; P895.System "d895"] in String.concat "+" s895 ^ "@" ^ string_of_int o895 ^ "/" ^ string_of_int (List.length r895)));
+  p895 "abstract" ((let a895=P895.abstract_message (P895.System "s895") in a895.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt895 -> pt895.Ai_core.Cache_policy.kind) a895.content)));
+  p895 "abstract" ((let a895=P895.abstract_message (P895.User "u895") in a895.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt895 -> pt895.Ai_core.Cache_policy.kind) a895.content)));
+  p895 "abstract" ((let a895=P895.abstract_message (P895.Tool_result {id="1"; content="r895"}) in a895.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt895 -> pt895.Ai_core.Cache_policy.kind) a895.content)));
+  p895 "abstract" ((let a895=P895.abstract_message (P895.Assistant_content [text895 "a895"]) in a895.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt895 -> pt895.Ai_core.Cache_policy.kind) a895.content)));
+  p895 "abstract" ((let a895=P895.abstract_message (P895.Effort_update None) in a895.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt895 -> pt895.Ai_core.Cache_policy.kind) a895.content)));
+  p895 "cache" ((let (mm895,tm895)=P895.cache_markers (req895 [P895.User "u895"]) in string_of_int (List.length mm895) ^ "/" ^ string_of_int (List.length tm895)));
+  p895 "cache" ((let (mm895,tm895)=P895.cache_markers { (req895 ~provider895:"openrouter" [P895.System "s"; P895.User "u"]) with P895.tools=[tool895 "f895"] } in String.concat "," (List.map (fun (i895,m895)->string_of_int i895 ^ "=" ^ (match m895 with None->"-"|Some v895->js895 v895)) mm895) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v895->js895 v895) tm895)));
+  p895 "cache" ((let p895=P895.cache_placement { (req895 ~provider895:"digitalocean" [P895.System "s"; P895.User "u"]) with P895.tools=[tool895 "f895"; tool895 "g895"] } in string_of_int (List.length p895.system_hints) ^ "/" ^ string_of_int (List.length p895.message_hints) ^ "/" ^ string_of_int (List.length p895.tool_hints)));
+  p895 "cache" (body895 { (req895 ~provider895:"openrouter" [P895.System "s"; P895.User "u"]) with P895.tools=[tool895 "f895"] });
+  p895 "cache" (body895 { (req895 [P895.System "s"; P895.User "u"]) with P895.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p895 "cache" (body895 { (req895 [P895.System "s"; P895.User "u"]) with P895.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.max_tokens=Some 895 });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.temperature=Some 0.895 });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.top_p=Some 0.895; frequency_penalty=Some 0.895; presence_penalty=Some (-0.895) });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.seed=Some 895; stop=Some ["b895"] });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.reasoning_effort=Some "low895" });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.store=Some true });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.parallel_tool_calls=Some false });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.metadata=Some [("k895","v895")]; safety_identifier=Some "s895"; prompt_cache_key=Some "k895"; service_tier=Some "default895"; verbosity=Some "low895" });
+  p895 "body opts" (body895 { (req895 [P895.User "u"]) with P895.stream_usage=true });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tools=[tool895 "f895"] });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tools=[tool895 "f895"; tool895 "g895"]; tool_choice=Some P895.Auto });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tools=[tool895 "f895"; tool895 "g895"]; tool_choice=Some P895.Required });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tools=[tool895 "f895"]; tool_choice=Some P895.None_choice });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tools=[tool895 "f895"]; tool_choice=Some (P895.Function "g895") });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tool_choice=Some P895.Auto });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tool_choice=Some P895.None_choice });
+  p895 "body tools" (body895 { (req895 [P895.User "u"]) with P895.tools=[P895.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p895 "body tools" (body895 { (req895 ~provider895:"groq" [P895.User "u"]) with P895.groq=true; tools=[tool895 "f895"] });
+  p895 "body msgs" (body895 (req895 [P895.System "s895"; P895.User "u895"; asst895 ~text895:"a895" (); P895.User "v895"]));
+  p895 "body msgs" (body895 (req895 [P895.User "u"; P895.System_update "x895"; P895.User "v895"]));
+  p895 "body msgs" (body895 (req895 [P895.System "s895"; P895.System_update "x895"; P895.User "u"]));
+  p895 "body msgs" (body895 (req895 [P895.System ""; P895.System "s895"; P895.User "u"]));
+  p895 "body msgs" (body895 { (req895 [P895.User "u"]) with P895.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u895" });
+  p895 "body msgs" (body895 { (req895 ~model895:"gpt-oss-895b" [P895.User "u"]) with P895.groq=true });
+  p895 "body msgs" (body895 { (req895 [asst895 ~text895:"t895" ~reasoning895:"r895" ()]) with P895.groq=true });
+  p895 "body msgs" (body895 (req895 [P895.Tool_result {id="1"; content="r895"}; P895.User "u895"]));
+  p895 "classify" (err895 (P895.classify ~message:"m895" ()));
+  p895 "classify" (err895 (P895.classify ~message:"" ~status:895 ()));
+  p895 "classify" (err895 (P895.classify ~message:"Rate limit exceeded895" ()));
+  p895 "classify" (err895 (P895.classify ~message:"insufficient quota895" ~status:402 ()));
+  p895 "classify" (err895 (P895.classify ~message:"m" ~status:895 ~code:"invalid api key895" ()));
+  p895 "classify" (err895 (P895.classify ~message:"m" ~status:895 ~code:"model not found895" ()));
+  p895 "classify" (err895 (P895.classify ~message:"m" ~status:895 ~retry_after_ms:895 ()));
+  p895 "classify" (err895 (P895.classify ~message:"m" ~status:895 ~headers:[("retry-after","895")] ~url:"https://api.openai.com/v895" ()));
+  p895 "classify" (err895 (P895.classify ~message:"Context length exceeded895" ~status:895 ()));
+  p895 "http ci" (err895 (P895.with_http (P895.classify ~message:"m895" ()) ~url:"https://c895" ~status:895 ~headers:[]));
+  p895 "http ci" (err895 (P895.with_http (P895.classify ~message:"m895b" ~status:895 ()) ~url:"https://d895" ~status:(-895) ~headers:[("Z895","w")]));
+  p895 "http ci" (b895 (P895.contains_ci "World895" "ORL"));
+  p895 "http ci" (b895 (P895.contains_ci "World895" "orld895 "));
+  p895 "http ci" (b895 (P895.contains_ci "" "a"));
+  p895 "http ci" (b895 (P895.contains_ci "xyz895" ""));
+  p895 "finish stop" (fr895 "STOP");
+  p895 "finish length" (fr895 "Length");
+  p895 "finish tool_calls" (fr895 "tool-calls");
+  p895 "finish content_filter" (fr895 "content-filter");
+  p895 "finish function_call" (fr895 "function-call");
+  p895 "finish eos" (fr895 "EOS");
+  p895 "finish end_turn" (fr895 "end-turn");
+  p895 "finish max_tokens" (fr895 "max-tokens");
+  p895 "finish refusal" (fr895 "Refusal");
+  p895 "usage" (fo895 (P895.sum_tokens [Some 895.; Some 8.95]));
+  p895 "usage" (fo895 (P895.sum_tokens [Some (-895.); Some 895.]));
+  p895 "usage" (usage895 (P895.map_usage None));
+  p895 "usage" (usage895 (P895.map_usage (Some (obj895 []))));
+  p895 "usage" (usage895 (P895.map_usage (Some (obj895 [("prompt_tokens",Message.Int 895);("completion_tokens",Message.Int 895);("total_tokens",Message.Int 1790)]))));
+  p895 "usage" (usage895 (P895.map_usage (Some (obj895 [("prompt_tokens",Message.Int 895);("prompt_tokens_details",obj895 [("cached_tokens",Message.Int 895)])]))));
+  p895 "usage" (usage895 (P895.map_usage (Some (obj895 [("completion_tokens",Message.Int 895);("completion_tokens_details",obj895 [("reasoning_tokens",Message.Int 895)])]))));
+  p895 "usage" (usage895 (P895.map_usage (Some (obj895 [("prompt_tokens",Message.Float 895.9);("completion_tokens",str895 "895")]))));
+  p895 "usage" (usage895 (P895.map_usage (Some (obj895 [("cost",Message.Float 0.895)]))));
+  p895 "reasoning" ((match P895.reasoning_delta (obj895 [("reasoning_content",str895 "r895")]) with None->"None"|Some (k895,t895)->k895^"="^t895));
+  p895 "reasoning" ((match P895.reasoning_delta (obj895 [("reasoning",str895 "r895")]) with None->"None"|Some (k895,t895)->k895^"="^t895));
+  p895 "reasoning" ((match P895.reasoning_delta (obj895 [("reasoning_text",str895 "r895b");("reasoning",str895 "r895")]) with None->"None"|Some (k895,t895)->k895^"="^t895));
+  p895 "reasoning" ((match P895.reasoning_delta (obj895 []) with None->"None"|Some (k895,t895)->k895^"="^t895));
+  p895 "reasoning" (so895 (P895.reasoning_detail_text (obj895 [("reasoning_details",Message.Array [obj895 [("type",str895 "reasoning.text");("text",str895 "T895")]])]) ~hide_summary:false));
+  p895 "reasoning" (so895 (P895.reasoning_detail_text (obj895 [("reasoning_details",Message.Array [obj895 [("type",str895 "summary");("summary",str895 "S895")]])]) ~hide_summary:true));
+  p895 "reasoning" (so895 (P895.reasoning_detail_text (obj895 [("reasoning_details",str895 "x895")]) ~hide_summary:false));
+  p895 "reasoning" (so895 (P895.reasoning_detail_text (obj895 [("reasoning_details",Message.Array [obj895 [("type",str895 "other895")]])]) ~hide_summary:false));
+  p895 "step" (seq895 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e895\",\"function\":{\"name\":\"g895\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p895 "step" (seq895 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p895 "step" (seq895 ["{\"choices\":[{\"delta\":{\"refusal\":\"no895\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p895 "step" (seq895 ["{\"error\":{\"message\":\"boom895\",\"code\":\"c895\"}}"]);
+  p895 "step" (seq895 ["garbage895"; "{\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p895 "step" (seq895 ["{\"choices\":[{\"delta\":{\"content\":895},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p895 "step" (seq895 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p895 "step" (seq895 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p895 "step" (seq895 ["{\"choices\":[{\"delta\":{\"content\":\"a895\",\"reasoning_content\":\"r895\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p895 "step usage" (seq895 ["{\"usage\":{\"prompt_tokens\":895,\"prompt_tokens_details\":{\"cached_tokens\":895}}}"; "[DONE]"]);
+  p895 "step usage" (seq895 ["{\"choices\":[{\"delta\":{\"content\":\"a895\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1790}}"; "[DONE]"]);
+  p895 "step usage" (seq895 ~raw895:true ["{\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p895 "step usage" (seq895 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r895\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p895 "step usage" (seq895 ["{\"choices\":[{\"delta\":{\"content\":\"x895\"},\"finish_reason\":\"eos895\"}]}"; "[DONE]"]);
+  p895 "step usage" (seq895 ["{\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":8.95}}"; "[DONE]"]);
+  p895 "step tools" (seq895 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d895\",\"function\":{\"name\":\"g895\",\"arguments\":\"{\\\"y\\\":895}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p895 "step tools" (seq895 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c895\",\"function\":{\"name\":\"f895\",\"arguments\":\"{\\\"x895\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"895\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p895 "step tools" (seq895 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c895\",\"function\":{\"name\":\"f895\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c895\",\"function\":{\"name\":\"f895\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p895 "step tools" (seq895 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c895\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p895 "step tools" (seq895 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":895,\"function\":{\"name\":\"f895\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p895 "step tools" (seq895 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c895\",\"function\":{\"name\":\"f895\",\"arguments\":\"not json895\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p895 "sse" (sse895 "id: 895\ndata: {\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p895 "sse" (sse895 "retry: 895\ndata: {\"choices\":[{\"delta\":{\"content\":\"b895\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p895 "sse" (sse895 "data: [DONE] \n\n");
+  p895 "sse" (sse895 "");
+  p895 "sse" (sse895 ~require895:false "data: {\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"length\"}]}\n\n");
+  p895 "sse" (sse895 "event: error895\ndata: {\"error\":{\"message\":\"boom895\"}}\n\n");
+  p895 "sse" (sse895 "data: {\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p895 "sse" (sse895 "data: {\"choices\":[{\"delta\":{\"content\":\"a895\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p895 "custom" (String.concat "," (List.map fst (P895.custom_tools [ff895 "f895"] ["text"; "grammar895"])));
+  p895 "custom" (String.concat "," (List.map fst (P895.custom_tools [ff895 "f895"; ff895 "g895"] ["text"])));
+  p895 "custom" (String.concat "," (List.map fst (P895.custom_tools [ff895 "f895"] [])));
+  p895 "custom" (body895 { (req895 [P895.User "u"]) with P895.tools=[ff895 "f895"]; freeform_formats=["grammar895"; "text"] });
+  p895 "custom" (body895 { (req895 [P895.User "u"]) with P895.tools=[tool895 "g895"; ff895 "f895"]; freeform_formats=["text"] });
+  p895 "custom" (body895 { (req895 [P895.User "u"; asst895 ~calls895:[call895 "c1" "f895" (obj895 [("input",str895 "hi895")])] ()]) with P895.tools=[ff895 "f895"]; freeform_formats=["text"] });
+  p895 "tail" (body895 (req895 ~provider895:"openrouter" ~base_url895:"https://example.org/v895" ~model895:"org895/m895" [P895.User "u"]));
+  p895 "tail" (js895 (Message.Array [Message.Array [Message.Int 895]; Message.Null; str895 "y895"]));
+  p895 "tail" (seq895 ["{\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late895\"}}"]);
+  p895 "tail" (usage895 (P895.map_usage (Some (obj895 [("cost",Message.Float 0.895);("prompt_tokens",Message.Int 1790)]))));
+  p895 "tail" (fr895 "length895");
+  p895 "tail" (P895.audio_format "audio/ogg; codecs=opus895");
+  p895 "tail" (try895 (fun () -> P895.lower_message (P895.User_content [med895 (url895 "image/png" "http://i"); text895 "cap895"])));
+  p895 "tail" (body895 { (req895 [P895.User "u"]) with P895.tools=[tool895 "f895"]; parallel_tool_calls=Some false; tool_choice=Some P895.None_choice })
+   );
+   let all895 = List.rev !collected895 in
+   let slice895 a895 b895 =
+     List.filteri (fun i895 _ -> i895 >= a895 && i895 < b895) all895
+   in
+   check "D895 1 consts rev"
+     (slice895 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"895@Model:895;z=1790\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "895.375";
+        "-0.895";
+        "895000000000.0";
+        "-179000000000000.0";
+        "895.179";
+        "1.97626e-323" ])
+   ;
+   check "D895 2 js float 6"
+     (slice895 8 16 =
+      [
+        "8.95e-308";
+        "2.22507e-308";
+        "89500";
+        "895.5";
+        "895000.0";
+        "895000895";
+        "89500.0";
+        "-0.895" ])
+   ;
+   check "D895 3 mj '2e'"
+     (slice895 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "895";
+        "0";
+        "-895000";
+        "8.95e-07";
+        "2.71828" ])
+   ;
+   check "D895 4 jom 5.491234895890123"
+     (slice895 24 32 =
+      [
+        "nan";
+        "-inf";
+        "895.895";
+        "-8.95896e+17";
+        "{\"bb895\":895,\"aa895\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D895 5 native header"
+     (slice895 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep895\"";
+        "opus895";
+        "opus895" ])
+   ;
+   check "D895 6 audio audio/xx-aac895"
+     (slice895 40 48 =
+      [
+        "vnd.opus895";
+        "Opus895";
+        "opus";
+        "opus";
+        "ogg; codecs=895";
+        "audio895";
+        "";
+        " " ])
+   ;
+   check "D895 7 media"
+     (slice895 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl895;base64,eno4OTU=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp895;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v895\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov895;base64,eno4OTU=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv895";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D895 8 media"
+     (slice895 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4OTU=\",\"format\":\"aac895\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus895\"}}";
+        "\"a895b895\"";
+        "[{\"type\":\"text\",\"text\":\"m895\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after895\"}]" ])
+   ;
+   check "D895 9 luc"
+     (slice895 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x895\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b895\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"895\"}}]";
+        "<system-update>\010&amp;895;\010</system-update>";
+        "<system-update>\010\"895\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;895&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r895\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u895 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D895 10 wrap lower"
+     (slice895 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx895\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h895i895\"}";
+        "{\"role\":\"user\",\"content\":\"u895\"}";
+        "{\"role\":\"assistant\",\"content\":\"a895\",\"reasoning_content\":\"r895\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r895\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"895\",\"type\":\"function\",\"function\":{\"name\":\"f895\",\"arguments\":\"[895]\"}}]}" ])
+   ;
+   check "D895 11 assistant"
+     (slice895 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n895\\\":\\\"v895\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"8.95\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi895\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t895\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x895\",\"content\":\"r895\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D895 12 toolcontent"
+     (slice895 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap895 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only895\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s895\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c895\"}" ])
+   ;
+   check "D895 13 cached"
+     (slice895 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u895\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a895\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b895\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t895\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r895\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r895\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u895\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a895\\nb895\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx895\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D895 14 has tool"
+     (slice895 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D895 15 contains"
+     (slice895 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D895 16 detect"
+     (slice895 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D895 17 explicit"
+     (slice895 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a895@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D895 18 abstract"
+     (slice895 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D895 19 cache"
+     (slice895 144 152 =
+      [
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":895,\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.895,\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.895,\"frequency_penalty\":0.895,\"presence_penalty\":-0.895,\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":895,\"stop\":[\"b895\"],\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low895\",\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D895 20 body opts"
+     (slice895 152 160 =
+      [
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k895\",\"verbosity\":\"low895\",\"service_tier\":\"default895\",\"metadata\":{\"k895\":\"v895\"},\"safety_identifier\":\"s895\"}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g895\", which is not one of the request's tools" ])
+   ;
+   check "D895 21 body tools"
+     (slice895 160 168 =
+      [
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f895\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"system\",\"content\":\"s895\"},{\"role\":\"user\",\"content\":\"u895\"},{\"role\":\"assistant\",\"content\":\"a895\"},{\"role\":\"user\",\"content\":\"v895\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx895\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v895\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"system\",\"content\":\"s895\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx895\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s895\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D895 22 body msgs"
+     (slice895 168 176 =
+      [
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u895\"}";
+        "{\"model\":\"gpt-oss-895b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t895\",\"reasoning\":\"r895\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r895\"},{\"role\":\"user\",\"content\":\"u895\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m895 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 895 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded895 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota895 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D895 23 classify"
+     (slice895 176 184 =
+      [
+        "problem=internal msg=m status=Some 895 code=Some invalid api key895 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 895 code=Some model not found895 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 895 code=None body=None http=None retry=Some 895 cause=None";
+        "problem=internal msg=m status=Some 895 code=None body=None http=https://api.openai.com/v895/895/retry-after=895 retry=None cause=None";
+        "problem=internal msg=Context length exceeded895 status=Some 895 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m895 status=Some 895 code=None body=None http=https://c895/895/ retry=None cause=None";
+        "problem=internal msg=m895b status=Some 895 code=None body=None http=https://d895/-895/z895=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D895 24 http ci"
+     (slice895 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D895 25 finish eos"
+     (slice895 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 903.95";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D895 26 usage"
+     (slice895 200 208 =
+      [
+        "in=Some 895. out=Some 895. nonc=Some 895. cr=None cw=None rs=None tot=Some 1790. cost=None src=-";
+        "in=Some 895. out=None nonc=Some 0. cr=Some 895. cw=None rs=None tot=Some 895. cost=None src=-";
+        "in=None out=Some 895. nonc=None cr=None cw=None rs=Some 895. tot=Some 895. cost=None src=-";
+        "in=Some 895.9 out=None nonc=Some 895.9 cr=None cw=None rs=None tot=Some 895.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.895 src=provider";
+        "reasoning_content=r895";
+        "reasoning=r895";
+        "reasoning=r895" ])
+   ;
+   check "D895 27 reasoning"
+     (slice895 208 216 =
+      [
+        "None";
+        "Some T895";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e895 g895 | Tool_input_delta e895 g895 {} ;; Ok[3] Tool_input_end e895 g895 | Tool_call e895 g895 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no895 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D895 28 step"
+     (slice895 216 224 =
+      [
+        "Error problem=unknown msg=boom895 status=None code=Some c895 body=Some {\"error\":{\"message\":\"boom895\",\"code\":\"c895\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a895 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r895 | Text_start text-0 | Text_delta text-0 a895 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a895 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1790. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1790. cost=None src=-" ])
+   ;
+   check "D895 29 step usage"
+     (slice895 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a895\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a895 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r895 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x895 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos895 usage=None ;; finish: Ok[1] Finish unknown raw=eos895 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a895 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.95 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.95 src=provider";
+        "Ok[2] Tool_input_start d895 g895 | Tool_input_delta d895 g895 {\"y\":895} ;; Ok[3] Tool_input_end d895 g895 | Tool_call d895 g895 {\"y\":895} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c895 f895 | Tool_input_delta c895 f895 {} | Tool_input_delta c895 f895 {} ;; Ok[3] Tool_input_end c895 f895 | Tool_input_error c895 f895 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D895 30 step tools"
+     (slice895 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c895 f895 | Tool_input_delta c895 f895 not json895 ;; Ok[3] Tool_input_end c895 f895 | Tool_input_error c895 f895 raw=not json895 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a895 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b895 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a895 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom895 status=None code=None body=Some {\"error\":{\"message\":\"boom895\"}} http=None retry=None cause=None" ])
+   ;
+   check "D895 31 sse"
+     (slice895 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a895 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a895 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f895";
+        "f895,g895";
+        "";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f895\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f895\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f895\",\"input\":\"hi895\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f895\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D895 32 tail"
+     (slice895 248 256 =
+      [
+        "{\"model\":\"org895/m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[895],null,\"y895\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a895 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late895 status=None code=None body=Some {\"error\":{\"message\":\"late895\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1790. out=None nonc=Some 1790. cr=None cw=None rs=None tot=Some 1790. cost=Some 0.895 src=provider";
+        "unknown";
+        "ogg; codecs=opus895";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap895\"}]}";
+        "{\"model\":\"m895\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f895\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
