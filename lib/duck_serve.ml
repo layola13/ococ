@@ -659,7 +659,8 @@ let daemon_idle_timeout_s () =
   match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_IDLE_MS" with
   | Some raw -> (
       match int_of_string_opt (String.trim raw) with
-      | Some ms when ms > 0 -> Some (float_of_int ms /. 1000.0)
+      | Some ms when ms > 0 ->
+          Some (float_of_int (min ms 86_400_000) /. 1000.0)
       | _ -> None)
   | None -> None
 
@@ -2468,8 +2469,7 @@ let apply_op_db srv db op args =
           (D.event_sequence_get_classified db aggregate)
   | "fts_create", ([ _; _; _ ] | [ _; _; _; _ ])
     when srv.fts_defer_refresh && db == srv.db
-         && Sys.getenv_opt "OPENCODE_DUCK_FTS_DEFER"
-            <> Some "off" ->
+         && not (D.env_is_off "OPENCODE_DUCK_FTS_DEFER") ->
       (* Phase 277: transaction / batch / idem
          frame -- registry only in-frame, refresh
          deferred to the ack point and delegated
@@ -3722,9 +3722,8 @@ let group_write srv op args =
              let background_snapshot threshold =
                ignore threshold;
                if
-                 Sys.getenv_opt
+                 D.env_is_off
                    "OPENCODE_DUCK_BG_CHECKPOINT"
-                 = Some "off"
                  || srv.sealed <> None
                  || D.attached_databases srv.db <> []
                then false
@@ -4615,7 +4614,7 @@ let mount_snap_source mount =
     ~default:mount.D.att_path
 
 let sealed_snap_off () =
-  Sys.getenv_opt "OPENCODE_DUCK_SEALED_SNAP" = Some "off"
+  D.env_is_off "OPENCODE_DUCK_SEALED_SNAP"
 
 (* A generation that mirrored sealed state (sealed
    main, or a sealed mount under any main) drops
@@ -4640,8 +4639,7 @@ let snapshot_read srv op args =
     | None -> Some srv.db_path
     | Some session ->
         if
-          Sys.getenv_opt "OPENCODE_DUCK_SEALED_SNAP"
-          = Some "off"
+          D.env_is_off "OPENCODE_DUCK_SEALED_SNAP"
         then None
         else Some (Duck_sealed.session_work_path session)
   in
@@ -5549,7 +5547,7 @@ let write_row_list_stream srv fd id qualified name =
    as point reads).  Returns [Some spool_fd] ready to
    copy, [None] to fall back. *)
 let snapshot_list_spool srv id stream qualified name =
-  if Sys.getenv_opt "OPENCODE_DUCK_LIST_SNAP" = Some "off"
+  if D.env_is_off "OPENCODE_DUCK_LIST_SNAP"
   then None
   else
     let snap_path =
@@ -5853,7 +5851,7 @@ let dispatch_list srv session fd id op args =
         | Some raw -> (
             match int_of_string_opt (String.trim raw) with
             | Some ms when ms > 0 ->
-                float_of_int ms /. 1000.0
+                float_of_int (min ms 600_000) /. 1000.0
             | Some 0 -> 0.0
             | _ -> 5.0)
         | None -> 5.0
@@ -5895,8 +5893,7 @@ let dispatch_list srv session fd id op args =
       let spool_rows =
         if
           session.txn <> None
-          || Sys.getenv_opt "OPENCODE_DUCK_STREAM_SPOOL"
-             = Some "off"
+          || D.env_is_off "OPENCODE_DUCK_STREAM_SPOOL"
         then None
         else
           let rows =

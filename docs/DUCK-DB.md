@@ -35389,3 +35389,96 @@ timeout 900s；运行时重启中断后分两段
 顺序续跑：前 145 文件 + 后 145 文件，
 不冒充单次全过）。
 TMPDIR 钉 .tmp307 并清理。
+
+## 第三百零八阶段（2026-12-30，lion 维护排序正确性维度：环境变量与配置畸形值——大小写/空白变体、未知后端、超大超时、key 文件无界读；挂着项复测守成 + 顺序全量；保持 PIE）
+
+探针亲测（合成小库）：OPENCODE_KV_BACKEND
+只有精确小写 sqlite 被拒，SQLite/SQLITE/
+带空格变体与任意垃圾值（postgres/garbage）
+全部静默按 duck 启动，用户以为切了后端也
+无提示；OPENCODE_DUCK_DAEMON=OFF/带空格 off
+被当 socket 路径，写 per-op 丢弃、读 miss、
+无启动拒绝；OPENCODE_DUCK_KEY_FILE 5MiB
+文件整读作 passphrase 无上限（目录/FIFO
+经 phase298 守卫快速拒绝不挂）；数值超时
+旋钮接受 999999999ms（约 11.6 天）不钳制；
+off 关键词旋钮只认精确小写，OFF 静默
+保持功能开启。SEALED_MODE 畸形值严格
+分类拒绝（Machine/带空格 none/garbage
+均 rc=1），钉住不变；普通 kv 路径不读
+sealed 配置、碰 sealed 时才拒，界明列。
+
+修复：关键词旋钮统一 trim+ASCII 小写
+归一（Duck_db.env_keyword/env_is_off，
+FULL_DIGEST/READER/FTS_HELPER/FTS_DEFER/
+BG_CHECKPOINT/SEALED_SNAP/LIST_SNAP/
+STREAM_SPOOL/FTS_PRECODE/FTS_PACKED/
+FTS_DEMOTE 等全站）；KV_BACKEND 未知
+非空值分类拒绝并指明 duck 是唯一后端，
+sqlite 变体同拒，duck/空接受；
+DAEMON 的 off/auto 关键词归一、其余
+原样作 socket 路径（路径大小写保留）；
+KEY_FILE passphrase 上限 64KiB，超限
+分类拒绝；超时钳制：daemon auto 就绪
+600s、kv 锁等待 1h、daemon/reader/helper/
+demote idle 24h、stream 发送 600s、
+demote-after-searches 1e6，非法/非正
+保持各旋钮原默认（锁等待 0/非法仍
+无限等、helper idle 0 仍不退出，明列）。
+
+挂着项复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 26024KiB
+（约 25.4MiB，门 <40MiB，幅度未清）；
+fts_create 委托 141.7ms 对 sqlite
+rebuild 144.4ms（WAL+FULL，本轮低、
+历轮互有高低，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+19.1/75.7/321.6ms、checkpoints 14、
+reload 2.2ms，默认 16x 不变；CJK
+含叶 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致；大 base load off 0.29/on
+7.54ms（约 +7.3ms/20MiB，本轮偏高），
+append save off 44.50/on 43.13ms。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（真实本体差分本地脚本
+只回传计数还是接受合成已验先行、
+Win/mac CI 触发还是 Linux-only 明说，
+等用户裁定）；守成项同前（热态树
+Pss 幅度、fts_create/build 口径、
+checkpoint 尾界 16x、CJK 超集有意
+设计、大 base 全区哈希代价、churn
+reload 与混合 p95、daemon 单独 RSS）；
+挂着项新增明列：环境旋钮钳制界
+（超时上限、key 64KiB、未知后端
+拒绝、sealed 配置惰性校验）；其余
+挂着项同 phase307 清单（geopoly
+无 oracle、真断电未验、多机不支持、
+symlink junction 未验等）。真阻塞
+仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验；真断电介质
+未验（kill-9 与 fault injection 亲测，
+ack 前 fsync 未改）；geopoly 无 oracle；
+全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不
+支持；不声称 lion 合并门槛满足，不声称
+全面超越 sqlite。
+
+验证：新增 test_duck_phase308 49/49
+（docs/PIE、KV_BACKEND 变体与未知值
+拒绝、DAEMON 关键词归一、off 归一、
+超时钳制、SEALED_MODE 严格拒绝、
+KEY_FILE 上限、主程序启动拒绝、热峰/
+fts_create 对照/checkpoint/CJK/大 base
+load 守成）。相关 phase26 32/32、
+175 21/21、192 30/30、199 35/35、
+307 34/34。顺序全量 test_duck 291 文件 291
+pass/0 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s，单次顺序跑完）。
+TMPDIR 钉 .tmp308 并清理。

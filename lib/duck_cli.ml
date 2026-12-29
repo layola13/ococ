@@ -269,7 +269,7 @@ let reindex path name =
               0))
 
 let fts_helper_enabled () =
-  Sys.getenv_opt "OPENCODE_DUCK_FTS_HELPER" <> Some "off"
+  not (D.env_is_off "OPENCODE_DUCK_FTS_HELPER")
 
 let fts_helper_socket db_path = db_path ^ ".fts.sock"
 
@@ -277,7 +277,8 @@ let fts_helper_idle_s () =
   match Sys.getenv_opt "OPENCODE_DUCK_FTS_HELPER_IDLE_MS" with
   | Some raw -> (
       match int_of_string_opt (String.trim raw) with
-      | Some ms when ms > 0 -> Some (float_of_int ms /. 1000.0)
+      | Some ms when ms > 0 ->
+          Some (float_of_int (min ms 86_400_000) /. 1000.0)
       | Some 0 -> None
       | _ -> Some 10.0)
   | None -> Some 10.0
@@ -381,8 +382,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
     || ((not prewarm) && (not build_begin)
         && (not build_wait) && srv.dirty)
     || (build_begin
-        && Sys.getenv_opt "OPENCODE_DUCK_FTS_BUILD_OVERLAP"
-           = Some "off")
+        && D.env_is_off "OPENCODE_DUCK_FTS_BUILD_OVERLAP")
   then begin
     (* a refused wait must still release the mutex
        the begin held and drop the connection whose
@@ -743,7 +743,7 @@ let fts_serve ~db_path ~socket_path =
     | Some raw -> (
         match int_of_string_opt (String.trim raw) with
         | Some ms when ms > 0 ->
-            Some (float_of_int ms /. 1000.0)
+            Some (float_of_int (min ms 86_400_000) /. 1000.0)
         | _ -> None)
     | None -> Some 2.0
   in
@@ -767,7 +767,7 @@ let fts_serve ~db_path ~socket_path =
     with
     | Some raw -> (
         match int_of_string_opt (String.trim raw) with
-        | Some n when n >= 0 -> n
+        | Some n when n >= 0 -> min n 1_000_000
         | _ -> 8)
     | None -> 8
   in

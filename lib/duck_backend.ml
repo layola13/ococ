@@ -165,13 +165,18 @@ let extract_db_arg args =
 let env_error () =
   if !explicit_duck then None
   else (
-      match Sys.getenv_opt "OPENCODE_KV_BACKEND" with
+      match Duck_db.env_keyword "OPENCODE_KV_BACKEND" with
       | Some "sqlite" ->
           Some
             ("OPENCODE_KV_BACKEND=sqlite: "
              ^ removed_sqlite_guidance
              ^ "; unset it or set OPENCODE_KV_BACKEND=duck")
-      | _ -> None)
+      | Some ("" | "duck") | None -> None
+      | Some other ->
+          Some
+            (Printf.sprintf
+               "OPENCODE_KV_BACKEND=%s: unknown backend;                 duck is the only backend, unset it or set                 OPENCODE_KV_BACKEND=duck"
+               other))
 
 type state = {
   mutable duck : Duck_db.db;
@@ -265,12 +270,8 @@ let file_of db_path =
    invalid or non-positive.  Read per operation so a
    process can be reconfigured without a restart. *)
 let lock_timeout_ms () =
-  match Sys.getenv_opt "OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS" with
-  | None -> None
-  | Some raw -> (
-      match int_of_string_opt (String.trim raw) with
-      | Some ms when ms > 0 -> Some ms
-      | _ -> None)
+  Duck_db.env_ms_capped "OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS"
+    ~cap:3_600_000
 
 (* Take the advisory lock on [fd], honouring the timeout:
    F_TLOCK retry with a short sleep until the deadline,

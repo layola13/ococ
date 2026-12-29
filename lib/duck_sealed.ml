@@ -1926,6 +1926,10 @@ let config_of_env () =
             other
               (Printf.sprintf
                  "OPENCODE_DUCK_KEY_FILE %s is empty" path)
+          else if String.length trimmed > 65536 then
+            other
+              (Printf.sprintf
+                 "OPENCODE_DUCK_KEY_FILE %s exceeds the                   64KiB passphrase bound" path)
           else Ok (Some trimmed)
         with Sys_error _ | Unix.Unix_error _ | D.Classified_error _ ->
           other
@@ -2600,7 +2604,7 @@ let read_work_range s offset len =
    [s_sealed_len]) refuse in [sealed_stale] before
    this runs. *)
 let sealed_rebind_identical s db_path old_ino =
-  if Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST" = Some "off"
+  if D.env_is_off "OPENCODE_DUCK_FULL_DIGEST"
   then false
   else
     let tmp_path = s.s_work_path ^ ".rebind-tmp" in

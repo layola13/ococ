@@ -158,9 +158,14 @@ let off_value = "off"
    in place). *)
 let socket () =
   match Sys.getenv_opt "OPENCODE_DUCK_DAEMON" with
-  | Some sock when sock = off_value -> None
-  | Some sock when sock <> "" -> Some sock
-  | _ -> Some auto_value
+  | Some sock -> (
+      match
+        String.lowercase_ascii (String.trim sock)
+      with
+      | "off" -> None
+      | "" | "auto" -> Some auto_value
+      | _ -> Some sock)
+  | None -> Some auto_value
 
 (* A daemon/reader that died or idle-closed between
    calls must surface as EPIPE, not SIGPIPE death of
@@ -521,11 +526,11 @@ let spawn_default duck_file sock =
          (Unix.error_message e))
 
 let auto_timeout_ms () =
-  match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS" with
-  | Some raw -> (
-      match int_of_string_opt (String.trim raw) with
-      | Some n when n > 0 -> n
-      | _ -> 5000)
+  match
+    Duck_db.env_ms_capped
+      "OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS" ~cap:600_000
+  with
+  | Some n -> n
   | None -> 5000
 
 let child_exited pid =
@@ -1023,7 +1028,7 @@ let rec ensure_reader_locked file =
       Ok w
   | Some w
     when w.rw_file = file && not (reader_worker_dead w)
-         && Sys.getenv_opt "OPENCODE_DUCK_READER" <> Some "off"
+         && not (Duck_db.env_is_off "OPENCODE_DUCK_READER")
          && not (file_is_sealed file) -> (
       (* Phase 229 write-after-read cost cut: ask the
          live worker to reload its snapshot in place
@@ -1058,7 +1063,7 @@ let rec ensure_reader_locked file =
 
 and ensure_reader_spawn_locked file generation = (
       stop_reader_worker_locked ();
-      if Sys.getenv_opt "OPENCODE_DUCK_READER" = Some "off" then begin
+      if Duck_db.env_is_off "OPENCODE_DUCK_READER" then begin
         record_reader_route file "daemon (OPENCODE_DUCK_READER=off)";
         Error "reader disabled by env"
       end

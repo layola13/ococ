@@ -1665,6 +1665,29 @@ let not_regular_error path kind =
 
 let nonblock_flag = if Sys.win32 then [] else [ Unix.O_NONBLOCK ]
 
+(* Phase 308: malformed environment values.  Keyword
+   knobs ([off]/[auto]/backend names) are matched
+   after trim + ASCII lowercase so [OFF]/[ off ]
+   cannot silently keep a feature on (or be taken
+   for a socket path); numeric timeout knobs are
+   clamped to a stated cap so an extra-zero typo
+   cannot park a caller for days.  Invalid numeric
+   values keep each knob's existing default. *)
+let env_keyword name =
+  match Sys.getenv_opt name with
+  | Some raw -> Some (String.lowercase_ascii (String.trim raw))
+  | None -> None
+
+let env_is_off name = env_keyword name = Some "off"
+
+let env_ms_capped name ~cap =
+  match Sys.getenv_opt name with
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some ms when ms > 0 -> Some (min ms cap)
+      | _ -> None)
+  | None -> None
+
 let open_regular path flags =
   let fd = Unix.openfile path (Unix.O_CLOEXEC :: flags @ nonblock_flag) 0o600 in
   match (Unix.fstat fd).Unix.st_kind with
@@ -4144,8 +4167,7 @@ let base_region_digest_fd_locked ?reuse fd len =
             go 0
           in
           if
-            Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST"
-            = Some "off"
+            env_is_off "OPENCODE_DUCK_FULL_DIGEST"
           then
             let offsets = [ 0; len - base_digest_window ] in
             let rec collect acc = function
@@ -4419,8 +4441,7 @@ let rebind_identical_base db path st =
          && (not db.base_torn)
          && st.Unix.st_ino <> ino
          && st.Unix.st_size = db.base_len
-         && Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST"
-            <> Some "off" -> (
+         && not (env_is_off "OPENCODE_DUCK_FULL_DIGEST") -> (
       try
         let fd =
           open_read_regular path

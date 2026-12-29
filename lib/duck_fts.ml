@@ -5352,7 +5352,7 @@ let patch_preencoded_trust pe trust =
   end
 
 let preencode_enabled () =
-  Sys.getenv_opt "OPENCODE_DUCK_FTS_PRECODE" <> Some "off"
+  not (D.env_is_off "OPENCODE_DUCK_FTS_PRECODE")
 
 type blob_cursor = {
   bc_raw : string;
@@ -8063,7 +8063,7 @@ external mmap_guard :
   = "ocaml_duck_mmap_guard"
 
 let packed_enabled () =
-  Sys.getenv_opt "OPENCODE_DUCK_FTS_PACKED" <> Some "off"
+  not (D.env_is_off "OPENCODE_DUCK_FTS_PACKED")
 
 let packed_stat_of path =
   match Unix.stat path with
@@ -8924,7 +8924,7 @@ let packed_search mgr db name query limit weights =
                                       let doc_count = ref 0 in
                                       let hot_cap =
                                         match
-                                          Sys.getenv_opt
+                                          D.env_keyword
                                             "OPENCODE_DUCK_FTS_PACKED_HOT"
                                         with
                                         | Some "off" -> 0
@@ -9852,7 +9852,7 @@ let demote_locked (mgr : manager) ~require_packed =
   else false
 
 let demote_idle (mgr : manager) ~lazy_ok =
-  if Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE" = Some "off"
+  if D.env_is_off "OPENCODE_DUCK_FTS_DEMOTE"
   then false
   else
     with_manager mgr (fun () ->
@@ -9895,9 +9895,8 @@ let has_packed (mgr : manager) =
    SEARCHES (default 8) before calling this. *)
 let demote_after_search (mgr : manager) =
   if
-    Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE" = Some "off"
-    || Sys.getenv_opt "OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCH"
-       = Some "off"
+    D.env_is_off "OPENCODE_DUCK_FTS_DEMOTE"
+    || D.env_is_off "OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCH"
   then false
   else
     with_manager mgr (fun () ->
@@ -10054,7 +10053,7 @@ let embedded_cache_mutex = Mutex.create ()
 let embedded_cache_max = 4
 
 let embedded_manager db_path =
-  match Sys.getenv_opt "OPENCODE_DUCK_FTS_EMBEDDED_CACHE" with
+  match D.env_keyword "OPENCODE_DUCK_FTS_EMBEDDED_CACHE" with
   | Some "off" -> create_manager db_path
   | _ ->
       Mutex.lock embedded_cache_mutex;

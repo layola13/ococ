@@ -235,7 +235,8 @@ let idle_timeout_s () =
   match Sys.getenv_opt "OPENCODE_DUCK_READER_IDLE_MS" with
   | Some raw -> (
       match int_of_string_opt (String.trim raw) with
-      | Some ms when ms > 0 -> float_of_int ms /. 1000.0
+      | Some ms when ms > 0 ->
+          float_of_int (min ms 86_400_000) /. 1000.0
       | _ -> -1.0)
   | None -> 60.0
 
