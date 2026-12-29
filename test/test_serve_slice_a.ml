@@ -582774,5 +582774,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1037 native=google={\"thoughtSignature\":\"rs1037\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1037\"} | Tool_call c1037 f {} native=google={\"thoughtSignature\":\"cs1037\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1038 Ai_core hundred-seventy-sixth deep
+     boundary remainder: rotation D1035 Ai_core
+     hundred-seventy-fifth/D1036 Provider_openai
+     hundred-seventy-fifth/D1037 Provider_gemini
+     hundred-seventy-fifth, next Ai_core
+     hundred-seventy-sixth; self-take
+     continuation, D1035-D1037 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred seventy-five prior faces still has
+     a full remainder (167/256 values differ
+     from D1035 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1035 with
+     1038/2076 values (gen1038 flips 190/190
+     gen572 pairs reverse b->a, same as D1032,
+     opposite D1035 direction; pair142 forward
+     per D1035 state, see gen1038.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1038 = Ai_core in
+   let module M1038 = Ai_core.Media in
+   let module C1038 = Ai_core.Cache_policy in
+   let js1038 = Json.to_string in
+   let parse1038 s1038 =
+     match Json.parse s1038 with Ok j1038 -> j1038 | Error _ -> failwith s1038
+   in
+   let b1038 = string_of_bool in
+   let mjs1038 =
+     let rec go1038 = function
+       | Message.Null -> "null"
+       | Message.Bool x1038 -> string_of_bool x1038
+       | Message.Int i1038 -> string_of_int i1038
+       | Message.Float f1038 -> string_of_float f1038
+       | Message.String s1038 -> "\"" ^ s1038 ^ "\""
+       | Message.Array xs1038 ->
+           "[" ^ String.concat "," (List.map go1038 xs1038) ^ "]"
+       | Message.Object fs1038 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1038, v1038) -> "\"" ^ k1038 ^ "\":" ^ go1038 v1038) fs1038)
+           ^ "}"
+     in
+     go1038
+   in
+   let fo1038 = function None -> "None" | Some f1038 -> string_of_float f1038 in
+   let hex1038 s1038 =
+     String.concat ""
+       (List.init (String.length s1038)
+          (fun i1038 -> Printf.sprintf "%02x" (Char.code s1038.[i1038])))
+   in
+   let collected1038 = ref [] in
+   let p1038 _label1038 v1038 = collected1038 := v1038 :: !collected1038 in
+  (
+  (* token *)
+  p1038 "sub zero neg" (fo1038 (A1038.subtract_tokens (Some (-1038.)) (Some 1038.)));
+  p1038 "sub inf neginf" (fo1038 (A1038.subtract_tokens (Some infinity) (Some infinity)));
+  p1038 "sub nan" (fo1038 (A1038.subtract_tokens (Some 1038.) (Some nan)));
+  p1038 "sub tiny" (fo1038 (A1038.subtract_tokens (Some 1038.5) (Some 2076.)));
+  p1038 "sum frac pair" (fo1038 (A1038.sum_tokens [Some 1.038; Some 0.431; Some (-1.)]));
+  p1038 "sum big" (fo1038 (A1038.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1038 "sum two none" (fo1038 (A1038.sum_tokens [None; Some 1038.; None]));
+  p1038 "sum cancel" (fo1038 (A1038.sum_tokens [Some (-1038.); Some 1038.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1038 "visible neg o" (string_of_float (A1038.visible_output_tokens (usage (Some 3114.) (Some 1038.))));
+  p1038 "visible r half" (string_of_float (A1038.visible_output_tokens (usage (Some 0.) (Some (-1038.)))));
+  p1038 "visible neg pos r" (string_of_float (A1038.visible_output_tokens (usage None (Some 1038.))));
+  p1038 "visible none r" (string_of_float (A1038.visible_output_tokens (usage (Some (-2076.)) (Some (-1038.)))));
+  (* tool result *)
+  p1038 "trv text type" (js1038 (A1038.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1038 "trv default type" (js1038 (A1038.tool_result_value (Json.Object [("a1038", Json.Bool true)])));
+  p1038 "trv empty type" (js1038 (A1038.tool_result_value ~result_type:"content" (Json.String "x1038")));
+  p1038 "trv caps error" (js1038 (A1038.tool_result_value ~result_type:"Error" (Json.Number "1038")));
+  List.iter (fun s -> p1038 ("is_trv2 "^s) (b1038 (A1038.is_tool_result_value (parse1038 s))))
+    [{|{"type":"error","value":1038}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1038"}|}; {|{"type":"content","value":[{"type":"file","id":"f1038"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1038}]}|};
+     {|{"type":1038,"value":"x"}|};
+     {|[]|}; {|"x1038"|}; {|{"value":1038}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1038 ("san2 "^l) (hex1038 (A1038.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1038\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1038 "sanjson str top" (js1038 (A1038.sanitize_json (Json.String "\xed\xa0\x80b1038")));
+  p1038 "sanjson key surrogate" (js1038 (A1038.sanitize_json (Json.Object [("\xed\xb0\x80k1038",Json.Number "2076")])));
+  p1038 "sanjson nested arr" (js1038 (A1038.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1038",Json.Array [Json.Object [("c1038",Json.String "1038\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1038 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1038.Allow.all land lnot A1038.Allow.atom) (A1038.Allow.atom land A1038.Allow.collection) (A1038.Allow.special lor A1038.Allow.bool) 1038 (A1038.Allow.neg_infinity lor A1038.Allow.infinity) (A1038.Allow.obj land A1038.Allow.arr) (A1038.Allow.str land A1038.Allow.bool) (A1038.Allow.num lor A1038.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1038 ("repair2 "^String.escaped s) (String.escaped (A1038.repair_json s)))
+    [{|{"j":[1038,],}|}; "{'k':2076}"; {|"\ud800\udc00"|}; {|"\u1038x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1038 (match allow with None -> A1038.parse_partial s | Some a -> A1038.parse_partial ~allow:a s)
+    with A1038.Partial_json m -> "Partial:"^m | A1038.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1038 ("pp2 "^String.escaped s) (pp s))
+    ["0b1038"; "[1038,2076}"; {|{"a":1038]|}; "\"x1038\"y"; "[1038;2076]"; "nul1038"; "tru1038"; "fals1038";
+     "[1038.]"; "-.1038"; "1038e-"; "1038."; "\"s1038"; "[1038,2076,]"; {|{a:1038}|};
+     "[1038e-999]"; "\n [ 1038 ] \n"];
+  p1038 "pp allow num str2" (pp ~allow:A1038.Allow.num "\"s1038\"");
+  p1038 "pp allow str num2" (pp ~allow:A1038.Allow.str "1038");
+  p1038 "pp allow arr obj2" (pp ~allow:A1038.Allow.arr "true");
+  p1038 "pp allow obj arr2" (pp ~allow:A1038.Allow.obj "[1038]");
+  p1038 "pp allow inf neg2" (pp ~allow:A1038.Allow.infinity "Infinity");
+  p1038 "pp allow neginf pos2" (pp ~allow:A1038.Allow.neg_infinity "-Infinity");
+  p1038 "pp allow zero arr2" (pp ~allow:0 "1038");
+  p1038 "pp allow atom arr2" (pp ~allow:A1038.Allow.atom "[1038]");
+  (* merge *)
+  p1038 "merge patch scalar over obj" (js1038 (A1038.merge_json (parse1038 {|{"a":{"b":1038,"c":2076}}|}) (parse1038 {|{"a":2076}|})));
+  p1038 "merge arr over arr" (js1038 (A1038.merge_json (parse1038 {|{"a":[1038,2076]}|}) (parse1038 {|{"a":[2076]}|})));
+  p1038 "merge empty obj patch" (js1038 (A1038.merge_json (parse1038 {|{"a":1038,"b":2076}|}) (parse1038 {|{"c":3114}|})));
+  p1038 "merge null base" (js1038 (A1038.merge_json (Json.Array [Json.Number "1038"]) (parse1038 {|{"a":1038}|})));
+  p1038 "merge deep keep sibling" (js1038 (A1038.merge_json (parse1038 {|{"a":{"b":{"d":1038},"c":2076}}|}) (parse1038 {|{"a":{"b":{"d":2076}}}|})));
+  p1038 "merge when in patch only" (js1038 (A1038.merge_json (parse1038 {|{"a":1038}|}) (parse1038 {|{"when":{"x":1038},"a":2076}|})));
+  p1038 "merge num base obj patch" (js1038 (A1038.merge_json (Json.Number "1038") (parse1038 {|{"a":1038}|})));
+  (* cost_matches *)
+  let cm w facts = match A1038.cost_matches (parse1038 w) facts with None -> "None" | Some v -> b1038 v in
+  p1038 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1038 "cm all both true" (cm {|{"all":[{"x":{"equals":1038}},{"y":{"equals":2076}}]}|} [("x",A1038.Fact_number 1038.);("y",A1038.Fact_number 2076.)]);
+  p1038 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1038}},{"y":{"equals":2076}}]}|} [("x",A1038.Fact_number 1038.)]);
+  p1038 "cm not missing" (cm {|{"not":{"x":{"equals":1038}}}|} []);
+  p1038 "cm not scalar" (cm {|{"not":1038}|} []);
+  p1038 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1038.Fact_number 1038.)]);
+  p1038 "cm equals num vs str" (cm {|{"x":{"equals":"s1038"}}|} [("x",A1038.Fact_number 1038.)]);
+  p1038 "cm in nums" (cm {|{"x":{"in":["a1038","b1038"]}}|} [("x",A1038.Fact_string "c1038")]);
+  p1038 "cm lt str bound" (cm {|{"x":{"lt":"2076"}}|} [("x",A1038.Fact_number 1038.)]);
+  p1038 "cm gte eq bound" (cm {|{"x":{"gte":2076}}|} [("x",A1038.Fact_number 2076.)]);
+  p1038 "cm lte over" (cm {|{"x":{"lte":1038}}|} [("x",A1038.Fact_number 2076.)]);
+  p1038 "cm unknown key cond" (cm {|{"x":{"between":1038}}|} [("x",A1038.Fact_number 2076.)]);
+  (* override/factor *)
+  p1038 "override overrides null" (js1038 (A1038.cost_override (parse1038 {|{"price":1038,"overrides":"x1038"}|}) []));
+  p1038 "override string item" (js1038 (A1038.cost_override (parse1038 {|{"price":1038,"overrides":[1038]}|}) []));
+  p1038 "override no when match" (js1038 (A1038.cost_override (parse1038 {|{"price":1038,"overrides":[{"price":2076},{"when":{},"price":3114}]}|}) []));
+  p1038 "override when missing fact" (js1038 (A1038.cost_override (parse1038 {|{"price":1038,"overrides":[{"when":{"x":{"equals":1038}},"price":2076},{"price":3114}]}|}) [("x",A1038.Fact_number 1038.)]));
+  let cf f path = string_of_float (A1038.cost_factor_at (parse1038 f) path) in
+  p1038 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1038 "cf deep num" (cf {|{"a":{"b":2076}}|} ["a";"b";"c"]);
+  p1038 "cf scalar mid path" (cf {|{"a":[1038]}|} ["a";"b"]);
+  p1038 "cf numeric string" (cf {|{"a":"1038.5x"}|} ["a"]);
+  p1038 "cf empty path obj" (cf {|{"a":1038}|} []);
+  p1038 "cf arr leaf" (cf {|{"a":[1038,2076]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1038.estimate_cost (parse1038 cost) u facts) in
+  let u = A1038.empty_cost_usage in
+  p1038 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2076.; cache_read_input_tokens=Some 1038.} []);
+  p1038 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1038.)} []);
+  p1038 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2076.; reasoning_tokens=Some 1038.} []);
+  p1038 "est websearch zero" (est {|{"webSearch":{"price":1038}}|} {u with web_searches=Some 0.} []);
+  p1038 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1038}]}|}
+    {u with input_tokens=Some 1038.} [("x",A1038.Fact_number 2.)]);
+  p1038 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1038}}}|} {u with media=[("audio","input",[("minutes",2076.)])]} []);
+  p1038 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2076000.; input_tokens=Some 2076.} []);
+  p1038 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1038.Fact_string s->s|A1038.Fact_number n->string_of_float n|A1038.Fact_bool x->b1038 x))
+    (A1038.cost_facts ~usage:usg ~body:(parse1038 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1038 "facts tier string" (facts {|{"service_tier":"priority1038","speed":"slow1038"}|} Turn.empty_usage None);
+  p1038 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1038h"));
+  p1038 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2076.; cacheReadInputTokens=Some 1038.} None);
+  p1038 "trim no slash" (String.escaped (A1038.trim_base_url "http://h1038/api"));
+  p1038 "trim empty" (String.escaped (A1038.trim_base_url ""));
+  p1038 "encode reserved" (A1038.encode_uri_component "a/b?c#d");
+  p1038 "encode tilde bang" (A1038.encode_uri_component "~1038._-");
+  p1038 "encode space pct" (A1038.encode_uri_component "x y%z1038");
+  List.iter (fun s -> p1038 ("valid2 "^s) (b1038 (A1038.valid_url s)))
+    ["https://h1038:443/x"; "ws://h/x1038"; "http://h/%zz"; "http://-h1038";
+     "https://h/p?1038"; "http://[::1]:1038"; "http://h:1038x"; "http://h..1038"];
+  p1038 "query append second" (A1038.apply_query "http://h/p?x=1038#frag" [("z",[""])]);
+  p1038 "query empty val" (A1038.apply_query "http://h/p" [("b",["v1038"])]);
+  p1038 "query dup keys list" (A1038.apply_query "http://h/p?a=0&a=1" [("a",["1038"]);("b",["2076"])]);
+  p1038 "query multi vals2" (A1038.apply_query "http://h/p" [("a",["1038";"2076"]);("b",[])]);
+  p1038 "render slash path" (match A1038.endpoint_render ~base_url:"http://h/api" ~path:"/v1038" () with Ok s->s|Error e->e);
+  p1038 "render query list" (match A1038.endpoint_render ~base_url:"http://h" ~path:"/v1038/" ~query:[("a",["1038";"2076"])] () with Ok s->s|Error e->e);
+  p1038 "render no base path" (match A1038.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1038.history_message = { role; content } in
+  let call id name ns pe = A1038.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1038.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1038.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1038.History_text t -> "text:"^t | A1038.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1038.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1038 r.result | A1038.History_file j -> "file:"^js1038 j) m.content)^"]") msgs) in
+  let txt v = parse1038 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1038 "norm call result same msg" (show (A1038.normalize_tool_history [msg "user" [A1038.History_text "first1038"]; msg "assistant" [call "c1038" "f1038" None false];
+    msg "tool" [res "c1038" "f1038" None false (txt "ok1038")]]));
+  p1038 "norm pe call only" (show (A1038.normalize_tool_history [msg "assistant" [call "1038" "h1038" None true]; msg "tool" [res "1038" "h1038" None true (txt "ok1038")]]));
+  p1038 "norm dup result" (show (A1038.normalize_tool_history [msg "assistant" [call "1038" "f" None false; call "2076" "g" None false];
+    msg "tool" [res "1038" "f" None false (txt "a1038"); res "2076" "g" None false (txt "dup1038")]]));
+  p1038 "norm system only" (show (A1038.normalize_tool_history [msg "developer" [A1038.History_text "dev1038"]]));
+  p1038 "norm file part" (show (A1038.normalize_tool_history [msg "user" [A1038.History_file (parse1038 {|{"uri":"u1038.pdf","mime":"application/pdf"}|})]]));
+  p1038 "norm ns mismatch" (show (A1038.normalize_tool_history [msg "assistant" [call "1038" "f" (Some "a1038") false];
+    msg "tool" [res "1038" "f" (Some "b1038") false (txt "x1038")]]));
+  p1038 "norm assistant mid" (show (A1038.normalize_tool_history [msg "user" [A1038.History_text "mid1038"]; msg "tool" [res "1038" "f" None false (txt "x1038")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1038.Fold_text t -> "T:"^t.text | A1038.Fold_reasoning r -> "R:"^r.text
+    | A1038.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1038.Fold_tool_result r -> "Res:"^r.id
+    | A1038.Fold_compaction c -> "Comp:"^c.provider) (A1038.fold_content st)) in
+  let fold evs = let st = A1038.fold_empty () in List.iter (fun e -> ignore (A1038.fold_reduce st e)) evs; st in
+  p1038 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1038";text="a1038";native=None};
+    Turn.Reasoning_delta{id="1038";text="r1038";native=None}; Turn.Text_delta{id="1038";text="b1038";native=None}]));
+  p1038 "fold complete stop" (match A1038.fold_complete (fold [Turn.Text_delta{id="1";text="yo1038";native=None};
+    Turn.Text_delta{id="2";text="more1038";native=None}]) with Some _ -> "some" | None -> "none");
+  p1038 "fold partial reasoning" (match A1038.partial_of_fold (fold [Turn.Text_delta{id="1038";text="part1038";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1038 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1038a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1038a";name="g1038";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1038.fold_tool_call) -> c.id) (A1038.fold_tool_calls st)));
+  p1038 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1038";native=None}]));
+  p1038 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1038";native=None}; Turn.Text_delta{id="1";text="b1038";native=None}]));
+  p1038 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1038";native=None}]));
+  (* secret/auth *)
+  let module Au1038 = A1038.Auth in
+  p1038 "secret placeholder2" (b1038 (A1038.Secret.is_placeholder (A1038.Secret.make "changeme1038")) ^ b1038 (A1038.Secret.is_placeholder (A1038.Secret.make "1038"))
+    ^ A1038.Secret.to_string (A1038.Secret.make "sk-real") ^ js1038 (A1038.Secret.to_json (A1038.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1038.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1038 "auth get header exact" (match Au1038.get_header [("X-A","1038");("x-a","2076")] "X-A" with Some v -> v | None -> "none");
+  p1038 "auth set replace dup" (hdrs (Au1038.set_header [("X-A","1038");("x-a","2076")] "X-C" "3114"));
+  p1038 "auth remove exact" (hdrs (Au1038.remove_header [("X-A","1038");("X-B","2076")] "X-A"));
+  p1038 "auth bearer value" (apply (Au1038.bearer " ") []);
+  p1038 "auth header empty name" (apply (Au1038.header "" "v1038") []);
+  p1038 "auth api_key env first" (apply (Au1038.from_authentication ~env:(fun n -> if n="K1" then Some "v1038" else None) (Au1038.api_key ["K1";"K2"]) None) []);
+  p1038 "auth api_key env none" (apply (Au1038.from_authentication ~env:(fun _ -> Some "env1038") (Au1038.api_key ["K1038"]) (Some None)) []);
+  p1038 "auth api_key explicit none" (apply (Au1038.from_authentication ~env:(fun _ -> Some "env1038") (Au1038.api_key ["K"]) (Some (Some ""))) []);
+  p1038 "auth custom error" (apply (Au1038.custom (fun _ -> Error (Au1038.missing ""))) [("a1038","b1038")]);
+  p1038 "auth and_then both ok" (apply (Au1038.and_then (Au1038.header "a" "1038") (Au1038.header "b" "2076")) []);
+  p1038 "auth or_else second" (apply (Au1038.or_else (Au1038.header "b" "1038") (Au1038.header "c" "2076")) []);
+  p1038 "auth to_ai_error named" (let (t,m) = Au1038.to_ai_error (Au1038.missing "") in t^":"^m);
+  p1038 "auth config env set" (apply (Au1038.credential_bearer (Au1038.config ~env:(fun _ -> None) "K1038")) []);
+  (* media *)
+  p1038 "kind forms4" (String.concat "," (List.map M1038.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1038 ("detect2 "^l) (match M1038.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1038","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1038 ("ext2 "^s) (match M1038.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1038 "filetype upper ext" (match M1038.file_media_type "junk1038" "photo1038.JPG" with Some t -> t | None -> "none");
+  p1038 "filetype dotfile" (match M1038.file_media_type "junk1038" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1038.media_type ^ "|" ^ (match a.M1038.source with M1038.Bytes r -> "bytes:"^hex1038 r.data | M1038.Base64 r -> "b64:"^r.data | M1038.Url r -> "url:"^r.url | M1038.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1038.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1038 ("dataurl4 "^s) (tryasset (fun () -> M1038.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1038"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1038"];
+  p1038 "parse data url b64" (match M1038.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1038 ("isb64d "^String.escaped s) (b1038 (M1038.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1038 ("decodeheadd "^String.escaped s) (hex1038 (M1038.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1038 "b64 encode3" (String.concat "," (List.map M1038.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1038"]));
+  p1038 "make string url" (tryasset (fun () -> M1038.make (M1038.String_input "https://h/x1038.png")));
+  p1038 "make bytes png" (tryasset (fun () -> M1038.make (M1038.Bytes_input "\x89PNG1038")));
+  p1038 "image data url" (tryasset (fun () -> M1038.image (M1038.String_input "https://h/x1038.gif")));
+  p1038 "inline bytes2" (match M1038.inline (M1038.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1038 "inline url" (match M1038.inline (M1038.url ~media_type:"image/png" "https://h/i1038.png") with Some _ -> "some" | None -> "none");
+  p1038 "is_image forms2" (String.concat "," (List.map (fun mt -> b1038 (M1038.is_image_asset (M1038.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1038 "source b64 json" (js1038 (M1038.source_to_json (M1038.Bytes {data="";media_type="image/png"})));
+  p1038 "source ref json" (js1038 (M1038.source_to_json (M1038.Url {url="https://h/y1038.png";media_type=None;expires_at=None})));
+  p1038 "source of json ref" (match M1038.source_of_json (parse1038 {|{"type":"ref","provider":"google","id":"f1038"}|}) with Some s -> js1038 (M1038.source_to_json s) | None -> "none");
+  p1038 "asset json plain" (js1038 (M1038.asset_to_json (M1038.url ~media_type:"image/png" "https://h/a1038.png")));
+  p1038 "local https ok" (match M1038.local_file_rejection (M1038.url "https://h/x1038.png") with Some m -> m | None -> "none");
+  p1038 "expires set" (fo1038 (M1038.expires_at (M1038.url "https://h/x")));
+  p1038 "from tool file https" (asset (M1038.from_tool_file ~uri:"https://h/t1038.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1038.No_explicit -> "none" | C1038.Explicit_all -> "all" | C1038.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1038 ("gateway4 "^s) (expl (C1038.gateway_cache s)))
+    ["anthropic/claude-1038"; "openai/gpt-1038"; "google/gemini-1038"; "mistral/x1038"; "groq/x1038"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1038.r_tools r.C1038.r_system
+    (match r.C1038.r_messages with None -> "none" | Some C1038.Latest_user_message -> "user" | Some C1038.Latest_assistant -> "asst" | Some (C1038.Tail n) -> "tail"^string_of_int n) in
+  p1038 "resolve object tail" (resolved (C1038.resolve (Some (C1038.Object {tools=Some true;system=Some true;messages=Some (Some (C1038.Tail 3));ttl=Some "5m"}))));
+  p1038 "resolve object none-msg" (resolved (C1038.resolve (Some (C1038.Object {tools=Some true;system=Some true;messages=Some (Some C1038.Latest_user_message);ttl=Some "1h"}))));
+  p1038 "resolve absent" (resolved (C1038.resolve (Some (C1038.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1038 "select no-explicit auto" (resolved (C1038.select_policy C1038.Explicit_all None));
+  p1038 "select targets auto2" (resolved (C1038.select_policy (C1038.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1038.part = { kind; cache } in
+  let hint ttl : C1038.hint = { ttl } in
+  let req tools system messages cache explicit : C1038.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1038:C1038.part) = p1038.kind^(match p1038.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1038.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1038.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1038.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1038.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1038.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1038.messages)^"]" in
+  let msgc role kinds : C1038.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1038 "cache auto tools sys" (showreq (C1038.apply (req [C1038.Namespace{name="ns1038";tools=[C1038.Tool{name="a1038";cache=None}]};C1038.Tool{name="b1038";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1038.Auto) C1038.Explicit_all)));
+  p1038 "cache manual tool hint2" (showreq (C1038.with_manual (req [C1038.Tool{name="t1038";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1038.Explicit_all)
+    {C1038.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1038 "cache manual mixed oob" (showreq (C1038.with_manual (req [] [] [] None C1038.Explicit_all)
+    {C1038.tool_hints=[(1038,hint None)];system_hints=[(-1,hint None)];message_hints=[((1038,0),hint None)]}));
+  p1038 "breakpoints cap0" (let bp = C1038.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1038.max_breakpoints);
+  p1038 "cache control hint5m" (let bp = C1038.new_breakpoints () in
+    match C1038.cache_control bp (Some (hint None)) with Some j -> mjs1038 j | None -> "none");
+  p1038 "cache control drain" (let bp = C1038.new_breakpoints ~cap:1 () in
+    let first = C1038.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1038.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1038 "places none policy" (b1038 (C1038.places_markers (req [] [] [] (Some C1038.Auto) C1038.Explicit_all)));
+  p1038 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1038 v) (C1038.openai_ttl_fields C1038.Explicit_all (Some (C1038.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1038 "manual of applied2" (let r = C1038.apply (req [C1038.Tool{name="t1038";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1038.Auto) C1038.Explicit_all) in
+    let m = C1038.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1038 "partial to json2" (js1038 (A1038.partial_to_json {A1038.text="hi1038"}));
+  p1038 "partial of json text" (match A1038.partial_of_json (parse1038 {|{"text":"","extra":1038}|}) with Some x -> x.text | None -> "none");
+  p1038 "partial of json scalar" (match A1038.partial_of_json (parse1038 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1038 "with partial set" (let e = {A1038.reason_tag="Y1038";message="m1038";partial=None} in
+    match (A1038.with_partial e (Some {A1038.text="new1038"})).partial with Some x -> x.text | None -> "none");
+  p1038 "with partial keep" (let e = {A1038.reason_tag="Y1038";message="m1038";partial=Some {A1038.text="old1038"}} in
+    match (A1038.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1038 = A1038.Extraction in
+  p1038 "ext consts2" (E1038.provider ^ "|" ^ E1038.route_name ^ "|" ^ string_of_int (List.length E1038.answer_types));
+  p1038 "ext endpoint plain" (E1038.endpoint_path "a/b/c1038" ^ "|" ^ E1038.endpoint_path "/");
+  p1038 "ext body plain" (js1038 (E1038.body ~model_id:"m1038" ~input:"input1038" ~fields:[("h1038", parse1038 {|{"type":"text"}|});("i1038", parse1038 {|{"type":"list"}|})] ()));
+  p1038 "ext validate bogus" (match E1038.validate_fields [("f1038", parse1038 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1038 "ext is answer3" (String.concat "," (List.map (fun t -> b1038 (E1038.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1038.decode_answer t (parse1038 s) with Ok j -> js1038 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1038 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1038"}|}); ("number",{|{"value":1038.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1038]}|});
+     ("estimate",{|{"value":1038}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1038.decode_response ~fields (parse1038 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1038 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1038 u.inputTokens^"/"^fo1038 u.outputTokens^"/"^fo1038 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1038 "ext resp two fields" (resp [("f",parse1038 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1038"}},"usage":{"inputTokens":1038,"outputTokens":2076,"totalTokens":3114}}}|});
+  p1038 "ext resp extra answer" (resp [("f",parse1038 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1038"}}}}|});
+  p1038 "ext resp empty env" (resp [("f",parse1038 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1038 = A1038.Compaction in
+  p1038 "comp part full" (match Cp1038.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1038");("id",Message.String "i1038");("encrypted",Message.String "enc1038")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1038 "comp part summary only2" (match Cp1038.part_of_json (Message.Object [("provider",Message.String "p1038")]) with
+    Some c -> c.provider | None -> "none");
+  p1038 "comp part null" (match Cp1038.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1038 "comp resp with usage" (match Cp1038.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2076)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1038 (u <> None) | None -> "none");
+  p1038 "comp resp scalar" (match Cp1038.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1038 "comp can forms2" (String.concat "," (List.map (fun m -> b1038 (Cp1038.can_compact ?mechanism:m Cp1038.no_compact_api))
+    [Some "trigger"; Some "auto1038"; None]));
+  p1038 "comp unsupported trigger2" (match Cp1038.unsupported_compaction ~provider:"p1038" ~route:"r1038" ~mechanism:"trigger1038" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1038 "comp unsupported endpoint2" (match Cp1038.unsupported_compaction ~provider:"p1038" ~route:"r1038" ~mechanism:"auto1038" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1038 = A1038.Request_encoding in
+  p1038 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1038.of_string s with Some e -> Re1038.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1038"]));
+  p1038 "enc threshold2" (string_of_int (Re1038.fast_gzip_threshold mod 1038));
+  p1038 "enc headers gzip" (let (hs, body) = Re1038.headers ~encoding:Re1038.Gzip "hi1038" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1038 "enc compress small" (match Re1038.compress "x1038" (Some Re1038.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1038 "enc compress none enc" (match Re1038.compress "" (Some Re1038.None_encoding) with Some _ -> "some" | None -> "none");
+  p1038 "enc decompress plain" (match Re1038.decompress Re1038.Zstd "not-zstd1038" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1038 = A1038.Route_adapter in
+  let proto : (Json.t, string, int) R1038.protocol = { id="p2076";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1038.http ~name:"n1038" ~kind:"k1038" ~protocol:proto ~path:"/v1038/" in
+  let model = { R1038.id="m1038"; provider="prov1038"; api } in
+  let reqh = R1038.request ~model:{model with api=R1038.with_base_url api "http://h"} ~prompt:"yo1038" in
+  p1038 "route compile slash" (match R1038.compile reqh with Ok pr -> pr.url ^ " " ^ js1038 pr.body | Error e -> e.message);
+  p1038 "route terminal ok" (match R1038.require_terminal ~route:"r1038"
+      [Turn.Text_delta{id="1";text="only1038";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1038 "route terminal no finish" (match R1038.require_terminal ~route:"r1038"
+      [Turn.Text_delta{id="1";text="hi1038";native=None}; Turn.Text_delta{id="2";text="more1038";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1038 "route stream empty" (match R1038.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1038 "route generate finish2" (match R1038.generate ~send:(fun ~url:_ ~body:_ -> "x1038\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1038 = List.rev !collected1038 in
+   let slice1038 a1038 b1038 =
+     List.filteri (fun i1038 _ -> i1038 >= a1038 && i1038 < b1038) all1038
+   in
+   check "D1038 1 token sub sum"
+     (slice1038 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.469";
+        "0.";
+        "1038.";
+        "0.5" ])
+   ;
+   check "D1038 2 visible tool-result"
+     (slice1038 8 16 =
+      [
+        "2076.";
+        "1038.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1038\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1038\"}";
+        "{\"type\":\"Error\",\"value\":1038}" ])
+   ;
+   check "D1038 3 is-value sanitize"
+     (slice1038 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1038 4 sanitize json allow repair"
+     (slice1038 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1038 5 repair parse-partial"
+     (slice1038 32 40 =
+      [
+        "7931303338090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1038\"";
+        "{\"\239\191\189k1038\":2076}";
+        "{\"a\":[{\"b1038\":[{\"c1038\":\"1038\239\191\189\"}]}]}";
+        "12 0 496 1038 384 0 0 10";
+        "{\\\"j\\\":[1038,],}" ])
+   ;
+   check "D1038 6 parse-partial shapes"
+     (slice1038 40 48 =
+      [
+        "{'k':2076}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1038x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1038,2076]";
+        "{\"a\":1038}" ])
+   ;
+   check "D1038 7 parse-partial allow merge"
+     (slice1038 48 56 =
+      [
+        "\"x1038\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1038" ])
+   ;
+   check "D1038 8 merge cost-matches"
+     (slice1038 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1038\"";
+        "[1038,2076]";
+        "{}";
+        "[1038e-999]";
+        "[1038]";
+        "\"s1038\"";
+        "1038" ])
+   ;
+   check "D1038 9 cost-matches ops"
+     (slice1038 64 72 =
+      [
+        "true";
+        "[1038]";
+        "Infinity";
+        "-Infinity";
+        "1038";
+        "[1038]";
+        "{\"a\":2076}";
+        "{\"a\":[2076]}" ])
+   ;
+   check "D1038 10 override factor"
+     (slice1038 72 80 =
+      [
+        "{\"a\":1038,\"b\":2076,\"c\":3114}";
+        "{\"a\":1038}";
+        "{\"a\":{\"b\":{\"d\":2076},\"c\":2076}}";
+        "{\"a\":2076,\"when\":{\"x\":1038}}";
+        "{\"a\":1038}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1038 11 factor estimate"
+     (slice1038 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1038 12 estimate facts trim encode"
+     (slice1038 88 96 =
+      [
+        "false";
+        "{\"price\":1038,\"overrides\":\"x1038\"}";
+        "{\"price\":1038,\"overrides\":[1038]}";
+        "{\"price\":3114,\"overrides\":[{\"price\":2076},{\"when\":{},\"price\":3114}],\"when\":{}}";
+        "{\"price\":2076,\"overrides\":[{\"when\":{\"x\":{\"equals\":1038}},\"price\":2076},{\"price\":3114}],\"when\":{\"x\":{\"equals\":1038}}}";
+        "1.";
+        "2076.";
+        "1." ])
+   ;
+   check "D1038 13 encode valid-url"
+     (slice1038 96 104 =
+      [
+        "1.";
+        "1038.";
+        "1.";
+        "1038.";
+        "0.";
+        "2076.";
+        "0.";
+        "1038." ])
+   ;
+   check "D1038 14 valid-url query endpoint"
+     (slice1038 104 112 =
+      [
+        "0.";
+        "2076.";
+        "nan";
+        "serviceTier=priority1038,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1038h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2076.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1038/api";
+        "" ])
+   ;
+   check "D1038 15 endpoint normalize"
+     (slice1038 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1038._-";
+        "x%20y%25z1038";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1038 16 normalize fold"
+     (slice1038 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1038#frag&z=";
+        "http://h/p?b=v1038";
+        "http://h/p?a=1038&b=2076";
+        "http://h/p?a=1038&a=2076";
+        "http://h/api/v1038" ])
+   ;
+   check "D1038 17 fold secret auth"
+     (slice1038 128 136 =
+      [
+        "http://h/v1038/?a=1038&a=2076";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1038] | assistant:[call:c1038/f1038] | tool:[res:c1038/f1038={\"type\":\"text\",\"value\":\"ok1038\"}]";
+        "assistant:[call:1038/h1038] | tool:[res:1038/h1038={\"type\":\"text\",\"value\":\"ok1038\"}]";
+        "assistant:[call:1038/f,call:2076/g] | tool:[res:1038/f={\"type\":\"text\",\"value\":\"a1038\"},res:2076/g={\"type\":\"text\",\"value\":\"dup1038\"}]";
+        "developer:[text:dev1038]";
+        "user:[file:{\"uri\":\"u1038.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1038/f] | tool:[res:1038/f={\"type\":\"text\",\"value\":\"x1038\"}]" ])
+   ;
+   check "D1038 18 auth headers api-key"
+     (slice1038 136 144 =
+      [
+        "user:[text:mid1038] | tool:[res:1038/f={\"type\":\"text\",\"value\":\"x1038\"}]";
+        "T:a1038b1038,R:r1038";
+        "none";
+        "Some:part1038";
+        "t1038a,t1038a";
+        "T:ghost1038";
+        "T:fin1038b1038";
+        "R:r1038" ])
+   ;
+   check "D1038 19 auth custom media kind"
+     (slice1038 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1038";
+        "X-A=1038,x-a=2076,x-c=3114";
+        "X-B=2076";
+        "Ok authorization=Bearer  ";
+        "Ok =v1038";
+        "Ok authorization=Bearer v1038";
+        "Ok " ])
+   ;
+   check "D1038 20 media detect extension"
+     (slice1038 152 160 =
+      [
+        "Ok authorization=Bearer env1038";
+        "Err :Missing auth credential: ";
+        "Ok a=1038,b=2076";
+        "Ok b=1038";
+        "Authentication:Missing auth credential: ";
+        "Err K1038:K1038 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1038 21 media data-url base64"
+     (slice1038 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1038 22 base64 make inline"
+     (slice1038 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1038";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1038 23 inline source asset"
+     (slice1038 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1038 24 asset gateway resolve"
+     (slice1038 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTAzOA==";
+        "application/octet-stream|url:https://h/x1038.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1038.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1038 25 resolve select cache"
+     (slice1038 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1038.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1038\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1038.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1038.png";
+        "all" ])
+   ;
+   check "D1038 26 cache manual breakpoints"
+     (slice1038 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1038 27 breakpoints places partial"
+     (slice1038 208 216 =
+      [
+        "true false none";
+        "tools[ns1038(1),b1038*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1038*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1038 28 partial extraction"
+     (slice1038 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1038\"}";
+        "";
+        "none";
+        "new1038";
+        "old1038";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1038 29 extraction decode response"
+     (slice1038 224 232 =
+      [
+        "/a/b/c1038|//";
+        "{\"model\":\"m1038\",\"state\":\"input1038\",\"fields\":{\"h1038\":{\"type\":\"text\"},\"i1038\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1038\"}";
+        "{\"value\":1038.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1038]}" ])
+   ;
+   check "D1038 30 compaction encoding"
+     (slice1038 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1038\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1038/i1038";
+        "none";
+        "none" ])
+   ;
+   check "D1038 31 encoding route"
+     (slice1038 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1038";
+        "Unknown compaction mechanism: auto1038";
+        "gzip,zstd,none,none";
+        "392";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1038 32 route terminal stream"
+     (slice1038 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1038/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
