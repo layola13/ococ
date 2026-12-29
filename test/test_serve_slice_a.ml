@@ -613944,5 +613944,796 @@ finish") reqh with
         "Ok[1] Tool_call c1076 f {} native=google={\"thoughtSignature\":\"cs1076\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1076 native=google={\"thoughtSignature\":\"rs1076\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1076\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1077 Ai_core hundred-eighty-ninth deep
+     boundary remainder: rotation D1074 Ai_core
+     hundred-eighty-eighth/D1075 Provider_openai
+     hundred-eighty-eighth/D1076 Provider_gemini
+     hundred-eighty-eighth, next Ai_core
+     hundred-eighty-ninth, next D1078
+     Provider_openai hundred-eighty-ninth;
+     self-take continuation, D1074-D1076 delivered
+     awaiting muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred eighty-eight prior faces still has
+     a full remainder (180/256 values differ
+     from D1074 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1074 with
+     1077/2154 values (gen1077 flips 190/190
+     gen572 pairs forward a->b, same as D1071,
+     opposite D1074 direction; pair142 reverse
+     per D1074 state, see gen1077.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1077 = Ai_core in
+   let module M1077 = Ai_core.Media in
+   let module C1077 = Ai_core.Cache_policy in
+   let js1077 = Json.to_string in
+   let parse1077 s1077 =
+     match Json.parse s1077 with Ok j1077 -> j1077 | Error _ -> failwith s1077
+   in
+   let b1077 = string_of_bool in
+   let mjs1077 =
+     let rec go1077 = function
+       | Message.Null -> "null"
+       | Message.Bool x1077 -> string_of_bool x1077
+       | Message.Int i1077 -> string_of_int i1077
+       | Message.Float f1077 -> string_of_float f1077
+       | Message.String s1077 -> "\"" ^ s1077 ^ "\""
+       | Message.Array xs1077 ->
+           "[" ^ String.concat "," (List.map go1077 xs1077) ^ "]"
+       | Message.Object fs1077 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1077, v1077) -> "\"" ^ k1077 ^ "\":" ^ go1077 v1077) fs1077)
+           ^ "}"
+     in
+     go1077
+   in
+   let fo1077 = function None -> "None" | Some f1077 -> string_of_float f1077 in
+   let hex1077 s1077 =
+     String.concat ""
+       (List.init (String.length s1077)
+          (fun i1077 -> Printf.sprintf "%02x" (Char.code s1077.[i1077])))
+   in
+   let collected1077 = ref [] in
+   let p1077 _label1077 v1077 = collected1077 := v1077 :: !collected1077 in
+  (
+  (* token *)
+  p1077 "sub zero neg" (fo1077 (A1077.subtract_tokens (Some 0.) (Some (-1077.))));
+  p1077 "sub inf neginf" (fo1077 (A1077.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1077 "sub nan" (fo1077 (A1077.subtract_tokens (Some nan) (Some nan)));
+  p1077 "sub tiny" (fo1077 (A1077.subtract_tokens (Some 2154.) (Some 1077.5)));
+  p1077 "sum frac pair" (fo1077 (A1077.sum_tokens [Some 1077.5; Some (-1077.5); None]));
+  p1077 "sum big" (fo1077 (A1077.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1077 "sum two none" (fo1077 (A1077.sum_tokens [None; None]));
+  p1077 "sum cancel" (fo1077 (A1077.sum_tokens [Some 2.077; Some (-1.077); Some 2154.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1077 "visible neg o" (string_of_float (A1077.visible_output_tokens (usage (Some 2154.) (Some 2154.))));
+  p1077 "visible r half" (string_of_float (A1077.visible_output_tokens (usage (Some (-1077.)) (Some 0.))));
+  p1077 "visible neg pos r" (string_of_float (A1077.visible_output_tokens (usage None None)));
+  p1077 "visible none r" (string_of_float (A1077.visible_output_tokens (usage (Some 1077.) (Some (-2154.)))));
+  (* tool result *)
+  p1077 "trv text type" (js1077 (A1077.tool_result_value ~result_type:"error" (Json.String "e1077")));
+  p1077 "trv default type" (js1077 (A1077.tool_result_value (Json.Array [Json.Number "1077"])));
+  p1077 "trv empty type" (js1077 (A1077.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1077 "trv caps error" (js1077 (A1077.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1077 ("is_trv2 "^s) (b1077 (A1077.is_tool_result_value (parse1077 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1077"}|};
+     {|{"type":"content","value":1077}|}; {|{"type":"content","value":[{"type":"file","uri":"u1077"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1077|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1077 ("san2 "^l) (hex1077 (A1077.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1077");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1077 "sanjson str top" (js1077 (A1077.sanitize_json (Json.String "a1077\xed\xb0\x80")));
+  p1077 "sanjson key surrogate" (js1077 (A1077.sanitize_json (Json.Object [("k1077\xed\xa0\x80",Json.String "v1077")])));
+  p1077 "sanjson nested arr" (js1077 (A1077.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1077",Json.Array [Json.Object [("c1077",Json.String "\xed\xb0\x801077")]])]])])));
+  (* allow *)
+  p1077 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1077.Allow.atom lor A1077.Allow.collection) (A1077.Allow.all land A1077.Allow.special) (A1077.Allow.bool land A1077.Allow.str) (lnot 1077) (A1077.Allow.infinity land A1077.Allow.neg_infinity) (A1077.Allow.arr lor A1077.Allow.obj) (A1077.Allow.num land A1077.Allow.bool) (A1077.Allow.str lor A1077.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1077 ("repair2 "^String.escaped s) (String.escaped (A1077.repair_json s)))
+    [{|{"i":1077,}|}; "{'j':2154}"; {|"\udc00\ud800"|}; {|"\u1077"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1077 (match allow with None -> A1077.parse_partial s | Some a -> A1077.parse_partial ~allow:a s)
+    with A1077.Partial_json m -> "Partial:"^m | A1077.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1077 ("pp2 "^String.escaped s) (pp s))
+    ["0x1077"; "[1077,2154)"; {|{"a":1077)}|}; "\"x1077\"z"; "[1077:2154]"; "null1077"; "true1077"; "false1077";
+     "[.1077]"; "+1077"; "1077e+"; ".1077"; "\"t1077"; "[1077,2154;]"; {|{'a':1077}|};
+     "[1077e999]"; "\t[1077]\r"];
+  p1077 "pp allow num str2" (pp ~allow:A1077.Allow.num "true");
+  p1077 "pp allow str num2" (pp ~allow:A1077.Allow.str "null");
+  p1077 "pp allow arr obj2" (pp ~allow:A1077.Allow.arr "{\"a\":1077}");
+  p1077 "pp allow obj arr2" (pp ~allow:A1077.Allow.obj "\"s1077\"");
+  p1077 "pp allow inf neg2" (pp ~allow:A1077.Allow.infinity "-Infinity");
+  p1077 "pp allow neginf pos2" (pp ~allow:A1077.Allow.neg_infinity "Infinity");
+  p1077 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1077 "pp allow atom arr2" (pp ~allow:A1077.Allow.atom "{\"a\":1077}");
+  (* merge *)
+  p1077 "merge patch scalar over obj" (js1077 (A1077.merge_json (parse1077 {|{"a":1077}|}) (parse1077 {|{"a":{"b":2154}}|})));
+  p1077 "merge arr over arr" (js1077 (A1077.merge_json (parse1077 {|{"a":[1077]}|}) (parse1077 {|{"a":1077}|})));
+  p1077 "merge empty obj patch" (js1077 (A1077.merge_json (parse1077 {|{"a":1077}|}) (parse1077 {|{}|})));
+  p1077 "merge null base" (js1077 (A1077.merge_json Json.Null (parse1077 {|{"a":1077}|})));
+  p1077 "merge deep keep sibling" (js1077 (A1077.merge_json (parse1077 {|{"a":{"b":1077,"c":2154}}|}) (parse1077 {|{"a":{"c":3231}}|})));
+  p1077 "merge when in patch only" (js1077 (A1077.merge_json (parse1077 {|{"when":{"x":1077},"a":1077}|}) (parse1077 {|{"a":2154}|})));
+  p1077 "merge num base obj patch" (js1077 (A1077.merge_json (Json.String "s1077") (parse1077 {|{"a":1077}|})));
+  (* cost_matches *)
+  let cm w facts = match A1077.cost_matches (parse1077 w) facts with None -> "None" | Some v -> b1077 v in
+  p1077 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1077 "cm all both true" (cm {|{"all":[{"x":{"equals":1077}},{"y":{"equals":2154}}]}|} [("x",A1077.Fact_number 1077.);("y",A1077.Fact_number 1077.)]);
+  p1077 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1077}},{"y":{"equals":2154}}]}|} [("y",A1077.Fact_number 2154.)]);
+  p1077 "cm not missing" (cm {|{"not":{"x":{"equals":1077}}}|} [("x",A1077.Fact_number 1077.)]);
+  p1077 "cm not scalar" (cm {|{"not":"x1077"}|} []);
+  p1077 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1077.Fact_number 1077.)]);
+  p1077 "cm equals num vs str" (cm {|{"x":{"equals":1077}}|} [("x",A1077.Fact_string "1077")]);
+  p1077 "cm in nums" (cm {|{"x":{"in":[1077,2154]}}|} [("x",A1077.Fact_number 2154.)]);
+  p1077 "cm lt str bound" (cm {|{"x":{"lt":1077}}|} [("x",A1077.Fact_number 1077.)]);
+  p1077 "cm gte eq bound" (cm {|{"x":{"gte":2154}}|} [("x",A1077.Fact_number 1077.)]);
+  p1077 "cm lte over" (cm {|{"x":{"lte":2154}}|} [("x",A1077.Fact_number 2154.)]);
+  p1077 "cm unknown key cond" (cm {|{"x":{"neq":1077}}|} [("x",A1077.Fact_number 2154.)]);
+  (* override/factor *)
+  p1077 "override overrides null" (js1077 (A1077.cost_override (parse1077 {|{"price":1077,"overrides":null}|}) []));
+  p1077 "override string item" (js1077 (A1077.cost_override (parse1077 {|{"price":1077,"overrides":["x1077"]}|}) []));
+  p1077 "override no when match" (js1077 (A1077.cost_override (parse1077 {|{"price":1077,"overrides":[{"when":{"x":{"equals":1}},"price":2154},{"price":3231}]}|}) []));
+  p1077 "override when missing fact" (js1077 (A1077.cost_override (parse1077 {|{"price":1077,"overrides":[{"when":{"x":{"equals":1077}},"price":2154},{"price":3231}]}|}) []));
+  let cf f path = string_of_float (A1077.cost_factor_at (parse1077 f) path) in
+  p1077 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1077 "cf deep num" (cf {|{"a":{"b":2154}}|} ["a";"b"]);
+  p1077 "cf scalar mid path" (cf {|{"a":1077}|} ["a";"b"]);
+  p1077 "cf numeric string" (cf {|{"a":"x1077"}|} ["a"]);
+  p1077 "cf empty path obj" (cf {|1077|} []);
+  p1077 "cf arr leaf" (cf {|{"a":[1077,2154]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1077.estimate_cost (parse1077 cost) u facts) in
+  let u = A1077.empty_cost_usage in
+  p1077 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2154.; cache_read_input_tokens=Some 2154.} []);
+  p1077 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1077 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1077.; reasoning_tokens=Some 2154.} []);
+  p1077 "est websearch zero" (est {|{"webSearch":{"price":1077}}|} {u with web_searches=Some 2.} []);
+  p1077 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1077}]}|}
+    {u with input_tokens=Some 1077.} [("x",A1077.Fact_number 1.)]);
+  p1077 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1077}}}|} {u with media=[("audio","input",[("seconds",2154.)])]} []);
+  p1077 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1077000.; input_tokens=Some 2154.} []);
+  p1077 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1077.Fact_string s->s|A1077.Fact_number n->string_of_float n|A1077.Fact_bool x->b1077 x))
+    (A1077.cost_facts ~usage:usg ~body:(parse1077 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1077 "facts tier string" (facts {|{"service_tier":"flex1077","speed":"fast1077"}|} Turn.empty_usage None);
+  p1077 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1077 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2154.; cacheReadInputTokens=Some 2154.} None);
+  p1077 "trim no slash" (String.escaped (A1077.trim_base_url "http://h1077/api/"));
+  p1077 "trim empty" (String.escaped (A1077.trim_base_url "/"));
+  p1077 "encode reserved" (A1077.encode_uri_component "a+b=c&d");
+  p1077 "encode tilde bang" (A1077.encode_uri_component "!1077*()");
+  p1077 "encode space pct" (A1077.encode_uri_component "x@y:z1077");
+  List.iter (fun s -> p1077 ("valid2 "^s) (b1077 (A1077.valid_url s)))
+    ["http://h1077:80/x"; "wss://h/x1077"; "https://h/%2"; "http://h1077-";
+     "https://h/p#1077"; "http://[::1]"; "http://h:0"; "http://.h1077"];
+  p1077 "query append second" (A1077.apply_query "http://h/p#frag" [("z",["1077"])]);
+  p1077 "query empty val" (A1077.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1077 "query dup keys list" (A1077.apply_query "http://h/p?a=0" [("a",["1077";"2154"])]);
+  p1077 "query multi vals2" (A1077.apply_query "http://h/p" [("a",[]);("b",["1077"])]);
+  p1077 "render slash path" (match A1077.endpoint_render ~base_url:"http://h/api/" ~path:"v1077" () with Ok s->s|Error e->e);
+  p1077 "render query list" (match A1077.endpoint_render ~base_url:"http://h/" ~path:"/v1077" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1077 "render no base path" (match A1077.endpoint_render ~base_url:"" ~path:"/v1077" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1077.history_message = { role; content } in
+  let call id name ns pe = A1077.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1077.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1077.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1077.History_text t -> "text:"^t | A1077.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1077.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1077 r.result | A1077.History_file j -> "file:"^js1077 j) m.content)^"]") msgs) in
+  let txt v = parse1077 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1077 "norm call result same msg" (show (A1077.normalize_tool_history [msg "assistant" [A1077.History_text "first1077"]; msg "assistant" [call "c1077" "f1077" None false];
+    msg "tool" [res "c1077" "f1077" None false (txt "ok1077")]]));
+  p1077 "norm pe call only" (show (A1077.normalize_tool_history [msg "assistant" [call "1077" "h1077" (Some "ns1077") true]; msg "tool" [res "1077" "h1077" (Some "ns1077") true (txt "ok1077")]]));
+  p1077 "norm dup result" (show (A1077.normalize_tool_history [msg "assistant" [call "1077" "f" None false; call "2154" "g" None true];
+    msg "tool" [res "1077" "f" None false (txt "a1077"); res "2154" "g" None true (txt "dup1077")]]));
+  p1077 "norm system only" (show (A1077.normalize_tool_history [msg "system" [A1077.History_text "dev1077"]]));
+  p1077 "norm file part" (show (A1077.normalize_tool_history [msg "user" [A1077.History_file (parse1077 {|{"uri":"u1077.png","mime":"image/png"}|})]]));
+  p1077 "norm ns mismatch" (show (A1077.normalize_tool_history [msg "assistant" [call "1077" "f" (Some "a1077") false];
+    msg "tool" [res "1077" "f" None false (txt "x1077")]]));
+  p1077 "norm assistant mid" (show (A1077.normalize_tool_history [msg "assistant" [A1077.History_text "mid1077"]; msg "tool" [res "1077" "f" None false (txt "x1077")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1077.Fold_text t -> "T:"^t.text | A1077.Fold_reasoning r -> "R:"^r.text
+    | A1077.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1077.Fold_tool_result r -> "Res:"^r.id
+    | A1077.Fold_compaction c -> "Comp:"^c.provider) (A1077.fold_content st)) in
+  let fold evs = let st = A1077.fold_empty () in List.iter (fun e -> ignore (A1077.fold_reduce st e)) evs; st in
+  p1077 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1077";text="a1077";native=None};
+    Turn.Reasoning_delta{id="2154";text="r1077";native=None}; Turn.Text_delta{id="1077";text="b1077";native=None}]));
+  p1077 "fold complete stop" (match A1077.fold_complete (fold [Turn.Text_delta{id="1";text="yo1077";native=None};
+    Turn.Text_delta{id="1";text="more1077";native=None}]) with Some _ -> "some" | None -> "none");
+  p1077 "fold partial reasoning" (match A1077.partial_of_fold (fold [Turn.Reasoning_delta{id="1077";text="part1077";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1077 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1077a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1077b";name="g1077";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1077.fold_tool_call) -> c.id) (A1077.fold_tool_calls st)));
+  p1077 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1077 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1077";native=None}]));
+  p1077 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1077 = A1077.Auth in
+  p1077 "secret placeholder2" (b1077 (A1077.Secret.is_placeholder (A1077.Secret.make "placeholder1077")) ^ b1077 (A1077.Secret.is_placeholder (A1077.Secret.make ""))
+    ^ A1077.Secret.to_string (A1077.Secret.make "sk-1077") ^ js1077 (A1077.Secret.to_json (A1077.Secret.make "sk-1077")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1077.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1077 "auth get header exact" (match Au1077.get_header [("X-A","1077");("x-a","2154")] "x-a" with Some v -> v | None -> "none");
+  p1077 "auth set replace dup" (hdrs (Au1077.set_header [("X-A","1077");("x-a","2154")] "X-A" "3231"));
+  p1077 "auth remove exact" (hdrs (Au1077.remove_header [("X-A","1077");("X-B","2154")] "x-b"));
+  p1077 "auth bearer value" (apply (Au1077.bearer "tok1077") []);
+  p1077 "auth header empty name" (apply (Au1077.header "X-1077" "") []);
+  p1077 "auth api_key env first" (apply (Au1077.from_authentication ~env:(fun n -> if n="K2" then Some "v1077" else None) (Au1077.api_key ["K1";"K2"]) None) []);
+  p1077 "auth api_key env none" (apply (Au1077.from_authentication ~env:(fun _ -> Some "env1077") (Au1077.api_key ["K1077"]) None) []);
+  p1077 "auth api_key explicit none" (apply (Au1077.from_authentication ~env:(fun _ -> Some "env1077") (Au1077.api_key ["K"]) (Some (Some "tok1077"))) []);
+  p1077 "auth custom error" (apply (Au1077.custom (fun hs -> Ok hs)) [("a1077","b1077")]);
+  p1077 "auth and_then both ok" (apply (Au1077.and_then (Au1077.header "a" "1077") (Au1077.header "a" "2154")) []);
+  p1077 "auth or_else second" (apply (Au1077.or_else (Au1077.custom (fun _ -> Error (Au1077.missing "x1077"))) (Au1077.header "c" "2154")) []);
+  p1077 "auth to_ai_error named" (let (t,m) = Au1077.to_ai_error (Au1077.missing "K1077") in t^":"^m);
+  p1077 "auth config env set" (apply (Au1077.credential_bearer (Au1077.config ~env:(fun _ -> Some "env1077") "K1077")) []);
+  (* media *)
+  p1077 "kind forms4" (String.concat "," (List.map M1077.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1077 ("detect2 "^l) (match M1077.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1077","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1077 ("ext2 "^s) (match M1077.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1077 "filetype upper ext" (match M1077.file_media_type "junk1077" "photo1077.PNG" with Some t -> t | None -> "none");
+  p1077 "filetype dotfile" (match M1077.file_media_type "junk1077" "noext1077" with Some t -> t | None -> "none");
+  let asset a = a.M1077.media_type ^ "|" ^ (match a.M1077.source with M1077.Bytes r -> "bytes:"^hex1077 r.data | M1077.Base64 r -> "b64:"^r.data | M1077.Url r -> "url:"^r.url | M1077.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1077.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1077 ("dataurl4 "^s) (tryasset (fun () -> M1077.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1077 "parse data url b64" (match M1077.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1077 ("isb64d "^String.escaped s) (b1077 (M1077.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1077 ("decodeheadd "^String.escaped s) (hex1077 (M1077.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1077 "b64 encode3" (String.concat "," (List.map M1077.base64_encode [""; "a"; "ab"; "\x00\x01"; "2154"]));
+  p1077 "make string url" (tryasset (fun () -> M1077.make (M1077.String_input "https://h/x1077.jpg")));
+  p1077 "make bytes png" (tryasset (fun () -> M1077.make (M1077.Bytes_input "GIF89a1077")));
+  p1077 "image data url" (tryasset (fun () -> M1077.image (M1077.String_input "https://h/x1077.mp4")));
+  p1077 "inline bytes2" (match M1077.inline (M1077.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1077 "inline url" (match M1077.inline (M1077.url ~media_type:"video/mp4" "https://h/i1077.mp4") with Some _ -> "some" | None -> "none");
+  p1077 "is_image forms2" (String.concat "," (List.map (fun mt -> b1077 (M1077.is_image_asset (M1077.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1077 "source b64 json" (js1077 (M1077.source_to_json (M1077.Base64 {data="QQ==";media_type="image/gif"})));
+  p1077 "source ref json" (js1077 (M1077.source_to_json (M1077.Ref {provider="openai";id="f1077";media_type=Some "image/png"})));
+  p1077 "source of json ref" (match M1077.source_of_json (parse1077 {|{"type":"url","url":"https://h/z1077.png"}|}) with Some s -> js1077 (M1077.source_to_json s) | None -> "none");
+  p1077 "asset json plain" (js1077 (M1077.asset_to_json (M1077.bytes ~media_type:"image/gif" "GIF89a")));
+  p1077 "local https ok" (match M1077.local_file_rejection (M1077.url "file:///tmp/x1077.png") with Some m -> m | None -> "none");
+  p1077 "expires set" (fo1077 (M1077.expires_at (M1077.url ~expires_at:1077. "https://h/x")));
+  p1077 "from tool file https" (asset (M1077.from_tool_file ~uri:"https://h/t1077.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1077.No_explicit -> "none" | C1077.Explicit_all -> "all" | C1077.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1077 ("gateway4 "^s) (expl (C1077.gateway_cache s)))
+    ["anthropic/claude-1077"; "azure/gpt-1077"; "vertex/gemini-1077"; "cohere/x1077"; "xai/x1077"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1077.r_tools r.C1077.r_system
+    (match r.C1077.r_messages with None -> "none" | Some C1077.Latest_user_message -> "user" | Some C1077.Latest_assistant -> "asst" | Some (C1077.Tail n) -> "tail"^string_of_int n) in
+  p1077 "resolve object tail" (resolved (C1077.resolve (Some (C1077.Object {tools=Some true;system=Some true;messages=Some (Some (C1077.Tail 0));ttl=Some "1h"}))));
+  p1077 "resolve object none-msg" (resolved (C1077.resolve (Some (C1077.Object {tools=Some true;system=Some true;messages=Some (Some C1077.Latest_assistant);ttl=Some "24h"}))));
+  p1077 "resolve absent" (resolved (C1077.resolve None));
+  p1077 "select no-explicit auto" (resolved (C1077.select_policy C1077.No_explicit None));
+  p1077 "select targets auto2" (resolved (C1077.select_policy (C1077.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1077.part = { kind; cache } in
+  let hint ttl : C1077.hint = { ttl } in
+  let req tools system messages cache explicit : C1077.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1077:C1077.part) = p1077.kind^(match p1077.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1077.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1077.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1077.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1077.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1077.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1077.messages)^"]" in
+  let msgc role kinds : C1077.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1077 "cache auto tools sys" (showreq (C1077.apply (req [C1077.Tool{name="b1077";cache=None};C1077.Namespace{name="ns1077";tools=[C1077.Tool{name="a1077";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1077.Auto) C1077.Explicit_all)));
+  p1077 "cache manual tool hint2" (showreq (C1077.with_manual (req [C1077.Tool{name="t1077";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1077.Explicit_all)
+    {C1077.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1077 "cache manual mixed oob" (showreq (C1077.with_manual (req [] [] [] None C1077.Explicit_all)
+    {C1077.tool_hints=[(-1,hint None)];system_hints=[(1077,hint None)];message_hints=[((0,1077),hint None)]}));
+  p1077 "breakpoints cap0" (let bp = C1077.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1077.max_breakpoints);
+  p1077 "cache control hint5m" (let bp = C1077.new_breakpoints () in
+    match C1077.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1077 j | None -> "none");
+  p1077 "cache control drain" (let bp = C1077.new_breakpoints ~cap:2 () in
+    let first = C1077.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1077.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1077 "places none policy" (b1077 (C1077.places_markers (req [] [] [] None C1077.No_explicit)));
+  p1077 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1077 v) (C1077.openai_ttl_fields C1077.Explicit_all (Some (C1077.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1077 "manual of applied2" (let r = C1077.apply (req [C1077.Tool{name="t1077";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1077.Auto) C1077.Explicit_all) in
+    let m = C1077.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1077 "partial to json2" (js1077 (A1077.partial_to_json {A1077.text=""}));
+  p1077 "partial of json text" (match A1077.partial_of_json (parse1077 {|{"text":"hi1077"}|}) with Some x -> x.text | None -> "none");
+  p1077 "partial of json scalar" (match A1077.partial_of_json (parse1077 {|{"text":1077}|}) with Some x -> x.text | None -> "none");
+  p1077 "with partial set" (let e = {A1077.reason_tag="Y1077";message="m1077";partial=None} in
+    match (A1077.with_partial e (Some {A1077.text=""})).partial with Some x -> x.text | None -> "none");
+  p1077 "with partial keep" (let e = {A1077.reason_tag="Y1077";message="m1077";partial=Some {A1077.text=""}} in
+    match (A1077.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1077 = A1077.Extraction in
+  p1077 "ext consts2" (E1077.provider ^ "|" ^ E1077.route_name ^ "|" ^ string_of_int (List.length E1077.answer_types));
+  p1077 "ext endpoint plain" (E1077.endpoint_path "/a/b1077/" ^ "|" ^ E1077.endpoint_path "");
+  p1077 "ext body plain" (js1077 (E1077.body ~model_id:"m1077" ~input:"" ~fields:[] ()));
+  p1077 "ext validate bogus" (match E1077.validate_fields [("f1077", parse1077 {|{"type":"bogus1077"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1077 "ext is answer3" (String.concat "," (List.map (fun t -> b1077 (E1077.is_answer_type t)) ["boolean";"estimate";"bogus1077";""]));
+  let dec t s = match E1077.decode_answer t (parse1077 s) with Ok j -> js1077 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1077 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1077}|}); ("number",{|{"value":"1077"}|});
+     ("date",{|{"value":1077}|}); ("list",{|{"value":"x1077"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1077.decode_response ~fields (parse1077 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1077 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1077 u.inputTokens^"/"^fo1077 u.outputTokens^"/"^fo1077 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1077 "ext resp two fields" (resp [("f",parse1077 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1077"}}}}|});
+  p1077 "ext resp extra answer" (resp [("f",parse1077 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1077}}}}|});
+  p1077 "ext resp empty env" (resp [("f",parse1077 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1077 = A1077.Compaction in
+  p1077 "comp part full" (match Cp1077.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1077");("encrypted",Message.String "enc1077")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1077 "comp part summary only2" (match Cp1077.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1077")]) with
+    Some c -> c.provider | None -> "none");
+  p1077 "comp part null" (match Cp1077.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1077 "comp resp with usage" (match Cp1077.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1077 (u <> None) | None -> "none");
+  p1077 "comp resp scalar" (match Cp1077.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1077 "comp can forms2" (String.concat "," (List.map (fun m -> b1077 (Cp1077.can_compact ?mechanism:m Cp1077.no_compact_api))
+    [Some "endpoint"; Some "trigger1077"; Some ""]));
+  p1077 "comp unsupported trigger2" (match Cp1077.unsupported_compaction ~provider:"p1077" ~route:"r1077" ~mechanism:"endpoint1077" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1077 "comp unsupported endpoint2" (match Cp1077.unsupported_compaction ~provider:"p1077" ~route:"r1077" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1077 = A1077.Request_encoding in
+  p1077 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1077.of_string s with Some e -> Re1077.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1077 "enc threshold2" (string_of_int (Re1077.fast_gzip_threshold / 1077));
+  p1077 "enc headers gzip" (let (hs, body) = Re1077.headers ~encoding:Re1077.Zstd "hi1077" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1077 "enc compress small" (match Re1077.compress "x1077" (Some Re1077.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1077 "enc compress none enc" (match Re1077.compress "x1077" (Some Re1077.None_encoding) with Some _ -> "some" | None -> "none");
+  p1077 "enc decompress plain" (match Re1077.decompress Re1077.Gzip "not-gzip1077" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1077 = A1077.Route_adapter in
+  let proto : (Json.t, string, int) R1077.protocol = { id="p1077";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1077.http ~name:"n1077" ~kind:"k1077" ~protocol:proto ~path:"v1077" in
+  let model = { R1077.id="m1077"; provider="prov1077"; api } in
+  let reqh = R1077.request ~model:{model with api=R1077.with_base_url api "http://h/base1077/"} ~prompt:"hi1077" in
+  p1077 "route compile slash" (match R1077.compile reqh with Ok pr -> pr.url ^ " " ^ js1077 pr.body | Error e -> e.message);
+  p1077 "route terminal ok" (match R1077.require_terminal ~route:"r1077"
+      [Turn.Text_delta{id="1";text="hi1077";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1077 "route terminal no finish" (match R1077.require_terminal ~route:"r1077"
+      [Turn.Text_delta{id="1";text="hi1077";native=None}; Turn.Text_delta{id="2";text="more1077";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1077 "route stream empty" (match R1077.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1077 "route generate finish2" (match R1077.generate ~send:(fun ~url:_ ~body:_ -> "a1077\nb1077\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1077 = List.rev !collected1077 in
+   let slice1077 a1077 b1077 =
+     List.filteri (fun i1077 _ -> i1077 >= a1077 && i1077 < b1077) all1077
+   in
+   check "D1077 1 token sub sum"
+     (slice1077 0 8 =
+      [
+        "1077.";
+        "0.";
+        "nan";
+        "1076.5";
+        "0.";
+        "-inf";
+        "None";
+        "2155." ])
+   ;
+   check "D1077 2 visible tool-result"
+     (slice1077 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3231.";
+        "{\"type\":\"error\",\"value\":\"e1077\"}";
+        "{\"type\":\"json\",\"value\":[1077]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1077 3 is-value sanitize"
+     (slice1077 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1077 4 sanitize json allow repair"
+     (slice1077 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1077 5 repair parse-partial"
+     (slice1077 32 40 =
+      [
+        "780d0a7931303737";
+        "0b1b";
+        "e29da4";
+        "\"a1077\239\191\189\"";
+        "{\"k1077\239\191\189\":\"v1077\"}";
+        "{\"a\":[{\"b1077\":[{\"c1077\":\"\239\191\1891077\"}]}]}";
+        "511 496 0 -1078 0 12 0 13";
+        "{\\\"i\\\":1077,}" ])
+   ;
+   check "D1077 6 parse-partial shapes"
+     (slice1077 40 48 =
+      [
+        "{'j':2154}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1077\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1077]";
+        "{}" ])
+   ;
+   check "D1077 7 parse-partial allow merge"
+     (slice1077 48 56 =
+      [
+        "\"x1077\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1077" ])
+   ;
+   check "D1077 8 merge cost-matches"
+     (slice1077 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1077\"";
+        "[1077]";
+        "{}";
+        "[1077e999]";
+        "[1077]";
+        "true";
+        "null" ])
+   ;
+   check "D1077 9 cost-matches ops"
+     (slice1077 64 72 =
+      [
+        "{\"a\":1077}";
+        "\"s1077\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1077}";
+        "{\"a\":{\"b\":2154}}";
+        "{\"a\":1077}" ])
+   ;
+   check "D1077 10 override factor"
+     (slice1077 72 80 =
+      [
+        "{\"a\":1077}";
+        "{\"a\":1077}";
+        "{\"a\":{\"b\":1077,\"c\":3231}}";
+        "{\"when\":{\"x\":1077},\"a\":2154}";
+        "{\"a\":1077}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1077 11 factor estimate"
+     (slice1077 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1077 12 estimate facts trim encode"
+     (slice1077 88 96 =
+      [
+        "false";
+        "{\"price\":1077,\"overrides\":null}";
+        "{\"price\":1077,\"overrides\":[\"x1077\"]}";
+        "{\"price\":1077,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2154},{\"price\":3231}]}";
+        "{\"price\":1077,\"overrides\":[{\"when\":{\"x\":{\"equals\":1077}},\"price\":2154},{\"price\":3231}]}";
+        "1.";
+        "2154.";
+        "1077." ])
+   ;
+   check "D1077 13 encode valid-url"
+     (slice1077 96 104 =
+      [
+        "1.";
+        "1077.";
+        "1.";
+        "0.";
+        "0.";
+        "2154.";
+        "2.154";
+        "2154." ])
+   ;
+   check "D1077 14 valid-url query endpoint"
+     (slice1077 104 112 =
+      [
+        "2319858.";
+        "1077.";
+        "inf";
+        "serviceTier=flex1077,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2154.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1077/api";
+        "" ])
+   ;
+   check "D1077 15 endpoint normalize"
+     (slice1077 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1077*()";
+        "x%40y%3Az1077";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1077 16 normalize fold"
+     (slice1077 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1077";
+        "http://h/p?b=";
+        "http://h/p?a=1077&a=2154";
+        "http://h/p?b=1077";
+        "http://h/apiv1077" ])
+   ;
+   check "D1077 17 fold secret auth"
+     (slice1077 128 136 =
+      [
+        "http://h/v1077?";
+        "InvalidRequest: Invalid request URL: /v1077";
+        "assistant:[text:first1077] | assistant:[call:c1077/f1077] | tool:[res:c1077/f1077={\"type\":\"text\",\"value\":\"ok1077\"}]";
+        "assistant:[call:1077/h1077] | tool:[res:1077/h1077={\"type\":\"text\",\"value\":\"ok1077\"}]";
+        "assistant:[call:1077/f,call:2154/g] | tool:[res:1077/f={\"type\":\"text\",\"value\":\"a1077\"},res:2154/g={\"type\":\"text\",\"value\":\"dup1077\"}]";
+        "system:[text:dev1077]";
+        "user:[file:{\"uri\":\"u1077.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1077/f] | tool:[res:1077/f={\"type\":\"text\",\"value\":\"x1077\"}]" ])
+   ;
+   check "D1077 18 auth headers api-key"
+     (slice1077 136 144 =
+      [
+        "assistant:[text:mid1077] | tool:[res:1077/f={\"type\":\"text\",\"value\":\"x1077\"}]";
+        "T:a1077b1077,R:r1077";
+        "none";
+        "None";
+        "t1077a,t1077b";
+        "";
+        "T:ab1077";
+        "R:r" ])
+   ;
+   check "D1077 19 auth custom media kind"
+     (slice1077 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1077";
+        "x-a=3231";
+        "X-A=1077";
+        "Ok authorization=Bearer tok1077";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1077";
+        "Ok authorization=Bearer env1077" ])
+   ;
+   check "D1077 20 media detect extension"
+     (slice1077 152 160 =
+      [
+        "Ok authorization=Bearer tok1077";
+        "Ok a1077=b1077";
+        "Ok a=2154";
+        "Ok c=2154";
+        "Authentication:Missing auth credential: K1077";
+        "Ok authorization=Bearer env1077";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1077 21 media data-url base64"
+     (slice1077 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1077 22 base64 make inline"
+     (slice1077 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1077 23 inline source asset"
+     (slice1077 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1077 24 asset gateway resolve"
+     (slice1077 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjE1NA==";
+        "application/octet-stream|url:https://h/x1077.jpg";
+        "image/gif|bytes:47494638396131303737";
+        "application/octet-stream|url:https://h/x1077.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1077 25 resolve select cache"
+     (slice1077 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1077\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1077.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1077.";
+        "audio/mpeg|url:https://h/t1077.mp3";
+        "all" ])
+   ;
+   check "D1077 26 cache manual breakpoints"
+     (slice1077 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1077 27 breakpoints places partial"
+     (slice1077 208 216 =
+      [
+        "false true none";
+        "tools[b1077,ns1077(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1077] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1077 28 partial extraction"
+     (slice1077 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1077";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1077 29 extraction decode response"
+     (slice1077 224 232 =
+      [
+        "//a/b1077/|/";
+        "{\"model\":\"m1077\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1077 30 compaction encoding"
+     (slice1077 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1077\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1077/-";
+        "none";
+        "none" ])
+   ;
+   check "D1077 31 encoding route"
+     (slice1077 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1077";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1947";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1077 32 route terminal stream"
+     (slice1077 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1077/v1077 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
