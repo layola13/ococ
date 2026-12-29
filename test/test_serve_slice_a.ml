@@ -473362,5 +473362,816 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D901 Provider_openai hundred-thirtieth deep
+     boundary remainder: rotation D898 openai
+     hundred-twenty-ninth/D899 gemini
+     hundred-twenty-ninth/D900 ai_core
+     hundred-thirtieth, next openai
+     hundred-thirtieth; self-take continuation,
+     D898-D900 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twenty-ninth prior
+     faces still has a full remainder (159/256
+     values differ from D898 after rotation
+     numeric normalization, generic-numeric
+     136/256), so Provider_openai
+     hundred-thirtieth is taken.
+     Pins flipped spellings/shapes with
+     901/1802 values (255/255 gen573 shapes
+     flipped forward a->b, same as D895
+     direction, opposite D898, no exceptions;
+     pi/DBL_MAX literals measured in body898,
+     neither contains ren target 898, see
+     gen901.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body901.inc /
+     labels901.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P901 = Provider_openai in
+  let js901 = P901.json_to_string in
+  let obj901 f901 = Message.Object f901 in
+  let str901 s901 = Message.String s901 in
+  let so901 = function None -> "None" | Some s901 -> "Some " ^ s901 in
+  let fo901 = function
+    | None -> "None" | Some f901 -> "Some " ^ string_of_float f901 in
+  let io901 = function
+    | None -> "None" | Some i901 -> "Some " ^ string_of_int i901 in
+  let b901 = string_of_bool in
+  let req901 ?(provider901 = "openai") ?(base_url901 = "")
+      ?(model901 = "m901") msgs901 =
+    { (P901.default_request ~provider:provider901 ~model:model901 msgs901)
+      with P901.base_url = base_url901 } in
+  let err901 (e901 : P901.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e901.problem e901.message (io901 e901.status) (so901 e901.code)
+      (so901 e901.body)
+      (match e901.http with
+       | None -> "None"
+       | Some h901 ->
+           h901.Provider_error.url ^ "/" ^ string_of_int h901.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k901, v901) -> k901 ^ "=" ^ v901) h901.headers))
+      (io901 e901.retry_after_ms) (so901 e901.cause) in
+  let usage901 = function
+    | None -> "None"
+    | Some (u901 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo901 u901.inputTokens) (fo901 u901.outputTokens)
+          (fo901 u901.nonCachedInputTokens) (fo901 u901.cacheReadInputTokens)
+          (fo901 u901.cacheWriteInputTokens) (fo901 u901.reasoningTokens)
+          (fo901 u901.totalTokens) (fo901 u901.cost_usd)
+          (match u901.cost_source with None -> "-" | Some s901 -> s901) in
+  let ev901 = function
+    | Turn.Text_start t901 -> "Text_start " ^ t901.id
+    | Turn.Text_delta t901 -> "Text_delta " ^ t901.id ^ " " ^ t901.text
+    | Turn.Text_end t901 -> "Text_end " ^ t901.id
+    | Turn.Reasoning_start t901 -> "Reasoning_start " ^ t901.id
+    | Turn.Reasoning_delta t901 ->
+        "Reasoning_delta " ^ t901.id ^ " " ^ t901.text
+    | Turn.Reasoning_end t901 -> "Reasoning_end " ^ t901.id
+    | Turn.Tool_input_start t901 -> "Tool_input_start " ^ t901.id ^ " " ^ t901.name
+    | Turn.Tool_input_delta t901 ->
+        "Tool_input_delta " ^ t901.id ^ " " ^ t901.name ^ " " ^ t901.text
+    | Turn.Tool_input_end t901 -> "Tool_input_end " ^ t901.id ^ " " ^ t901.name
+    | Turn.Tool_input_error t901 ->
+        "Tool_input_error " ^ t901.id ^ " " ^ t901.name ^ " raw=" ^ t901.raw
+    | Turn.Tool_call t901 ->
+        "Tool_call " ^ t901.id ^ " " ^ t901.name ^ " " ^ js901 t901.input
+        ^ " pe=" ^ (match t901.providerExecuted with
+                    | None -> "-" | Some x901 -> b901 x901)
+        ^ " nat=" ^ (match t901.native with
+                     | None -> "-" | Some ns901 -> js901 (obj901 ns901))
+    | Turn.Finish t901 ->
+        "Finish " ^ Turn.finish_reason_to_string t901.finish.Turn.reason
+        ^ " raw=" ^ Option.value t901.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage901 t901.usage
+    | Turn.Raw r901 -> "Raw " ^ js901 r901
+    | _ -> "Other" in
+  let evs901 = function
+    | Ok es901 ->
+        "Ok[" ^ string_of_int (List.length es901) ^ "] "
+        ^ String.concat " | " (List.map ev901 es901)
+    | Error e901 -> "Error " ^ err901 e901 in
+  let seq901 ?(require901 = true) ?(raw901 = false) payloads901 =
+    let parser901 =
+      P901.create_parser ~require_finish_reason:require901
+        ~include_raw:raw901 () in
+    let steps901 =
+      List.map (fun p901 -> evs901 (P901.step parser901 p901)) payloads901 in
+    String.concat " ;; " steps901
+    ^ " ;; finish: " ^ evs901 (P901.finish_events parser901) in
+  let sse901 ?(require901 = true) ?(raw901 = false) body901 =
+    evs901
+      (P901.parse_sse ~require_finish_reason:require901 ~include_raw:raw901
+         body901) in
+  let expl901 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t901 ->
+        "targets[" ^ String.concat "," t901.targets ^ "]cap="
+        ^ io901 t901.max_breakpoints in
+  let asset901 source901 mt901 : Ai_core.Media.asset =
+    { source = source901; media_type = mt901 } in
+  let bytes901 mt901 data901 =
+    asset901 (Ai_core.Media.Bytes { data = data901; media_type = mt901 }) mt901 in
+  let b64_901 mt901 data901 =
+    asset901 (Ai_core.Media.Base64 { data = data901; media_type = mt901 }) mt901 in
+  let url901 mt901 u901 =
+    asset901
+      (Ai_core.Media.Url { url = u901; media_type = Some mt901; expires_at = None })
+      mt901 in
+  let ref901 mt901 =
+    asset901
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt901 })
+      mt901 in
+  let try901 f901 = try js901 (f901 ()) with Failure m901 -> "Failure:" ^ m901 in
+  let text901 t901 = Ai_core.Content_part.Text t901 in
+  let med901 ?filename901 a901 =
+    Ai_core.Content_part.Media { asset = a901; filename = filename901; native = None } in
+  let marker901 = Some (obj901 [ ("type", str901 "ephemeral") ]) in
+  let asst901 ?(text901 = "") ?reasoning901 ?(parts901 = []) ?(calls901 = []) () =
+    P901.Assistant
+      { text = text901; reasoning = reasoning901; reasoning_parts = parts901;
+        tool_calls = calls901 } in
+  let call901 id901 name901 input901 : P901.tool_call =
+    { id = id901; name = name901; input = input901; native = None } in
+  let tool901 name901 =
+    P901.make_tool ~name:name901 ~description:"d" ~input_schema:(obj901 []) () in
+  let body901 r901 = try901 (fun () -> P901.body r901) in
+  let schema901 =
+    obj901
+      [ ("type", str901 "object");
+        ("properties", obj901 [ ("input", obj901 [ ("type", str901 "string") ]) ]);
+        ("required", Message.Array [ str901 "input" ]) ] in
+  let ff901 name901 =
+    P901.make_tool ~name:name901 ~description:"d" ~input_schema:schema901
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl901 r901 = expl901 (P901.explicit_of_request r901) in
+  let fr901 r901 =
+    match P901.map_finish_reason r901 with
+    | Ok f901 -> Turn.finish_reason_to_string f901
+    | Error e901 -> "Error:" ^ e901.problem ^ ":" ^ e901.message in
+   let collected901 = ref [] in
+   let p901 _label901 value901 = collected901 := value901 :: !collected901 in
+  (
+  p901 "consts rev" (P901.path ^ "|" ^ P901.default_base_url ^ "|" ^ P901.adapter);
+  p901 "body empty model slash" (body901 (req901 ~model901:"901@Model:901;z=1802" []));
+  p901 "js float 0" (js901 (Message.Float (901.375)));
+  p901 "js float 1" (js901 (Message.Float (-0.901)));
+  p901 "js float 2" (js901 (Message.Float (9.01e11)));
+  p901 "js float 3" (js901 (Message.Float (-1.802e14)));
+  p901 "js float 4" (js901 (Message.Float (901.1802)));
+  p901 "js float 5" (js901 (Message.Float (2e-323)));
+  p901 "js float 6" (js901 (Message.Float (9.01e-308)));
+  p901 "js float 7" (js901 (Message.Float (2.2250738585072014e-308)));
+  p901 "mj '00'" (js901 (P901.message_of_json (Json.Number "90100")));
+  p901 "mj '-00'" (js901 (P901.message_of_json (Json.Number "+901.5")));
+  p901 "mj '+2'" (js901 (P901.message_of_json (Json.Number "901E3")));
+  p901 "mj '007'" (js901 (P901.message_of_json (Json.Number "901_000_901")));
+  p901 "mj '2.'" (js901 (P901.message_of_json (Json.Number "901.e2")));
+  p901 "mj '.25'" (js901 (P901.message_of_json (Json.Number "-.901")));
+  p901 "mj '2e'" (js901 (P901.message_of_json (Json.Number "901e")));
+  p901 "mj '2e-'" (js901 (P901.message_of_json (Json.Number "901e+")));
+  p901 "mj '0x1f'" (js901 (P901.message_of_json (Json.Number "0b101")));
+  p901 "mj '2_000'" (js901 (P901.message_of_json (Json.Number "901_")));
+  p901 "jom 0.2" (Json.to_string (P901.json_of_message (Message.Float (0.))));
+  p901 "jom 2e6" (Json.to_string (P901.json_of_message (Message.Float (-9.01e5))));
+  p901 "jom 2e7" (Json.to_string (P901.json_of_message (Message.Float (9.01e-7))));
+  p901 "jom -2e-7" (Json.to_string (P901.json_of_message (Message.Float (2.718281828459045))));
+  p901 "jom 5.491234901890123" (Json.to_string (P901.json_of_message (Message.Float (nan))));
+  p901 "jom nan" (Json.to_string (P901.json_of_message (Message.Float (neg_infinity))));
+  p901 "jom infinity" (Json.to_string (P901.json_of_message (Message.Float (901.901))));
+  p901 "jom neg_infinity" (Json.to_string (P901.json_of_message (Message.Float (-901901901901901901.))));
+  p901 "field shape" (js901 (obj901 (P901.opt_field "aa901" (Some Message.Null) [("bb901", Message.Int 901)])));
+  p901 "field shape" (io901 (P901.int_field "nn901" (obj901 [("nn901", Message.Bool false)])));
+  p901 "native header" ((match P901.native_header (Some [("a", obj901 [("header", Message.Array [])])]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "native header" ((match P901.native_header (Some [("a", str901 "header")]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "native header" ((match P901.native_header (Some [("a", obj901 [("header", Message.Int 1802)]); ("b", obj901 [("header", Message.Array [str901 "h901"])])]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "native header" ((match P901.native_header (Some [("a", obj901 [("Header", str901 "cap901")])]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "native header" ((match P901.native_header (Some [("a", obj901 [("header", obj901 [("z901", str901 "nested901")])])]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "native header" ((match P901.native_header (Some [("k901", obj901 [("header", obj901 [])])]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "native header" ((match P901.native_header (Some [("a", obj901 [("header", Message.Null); ("header", str901 "second901")])]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "native header" ((match P901.native_header (Some [("header", obj901 [("header", str901 "deep901")])]) with None -> "None" | Some j901 -> Json.to_string j901));
+  p901 "audio audio/aac901" (P901.audio_format "audio/opus901");
+  p901 "audio audio/x-aac901" (P901.audio_format "audio/x-opus901");
+  p901 "audio audio/xx-aac901" (P901.audio_format "audio/vnd.opus901");
+  p901 "audio audio/X-AAC901" (P901.audio_format "Audio/Opus901");
+  p901 "audio aac" (P901.audio_format "opus");
+  p901 "audio x-flac" (P901.audio_format "x-opus");
+  p901 "audio audio/vnd.wave;codecs=901" (P901.audio_format "audio/ogg; codecs=901");
+  p901 "audio audio/" (P901.audio_format "audio901");
+  p901 "audio /" (P901.audio_format "901/");
+  p901 "audio " (P901.audio_format " ");
+  p901 "media" (try901 (fun () -> P901.lower_media_part (bytes901 "image/jxl901" "zz901") None));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (b64_901 "image/bmp901" "Qk0=") (Some "x901.bmp")));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (url901 "video/webm901" "http://v901") None));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (bytes901 "video/mov901" "zz901") None));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (ref901 "audio/mpeg901") None));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (ref901 "image/gif901") (Some "n901.gif")));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (bytes901 "text/csv901" "a,901") None));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (url901 "audio/mpeg" "http://j901") None));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (bytes901 "audio/aac901" "zz901") (Some "a901.aac")));
+  p901 "media" (try901 (fun () -> P901.lower_media_part (b64_901 "audio/opus901" "T2dn") None));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content None [text901 "a901"; text901 "b901"]));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content marker901 [text901 "m901"; med901 (bytes901 "image/png" "zz")]));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content None [med901 (url901 "image/png" "http://i"); med901 (url901 "image/jpeg" "http://j")]));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content marker901 []));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content None [text901 ""]));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content None [med901 (url901 "image/png" "http://i"); text901 "after901"]));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content marker901 [text901 "x901"]));
+  p901 "luc" (try901 (fun () -> P901.lower_user_content (Some (obj901 [("type", str901 "ephemeral"); ("ttl", str901 "901")])) [text901 "b901"]));
+  p901 "wrap lower" (P901.wrap_system_update "&901;");
+  p901 "wrap lower" (P901.wrap_system_update "\"901\" & 'x'");
+  p901 "wrap lower" (P901.wrap_system_update "&quot;901&quot;");
+  p901 "wrap lower" (try901 (fun () -> P901.lower_message (P901.System "\r901")));
+  p901 "wrap lower" (try901 (fun () -> P901.lower_message (P901.User "\t u901 \n")));
+  p901 "wrap lower" (try901 (fun () -> P901.lower_message (P901.System_update "  ")));
+  p901 "wrap lower" (try901 (fun () -> P901.lower_message ~groq:true (P901.System_update "x901")));
+  p901 "wrap lower" (try901 (fun () -> P901.lower_message (P901.User_content [])));
+  p901 "wrap lower" (try901 (fun () -> P901.lower_message (P901.User_content [text901 "h901"; text901 "i901"])));
+  p901 "wrap lower" (try901 (fun () -> P901.lower_message ~custom:(P901.custom_tools [ff901 "f901"] ["grammar901"]) (P901.User "u901")));
+  p901 "assistant" (try901 (fun () -> P901.lower_message (asst901 ~text901:"a901" ~reasoning901:"r901" ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message (asst901 ~reasoning901:"" ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message ~groq:true (asst901 ~reasoning901:"r901" ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message (asst901 ~calls901:[call901 "901" "f901" (Message.Array [Message.Int 901])] ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message (asst901 ~text901:"t" ~calls901:[call901 "1" "f" (obj901 [("n901", str901 "v901")])] ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message (asst901 ~calls901:[call901 "1" "f" (Message.Float 9.01); call901 "22" "g" (Message.Bool false)] ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message ~custom:(P901.custom_tools [ff901 "f901"] ["text"]) (asst901 ~calls901:[call901 "1" "f" (obj901 [("input", str901 "hi901")])] ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message ~custom:(P901.custom_tools [ff901 "f901"] ["text"]) (asst901 ~calls901:[call901 "1" "f" (obj901 [("input", Message.Null)])] ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message ~custom:(P901.custom_tools [ff901 "f901"] ["text"]) (asst901 ~calls901:[call901 "1" "g" (obj901 [("input", obj901 [])])] ())));
+  p901 "assistant" (try901 (fun () -> P901.lower_message (asst901 ~parts901:[("p901", None); ("q901", Some [("openai", obj901 [("k901", str901 "v901")])])] ~text901:"t901" ())));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Tool_result {id="x901"; content="r901"})));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Tool_result {id=" "; content=" "})));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Tool_result_content {id="1"; content=[med901 (url901 "image/png" "http://i"); text901 "cap901 tail"]})));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Tool_result_content {id="1"; content=[text901 "only901"]})));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Assistant_content [])));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Assistant_content [text901 "a901"; med901 (url901 "image/png" "http://i")])));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Assistant_compaction {provider="r901"; id=None; encrypted=Some "e901"; text=None})));
+  p901 "toolcontent" (try901 (fun () -> P901.lower_message (P901.Effort_update (Some "low901"))));
+  p901 "cached" (try901 (fun () -> P901.lower_message_cached marker901 (P901.System "s901")));
+  p901 "cached" (try901 (fun () -> P901.lower_message_cached None (P901.User_content [text901 "c901"])));
+  p901 "cached" (try901 (fun () -> P901.lower_message_cached marker901 (P901.User "u901")));
+  p901 "cached" (try901 (fun () -> P901.lower_message_cached marker901 (P901.User_content [text901 "a901"; text901 "b901"])));
+  p901 "cached" (try901 (fun () -> P901.lower_message_cached marker901 (asst901 ~text901:"t901" ~reasoning901:"r901" ())));
+  p901 "cached" (try901 (fun () -> P901.lower_message_cached marker901 (P901.Tool_result {id="1"; content="r901"})));
+  p901 "cached" (js901 (Message.Array (P901.lower_messages_cached marker901 (P901.User "u901"))));
+  p901 "cached" (js901 (Message.Array (P901.lower_messages_cached None (P901.Tool_result_content {id="1"; content=[text901 "a901"; text901 "b901"]}))));
+  p901 "cached" (js901 (Message.Array (P901.lower_messages_cached None (P901.User_content [med901 (url901 "image/png" "http://i")]))));
+  p901 "cached" (try901 (fun () -> P901.lower_message_cached marker901 (P901.System_update "x901")));
+  p901 "has tool" (b901 (P901.has_tool_history [P901.Tool_result {id="1"; content="r901"}]));
+  p901 "has tool" (b901 (P901.has_tool_history [asst901 ~calls901:[call901 "1" "f901" (obj901 [])] ()]));
+  p901 "has tool" (b901 (P901.has_tool_history [P901.System_update "x901"]));
+  p901 "has tool" (b901 (P901.has_tool_history [P901.Assistant_content [med901 (url901 "image/png" "http://i")]]));
+  p901 "has tool" (b901 (P901.has_tool_history [asst901 ~parts901:[("p901", None)] ()]));
+  p901 "has tool" (b901 (P901.has_tool_history [P901.User "u901"; P901.Tool_result_content {id="1"; content=[text901 "r901"]}]));
+  p901 "contains" (b901 (P901.contains_sub "9015" "55"));
+  p901 "contains" (b901 (P901.contains_sub "abc" "c901"));
+  p901 "contains" (b901 (P901.contains_sub "" "901"));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"groq901" ~base_url901:"" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"groq901" ~base_url901:"" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"groq901" ~base_url901:"" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"openrouter901" ~base_url901:"" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"openrouter901" ~base_url901:"" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"openrouter901" ~base_url901:"" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"together901" ~base_url901:"" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"together901" ~base_url901:"" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"together901" ~base_url901:"" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"fireworks901" ~base_url901:"" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"fireworks901" ~base_url901:"" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"fireworks901" ~base_url901:"" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"cerebras901" ~base_url901:"" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"cerebras901" ~base_url901:"" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"cerebras901" ~base_url901:"" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"xai901" ~base_url901:"" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"xai901" ~base_url901:"" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"xai901" ~base_url901:"" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"perplexity901" ~base_url901:"" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"perplexity901" ~base_url901:"" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"perplexity901" ~base_url901:"" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"x" ~base_url901:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"x" ~base_url901:"https://api.deepseek.com/v1" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"x" ~base_url901:"https://api.deepseek.com/v1" [])));
+  p901 "detect" (P901.max_tokens_field (req901 ~provider901:"x" ~base_url901:"https://api.moonshot.cn/v1" []) ^ "/" ^ b901 (P901.supports_store (req901 ~provider901:"x" ~base_url901:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b901 (P901.supports_strict_mode (req901 ~provider901:"x" ~base_url901:"https://api.z.ai/api/paas/v4" [])));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"openai" ~base_url901:"" ~model901:"gpt-901" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"digitalocean" ~base_url901:"" ~model901:"m901" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"openrouter" ~base_url901:"" ~model901:"anthropic/claude-901" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"openrouter" ~base_url901:"" ~model901:"openai/gpt-901-mini" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"alibaba" ~base_url901:"" ~model901:"qwen3-901-max" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"alibaba" ~base_url901:"" ~model901:"qwq-901" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"alibaba" ~base_url901:"" ~model901:"glm-901" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"x" ~base_url901:"https://openrouter.ai/api/v1" ~model901:"google/gemini-901" []));
+  p901 "explicit" (show_expl901 (req901 ~provider901:"x" ~base_url901:"https://inference.do-ai.run/v1" ~model901:"claude901" []));
+  p901 "split" ((let (s901,o901,r901)=P901.split_system [P901.System "a901"] in String.concat "+" s901 ^ "@" ^ string_of_int o901 ^ "/" ^ string_of_int (List.length r901)));
+  p901 "split" ((let (s901,o901,r901)=P901.split_system [P901.System_update "x901"; P901.System "a901"; P901.User "u"] in String.concat "+" s901 ^ "@" ^ string_of_int o901 ^ "/" ^ string_of_int (List.length r901)));
+  p901 "split" ((let (s901,o901,r901)=P901.split_system [P901.User "u"; P901.System_update "x901"] in String.concat "+" s901 ^ "@" ^ string_of_int o901 ^ "/" ^ string_of_int (List.length r901)));
+  p901 "split" ((let (s901,o901,r901)=P901.split_system [P901.System ""; P901.User "u"; P901.System "d901"] in String.concat "+" s901 ^ "@" ^ string_of_int o901 ^ "/" ^ string_of_int (List.length r901)));
+  p901 "abstract" ((let a901=P901.abstract_message (P901.System "s901") in a901.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt901 -> pt901.Ai_core.Cache_policy.kind) a901.content)));
+  p901 "abstract" ((let a901=P901.abstract_message (P901.User "u901") in a901.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt901 -> pt901.Ai_core.Cache_policy.kind) a901.content)));
+  p901 "abstract" ((let a901=P901.abstract_message (P901.Tool_result {id="1"; content="r901"}) in a901.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt901 -> pt901.Ai_core.Cache_policy.kind) a901.content)));
+  p901 "abstract" ((let a901=P901.abstract_message (P901.Assistant_content [text901 "a901"]) in a901.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt901 -> pt901.Ai_core.Cache_policy.kind) a901.content)));
+  p901 "abstract" ((let a901=P901.abstract_message (P901.Effort_update None) in a901.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt901 -> pt901.Ai_core.Cache_policy.kind) a901.content)));
+  p901 "cache" ((let (mm901,tm901)=P901.cache_markers (req901 [P901.User "u901"]) in string_of_int (List.length mm901) ^ "/" ^ string_of_int (List.length tm901)));
+  p901 "cache" ((let (mm901,tm901)=P901.cache_markers { (req901 ~provider901:"openrouter" [P901.System "s"; P901.User "u"]) with P901.tools=[tool901 "f901"] } in String.concat "," (List.map (fun (i901,m901)->string_of_int i901 ^ "=" ^ (match m901 with None->"-"|Some v901->js901 v901)) mm901) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v901->js901 v901) tm901)));
+  p901 "cache" ((let p901=P901.cache_placement { (req901 ~provider901:"digitalocean" [P901.System "s"; P901.User "u"]) with P901.tools=[tool901 "f901"; tool901 "g901"] } in string_of_int (List.length p901.system_hints) ^ "/" ^ string_of_int (List.length p901.message_hints) ^ "/" ^ string_of_int (List.length p901.tool_hints)));
+  p901 "cache" (body901 { (req901 ~provider901:"openrouter" [P901.System "s"; P901.User "u"]) with P901.tools=[tool901 "f901"] });
+  p901 "cache" (body901 { (req901 [P901.System "s"; P901.User "u"]) with P901.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p901 "cache" (body901 { (req901 [P901.System "s"; P901.User "u"]) with P901.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.max_tokens=Some 901 });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.temperature=Some 0.901 });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.top_p=Some 0.901; frequency_penalty=Some 0.901; presence_penalty=Some (-0.901) });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.seed=Some 901; stop=Some ["b901"] });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.reasoning_effort=Some "low901" });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.store=Some true });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.parallel_tool_calls=Some false });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.metadata=Some [("k901","v901")]; safety_identifier=Some "s901"; prompt_cache_key=Some "k901"; service_tier=Some "default901"; verbosity=Some "low901" });
+  p901 "body opts" (body901 { (req901 [P901.User "u"]) with P901.stream_usage=true });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tools=[tool901 "f901"] });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tools=[tool901 "f901"; tool901 "g901"]; tool_choice=Some P901.Auto });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tools=[tool901 "f901"; tool901 "g901"]; tool_choice=Some P901.Required });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tools=[tool901 "f901"]; tool_choice=Some P901.None_choice });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tools=[tool901 "f901"]; tool_choice=Some (P901.Function "g901") });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tool_choice=Some P901.Auto });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tool_choice=Some P901.None_choice });
+  p901 "body tools" (body901 { (req901 [P901.User "u"]) with P901.tools=[P901.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p901 "body tools" (body901 { (req901 ~provider901:"groq" [P901.User "u"]) with P901.groq=true; tools=[tool901 "f901"] });
+  p901 "body msgs" (body901 (req901 [P901.System "s901"; P901.User "u901"; asst901 ~text901:"a901" (); P901.User "v901"]));
+  p901 "body msgs" (body901 (req901 [P901.User "u"; P901.System_update "x901"; P901.User "v901"]));
+  p901 "body msgs" (body901 (req901 [P901.System "s901"; P901.System_update "x901"; P901.User "u"]));
+  p901 "body msgs" (body901 (req901 [P901.System ""; P901.System "s901"; P901.User "u"]));
+  p901 "body msgs" (body901 { (req901 [P901.User "u"]) with P901.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u901" });
+  p901 "body msgs" (body901 { (req901 ~model901:"gpt-oss-901b" [P901.User "u"]) with P901.groq=true });
+  p901 "body msgs" (body901 { (req901 [asst901 ~text901:"t901" ~reasoning901:"r901" ()]) with P901.groq=true });
+  p901 "body msgs" (body901 (req901 [P901.Tool_result {id="1"; content="r901"}; P901.User "u901"]));
+  p901 "classify" (err901 (P901.classify ~message:"m901" ()));
+  p901 "classify" (err901 (P901.classify ~message:"" ~status:901 ()));
+  p901 "classify" (err901 (P901.classify ~message:"Rate limit exceeded901" ()));
+  p901 "classify" (err901 (P901.classify ~message:"insufficient quota901" ~status:402 ()));
+  p901 "classify" (err901 (P901.classify ~message:"m" ~status:901 ~code:"invalid api key901" ()));
+  p901 "classify" (err901 (P901.classify ~message:"m" ~status:901 ~code:"model not found901" ()));
+  p901 "classify" (err901 (P901.classify ~message:"m" ~status:901 ~retry_after_ms:901 ()));
+  p901 "classify" (err901 (P901.classify ~message:"m" ~status:901 ~headers:[("retry-after","901")] ~url:"https://api.openai.com/v901" ()));
+  p901 "classify" (err901 (P901.classify ~message:"Context length exceeded901" ~status:901 ()));
+  p901 "http ci" (err901 (P901.with_http (P901.classify ~message:"m901" ()) ~url:"https://c901" ~status:901 ~headers:[]));
+  p901 "http ci" (err901 (P901.with_http (P901.classify ~message:"m901b" ~status:901 ()) ~url:"https://d901" ~status:(-901) ~headers:[("Z901","w")]));
+  p901 "http ci" (b901 (P901.contains_ci "World901" "ORL"));
+  p901 "http ci" (b901 (P901.contains_ci "World901" "orld901 "));
+  p901 "http ci" (b901 (P901.contains_ci "" "a"));
+  p901 "http ci" (b901 (P901.contains_ci "xyz901" ""));
+  p901 "finish stop" (fr901 "STOP");
+  p901 "finish length" (fr901 "Length");
+  p901 "finish tool_calls" (fr901 "tool-calls");
+  p901 "finish content_filter" (fr901 "content-filter");
+  p901 "finish function_call" (fr901 "function-call");
+  p901 "finish eos" (fr901 "EOS");
+  p901 "finish end_turn" (fr901 "end-turn");
+  p901 "finish max_tokens" (fr901 "max-tokens");
+  p901 "finish refusal" (fr901 "Refusal");
+  p901 "usage" (fo901 (P901.sum_tokens [Some 901.; Some 9.01]));
+  p901 "usage" (fo901 (P901.sum_tokens [Some (-901.); Some 901.]));
+  p901 "usage" (usage901 (P901.map_usage None));
+  p901 "usage" (usage901 (P901.map_usage (Some (obj901 []))));
+  p901 "usage" (usage901 (P901.map_usage (Some (obj901 [("prompt_tokens",Message.Int 901);("completion_tokens",Message.Int 901);("total_tokens",Message.Int 1802)]))));
+  p901 "usage" (usage901 (P901.map_usage (Some (obj901 [("prompt_tokens",Message.Int 901);("prompt_tokens_details",obj901 [("cached_tokens",Message.Int 901)])]))));
+  p901 "usage" (usage901 (P901.map_usage (Some (obj901 [("completion_tokens",Message.Int 901);("completion_tokens_details",obj901 [("reasoning_tokens",Message.Int 901)])]))));
+  p901 "usage" (usage901 (P901.map_usage (Some (obj901 [("prompt_tokens",Message.Float 901.9);("completion_tokens",str901 "901")]))));
+  p901 "usage" (usage901 (P901.map_usage (Some (obj901 [("cost",Message.Float 0.901)]))));
+  p901 "reasoning" ((match P901.reasoning_delta (obj901 [("reasoning_content",str901 "r901")]) with None->"None"|Some (k901,t901)->k901^"="^t901));
+  p901 "reasoning" ((match P901.reasoning_delta (obj901 [("reasoning",str901 "r901")]) with None->"None"|Some (k901,t901)->k901^"="^t901));
+  p901 "reasoning" ((match P901.reasoning_delta (obj901 [("reasoning_text",str901 "r901b");("reasoning",str901 "r901")]) with None->"None"|Some (k901,t901)->k901^"="^t901));
+  p901 "reasoning" ((match P901.reasoning_delta (obj901 []) with None->"None"|Some (k901,t901)->k901^"="^t901));
+  p901 "reasoning" (so901 (P901.reasoning_detail_text (obj901 [("reasoning_details",Message.Array [obj901 [("type",str901 "reasoning.text");("text",str901 "T901")]])]) ~hide_summary:false));
+  p901 "reasoning" (so901 (P901.reasoning_detail_text (obj901 [("reasoning_details",Message.Array [obj901 [("type",str901 "summary");("summary",str901 "S901")]])]) ~hide_summary:true));
+  p901 "reasoning" (so901 (P901.reasoning_detail_text (obj901 [("reasoning_details",str901 "x901")]) ~hide_summary:false));
+  p901 "reasoning" (so901 (P901.reasoning_detail_text (obj901 [("reasoning_details",Message.Array [obj901 [("type",str901 "other901")]])]) ~hide_summary:false));
+  p901 "step" (seq901 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e901\",\"function\":{\"name\":\"g901\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p901 "step" (seq901 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p901 "step" (seq901 ["{\"choices\":[{\"delta\":{\"refusal\":\"no901\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p901 "step" (seq901 ["{\"error\":{\"message\":\"boom901\",\"code\":\"c901\"}}"]);
+  p901 "step" (seq901 ["garbage901"; "{\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p901 "step" (seq901 ["{\"choices\":[{\"delta\":{\"content\":901},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p901 "step" (seq901 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p901 "step" (seq901 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p901 "step" (seq901 ["{\"choices\":[{\"delta\":{\"content\":\"a901\",\"reasoning_content\":\"r901\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p901 "step usage" (seq901 ["{\"usage\":{\"prompt_tokens\":901,\"prompt_tokens_details\":{\"cached_tokens\":901}}}"; "[DONE]"]);
+  p901 "step usage" (seq901 ["{\"choices\":[{\"delta\":{\"content\":\"a901\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1802}}"; "[DONE]"]);
+  p901 "step usage" (seq901 ~raw901:true ["{\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p901 "step usage" (seq901 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r901\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p901 "step usage" (seq901 ["{\"choices\":[{\"delta\":{\"content\":\"x901\"},\"finish_reason\":\"eos901\"}]}"; "[DONE]"]);
+  p901 "step usage" (seq901 ["{\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":9.01}}"; "[DONE]"]);
+  p901 "step tools" (seq901 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d901\",\"function\":{\"name\":\"g901\",\"arguments\":\"{\\\"y\\\":901}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p901 "step tools" (seq901 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c901\",\"function\":{\"name\":\"f901\",\"arguments\":\"{\\\"x901\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"901\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p901 "step tools" (seq901 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c901\",\"function\":{\"name\":\"f901\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c901\",\"function\":{\"name\":\"f901\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p901 "step tools" (seq901 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c901\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p901 "step tools" (seq901 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":901,\"function\":{\"name\":\"f901\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p901 "step tools" (seq901 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c901\",\"function\":{\"name\":\"f901\",\"arguments\":\"not json901\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p901 "sse" (sse901 "id: 901\ndata: {\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p901 "sse" (sse901 "retry: 901\ndata: {\"choices\":[{\"delta\":{\"content\":\"b901\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p901 "sse" (sse901 "data: [DONE] \n\n");
+  p901 "sse" (sse901 "");
+  p901 "sse" (sse901 ~require901:false "data: {\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"length\"}]}\n\n");
+  p901 "sse" (sse901 "event: error901\ndata: {\"error\":{\"message\":\"boom901\"}}\n\n");
+  p901 "sse" (sse901 "data: {\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p901 "sse" (sse901 "data: {\"choices\":[{\"delta\":{\"content\":\"a901\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p901 "custom" (String.concat "," (List.map fst (P901.custom_tools [ff901 "f901"] ["text"; "grammar901"])));
+  p901 "custom" (String.concat "," (List.map fst (P901.custom_tools [ff901 "f901"; ff901 "g901"] ["text"])));
+  p901 "custom" (String.concat "," (List.map fst (P901.custom_tools [ff901 "f901"] [])));
+  p901 "custom" (body901 { (req901 [P901.User "u"]) with P901.tools=[ff901 "f901"]; freeform_formats=["grammar901"; "text"] });
+  p901 "custom" (body901 { (req901 [P901.User "u"]) with P901.tools=[tool901 "g901"; ff901 "f901"]; freeform_formats=["text"] });
+  p901 "custom" (body901 { (req901 [P901.User "u"; asst901 ~calls901:[call901 "c1" "f901" (obj901 [("input",str901 "hi901")])] ()]) with P901.tools=[ff901 "f901"]; freeform_formats=["text"] });
+  p901 "tail" (body901 (req901 ~provider901:"openrouter" ~base_url901:"https://example.org/v901" ~model901:"org901/m901" [P901.User "u"]));
+  p901 "tail" (js901 (Message.Array [Message.Array [Message.Int 901]; Message.Null; str901 "y901"]));
+  p901 "tail" (seq901 ["{\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late901\"}}"]);
+  p901 "tail" (usage901 (P901.map_usage (Some (obj901 [("cost",Message.Float 0.901);("prompt_tokens",Message.Int 1802)]))));
+  p901 "tail" (fr901 "length901");
+  p901 "tail" (P901.audio_format "audio/ogg; codecs=opus901");
+  p901 "tail" (try901 (fun () -> P901.lower_message (P901.User_content [med901 (url901 "image/png" "http://i"); text901 "cap901"])));
+  p901 "tail" (body901 { (req901 [P901.User "u"]) with P901.tools=[tool901 "f901"]; parallel_tool_calls=Some false; tool_choice=Some P901.None_choice })
+   );
+   let all901 = List.rev !collected901 in
+   let slice901 a901 b901 =
+     List.filteri (fun i901 _ -> i901 >= a901 && i901 < b901) all901
+   in
+   check "D901 1 consts rev"
+     (slice901 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"901@Model:901;z=1802\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "901.375";
+        "-0.901";
+        "901000000000.0";
+        "-180200000000000.0";
+        "901.18";
+        "1.97626e-323" ])
+   ;
+   check "D901 2 js float 6"
+     (slice901 8 16 =
+      [
+        "9.01e-308";
+        "2.22507e-308";
+        "90100";
+        "901.5";
+        "901000.0";
+        "901000901";
+        "90100.0";
+        "-0.901" ])
+   ;
+   check "D901 3 mj '2e'"
+     (slice901 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "901";
+        "0";
+        "-901000";
+        "9.01e-07";
+        "2.71828" ])
+   ;
+   check "D901 4 jom 5.491234901890123"
+     (slice901 24 32 =
+      [
+        "nan";
+        "-inf";
+        "901.901";
+        "-9.01902e+17";
+        "{\"bb901\":901,\"aa901\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D901 5 native header"
+     (slice901 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep901\"";
+        "opus901";
+        "opus901" ])
+   ;
+   check "D901 6 audio audio/xx-aac901"
+     (slice901 40 48 =
+      [
+        "vnd.opus901";
+        "Opus901";
+        "opus";
+        "opus";
+        "ogg; codecs=901";
+        "audio901";
+        "";
+        " " ])
+   ;
+   check "D901 7 media"
+     (slice901 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl901;base64,eno5MDE=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp901;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v901\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov901;base64,eno5MDE=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv901";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D901 8 media"
+     (slice901 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno5MDE=\",\"format\":\"aac901\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus901\"}}";
+        "\"a901b901\"";
+        "[{\"type\":\"text\",\"text\":\"m901\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after901\"}]" ])
+   ;
+   check "D901 9 luc"
+     (slice901 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x901\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b901\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"901\"}}]";
+        "<system-update>\010&amp;901;\010</system-update>";
+        "<system-update>\010\"901\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;901&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r901\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u901 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D901 10 wrap lower"
+     (slice901 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx901\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h901i901\"}";
+        "{\"role\":\"user\",\"content\":\"u901\"}";
+        "{\"role\":\"assistant\",\"content\":\"a901\",\"reasoning_content\":\"r901\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r901\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"901\",\"type\":\"function\",\"function\":{\"name\":\"f901\",\"arguments\":\"[901]\"}}]}" ])
+   ;
+   check "D901 11 assistant"
+     (slice901 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n901\\\":\\\"v901\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"9.01\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi901\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t901\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x901\",\"content\":\"r901\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D901 12 toolcontent"
+     (slice901 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap901 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only901\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s901\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c901\"}" ])
+   ;
+   check "D901 13 cached"
+     (slice901 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u901\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a901\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b901\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t901\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r901\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r901\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u901\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a901\\nb901\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx901\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D901 14 has tool"
+     (slice901 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D901 15 contains"
+     (slice901 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D901 16 detect"
+     (slice901 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D901 17 explicit"
+     (slice901 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a901@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D901 18 abstract"
+     (slice901 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D901 19 cache"
+     (slice901 144 152 =
+      [
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":901,\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.901,\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.901,\"frequency_penalty\":0.901,\"presence_penalty\":-0.901,\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":901,\"stop\":[\"b901\"],\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low901\",\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D901 20 body opts"
+     (slice901 152 160 =
+      [
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k901\",\"verbosity\":\"low901\",\"service_tier\":\"default901\",\"metadata\":{\"k901\":\"v901\"},\"safety_identifier\":\"s901\"}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g901\", which is not one of the request's tools" ])
+   ;
+   check "D901 21 body tools"
+     (slice901 160 168 =
+      [
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"system\",\"content\":\"s901\"},{\"role\":\"user\",\"content\":\"u901\"},{\"role\":\"assistant\",\"content\":\"a901\"},{\"role\":\"user\",\"content\":\"v901\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx901\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v901\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"system\",\"content\":\"s901\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx901\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s901\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D901 22 body msgs"
+     (slice901 168 176 =
+      [
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u901\"}";
+        "{\"model\":\"gpt-oss-901b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t901\",\"reasoning\":\"r901\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r901\"},{\"role\":\"user\",\"content\":\"u901\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m901 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 901 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded901 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota901 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D901 23 classify"
+     (slice901 176 184 =
+      [
+        "problem=internal msg=m status=Some 901 code=Some invalid api key901 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 901 code=Some model not found901 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 901 code=None body=None http=None retry=Some 901 cause=None";
+        "problem=internal msg=m status=Some 901 code=None body=None http=https://api.openai.com/v901/901/retry-after=901 retry=None cause=None";
+        "problem=internal msg=Context length exceeded901 status=Some 901 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m901 status=Some 901 code=None body=None http=https://c901/901/ retry=None cause=None";
+        "problem=internal msg=m901b status=Some 901 code=None body=None http=https://d901/-901/z901=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D901 24 http ci"
+     (slice901 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D901 25 finish eos"
+     (slice901 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 910.01";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D901 26 usage"
+     (slice901 200 208 =
+      [
+        "in=Some 901. out=Some 901. nonc=Some 901. cr=None cw=None rs=None tot=Some 1802. cost=None src=-";
+        "in=Some 901. out=None nonc=Some 0. cr=Some 901. cw=None rs=None tot=Some 901. cost=None src=-";
+        "in=None out=Some 901. nonc=None cr=None cw=None rs=Some 901. tot=Some 901. cost=None src=-";
+        "in=Some 901.9 out=None nonc=Some 901.9 cr=None cw=None rs=None tot=Some 901.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.901 src=provider";
+        "reasoning_content=r901";
+        "reasoning=r901";
+        "reasoning=r901" ])
+   ;
+   check "D901 27 reasoning"
+     (slice901 208 216 =
+      [
+        "None";
+        "Some T901";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e901 g901 | Tool_input_delta e901 g901 {} ;; Ok[3] Tool_input_end e901 g901 | Tool_call e901 g901 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no901 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D901 28 step"
+     (slice901 216 224 =
+      [
+        "Error problem=unknown msg=boom901 status=None code=Some c901 body=Some {\"error\":{\"message\":\"boom901\",\"code\":\"c901\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a901 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r901 | Text_start text-0 | Text_delta text-0 a901 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a901 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1802. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1802. cost=None src=-" ])
+   ;
+   check "D901 29 step usage"
+     (slice901 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a901\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a901 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r901 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x901 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos901 usage=None ;; finish: Ok[1] Finish unknown raw=eos901 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a901 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 9.01 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 9.01 src=provider";
+        "Ok[2] Tool_input_start d901 g901 | Tool_input_delta d901 g901 {\"y\":901} ;; Ok[3] Tool_input_end d901 g901 | Tool_call d901 g901 {\"y\":901} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c901 f901 | Tool_input_delta c901 f901 {} | Tool_input_delta c901 f901 {} ;; Ok[3] Tool_input_end c901 f901 | Tool_input_error c901 f901 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D901 30 step tools"
+     (slice901 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c901 f901 | Tool_input_delta c901 f901 not json901 ;; Ok[3] Tool_input_end c901 f901 | Tool_input_error c901 f901 raw=not json901 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a901 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b901 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a901 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom901 status=None code=None body=Some {\"error\":{\"message\":\"boom901\"}} http=None retry=None cause=None" ])
+   ;
+   check "D901 31 sse"
+     (slice901 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a901 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a901 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f901";
+        "f901,g901";
+        "";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f901\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f901\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f901\",\"input\":\"hi901\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f901\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D901 32 tail"
+     (slice901 248 256 =
+      [
+        "{\"model\":\"org901/m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[901],null,\"y901\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a901 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late901 status=None code=None body=Some {\"error\":{\"message\":\"late901\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1802. out=None nonc=Some 1802. cr=None cw=None rs=None tot=Some 1802. cost=Some 0.901 src=provider";
+        "unknown";
+        "ogg; codecs=opus901";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap901\"}]}";
+        "{\"model\":\"m901\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f901\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
