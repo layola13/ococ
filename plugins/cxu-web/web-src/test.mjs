@@ -2797,6 +2797,97 @@ feedTab(spaTabs, spaB.key, 'Q\r\x1b[2K');
 ok(termText(spaA.term) === "G" && termText(spaB.term) === "",
   "SPA/EPA: per-tab state and cells isolated");
 
+// --- ERM erasure mode (ANSI mode 6, CSI 6h / CSI 6l,
+// ECMA-48; red probe first: 6h was swallowed, EL/ED/ECH
+// still spared guarded cells and DECRQM 6 answered 4).
+// Reset (PROTECT, default) ordinary erase spares guarded
+// cells; set (ALL) it erases them too. DEC selective and
+// rectangle erasures never consult ERM. ---
+// DECRQM reports the real state, not permanently reset
+const ermQ = spa();
+ok(ask(ermQ, "\x1b[6$p") === "\x1b[6;2$y", "ERM: DECRQM 6 reset by default");
+feedTerm(ermQ, "\x1b[6h");
+ok(ask(ermQ, "\x1b[6$p") === "\x1b[6;1$y", "ERM: DECRQM 6 set after 6h");
+feedTerm(ermQ, "\x1b[6l");
+ok(ask(ermQ, "\x1b[6$p") === "\x1b[6;2$y", "ERM: DECRQM 6 reset after 6l");
+// set: EL/ED/ECH erase guarded cells like any other
+const ermEl = spa();
+feedTerm(ermEl, 'ab\x1bVGD\x1bWcd\x1b[6h\r\x1b[2K');
+ok(termText(ermEl) === "", "ERM set: EL erases guarded");
+const ermEl0 = spa();
+feedTerm(ermEl0, 'a\x1bVG\x1bWb\x1b[6h\x1b[1G\x1b[0K');
+ok(termText(ermEl0) === "", "ERM set: EL 0 erases guarded");
+const ermEl1 = spa();
+feedTerm(ermEl1, 'a\x1bVG\x1bWb\x1b[6h\x1b[3G\x1b[1K');
+ok(termText(ermEl1) === "", "ERM set: EL 1 erases guarded");
+const ermEd = spa();
+feedTerm(ermEd, 'aa\r\n\x1bVGG\x1bWbb\x1b[6h\x1b[2J');
+ok(termText(ermEd) === "", "ERM set: ED 2 erases guarded");
+const ermEd0 = spa();
+feedTerm(ermEd0, 'aa\r\n\x1bVGG\x1bWbb\r\ncc\x1b[6h\x1b[2;1H\x1b[0J');
+ok(termText(ermEd0) === "aa\n", "ERM set: ED 0 erases guarded below");
+const ermEch = spa();
+feedTerm(ermEch, 'a\x1bVG\x1bWb\x1b[6h\r\x1b[3X');
+ok(termText(ermEch) === "", "ERM set: ECH erases guarded");
+const ermWide = spa();
+feedTerm(ermWide, 'a\x1bV\u4e2d\x1bWb\x1b[6h\r\x1b[2K');
+ok(termText(ermWide) === "", "ERM set: EL erases guarded wide whole");
+// reset again: protection returns for cells still guarded
+const ermBack = spa();
+feedTerm(ermBack, 'ab\x1bVGD\x1bWcd\x1b[6h\x1b[6l\r\x1b[2K');
+ok(termText(ermBack) === "  GD", "ERM reset again: EL spares guarded");
+// DEC selective/rectangle erasures ignore ERM entirely
+const ermSel = spa();
+feedTerm(ermSel, 'ab\x1bVGD\x1bWcd\x1b[6h\r\x1b[?2K');
+ok(termText(ermSel) === "  GD", "ERM set: DECSEL still spares guarded");
+const ermSed = spa();
+feedTerm(ermSed, 'aa\r\n\x1bVGG\x1bWbb\x1b[6h\x1b[?2J');
+ok(termText(ermSed) === "\nGG", "ERM set: DECSED still spares guarded");
+const ermSera = spa();
+feedTerm(ermSera, '\x1bVG\x1bW\x1b[1"qP\x1b[0"q\x1b[6h\x1b[1;1;1;2${');
+ok(termText(ermSera) === " P", "ERM set: DECSERA caliber unchanged");
+const ermEra = spa();
+feedTerm(ermEra, '\x1bVG\x1bW\x1b[6h\x1b[1;1;1;1$z');
+ok(termText(ermEra) === "", "ERM set: DECERA caliber unchanged");
+// DECSTR and RIS reset ERM to the PROTECT default
+const ermStr = spa();
+feedTerm(ermStr, '\x1bVG\x1bW\x1b[6h\x1b[!p\r\x1b[2K');
+ok(termText(ermStr) === "G" && ask(ermStr, "\x1b[6$p") === "\x1b[6;2$y",
+  "ERM: DECSTR resets to PROTECT, guarded cell survives EL");
+const ermRis = spa();
+feedTerm(ermRis, '\x1b[6h\x1bc\x1bVG\x1bW\r\x1b[2K');
+ok(termText(ermRis) === "G" && ask(ermRis, "\x1b[6$p") === "\x1b[6;2$y",
+  "ERM: RIS resets to PROTECT");
+// CSI ?6h/l is DECOM, never ERM; CSI 6h is never DECOM
+const ermPriv = spa();
+feedTerm(ermPriv, 'ab\x1bVGD\x1bWcd\x1b[?6h\r\x1b[2K');
+ok(termText(ermPriv) === "  GD"
+  && ask(ermPriv, "\x1b[6$p\x1b[?6$p") === "\x1b[6;2$y\x1b[?6;1$y",
+  "ERM: ?6h sets DECOM only, guarded still spared");
+const ermNoOrigin = spa();
+feedTerm(ermNoOrigin, "\x1b[6h");
+ok(ask(ermNoOrigin, "\x1b[?6$p\x1b[6$p") === "\x1b[?6;2$y\x1b[6;1$y",
+  "ERM: 6h sets ERM only, DECOM stays reset");
+// combined ANSI params still apply each mode (IRM + ERM)
+const ermCombo = spa();
+feedTerm(ermCombo, "\x1b[4;6h");
+ok(ask(ermCombo, "\x1b[4$p\x1b[6$p") === "\x1b[4;1$y\x1b[6;1$y",
+  "ERM: CSI 4;6h sets IRM and ERM");
+// terminal-global across main/alt like the guarded state
+const ermAlt = spa();
+feedTerm(ermAlt, '\x1b[6h\x1b[?1049h\x1bVG\x1bW\r\x1b[2K');
+ok(!termText(ermAlt).includes("G"), "ERM: set in main still erases guarded in alt");
+feedTerm(ermAlt, '\x1b[6l\x1b[?1049l\x1bVG\x1bW\r\x1b[2K');
+ok(termText(ermAlt) === "G", "ERM: reset in alt carries back to main");
+// per-tab isolation
+const ermTabs = createTermTabs();
+const ermA = addTermTab(ermTabs, { cols: 20, rows: 4 });
+const ermB = addTermTab(ermTabs, { cols: 20, rows: 4 });
+feedTab(ermTabs, ermA.key, '\x1bVG\x1bW\x1b[6h\r\x1b[2K');
+feedTab(ermTabs, ermB.key, '\x1bVG\x1bW\r\x1b[2K');
+ok(termText(ermA.term) === "" && termText(ermB.term) === "G",
+  "ERM: per-tab state isolated");
+
 // --- OSC 52 clipboard write (red probe first: the write
 // was swallowed, no queue/callback existed; the query
 // form stays unanswered by design) ---

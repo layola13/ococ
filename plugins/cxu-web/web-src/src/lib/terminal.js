@@ -367,11 +367,12 @@ export function createTerm(cols, screenRows) {
     // unmatched EPA is a no-op. Cells written while it
     // is set carry cell.guard, a second protection bit
     // distinct from DECSCA's cell.prot: ordinary erase
-    // (ED/EL/ECH) spares guarded cells -- ECMA-48 makes
-    // those erasures depend on ERASURE MODE, whose reset
-    // (PROTECT) state is the default and the only state
-    // here (ERM itself is not implemented, as in xterm)
-    // -- and DECSED/DECSEL spare both kinds, while the
+    // (ED/EL/ECH) spares guarded cells while ERASURE MODE
+    // (ANSI mode 6, erm below) is reset -- ECMA-48 makes
+    // those erasures depend on ERM, reset (PROTECT) being
+    // the default -- and erases them like any other cell
+    // while ERM is set (ALL). DECSED/DECSEL spare both
+    // kinds regardless of ERM, while the
     // DEC rectangle ops honour only the DECSCA bit
     // (DECSERA) or neither (DECERA). Like DECSCA it is
     // terminal-global across main/alt and per tab, with
@@ -398,6 +399,18 @@ export function createTerm(cols, screenRows) {
     // table, which resets only the listed functions);
     // reported as-is by DECRQSS *x. See applyRect.
     attrExtent: 0,
+    // ERM, ERASURE MODE (ANSI mode 6, CSI 6h / CSI 6l,
+    // ECMA-48): reset (PROTECT, the default) ordinary
+    // ED/EL/ECH spare SPA-guarded cells; set (ALL) they
+    // erase guarded cells too, taking the exact no-guard
+    // paths. The DEC selective/rectangle erasures
+    // (DECSED/DECSEL/DECSERA/DECERA) never consult it.
+    // Terminal-global across main/alt like the guarded
+    // state it governs, per tab; not saved by DECSC.
+    // DECSTR and RIS reset it. CSI ?6h/l is DECOM, a
+    // different mode entirely. DECRQM CSI 6 $ p reports
+    // the real state (1 set / 2 reset).
+    erm: false,
     // XTSAVE one-level saved DEC private mode values
     // (terminal-global, like the modes themselves except
     // the per-buffer ones, which restore into whichever
@@ -2109,6 +2122,7 @@ function applyDecMode(term, params, set, now) {
 function applyAnsiMode(term, params, set) {
   for (const p of params) {
     if (p === 4) term.insertMode = set; // IRM
+    else if (p === 6) term.erm = set; // ERM erasure mode
     else if (p === 20) term.newlineMode = set; // LNM
   }
 }
@@ -2127,12 +2141,13 @@ const DEC_PERM_RESET = new Set([
   1045, 1050, 1051, 1052, 1053, 1060, 1061, 2027, 2031, 2048,
 ]);
 const ANSI_PERM_RESET = new Set([
-  1, 3, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 21, 22,
+  1, 3, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 21, 22,
 ]);
 function modeValue(term, priv, ps) {
   const on = (v) => (v ? 1 : 2);
   if (!priv) {
     if (ps === 4) return on(term.insertMode);
+    if (ps === 6) return on(term.erm); // ERM, real state
     if (ps === 20) return on(term.newlineMode);
     if (ps === 12) return 3; // SRM: never local echo
     if (ps === 2) return 4; // KAM: keyboard never locked
@@ -2358,6 +2373,7 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       term.sgrFg = null; term.sgrBg = null; term.sgrUl = null;
       term.protect = 0; // DECSCA back to erasable
       term.guarded = false; // SPA area ended for new text
+      term.erm = false; // ERM back to PROTECT (default)
       term.region = null; term.originMode = false;
       term.marginMode = false; term.margins = fullMargins(term);
       term.tabStops = defaultTabStops(term.cols);
@@ -2450,11 +2466,12 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
         break;
       }
       // Ordinary ED spares SPA-guarded cells in place
-      // (ERM reset); with none in range the paths below
-      // are exactly the pre-SPA ones, truncation and
-      // main-buffer reset included. ED 3 (erase saved
-      // lines, xterm) clears regardless, guard included.
-      if (mode === 2 && rowsHaveGuard(term, 0, term.rows.length - 1)) {
+      // while ERM is reset (PROTECT); ERM set (ALL), or
+      // none in range, takes exactly the pre-SPA paths
+      // below, truncation and main-buffer reset included.
+      // ED 3 (erase saved lines, xterm) clears regardless.
+      if (mode === 2 && !term.erm
+          && rowsHaveGuard(term, 0, term.rows.length - 1)) {
         for (const row of term.rows) {
           for (let c = 0; c < row.length; c++) guardedBlank(row, c);
           if (rowAllBlank(row)) clearWrapped(row);
@@ -2462,7 +2479,7 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       } else if (mode === 2 || mode === 3) {
         if (term.alt) term.rows = blankScreen(term);
         else { term.rows = [[]]; term.row = 0; term.col = 0; }
-      } else if (mode === 0
+      } else if (mode === 0 && !term.erm
           && (rangeHasGuard(line, term.col, line.length - 1)
             || rowsHaveGuard(term, term.row + 1, term.rows.length - 1))) {
         for (let c = term.col; c < line.length; c++) guardedBlank(line, c);
@@ -2481,7 +2498,7 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
         if (term.col === 0) clearWrapped(line);
         if (term.alt) for (let r = term.row + 1; r < term.rows.length; r++) term.rows[r] = [];
         else term.rows.length = term.row + 1;
-      } else if (mode === 1
+      } else if (mode === 1 && !term.erm
           && (rangeHasGuard(line, 0, term.col)
             || rowsHaveGuard(term, 0, term.row - 1))) {
         for (let r = 0; r < term.row; r++) {
@@ -2516,9 +2533,11 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
         break;
       }
       // Ordinary EL spares SPA-guarded cells in place
-      // (ERM reset); no guard in range keeps the exact
-      // pre-SPA truncation/detach paths.
-      if (mode === 0 && rangeHasGuard(line, term.col, line.length - 1)) {
+      // while ERM is reset; ERM set, or no guard in
+      // range, keeps the exact pre-SPA truncation/detach
+      // paths.
+      if (mode === 0 && !term.erm
+          && rangeHasGuard(line, term.col, line.length - 1)) {
         for (let c = term.col; c < line.length; c++) guardedBlank(line, c);
         if (term.col === 0 && rowAllBlank(line)) {
           clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
@@ -2531,11 +2550,12 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
         }
       } else if (mode === 1) {
         for (let c = 0; c <= term.col && c < line.length; c++)
-          guardedBlank(line, c);
+          if (term.erm) blankCell(line, c); else guardedBlank(line, c);
         if (term.col >= line.length - 1 && rowAllBlank(line)) {
           clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
         }
-      } else if (mode === 2 && rangeHasGuard(line, 0, line.length - 1)) {
+      } else if (mode === 2 && !term.erm
+          && rangeHasGuard(line, 0, line.length - 1)) {
         for (let c = 0; c < line.length; c++) guardedBlank(line, c);
         if (rowAllBlank(line)) clearWrapped(term.rows[term.row + 1]);
       } else if (mode === 2) {
@@ -2604,10 +2624,11 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       // ignore the left/right margins.
       const count = n(0, 1);
       const end = Math.min(term.col + count - 1, term.cols - 1);
-      // ECH spares SPA-guarded cells (ERM reset), like
-      // ED/EL; unguarded cells take the plain blank.
+      // ECH spares SPA-guarded cells while ERM is reset,
+      // like ED/EL; ERM set erases them too. Unguarded
+      // cells take the plain blank either way.
       for (let c = term.col; c <= end && c < line.length; c++)
-        guardedBlank(line, c);
+        if (term.erm) blankCell(line, c); else guardedBlank(line, c);
       if (term.col === 0 && end >= line.length - 1 && rowAllBlank(line)) {
         clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
       }

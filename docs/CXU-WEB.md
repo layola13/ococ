@@ -1269,8 +1269,8 @@ SPA 仍一层、单个 EPA 即结束、无匹配 EPA 无操作，
 guard 位，与 DECSCA 保护位分开（两类保护擦除
 家族不同，不合并）：普通擦除 ED/EL/ECH 原位保留
 guarded 格（ECMA-48 该族擦除取决于 ERASURE MODE，
-其 reset/PROTECT 为默认态、也是此处唯一态；ERM
-本体未实现，与 xterm 一致），DECSED/DECSEL 两类
+其 reset/PROTECT 为默认态；ERM 本体见下段已做），
+DECSED/DECSEL 两类
 都保留，DECSERA 只认 DECSCA 位（guarded-only 格
 照擦）、DECERA 两类都擦；DECSCA-only 格仍被普通
 EL 擦、双位格 EL+DECSERA 都存活。SPA 不改 DECSCA
@@ -1293,10 +1293,9 @@ shell 与 bundle 字节一致、/cxu-web/api/status 与
 /api/pty 无 token 401、basic status 200、PTY create
 running、DELETE 204 后列表空，验完停进程。残留：
 浏览器真机未验（真程序 SPA/EPA 帧呈现未亲验）；
-DECSACE 属性变更范围（stream extent 未做，
-DECCARA/DECRARA 恒矩形即 DECSACE 2 口径）仍未做；
-ERM（ANSI mode 6）未实现，guarded 恒按 ERM reset
-口径受普通擦除保护，无法切到 ERM set 全擦。
+DECSACE 属性变更范围（stream extent 当时未做，
+DECCARA/DECRARA 恒矩形即 DECSACE 2 口径，下段已做）；
+ERM（ANSI mode 6）当时未实现（见下 ERM 段）。
 终端属性变更范围 DECSACE 真实现已做（2026-12-29，
 划掉上段残留 DECSACE stream extent 未做，红探针先行
 3/3 红：默认与显式 stream 仍恒矩形、DECRQSS *x 答
@@ -1332,11 +1331,31 @@ HOME、密码鉴权）shell 与 bundle 字节一致、
 /cxu-web/api/status 与 /api/pty 无 token 401、basic
 status 200、PTY create running、DELETE 204 后列表
 空，验完停进程。残留：浏览器真机未验（真程序
-DECSACE stream 帧呈现未亲验）；SPA/EPA guarded
-area 仍未做，保护位仍只由 DECSCA 产生；stream
+DECSACE stream 帧呈现未亲验）；SPA/EPA guarded area 已做（见上段）；stream
 「已画」以稀疏 cell 存在近似（矩形物化的素空格
 此后算已画），与 xterm 密网格 drawn 标记的细微差
 异明示。
+
+终端 ERM 擦除模式真实现已做（2026-12-29，划掉前
+段残留 ERM，红探针先行 3/3 红：CSI 6h 被吞、EL/
+ED/ECH 仍保留 guarded、DECRQM 6 答 4，后转绿）：
+ECMA-48 ERASURE MODE——CSI 6h 置位（ALL）普通擦除
+ED/EL/ECH 连 guarded 格一起擦且走与无 guard 完全
+相同的截断/重置路径，CSI 6l 复位（PROTECT，默认）
+普通擦除保留 guarded 格；DECSED/DECSEL、DECSERA、
+DECERA 口径不变、不看 ERM；DECRQM CSI 6 $ p 答真实
+状态（置位 1、复位 2，不再答 4）；DECSTR/RIS 复位
+ERM 为默认；状态终端全局跨 main/alt（与 guarded
+状态同归属）、per-tab 隔离、DECSC 不存；CSI ?6h/l
+是 DECOM 私有模式与 ANSI 6 不混淆，IRM 4/LNM 20 等
+其它 ANSI 模式不变、组合参数 CSI 4;6h 各自生效。
+web-src 测试 1459 项（+23，合并后基线 1436，
+含 SPA/EPA 与 DECSACE），bundle 347,943B 重建两
+次字节一致（sha256 1cc7d509…），
+serve 真起（127.0.0.1 本地端口、隔离 HOME）status/
+pty 无授权 401、授权 200、PTY create running、
+DELETE 204，验完停进程。残留：浏览器真机未验（真
+程序 ERM 帧呈现未亲验）。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
@@ -1518,8 +1537,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   delta 累积），浏览器真机滚轮未验；
   终端矩形区域操作 DECERA/DECSERA/DECFRA、
   DECCARA/DECRARA、DECCRA、DECSACE stream/
-  rectangle 范围与 SPA/EPA guarded area 已做
-  （见 §7），残留 ERM 未实现、浏览器真机未验；
+  rectangle 范围、SPA/EPA guarded area 与 ERM
+  擦除模式（ANSI mode 6）已做（见 §7），残留
+  浏览器真机未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSNLS 无真状态答无效（DECSACE *x 已答真状态），
