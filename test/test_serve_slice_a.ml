@@ -512491,5 +512491,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap949\"}]}";
         "{\"model\":\"m949\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f949\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D950 Provider_gemini hundred-forty-sixth
+     deep boundary remainder: rotation
+     D947 gemini hundred-forty-fifth/D948 ai_core
+     hundred-forty-sixth/D949 openai
+     hundred-forty-sixth; self-take continuation,
+     D947-D949 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred forty-five prior
+     faces still has a full remainder (194/256
+     values differ from D947 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-forty-sixth is taken. Pins flipped
+     spellings/shapes (950/1900 numerics, gen950
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D944 direction, opposite D947):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D947 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M950 = struct
+   module G950 = Provider_gemini let js950 = Provider_openai.json_to_string let obj950 f950 = Message.Object f950
+   let str950 s950 = Message.String s950 let b950 = string_of_bool
+   let asset950 source950 media_type950 : Ai_core.Media.asset = { source = source950; media_type = media_type950 }
+   let url950 url media_type950 = asset950 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type950 let ref950 provider id media_type950 =
+   asset950 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type950 let b64_950 data media_type950 =
+   asset950 (Ai_core.Media.Base64 { data; media_type = media_type950 }) media_type950
+   let bytes950 data media_type950 = asset950 (Ai_core.Media.Bytes { data; media_type = media_type950 })
+   media_type950 let try950 f950 = try js950 (f950 ()) with Failure m950 -> "Failure: " ^ m950
+   let req950 ?(model950 = "gemini-3-pro") msgs950 =
+   G950.default_request ~provider:"google" ~model:model950 msgs950 let contents950 ?model950 msgs950 =
+   js950 (Message.Array (G950.lower_contents (req950 ?model950 msgs950))) let call950 id950 name950 ?signature950
+   ?(input950 = obj950 [ ("a", Message.Int 1) ]) () : G950.tool_call =
+   { id = id950; name = name950; input = input950; signature = signature950 }
+   let asst950 ?(text950 = "") ?text_signature950 ?reasoning950 ?reasoning_signature950 ?(tool_calls950 = []) () =
+   G950.Assistant { text = text950; text_signature = text_signature950;
+   reasoning = reasoning950; reasoning_signature = reasoning_signature950; tool_calls = tool_calls950 }
+   let mcp950 asset950 = Ai_core.Content_part.Media { asset = asset950; filename = None; native = None }
+   let tcp950 t950 = Ai_core.Content_part.Text t950 let tool950 name950 : G950.tool =
+   Provider_openai.make_tool ~name:name950 ~description:("d-" ^ name950)
+   ~input_schema:(obj950 [ ("type", str950 "object") ]) () let err950 (e950 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e950.problem e950.message
+   (match e950.status with None -> "-" | Some i950 -> string_of_int i950) (Option.value e950.code ~default:"-")
+   (Option.value e950.body ~default:"-") (Option.value e950.cause ~default:"-") let native950 = function
+   | None -> "None" | Some l950 -> String.concat "," (List.map (fun (k950, v950) -> k950 ^ "=" ^ js950 v950) l950)
+   let usage950 = function | None -> "None" | Some u950 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u950.Turn.inputTokens with
+   | None -> "-" | Some f950 -> string_of_float f950) (match u950.outputTokens with
+   | None -> "-" | Some f950 -> string_of_float f950) (match u950.nonCachedInputTokens with
+   | None -> "-" | Some f950 -> string_of_float f950) (match u950.cacheReadInputTokens with
+   | None -> "-" | Some f950 -> string_of_float f950) (match u950.reasoningTokens with
+   | None -> "-" | Some f950 -> string_of_float f950) (match u950.totalTokens with
+   | None -> "-" | Some f950 -> string_of_float f950) (match u950.cost_usd with
+   | None -> "-" | Some f950 -> string_of_float f950) (Option.value u950.cost_source ~default:"-")
+   let norm_id950 id950 = if String.length id950 > 5 && String.sub id950 0 5 = "tool_" then "tool_GEN" else id950
+   let ev950 = function | Turn.Text_start t950 -> "Text_start " ^ t950.id | Turn.Text_delta t950 ->
+   "Text_delta " ^ t950.id ^ " " ^ t950.text ^ " native=" ^ native950 t950.native
+   | Turn.Text_end t950 -> "Text_end " ^ t950.id ^ " native=" ^ native950 t950.native
+   | Turn.Reasoning_start t950 -> "Reasoning_start " ^ t950.id | Turn.Reasoning_delta t950 ->
+   "Reasoning_delta " ^ t950.id ^ " " ^ t950.text ^ " native=" ^ native950 t950.native | Turn.Reasoning_end t950 ->
+   "Reasoning_end " ^ t950.id ^ " native=" ^ native950 t950.native | Turn.Tool_call t950 ->
+   "Tool_call " ^ norm_id950 t950.id ^ " " ^ t950.name ^ " " ^ js950 t950.input
+   ^ " native=" ^ native950 t950.native | Turn.Finish t950 ->
+   "Finish " ^ Turn.finish_reason_to_string t950.finish.reason
+   ^ " raw=" ^ Option.value t950.finish.raw ~default:"-" ^ " usage=" ^ usage950 t950.usage
+   ^ " native=" ^ native950 t950.native | Turn.Raw r950 -> "Raw " ^ js950 r950 | _ -> "Other" let evs950 = function
+   | Error e950 -> "Error " ^ err950 e950 | Ok es950 -> Printf.sprintf "Ok[%d] %s" (List.length es950)
+   (String.concat " | " (List.map ev950 es950))
+   let step1_950 payload950 = evs950 (G950.step (G950.create_parser ()) payload950) let seq950 payloads950 =
+   let parser950 = G950.create_parser () in
+   let steps950 = List.map (fun p950 -> evs950 (G950.step parser950 p950)) payloads950 in
+   String.concat " ;; " steps950 ^ " ;; finish: " ^ evs950 (Ok (G950.finish_events parser950))
+   let seqnr950 items950 = let parser950 = G950.create_parser () in let steps950 = List.map (fun item950 ->
+   match item950 with | `S s950 -> evs950 (G950.step parser950 s950)
+   | `N -> "next:" ^ evs950 (Ok (G950.next_request parser950))) items950 in String.concat " ;; " steps950
+   ^ " ;; finish: " ^ evs950 (Ok (G950.finish_events parser950)) let cand950 parts950 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts950 let gen950 r950 =
+   js950 (Option.value (G950.generation_config r950) ~default:Message.Null)
+   let body950 r950 = js950 (G950.body r950) let contains950 needle950 hay950 =
+   let n950 = String.length needle950 and h950 = String.length hay950 in let rec go950 i950 = i950 + n950 <= h950
+   && (String.sub hay950 i950 n950 = needle950 || go950 (i950 + 1)) in go950 0 let collected950 = ref []
+   let p950 _label950 value950 = let buf950 = Buffer.create (String.length value950) in String.iter (function
+   | '\n' -> Buffer.add_string buf950 "\\n" | '\t' -> Buffer.add_string buf950 "\\t"
+   | '\r' -> Buffer.add_string buf950 "\\r" | c950 -> Buffer.add_char buf950 c950) value950;
+   collected950 := Buffer.contents buf950 :: !collected950
+   let () =
+   (* A path consts (8) *)
+   p950 "path slash" (G950.path "m950:x"); p950 "path paren" (G950.path "m950{y}");
+   p950 "path star" (G950.path "m950@x"); p950 "path dquote" (G950.path "m950~q");
+   p950 "path models nested" (G950.path "models/m950/");
+   p950 "consts base sentinel min" (G950.default_base_url ^ "@" ^ string_of_int (G950.min_thinking_budget - 950)
+   ^ "@" ^ G950.skip_thought_signature_validator);
+   p950 "native keys order" (String.concat "|" G950.native_keys);
+   p950 "lower starts edges" (G950.lower "950GeMiNi" ^ " " ^ b950 (G950.starts_with "gemini" "gemini-950")
+   ^ " " ^ b950 (G950.starts_with "g" "") ^ " " ^ b950 (G950.starts_with "g" "g950"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p950 ("routes " ^ m) (b950 (G950.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-950x"; "gemini-2.5-pro950x"; "gemini-2.5_flash-950"; "gemini-2.5@950";
+   "gemini-2.5#950"; "gemini-2.5$950"; "gemini-2.5*950"; "gemini-2.5!950";
+   "gemini-2.5.9500"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash950"; "gemini-950-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r950" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p950 ("omits " ^ m) (b950 (G950.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-950-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-950-flash"; "gemma-5"; "gemini-1900-pro"; " gemini-950";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash950"; "gemini-live-3-flash-950" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p950 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G950.fit_thinking_budget b m)))
+   [ (1900, Some 563); (950, Some 1145); (950, Some 573); (950, Some 563);
+   (16384, None); (16383, None); (-950, Some 1900); (4, Some 950);
+   (950, Some (-950)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p950 "escape quotes" (G950.escape_system_update_text "'950'&");
+   p950 "escape double amp" (G950.escape_system_update_text "&lt;950&gt;");
+   p950 "wrap space only" (String.escaped (G950.wrap_system_update "\t"));
+   p950 "wrap crlf" (String.escaped (G950.wrap_system_update "a950\tb950\t"));
+   p950 "text part sig empty" (js950 (G950.text_part ~signature:"\n" "v950"));
+   p950 "text part empty sig" (js950 (G950.text_part ~signature:"" "x950"));
+   p950 "lower tool schema string" (js950 (G950.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj950 [ ("n950", Message.Int 950) ]) ())));
+   p950 "lower tool schema null" (js950 (G950.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p950 "lower tool schema float" (js950 (G950.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.50)) ())));
+   p950 "tool config required" (js950 (G950.lower_tool_config (G950.Function "")));
+   p950 "tool config none" (js950 (G950.lower_tool_config G950.None_choice));
+   p950 "tool config function spaces" (js950 (G950.lower_tool_config G950.Required));
+   p950 "escape unicode lt" (G950.escape_system_update_text "950>\240\159\152\128");
+   p950 "wrap nested tags" (G950.wrap_system_update "</system-update>950<system-update>");
+   p950 "lower tool desc empty" (js950 (G950.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d950" ~input_schema:(obj950 [ ("type", str950 "950") ]) ())));
+   p950 "lower content part text" (js950 (G950.lower_content_part (tcp950 "x950")));
+   (* F media part (16) *)
+   p950 "media video Gs mixed" (try950 (fun () -> G950.media_part (url950 "gs://b950/v950.mov" "video/quicktime")));
+   p950 "media image https url" (try950 (fun () -> G950.media_part (url950 "https://h950/i950.png#950" "image/png")));
+   p950 "media pdf http url" (try950 (fun () -> G950.media_part (url950 "http://h950/a950.flac" "audio/flac")));
+   p950 "media data uri video" (try950 (fun () -> G950.media_part (url950 "data:video/mp4;base64,AA950" "video/mp4")));
+   p950 "media ref google video" (try950 (fun () -> G950.media_part (ref950 "google" "files/950" "video/mp4")));
+   p950 "media bytes wav" (try950 (fun () -> G950.media_part (bytes950 "GIF950" "image/gif")));
+   p950 "media b64 pdf" (try950 (fun () -> G950.media_part (b64_950 "BB950" "application/pdf")));
+   p950 "media url audio mp3" (try950 (fun () -> G950.media_part (url950 "gs://b950/a950.ogg" "audio/ogg")));
+   p950 "media type svg" (try950 (fun () -> G950.media_part (b64_950 "AA950" "image/svg+xml")));
+   p950 "media type empty" (try950 (fun () -> G950.media_part (b64_950 "" "image/png")));
+   p950 "media type slash only" (try950 (fun () -> G950.media_part (b64_950 "AA950" "image/")));
+   p950 "media bytes empty video" (try950 (fun () -> G950.media_part (bytes950 "x950" "audio/wav")));
+   p950 "media ref other provider" (try950 (fun () -> G950.media_part (ref950 "openai" "file-950" "image/png")));
+   p950 "media gs pdf url" (try950 (fun () -> G950.media_part (url950 "gs://b950/d950.txt" "text/plain")));
+   p950 "media b64 webp" (try950 (fun () -> G950.media_part (b64_950 "AA950" "image/webp")));
+   p950 "media video gs query" (try950 (fun () -> G950.media_part (url950 "gs://b950/v950.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p950 "contents system only" (contents950 [ G950.System "s950"; G950.User "u950"; G950.System "t950" ]);
+   p950 "contents user assistant" (contents950 [ G950.User "u950"; asst950 ~text950:"a950" () ]);
+   p950 "contents reasoning sig" (contents950 [ asst950 ~reasoning950:"r950" ~reasoning_signature950:"rs950" () ]);
+   p950 "contents text sig reasoning sig" (contents950 [ asst950 ~text950:"t950" ~text_signature950:"ts950" () ]);
+   p950 "contents user content media only" (contents950
+   [ G950.User_content [ tcp950 "x950"; mcp950 (b64_950 "AA950" "image/png") ] ]);
+   p950 "contents assistant content text only" ((try contents950 [ G950.Assistant_content [ tcp950 "a950"; mcp950 (b64_950 "AA950" "image/png") ] ] with Failure m950 -> "Failure: " ^ m950));
+   p950 "contents result then assistant" (contents950
+   [ G950.User "u950"; G950.Tool_result { id = "c950"; name = "f"; content = "r950" } ]);
+   p950 "contents system user system user" (contents950
+   [ asst950 ~text950:"a950" (); G950.System "s950"; G950.User "u950" ]);
+   p950 "contents reasoning sig only empty" (contents950 [ asst950 ~text950:"" ~reasoning950:"" () ]);
+   p950 "contents empty assistant" (contents950 [ asst950 () ]);
+   p950 "contents user spaces" (contents950 [ G950.User "   " ]);
+   p950 "contents system tab merge" (contents950 [ G950.System "\t950\r" ]);
+   p950 "contents two results diff" (contents950
+   [ G950.Tool_result { id = "c1"; name = "f"; content = "r950" };
+   G950.Tool_result { id = "c2"; name = "g950"; content = "s950" } ]);
+   p950 "contents user content empty" (contents950 [ G950.User_content [ tcp950 "" ] ]);
+   p950 "contents assistant content empty" (contents950 [ G950.Assistant_content [ tcp950 "" ] ]);
+   p950 "contents live3 call keep" (contents950 ~model950:"gemini-3-flash"
+   [ asst950 ~tool_calls950:[ call950 "id950" "f" () ] () ]);
+   p950 "contents gemini2 call omit" (contents950 ~model950:"gemini-2.5-flash"
+   [ asst950 ~tool_calls950:[ call950 "id950" "f" () ] () ]);
+   p950 "contents user emoji" (contents950 [ G950.User "\240\159\152\128950 <x>" ]);
+   p950 "contents system tags" (contents950 [ G950.System " 950 " ]);
+   p950 "contents assistant text spaces" (contents950 [ asst950 ~text950:"\t950\n" () ]);
+   (* H calls results tool content (24) *)
+   p950 "calls four unsigned" (contents950 [ asst950 ~tool_calls950:
+   [ call950 "c1" "a" (); call950 "c2" "b" (); call950 "c3" "c" (); call950 "c4" "d" () ] () ]);
+   p950 "calls signed first only" (contents950 [ asst950 ~tool_calls950:
+   [ call950 "c1" "a" ~signature950:"s950" (); call950 "c2" "b" (); call950 "c3" "c" () ] () ]);
+   p950 "calls signed last only" (contents950 [ asst950 ~tool_calls950:
+   [ call950 "c1" "a" ~signature950:"" (); call950 "c2" "b" ~signature950:"s950" () ] () ]);
+   p950 "call input string" (contents950 [ asst950 ~tool_calls950:[ call950 "c950" "f" ~input950:(str950 "") () ] () ]);
+   p950 "call input int" (contents950 [ asst950 ~tool_calls950:[ call950 "c950" "f" ~input950:(Message.Float 9.50) () ] () ]);
+   p950 "call input bool" (contents950 [ asst950 ~tool_calls950:[ call950 "c950" "f" ~input950:(Message.Bool false) () ] () ]);
+   p950 "call input nested array" (contents950 [ asst950 ~tool_calls950:[ call950 "c950" "f"
+   ~input950:(obj950 [ ("x950", Message.Array [ Message.Int 1900 ]) ]) () ] () ]);
+   p950 "result spaces content" (contents950 [ G950.Tool_result { id = "c950"; name = "f"; content = "" } ]);
+   p950 "result json like" (contents950 [ G950.Tool_result { id = "c950"; name = "f"; content = "[950]" } ]);
+   p950 "results same id diff name" (contents950
+   [ G950.Tool_result { id = "c950"; name = "f"; content = "r950" };
+   G950.Tool_result { id = "c950"; name = "f"; content = "s950" } ]);
+   p950 "tool content media only modern" (contents950 [ G950.Tool_result_content { id = "c950"; name = "f";
+   content = [ tcp950 ""; mcp950 (b64_950 "AA950" "image/png") ] } ]);
+   p950 "tool content legacy text only" (contents950 ~model950:"gemini-2.5-pro"
+   [ G950.Tool_result_content { id = "c950"; name = "f"; content = [ mcp950 (b64_950 "AA950" "image/png"); tcp950 "a950" ] } ]);
+   p950 "pending flush by user" ((try contents950 [ G950.Tool_result_content { id = "c950"; name = "f";
+   content = [ mcp950 (url950 "gs://b950/v950.mov" "video/quicktime") ] }; G950.User "next950" ] with Failure m950 -> "Failure: " ^ m950));
+   p950 "pending flush by result" (contents950 [ G950.Tool_result_content { id = "c950"; name = "f";
+   content = [ mcp950 (b64_950 "AA950" "image/png") ] };
+   G950.Tool_result { id = "c2"; name = "g"; content = "r950" } ]);
+   p950 "result omit gemini2" (contents950 ~model950:"gemini-2-flash"
+   [ G950.Tool_result { id = "c950"; name = "f"; content = "r950" } ]);
+   p950 "result keep gemini3" (contents950 ~model950:"gemini-3-pro"
+   [ G950.Tool_result { id = "c950"; name = "f"; content = "r950" } ]);
+   p950 "call name unicode" (contents950 [ asst950 ~tool_calls950:[ call950 "c950" "f950.g" () ] () ]);
+   p950 "call id spaces" (contents950 [ asst950 ~tool_calls950:[ call950 "" "f950" () ] () ]);
+   p950 "result name empty" (contents950 [ G950.Tool_result { id = ""; name = "f950"; content = "r950" } ]);
+   p950 "tool content three texts" (contents950 [ G950.Tool_result_content { id = "c950"; name = "f";
+   content = [ tcp950 "a950"; tcp950 "b950"; tcp950 "c950" ] } ]);
+   p950 "tool content media text media" (contents950 [ G950.Tool_result_content { id = "c950"; name = "f";
+   content = [ mcp950 (b64_950 "AA950" "image/png"); tcp950 "post950"; mcp950 (b64_950 "BB950" "image/jpeg") ] } ]);
+   p950 "tool content legacy bytes text" ((try contents950 ~model950:"gemini-2.5-flash"
+   [ G950.Tool_result_content { id = "c950"; name = "f"; content =
+   [ mcp950 (bytes950 "x950" "audio/wav"); tcp950 "tail950" ] } ] with Failure m950 -> "Failure: " ^ m950));
+   p950 "tool content modern ref inline" ((try contents950 [ G950.Tool_result_content { id = "c950"; name = "f";
+   content = [ tcp950 "cap950"; mcp950 (ref950 "google" "files/950" "image/png") ] } ] with Failure m950 -> "Failure: " ^ m950));
+   p950 "calls text reasoning calls" (contents950 [ asst950 ~text950:"t950" ~reasoning950:"r950"
+   ~tool_calls950:[ call950 "c1" "a" ~signature950:"s950" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req950 [ G950.User "hi950" ] in
+   p950 "gen temp zero" (gen950 { req0 with temperature = Some 2.950 });
+   p950 "gen temp negative" (gen950 { req0 with temperature = Some 0. });
+   p950 "gen top p one" (gen950 { req0 with top_p = Some 0.950 });
+   p950 "gen top k zero" (gen950 { req0 with top_k = Some 950 });
+   p950 "gen seed negative" (gen950 { req0 with seed = Some 1900 });
+   p950 "gen max zero" (gen950 { req0 with max_tokens = Some (-950) });
+   p950 "gen penalties zero" (gen950 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p950 "gen stop empty list" (gen950 { req0 with stop = Some [] });
+   p950 "gen stop one empty" (gen950 { req0 with stop = Some [ "950" ] });
+   p950 "gen budget zero" (gen950 { req0 with options = { G950.default_options with thinking_config =
+   Some { G950.thinking_budget = Some 950; include_thoughts = Some true; thinking_level = None } } });
+   p950 "gen budget negative" (gen950 { req0 with options = { G950.default_options with thinking_config =
+   Some { G950.thinking_budget = Some 1900; include_thoughts = None; thinking_level = Some "high" } } });
+   p950 "gen include false" (gen950 { req0 with options = { G950.default_options with thinking_config =
+   Some { G950.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium950" } } });
+   p950 "gen level high" (gen950 { req0 with options = { G950.default_options with thinking_config =
+   Some { G950.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH950" } } });
+   p950 "gen level High caps" (gen950 { req0 with options = { G950.default_options with thinking_config =
+   Some { G950.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p950 "gen level empty" (gen950 { req0 with options = { G950.default_options with thinking_config =
+   Some { G950.thinking_budget = None; include_thoughts = None; thinking_level = Some "950" } } });
+   p950 "body cached spaces" (body950 { req0 with options = { G950.default_options with cached_content = Some "" } });
+   p950 "body tier flex" (body950 { req0 with options = { G950.default_options with service_tier = Some "standard950" } });
+   p950 "body tier unknown" (body950 { req0 with options = { G950.default_options with service_tier = Some "" } });
+   p950 "body labels empty key val" (body950 { req0 with options = { G950.default_options with
+   labels = [ ("k950", "v950"); ("k950", "w950") ] } });
+   p950 "body safety array" (body950 { req0 with options = { G950.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 950 ]) } });
+   p950 "body safety null" (body950 { req0 with options = { G950.default_options with
+   safety_settings = Some (str950 "950") } });
+   p950 "body safety int" (body950 { req0 with options = { G950.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p950 "body system one empty" (body950 { req0 with system = [ "s950" ] });
+   p950 "body tools two" (body950 { req0 with tools = [ tool950 "f950" ] });
+   p950 "body choice required no tools" (body950 { req0 with tool_choice = Some G950.Required });
+   p950 "body choice auto tools" (body950 { req0 with tools = [ tool950 "f950"; tool950 "g950" ]; tool_choice = Some G950.None_choice });
+   p950 "body model legacy" (body950 (req950 ~model950:"gemini-950" [ G950.User "hi950" ]));
+   p950 "gen all fields" (gen950 { req0 with max_tokens = Some 950; temperature = Some 9.50;
+   top_p = Some (-0.950); top_k = Some 1900; seed = Some (-1900); stop = Some [ ""; "x950" ] });
+   (* J error of event (16) *)
+   let eoe s = err950 (G950.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p950 "err code 400 plain" (eoe {|{"error":{"message":"ia950","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p950 "err code 401" (eoe {|{"error":{"message":"ua950","code":401,"status":"PERMISSION_DENIED"}}|});
+   p950 "err code 403 plain" (eoe {|{"error":{"message":"pd950","code":403,"status":"PERMISSION_DENIED950"}}|});
+   p950 "err code 429 plain" (eoe {|{"error":{"message":"rl950","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p950 "err code 500 plain" (eoe {|{"error":{"message":"int950","code":501}}|});
+   p950 "err code 502" (eoe {|{"error":{"message":"bg950","code":503}}|});
+   p950 "err code 503 no status" (eoe {|{"error":{"message":"de950","code":504,"status":"UNAVAILABLE"}}|});
+   p950 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc950","code":404}}|});
+   p950 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p950 "err code string numeric" (eoe {|{"error":{"message":"m950","code":"400"}}|});
+   p950 "err code float" (eoe {|{"error":{"message":"m950","code":429.9}}|});
+   p950 "err null fields" (eoe {|{"error":true}|});
+   p950 "err empty object" (eoe {|{"error":null}|});
+   p950 "err details message" (eoe {|{"error":{"message":"m950","code":400,"details":{"x":950}}}|});
+   p950 "err status lowercase" (eoe {|{"error":{"message":"m950","code":400,"status":""}}|});
+   p950 "err top level string" (eoe {|950|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G950.map_finish_reason r tc) in
+   p950 "fin stop no tools" (fin (Some "STOP") true);
+   p950 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p950 "fin safety no tools" (fin (Some "SAFETY") false);
+   p950 "fin recitation" (fin (Some "RECITATION950") false);
+   p950 "fin blocklist" (fin (Some "blocklist") true);
+   p950 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p950 "fin spii" (fin (Some "SPII950") true);
+   p950 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p950 "fin image other" (fin (Some "IMAGE_OTHER950") false);
+   p950 "fin other" (fin (Some "") false);
+   p950 "fin unspecified no tools" (fin None true);
+   p950 "terminal stop" (match G950.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p950 "terminal max tokens" (match G950.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p950 "terminal other" (match G950.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p950 "terminal none" (match G950.terminal_finish_reason (Some "950") with None -> "none" | Some s -> s);
+   p950 "filtered recitation" (b950 (G950.content_filtered (Some "RECITATION")));
+   p950 "filtered blocklist" (b950 (G950.content_filtered (Some "PROHIBITED_CONTENT")));
+   p950 "filtered spii" (b950 (G950.content_filtered (Some "STOP")));
+   p950 "filtered none" (b950 (G950.content_filtered None));
+   p950 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G950.error_finish_reasons)
+   (List.length G950.recoverable_finish_reasons) (List.length G950.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage950 (G950.map_usage (Stream.Json.parse_opt s)) in
+   p950 "usage prompt only" (mu {|{"promptTokenCount":950}|});
+   p950 "usage candidates only" (mu {|{"candidatesTokenCount":950}|});
+   p950 "usage total only" (mu {|{"totalTokenCount":950}|});
+   p950 "usage thoughts only" (mu {|{"thoughtsTokenCount":950}|});
+   p950 "usage cached only" (mu {|{"cachedContentTokenCount":950}|});
+   p950 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1900}|});
+   p950 "usage negative prompt" (mu {|{"promptTokenCount":-1900,"candidatesTokenCount":-950}|});
+   p950 "usage float counts" (mu {|{"promptTokenCount":950.5,"candidatesTokenCount":1900.5}|});
+   p950 "usage cost string" (mu {|{"cost":"950","promptTokenCount":950}|});
+   p950 "usage empty object" (mu {|{}|});
+   p950 "usage null json" (mu {|{"trafficType":"950","promptTokenCount":1900}|});
+   p950 "usage extra fields" (mu {|{"promptTokenCount":950,"candidatesTokenCount":950,"totalTokenCount":950,"cachedContentTokenCount":1900,"thoughtsTokenCount":1900,"toolUsePromptTokenCount":950,"cost":9.50}|});
+   let cont ss = usage950 (G950.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p950 "continued empty" (cont []);
+   p950 "continued single" (cont [ {|{"candidatesTokenCount":950,"cost":1.950}|} ]);
+   p950 "continued three cost" (cont
+   [ {|{"promptTokenCount":950,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1900,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":950,"candidatesTokenCount":7}|} ]);
+   p950 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1900,"cachedContentTokenCount":950,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":950,"candidatesTokenCount":2}|} ]);
+   p950 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1900,"totalTokenCount":950}|}; {|{"thoughtsTokenCount":950,"totalTokenCount":1900}|} ]);
+   p950 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":950,"cost":2.950}|}; {|{"promptTokenCount":1900,"cost":0.950}|} ]);
+   p950 "sum tokens empty" (match G950.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p950 "sum tokens single neg" (match G950.sum_tokens [ Some (-950.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p950 "step text finish same" (seq950
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi950"}]}}]}|} ]);
+   p950 "step call finish same" (seq950
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c950","name":"f","args":{"x":950}}},{"text":"post950"}]}}]}|} ]);
+   p950 "step reasoning only frame" (step1_950 (cand950 {|{"text":"t950","thoughtSignature":"ts950"}|}));
+   p950 "step two calls same frame" (step1_950 (cand950
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":950}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p950 "step thought sig only part" (step1_950 (cand950 {|{"text":"t950","thought":false,"thoughtSignature":"sig950"}|}));
+   p950 "step text empty no thought" (seq950 [ cand950 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p950 "step call args string" (step1_950 (cand950 {|{"functionCall":{"id":"c950","name":"f","args":950}}|}));
+   p950 "step call args int" (step1_950 (cand950 {|{"functionCall":{"id":"c950","name":"f","args":true}}|}));
+   p950 "step call args null" (step1_950 (cand950 {|{"functionCall":{"id":"c950","name":"f","args":"x950"}}|}));
+   p950 "step call args array" (step1_950 (cand950 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p950 "step call id numeric" (step1_950 (cand950 {|{"functionCall":{"id":"c950","args":{}}}|}));
+   p950 "step call name numeric" (step1_950 (cand950 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p950 "step executable code part" (step1_950 (cand950 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK950","output":"950"}}|}));
+   p950 "step inline missing mime" (step1_950 (cand950 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p950 "step inline missing data" (step1_950 (cand950 {|{"inlineData":{"mimeType":950,"data":"AA950"}}|}));
+   p950 "step file data part" (step1_950 (cand950 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b950/v950.mov"}}|}));
+   p950 "step candidate index" (step1_950
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p950 "step finish numeric" (seq950 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p950 "step usage only frame" (seq950 [ {|{"usageMetadata":{"promptTokenCount":950}}|} ]);
+   p950 "step feedback other" (seq950 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p950 "step error code string" (step1_950 {|{"error":{"message":"m950","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p950 "step candidates empty" (seq950 [ {|{"candidates":[]}|} ]);
+   p950 "step candidates null" (seq950 [ {|{"candidates":null}|} ]);
+   p950 "step top array" (step1_950 {|{}|});
+   p950 "step top number" (step1_950 {|"x950"|});
+   p950 "step role MODEL caps" (step1_950 {|{"candidates":[{"content":{"role":"MODEL950","parts":[{"text":"hi950"}]}}]}|});
+   p950 "step text thought false" (step1_950 (cand950 {|{"text":"hi950","thought":false}|}));
+   p950 "step text thought string" (step1_950 (cand950 {|{"functionCall":{"id":"c950","name":"f","args":{}},"thoughtSignature":"cs950"},{"text":"hi950"}|}));
+   (* N seq finish next sse (16) *)
+   p950 "seq text then error" (seq950 [ cand950 {|{"text":"hi950"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p950 "seq call finish max" (seq950 [ cand950 {|{"functionCall":{"id":"c950","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p950 "seq next before any" (seqnr950 [ `S {|{"text":"hi950"}|}; `N ]);
+   p950 "seq next after finish" (seqnr950 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p950 "sse crlf" (evs950 (G950.parse_sse ("data: " ^ cand950 {|{"text":"hi950"}|} ^ "\n")));
+   p950 "sse multiline data" (evs950 (G950.parse_sse ("id: 950\ndata: " ^ cand950 {|{"text":"hi950"}|} ^ "\n\n")));
+   p950 "sse done marker" (evs950 (G950.parse_sse "data: [DONE]\n\n"));
+   p950 "sse empty body" (evs950 (G950.parse_sse ""));
+   p950 "sse include raw error" (evs950 (G950.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m950\",\"code\":500}}\n\n"));
+   p950 "seq two finishes" (seq950 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p950 "seq feedback then finish" (seq950 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p950 "seq usage twice finish" (seq950
+   [ {|{"usageMetadata":{"promptTokenCount":1900,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":950,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p950 "sse custom route valid" (evs950 (G950.parse_sse ~route:"google/generate950"
+   ("data: " ^ cand950 {|{"text":"hi950"}|} ^ "\n\n")));
+   p950 "sse custom metadata key" (evs950 (G950.parse_sse ~metadata_key:"google950"
+   ("data: " ^ cand950 {|{"text":"hi950"}|} ^ "\n\n")));
+   p950 "seq reasoning call sig" (seq950 [ cand950 {|{"functionCall":{"id":"c950","name":"f","args":{}},"thoughtSignature":"cs950"}|};
+   cand950 {|{"text":"r950","thought":true,"thoughtSignature":"rs950"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p950 "finish events empty parser" (evs950 (Ok (G950.next_request (G950.create_parser ()))))
+   end in
+   let all950 = List.rev !M950.collected950 in
+   let slice950 a950 b950 =
+     List.filteri (fun i950 _ -> i950 >= a950 && i950 < b950) all950
+   in
+   check "D950 1 path consts"
+     (slice950 0 8 =
+      [
+        "/models/m950:x:streamGenerateContent?alt=sse";
+        "/models/m950{y}:streamGenerateContent?alt=sse";
+        "/models/m950@x:streamGenerateContent?alt=sse";
+        "/models/m950~q:streamGenerateContent?alt=sse";
+        "/models/models/m950/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-438@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "950gemini true false true" ])
+   ;
+   check "D950 2 legacy suffix punct"
+     (slice950 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D950 3 legacy version caps"
+     (slice950 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D950 4 omits majors"
+     (slice950 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D950 5 omits live gemma"
+     (slice950 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D950 6 fit escape wrap"
+     (slice950 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-950";
+        "4" ])
+   ;
+   check "D950 7 escape tool schema"
+     (slice950 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'950'&amp;";
+        "&amp;lt;950&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na950\\tb950\\t\\n</system-update>" ])
+   ;
+   check "D950 8 tool config media"
+     (slice950 56 64 =
+      [
+        "{\"text\":\"v950\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x950\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n950\":950}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.5}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D950 9 media ref bytes"
+     (slice950 64 72 =
+      [
+        "950&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;950&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d950\",\"parametersJsonSchema\":{\"type\":\"950\"}}";
+        "{\"text\":\"x950\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b950/v950.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D950 10 media types gs"
+     (slice950 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/950\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTUw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB950\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA950\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA950\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk1MA==\"}}" ])
+   ;
+   check "D950 11 contents system sig"
+     (slice950 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA950\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b950/v950.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns950\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u950\"},{\"text\":\"<system-update>\\nt950\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u950\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a950\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r950\",\"thought\":true,\"thoughtSignature\":\"rs950\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t950\",\"thoughtSignature\":\"ts950\"}]}]" ])
+   ;
+   check "D950 12 contents empty lists"
+     (slice950 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x950\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA950\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a950\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA950\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u950\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r950\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a950\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns950\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u950\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t950\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D950 13 contents omit emoji"
+     (slice950 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r950\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g950\",\"response\":{\"name\":\"g950\",\"content\":\"s950\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id950\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128950 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 950 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t950\\n\"}]}]" ])
+   ;
+   check "D950 14 calls signed inputs"
+     (slice950 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s950\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s950\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c950\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c950\",\"name\":\"f\",\"args\":9.5},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c950\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c950\",\"name\":\"f\",\"args\":{\"x950\":[1900]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D950 15 call inputs results"
+     (slice950 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[950]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r950\"}}},{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s950\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA950\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a950\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA950\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b950/v950.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next950\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA950\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r950\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r950\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r950\"}}}]}]" ])
+   ;
+   check "D950 16 tool content pending"
+     (slice950 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c950\",\"name\":\"f950.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f950\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f950\",\"response\":{\"name\":\"f950\",\"content\":\"r950\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a950\\nb950\\nc950\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post950\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA950\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB950\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail950\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk1MA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c950\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap950\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/950\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r950\",\"thought\":true},{\"text\":\"t950\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s950\"}]}]" ])
+   ;
+   check "D950 17 result omit keep"
+     (slice950 128 136 =
+      [
+        "{\"temperature\":2.95}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.95}";
+        "{\"topK\":950}";
+        "{\"seed\":1900}";
+        "{\"maxOutputTokens\":-950}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D950 18 tool content order"
+     (slice950 136 144 =
+      [
+        "{\"stopSequences\":[\"950\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":950,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1900,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium950\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH950\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"950\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}]}" ])
+   ;
+   check "D950 19 gen temp top seed"
+     (slice950 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"serviceTier\":\"standard950\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"labels\":{\"k950\":\"v950\",\"k950\":\"w950\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"safetySettings\":[950]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"safetySettings\":\"950\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s950\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f950\",\"description\":\"d-f950\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D950 20 gen budget level body"
+     (slice950 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f950\",\"description\":\"d-f950\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g950\",\"description\":\"d-g950\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi950\"}]}]}";
+        "{\"maxOutputTokens\":950,\"temperature\":9.5,\"topP\":-0.95,\"topK\":1900,\"seed\":-1900,\"stopSequences\":[\"\",\"x950\"]}";
+        "problem=invalid-request message=ia950 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia950\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua950 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua950\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd950 status=403 code=PERMISSION_DENIED950 body={\"error\":{\"message\":\"pd950\",\"code\":403,\"status\":\"PERMISSION_DENIED950\"}} cause=-";
+        "problem=rate-limit message=rl950 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl950\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D950 21 body tier labels safety"
+     (slice950 160 168 =
+      [
+        "problem=internal message=int950 status=501 code=- body={\"error\":{\"message\":\"int950\",\"code\":501}} cause=-";
+        "problem=internal message=bg950 status=503 code=- body={\"error\":{\"message\":\"bg950\",\"code\":503}} cause=-";
+        "problem=internal message=de950 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de950\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc950 status=404 code=- body={\"error\":{\"message\":\"cc950\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m950 status=- code=400 body={\"error\":{\"message\":\"m950\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m950 status=429 code=- body={\"error\":{\"message\":\"m950\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D950 22 body system tools choice"
+     (slice950 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m950 status=400 code=- body={\"error\":{\"message\":\"m950\",\"code\":400,\"details\":{\"x\":950}}} cause=-";
+        "problem=invalid-request message=m950 status=400 code= body={\"error\":{\"message\":\"m950\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=950 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D950 23 error codes status"
+     (slice950 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D950 24 error fields top"
+     (slice950 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "950";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D950 25 finish mapping terminal"
+     (slice950 192 200 =
+      [
+        "in=950. out=- noncached=950. cached=- reasoning=- total=950. cost=- src=-";
+        "in=- out=950. noncached=- cached=- reasoning=- total=950. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=950. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=950. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=950. reasoning=- total=- cost=- src=-";
+        "in=1900. out=- noncached=1900. cached=- reasoning=- total=1900. cost=- src=-";
+        "in=-1900. out=-950. noncached=-1900. cached=- reasoning=- total=-2850. cost=- src=-";
+        "in=950.5 out=1900.5 noncached=950.5 cached=- reasoning=- total=2851. cost=- src=-" ])
+   ;
+   check "D950 26 filtered usage single"
+     (slice950 200 208 =
+      [
+        "in=950. out=- noncached=950. cached=- reasoning=- total=950. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1900. out=- noncached=1900. cached=- reasoning=- total=1900. cost=- src=-";
+        "in=1900. out=2850. noncached=0. cached=1900. reasoning=1900. total=950. cost=9.5 src=provider";
+        "None";
+        "in=- out=950. noncached=- cached=- reasoning=- total=950. cost=1.95 src=provider";
+        "in=950. out=18. noncached=950. cached=- reasoning=- total=968. cost=- src=-";
+        "in=1900. out=3. noncached=950. cached=950. reasoning=- total=1903. cost=- src=-" ])
+   ;
+   check "D950 27 usage combos continued"
+     (slice950 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2850. total=- cost=- src=-";
+        "in=950. out=- noncached=950. cached=- reasoning=- total=950. cost=3.9 src=provider";
+        "none";
+        "-950.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi950 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c950 f {\"x\":950} native=None | Text_start text-0 | Text_delta text-0 post950 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t950 native=google={\"thoughtSignature\":\"ts950\"}";
+        "Ok[2] Tool_call c1 f {\"y\":950} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D950 28 continued sum parser"
+     (slice950 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t950 native=google={\"thoughtSignature\":\"sig950\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c950 f 950 native=None";
+        "Ok[1] Tool_call c950 f true native=None";
+        "Ok[1] Tool_call c950 f \"x950\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D950 29 parser calls args"
+     (slice950 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":950,\"data\":\"AA950\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=950. out=- noncached=950. cached=- reasoning=- total=950. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D950 30 parser parts candidates"
+     (slice950 232 240 =
+      [
+        "Error problem=rate-limit message=m950 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m950\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi950 native=None";
+        "Ok[3] Tool_call c950 f {} native=google={\"thoughtSignature\":\"cs950\"} | Text_start text-0 | Text_delta text-0 hi950 native=None" ])
+   ;
+   check "D950 31 seq next sse"
+     (slice950 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi950 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c950 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi950 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D950 32 sse seq text finish"
+     (slice950 248 256 =
+      [
+        "Error problem=internal message=m950 status=500 code=- body={\"error\":{\"message\":\"m950\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=950. out=1. noncached=950. cached=- reasoning=- total=951. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi950 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi950 native=None";
+        "Ok[1] Tool_call c950 f {} native=google={\"thoughtSignature\":\"cs950\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r950 native=google={\"thoughtSignature\":\"rs950\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs950\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
