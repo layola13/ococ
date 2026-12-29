@@ -138,6 +138,11 @@ let registry =
     cmd ~context:App
       ~description:"Explain the info-bar icons" "icon.mean"
       "Icon meanings" "System" "icon-mean";
+    (* user addition 2026-12-29: transcript file-path preview;
+       no argument lists recent files, an argument opens it *)
+    cmd ~context:App ~arguments:true
+      ~description:"Preview a file mentioned in the conversation"
+      "file.preview" "Preview file" "System" "files";
   ]
 
 (* Render-time translation of a registry entry. *)
