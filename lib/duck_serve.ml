@@ -280,10 +280,33 @@ let decode_payload payload =
 
 let write_all fd s =
   let bytes = Bytes.unsafe_of_string s in
+  let snd_timeout =
+    try Unix.getsockopt_float fd Unix.SO_SNDTIMEO
+    with Unix.Unix_error _ -> 0.0
+  in
   let rec go off =
-    if off < Bytes.length bytes then
-      let written = Unix.write fd bytes off (Bytes.length bytes - off) in
-      go (off + written)
+    if off < Bytes.length bytes then begin
+      let want = Bytes.length bytes - off in
+      let t0 = D.monotonic_now () in
+      let written = Unix.write fd bytes off want in
+      (* Phase 311: SO_SNDTIMEO expiry on a unix
+         socket returns a partial count (the bytes
+         that fit the buffer), not EAGAIN, and the
+         next write would stall a second full bound
+         before EAGAIN.  A partial write that itself
+         consumed ~the whole send bound is a stalled
+         peer: drop now instead of retrying (probe:
+         64MiB reply to a non-reading client, conn
+         bound 1.5s, slot pinned past 3s and a reader
+         resuming inside the second bound revived
+         it).  Zero progress is the same stall. *)
+      if
+        written = 0
+        || (written < want && snd_timeout > 0.0
+            && D.monotonic_now () -. t0 >= snd_timeout *. 0.9)
+      then raise (Unix.Unix_error (Unix.EAGAIN, "write", ""))
+      else go (off + written)
+    end
   in
   go 0
 
@@ -500,6 +523,23 @@ type server = {
      schema is attached, and the bound has elapsed
      since the last accept/disconnect. *)
   daemon_idle_s : float option;
+  (* Phase 311: per-connection bound in seconds
+     (OPENCODE_DUCK_CONN_TIMEOUT_MS, default 60,
+     0 disables, capped 600): the hello frame must
+     complete within min(this, idle bound if set)
+     of accept, any later frame within this of its
+     first byte, and a reply write may stall at
+     most this per write syscall (SO_SNDTIMEO).
+     Before this, the idle bound applied only
+     between frames: 128 slow-drip connections
+     (2 header bytes, then silence -- probe) filled
+     the concurrent cap forever and a legitimate
+     client never got a hello reply, even with an
+     idle bound set; a non-reading client likewise
+     pinned its slot on a large reply write.
+     Between-frame idle semantics (incl. the
+     transaction pin) are unchanged. *)
+  conn_timeout_s : float;
   (* Phase 229: committed plaintext length at the
      last checkpoint eviction, so residency eviction can
      run at the plain checkpoint threshold without
@@ -663,6 +703,21 @@ let daemon_idle_timeout_s () =
           Some (float_of_int (min ms 86_400_000) /. 1000.0)
       | _ -> None)
   | None -> None
+
+(* Phase 311: see [conn_timeout_s] on the server
+   record.  Invalid values keep the 60s default
+   (phase 308 knob discipline); 0 is the explicit
+   operator escape that restores unbounded
+   frame/send waits. *)
+let conn_timeout_s () =
+  match Sys.getenv_opt "OPENCODE_DUCK_CONN_TIMEOUT_MS" with
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some 0 -> 0.0
+      | Some ms when ms > 0 ->
+          float_of_int (min ms 600_000) /. 1000.0
+      | _ -> 60.0)
+  | None -> 60.0
 
 (* Exact classified message for the idle-close frame:
    the request that raced the close was never read by
@@ -5943,16 +5998,17 @@ let dispatch_list srv session fd id op args =
       in
       Fun.protect
         ~finally:(fun () ->
-          if timeout_s > 0.0 then
-            try
-              Unix.setsockopt_float fd Unix.SO_SNDTIMEO 0.0
-            with Unix.Unix_error _ -> ())
+          (* phase 311: restore the per-connection send
+             bound, not unbounded *)
+          try
+            Unix.setsockopt_float fd Unix.SO_SNDTIMEO
+              srv.conn_timeout_s
+          with Unix.Unix_error _ -> ())
         (fun () ->
-          if timeout_s > 0.0 then
-            (try
-               Unix.setsockopt_float fd Unix.SO_SNDTIMEO
-                 timeout_s
-             with Unix.Unix_error _ -> ());
+          (try
+             Unix.setsockopt_float fd Unix.SO_SNDTIMEO
+               timeout_s
+           with Unix.Unix_error _ -> ());
           if session.txn <> None then run_to fd
           else
             (* Phase 280: snapshot generation fold first
@@ -6001,9 +6057,43 @@ let dispatch_list srv session fd id op args =
 
 (* ---- connection handling ---- *)
 
+exception Frame_timeout
+
 let handle_client srv fd =
   let greeted = ref false in
   let session = { txn = None } in
+  (* Phase 311: connection bound (see the server
+     record).  [frame_deadline] is [Some t] while a
+     frame is in flight: armed at accept for the
+     hello frame (bound = min(conn, idle if set)),
+     re-armed at the first byte of every later
+     frame, cleared between frames so idle/txn
+     semantics are untouched.  Expiry drops the
+     connection with the frame unprocessed (it
+     never completed, so no op ran; unlike the
+     between-frame idle-close there is no proof
+     frame -- a mid-send client cannot be relied
+     on to read one -- so a write retry after a
+     mid-frame drop follows the usual unacked-op
+     contract).  The send bound is per write
+     syscall, so a progressing reader never trips
+     it. *)
+  (try
+     Unix.setsockopt_float fd Unix.SO_SNDTIMEO
+       srv.conn_timeout_s
+   with Unix.Unix_error _ -> ());
+  let hello_bound =
+    match (srv.conn_timeout_s, srv.daemon_idle_s) with
+    | 0.0, Some idle -> idle
+    | conn, Some idle when conn > 0.0 -> min conn idle
+    | conn, _ -> conn
+  in
+  let frame_deadline =
+    ref
+      (if hello_bound > 0.0 then
+         Some (D.monotonic_now () +. hello_bound)
+       else None)
+  in
   (* Phase 221: one reusable frame buffer per
      connection; [batch] frames execute straight out
      of it ([apply_batch_raw]) under the same lock
@@ -6045,10 +6135,29 @@ let handle_client srv fd =
   let read_exact_into buf off len =
     let rec go got =
       if got = len then `Full
-      else
+      else begin
+        (match !frame_deadline with
+         | Some deadline ->
+             let remaining = deadline -. D.monotonic_now () in
+             if remaining <= 0.0 then raise Frame_timeout;
+             (match Unix.select [ fd ] [] [] remaining with
+              | [], _, _ -> raise Frame_timeout
+              | _ -> ()
+              | exception Unix.Unix_error _ -> ())
+         | None -> ());
         match Unix.read fd buf (off + got) (len - got) with
         | 0 -> if got = 0 then `Eof else `Truncated
-        | r -> go (got + r)
+        | r ->
+            (* first byte of a post-hello frame arms
+               its completion deadline *)
+            if
+              got = 0 && !greeted && !frame_deadline = None
+              && srv.conn_timeout_s > 0.0
+            then
+              frame_deadline :=
+                Some (D.monotonic_now () +. srv.conn_timeout_s);
+            go (got + r)
+      end
     in
     go 0
   in
@@ -6124,9 +6233,15 @@ let handle_client srv fd =
      the idle-close frame proves it was not processed
      and the client may retry it once safely. *)
   let idle_expired () =
-    match srv.daemon_idle_s with
-    | None -> false
-    | Some _ when session.txn <> None -> false
+    (* phase 311: pre-hello waits are governed by
+       the hello deadline in [read_exact_into], not
+       the idle-close path (no request can have
+       been processed, so no proof frame is owed) *)
+    if not !greeted then false
+    else
+      match srv.daemon_idle_s with
+      | None -> false
+      | Some _ when session.txn <> None -> false
     | Some bound -> (
         match Unix.select [ fd ] [] [] bound with
         | [], _, _ -> true
@@ -6134,6 +6249,10 @@ let handle_client srv fd =
         | exception Unix.Unix_error _ -> false)
   in
   let rec loop () =
+    (* phase 311: between frames no frame deadline
+       runs (idle/txn semantics govern); the next
+       frame's first byte re-arms it *)
+    if !greeted then frame_deadline := None;
     (* Phase 306: the reusable frame buffer grows to
        the largest frame on the connection and was
        retained for its whole life -- one 256MiB frame
@@ -6430,7 +6549,7 @@ let handle_client srv fd =
           | None -> ());
          session_cleanup srv session)
        loop
-   with Unix.Unix_error _ | End_of_file -> ())
+   with Unix.Unix_error _ | End_of_file | Frame_timeout -> ())
 
 (* [max_clients] keeps its phase 178 meaning: the
    total number of connections served before [serve]
@@ -6447,8 +6566,12 @@ let handle_client srv fd =
    and the single-instance lock are never torn down
    under a live handler.  A slow client (connected,
    partial frame, never reads) occupies only its own
-   thread and slot; it blocks neither accept nor
-   other clients' ops. *)
+   thread and slot, and only up to the phase-311
+   connection bound (hello/frame completion and
+   per-write send stall); it blocks neither accept
+   nor other clients' ops.  Accept resource errors
+   (EMFILE/ENFILE/ENOBUFS/ENOMEM) back off and retry
+   instead of killing the daemon. *)
 let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
     ?(max_concurrent = 128) ?(install_signal_handlers = false) () =
   (* Phase 193: explicit socket paths get the same
@@ -6533,6 +6656,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                    | None -> db_path);
               rw = rw_create (); txn_counter = 0;
               daemon_idle_s = daemon_idle_timeout_s ();
+              conn_timeout_s = conn_timeout_s ();
               sealed_evict_mark = 0; compact_pending = false;
               gc_m = Mutex.create ();
               gc_c = Condition.create ();
@@ -6691,8 +6815,39 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                       | `Ready -> (
                       match Unix.accept ~cloexec:true listen_fd with
                       | exception
-                          Unix.Unix_error (Unix.EINTR, _, _) ->
+                          Unix.Unix_error (Unix.EINTR, _, _)
+                      | exception
+                          Unix.Unix_error
+                            (Unix.ECONNABORTED, _, _) ->
                           accept_loop ()
+                      | exception
+                          Unix.Unix_error
+                            ( ( Unix.EMFILE | Unix.ENFILE
+                              | Unix.ENOBUFS | Unix.ENOMEM ),
+                              _, _ ) ->
+                          (* Phase 311: fd/memory pressure
+                             at accept killed the daemon
+                             outright (probe: RLIMIT_NOFILE
+                             64 + 80 connections, daemon
+                             exited rc=1 "Too many open
+                             files", every established
+                             client dropped).  Resource
+                             exhaustion is transient here:
+                             established connections keep
+                             serving, new ones queue in the
+                             backlog, and slots/fds free as
+                             connections end or hit the
+                             connection bound.  Back off
+                             and retry; idle exit still
+                             fires if nothing pins us. *)
+                          Unix.sleepf 0.1;
+                          if idle_exit_due () then Ok ()
+                          else accept_loop ()
+                      | exception Unix.Unix_error (e, _, _) ->
+                          err D.Io_error
+                            (Printf.sprintf
+                               "daemon accept failed: %s"
+                               (Unix.error_message e))
                       | client_fd, _ ->
                           Unix.set_close_on_exec client_fd;
                           Mutex.lock m;

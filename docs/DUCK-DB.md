@@ -35673,3 +35673,105 @@ timeout 900s；运行时重启中断后分两段
 顺序续跑：前 152 文件 + 后 141 文件，
 不冒充单次全过）。TMPDIR 钉 .tmp310
 并清理。
+
+## 第三百一十一阶段（2026-12-30，lion 维护排序正确性维度：连接数与 fd 长跑——daemon 大量并发/反复连接断开后 fd 泄漏、连接上限与慢连接、helper/reader 僵尸回收；挂着项复测守成 + 顺序全量；保持 PIE）
+
+探针亲测（合成小库）：反复连接本身无泄漏
+（300 次 connect/hello/close + 200 次半帧
+断开，daemon fd 5→5、线程 2→2）。三真洞：
+（1）idle 界只在帧间生效——130 条 pre-hello
+慢滴连接（发 2 字节帧头后沉默）占满 128
+并发 cap 永不释放，正常客户端 hello 永无
+回复，设 idle 界也一样；（2）accept 遇
+EMFILE 直接杀 daemon（RLIMIT_NOFILE 64 +
+80 连接，daemon rc=1 退出、已建立连接全
+断）；（3）idle 退出的 auto daemon/reader
+子进程留在客户端进程下成僵尸、每次 respawn
+多一个，spawned 表还留着可能已被 OS 复用
+的 pid，退出清理会误杀。另慢读者大回复
+（64MiB 回复、客户端不读）同样钉住槽位：
+SO_SNDTIMEO 到期 unix write 返回部分计数
+而非 EAGAIN，write_all 重试使发送界永不
+触发。
+
+修复：每连接界 OPENCODE_DUCK_CONN_TIMEOUT_MS
+（默认 60s、0 关闭、上限 600s、非法值保
+默认）——hello 帧须在 min(连接界, idle 界)
+内完成，后续帧须在首字节起连接界内完成
+（帧间 idle/事务 pin 语义不变，界内持续
+发送的帧不受影响），回复写每 syscall 停滞
+至多连接界（部分写耗满界即断连，不再等
+第二界）；超界帧未处理即断连（无 idle-close
+证明帧，写重试走未 ack 契约）。accept 资源
+错误（EMFILE/ENFILE/ENOBUFS/ENOMEM）退避
+重试、ECONNABORTED/EINTR 立即重试，其余
+分类报错；已建立连接在 fd 压力下继续服务，
+新连接在 backlog 排队（backlog 128，超 cap
++backlog 的连接由内核拒绝，界明列）。
+auto daemon/reader spawn 后起回收线程：
+退出即 waitpid 回收并清 bookkeeping（reader
+连同 client fd），child_exited 的 ECHILD 按
+已死判。FTS helper 原有回收线程亲测无僵尸。
+
+挂着项复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 25935KiB
+（约 25.3MiB，门 <40MiB；helper Pss 双峰
+22.6/27.7MiB，幅度未清）；fts_create 委托
+115.6ms 对 sqlite rebuild 101.6ms（WAL+FULL，
+本轮高、历轮互有高低，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+20.4/248.0/442.8ms、checkpoints 16、
+reload 2.5ms，默认 16x 不变；CJK 含叶
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集（有意设计），database 序一致；大 base
+load off 0.29/on 4.74ms（约 +4.5ms/20MiB），
+append save off 35.63/on 35.53ms。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（真实本体差分本地脚本
+只回传计数还是接受合成已验先行、
+Win/mac CI 触发还是 Linux-only 明说，
+等用户裁定）；守成项同前（热态树
+Pss 幅度、fts_create/build 口径、
+checkpoint 尾界 16x、CJK 超集有意
+设计、大 base 全区哈希代价、churn
+reload 与混合 p95、daemon 单独 RSS）；
+挂着项新增明列：连接界（hello/帧完成/
+发送停滞默认 60s、0 关闭，帧间 idle 不变，
+超界断连无证明帧；accept 资源错误退避
+重试不杀 daemon；并发 cap 128 + backlog
+128 外连接内核拒绝）；其余挂着项
+同 phase310 清单。真阻塞仍在，
+先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（连接界的 Windows AF_UNIX 形未验）；
+粗粒度时间戳 fs 真机未验；真断电介质
+未验（kill-9 与 fault injection 亲测，
+ack 前 fsync 未改）；geopoly 无 oracle；
+全量 runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase311 30/30
+（docs/PIE、连接界 env 解析、churn 300
+连接 fd/线程回基线、130 慢滴占 cap 后正常
+客户端 1.20s 获服务、界内持续发送帧成功、
+超界帧断连未处理、EMFILE 压力 daemon 存活
+且已建立/新连接均服务、慢读者 64MiB 回复
+部分+EOF 断连、helper idle 退出无僵尸、
+auto daemon+reader idle 退出无僵尸且
+respawn 不丢写、热峰/fts_create 对照/
+checkpoint/CJK/大 base load 守成）。相关
+phase179 28/28、190 21/21、192 30/30、
+229 68/68、231 116/116、266 29/29、
+269 32/32、278 43/43、306 26/26、
+309 42/42、310 24/24。顺序全量 test_duck
+293 文件 293 pass/0 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s；清单末行无换行使 phase311
+未入该轮，随后隔离复跑 30/30 补齐 294，
+不冒充单次全过）。TMPDIR 钉 .tmp311
+并清理。

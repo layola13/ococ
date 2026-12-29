@@ -320,6 +320,30 @@ let reap pid =
   in
   go false
 
+(* Phase 311: reap a spawned daemon/reader whenever
+   it exits (idle exit is the normal path), not only
+   when this process next stops or reuses it.  Before
+   this, an idle-exited auto daemon stayed a zombie
+   child of the client for the client's whole life,
+   one per respawn, and [spawned] kept its pid --
+   [stop_auto_daemons] would later SIGTERM a pid the
+   OS may have reused.  The cleanup runs under
+   [mutex] after the wait, so it cannot race a call
+   in flight on the child; a concurrent [reap] /
+   [child_exited] waitpid race resolves as ECHILD
+   on one side, which both treat as already-dead. *)
+let reap_async pid cleanup =
+  ignore
+    (Thread.create
+       (fun () ->
+         (try ignore (Unix.waitpid [] pid)
+          with Unix.Unix_error _ -> ());
+         Mutex.lock mutex;
+         Fun.protect
+           ~finally:(fun () -> Mutex.unlock mutex)
+           cleanup)
+       ())
+
 let stop_auto_daemons () =
   let pids = !spawned in
   spawned := [];
@@ -537,7 +561,11 @@ let child_exited pid =
   match Unix.waitpid [ Unix.WNOHANG ] pid with
   | 0, _ -> false
   | _ -> true
-  | exception Unix.Unix_error _ -> false
+  | exception Unix.Unix_error _ ->
+      (* ECHILD: the phase-311 reaper (or an earlier
+         check) already reaped it -- dead, not alive,
+         same rule as [reader_worker_dead] *)
+      true
 
 (* Poll connect/hello/identify until [deadline]; a
    wrong-db daemon appearing meanwhile (another racer
@@ -669,7 +697,12 @@ let ensure_auto db_path =
                         | Ok pid_opt ->
                             (match pid_opt with
                              | Some pid ->
-                                 spawned := (sock, pid) :: !spawned
+                                 spawned := (sock, pid) :: !spawned;
+                                 reap_async pid (fun () ->
+                                     spawned :=
+                                       List.filter
+                                         (fun (_, p) -> p <> pid)
+                                         !spawned)
                              | None -> ());
                             let ready_deadline =
                               Duck_db.monotonic_now ()
@@ -1140,6 +1173,20 @@ and ensure_reader_spawn_locked file generation = (
                            msg);
                       Error "reader spawn failed"
                   | Ok pid -> (
+                      (* phase 311: reap on exit (idle
+                         exit included) and drop the
+                         worker record + client fd, so
+                         no zombie/fd lingers until the
+                         next snapshot read *)
+                      reap_async pid (fun () ->
+                          match !reader_worker with
+                          | Some w when w.rw_pid = pid ->
+                              reader_worker := None;
+                              (try
+                                 Duck_serve.close_client
+                                   w.rw_client
+                               with Unix.Unix_error _ -> ())
+                          | _ -> ());
                       let deadline =
                         Duck_db.monotonic_now () +. 5.0
                       in
