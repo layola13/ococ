@@ -4295,11 +4295,6 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          have set its own: send ours again on the next sync *)
       window_title_sent := None
     in
-    let next_event () =
-      match Tui_notty.reader_event !reader !term with
-      | Some event -> event
-      | None -> `End
-    in
     (* GoalDialog pause/resume/clear via session.command;
        failure toast Failed to update the goal. Shared by the
        idle loop, the busy pending-action path and ask/form
@@ -4396,14 +4391,30 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               (drive_state, action)
           | [] ->
               if Tui_notty.reader_pending !reader then begin
-                let event = next_event () in
-                let next, action =
-                  Tui_app.step_term_event drive_state event
-                in
-                Mutex.lock draw_mutex;
-                state := next;
-                Mutex.unlock draw_mutex;
-                (next, action)
+                (* Bounded read, never next_event: reader_pending
+                   also fires for bytes the decoder consumes
+                   without an event (mode 1004 focus in/out CSI
+                   I/O, caps replies). A blocking read then waits
+                   for the next key while holding the state lock
+                   (poll_locked), so stream renders queue behind
+                   it and the turn stops consuming deltas until a
+                   keypress -- backgrounding the terminal froze
+                   the turn for as long as it stayed unfocused
+                   (user 2026-12-29, since ?1004 was enabled in
+                   0.1.187). No event within the slice = Continue;
+                   the poller re-checks in 50ms. *)
+                match
+                  Tui_notty.reader_event ~timeout:0.01 !reader !term
+                with
+                | None -> (drive_state, Tui_app.Continue)
+                | Some event ->
+                    let next, action =
+                      Tui_app.step_term_event drive_state event
+                    in
+                    Mutex.lock draw_mutex;
+                    state := next;
+                    Mutex.unlock draw_mutex;
+                    (next, action)
               end
               else (drive_state, Tui_app.Continue)
       in
@@ -4436,7 +4447,14 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           Tui_app.set_permission_owner !state (Some request.session_id);
         let rec wait () =
           draw ~force:true ();
-          let event = next_event () in
+          (* Bounded slice so a focus-in (consumed by the
+             decoder, no event) still repaints the footer on
+             refocus instead of waiting for a keypress. *)
+          match
+            Tui_notty.reader_event ~timeout:0.25 !reader !term
+          with
+          | None -> wait ()
+          | Some event ->
           (* step under the state lock like the main loop and the
              drive poller: an unlocked read-modify-write here
              raced the poller/ticker and could resurrect the
