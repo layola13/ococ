@@ -463,11 +463,11 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                        the bind (see below) instead of
                        spawning a second helper. *)
                     srv.fts_helper_prewarm_until <-
-                      Unix.gettimeofday () +. 5.0;
+                      Duck_db.monotonic_now () +. 5.0;
                     None
                   end
                   else begin
-                  let deadline = Unix.gettimeofday () +. 5.0 in
+                  let deadline = Duck_db.monotonic_now () +. 5.0 in
                   (* Phase 263: poll from 1ms, doubling
                      to the old 20ms -- the flat 20ms
                      sleep added up to a full interval
@@ -479,7 +479,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                     match connect () with
                     | Some fd -> Some fd
                     | None ->
-                        if Unix.gettimeofday () >= deadline then
+                        if Duck_db.monotonic_now () >= deadline then
                           None
                         else begin
                           Unix.sleepf delay;
@@ -503,7 +503,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                     None
                   end
                   else if
-                    Unix.gettimeofday ()
+                    Duck_db.monotonic_now ()
                     < srv.fts_helper_prewarm_until
                   then begin
                     (* Phase 266: poll for the
@@ -516,7 +516,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                       match connect () with
                       | Some fd -> Some fd
                       | None ->
-                          if Unix.gettimeofday () >= deadline
+                          if Duck_db.monotonic_now () >= deadline
                           then spawn ()
                           else begin
                             Unix.sleepf delay;
@@ -726,7 +726,7 @@ let fts_serve ~db_path ~socket_path =
      is served first; compaction happens in the
      first idle slice after it. *)
   let last_compact_heap = ref 0 in
-  let last_activity = ref (Unix.gettimeofday ()) in
+  let last_activity = ref (Duck_db.monotonic_now ()) in
   (* Phase 270: lazy-form demotion bound.  The
      materialized build demotes at the first
      idle slice; the lazy decoded form (still
@@ -783,7 +783,7 @@ let fts_serve ~db_path ~socket_path =
     let lazy_ok =
       match demote_lazy_idle_s with
       | Some bound ->
-          Unix.gettimeofday () -. !last_activity >= bound
+          Duck_db.monotonic_now () -. !last_activity >= bound
       | None -> false
     in
     let demoted = Duck_fts.demote_idle mgr ~lazy_ok in
@@ -862,7 +862,7 @@ let fts_serve ~db_path ~socket_path =
     match idle_s with
     | None -> false
     | Some bound ->
-        Unix.gettimeofday () -. !last_activity >= bound
+        Duck_db.monotonic_now () -. !last_activity >= bound
   in
   let wait_readable fd =
     let rec go () =
@@ -900,7 +900,7 @@ let fts_serve ~db_path ~socket_path =
           | exception Unix.Unix_error (Unix.EINTR, _, _) ->
               accept_loop ()
           | client_fd, _ ->
-              last_activity := Unix.gettimeofday ();
+              last_activity := Duck_db.monotonic_now ();
               Fun.protect
                 ~finally:(fun () ->
                   try Unix.close client_fd
@@ -919,7 +919,7 @@ let fts_serve ~db_path ~socket_path =
                                  e.message ]
                            with Unix.Unix_error _ -> ())
                       | Ok (Some (id :: op :: args)) ->
-                          last_activity := Unix.gettimeofday ();
+                          last_activity := Duck_db.monotonic_now ();
                           let reply =
                             match current_db () with
                             | Error _ as e -> e
@@ -939,7 +939,7 @@ let fts_serve ~db_path ~socket_path =
                                  [ id; "err";
                                    D.error_kind_to_string e.kind;
                                    e.message ]);
-                          last_activity := Unix.gettimeofday ();
+                          last_activity := Duck_db.monotonic_now ();
                           (* Phase 271: after
                              [demote_after_searches]
                              searches served from the

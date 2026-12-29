@@ -2842,3 +2842,29 @@ CAMLprim value ocaml_duck_seen_occurrence(value arena,
     slot = (slot + 1) & mask;
   }
 }
+
+/* Phase 310: monotonic clock seconds for every
+   interval/deadline in the duck layer (idle exit,
+   lock waits, group-commit contention window,
+   client/helper deadlines).  Wall-clock jumps must
+   not stretch or shrink those bounds: a rollback
+   previously kept an idle daemon (and a sealed
+   plaintext work file) alive indefinitely and a
+   forward jump fired idle exit / lock timeouts
+   early.  Returns -1 where no monotonic source is
+   available; the OCaml wrapper falls back to
+   gettimeofday there (bound documented). */
+#if defined(__unix__) || defined(__APPLE__)
+#include <time.h>
+#endif
+CAMLprim value ocaml_duck_monotonic_now(value unit) {
+  CAMLparam1(unit);
+#if defined(__unix__) || defined(__APPLE__)
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+    CAMLreturn(caml_copy_double((double)ts.tv_sec +
+                                (double)ts.tv_nsec / 1e9));
+#endif
+  (void)unit;
+  CAMLreturn(caml_copy_double(-1.0));
+}

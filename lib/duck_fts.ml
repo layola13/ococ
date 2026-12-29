@@ -2702,7 +2702,7 @@ let timing_enabled =
 let timing_log label t0 =
   if timing_enabled then
     Printf.eprintf "timing268 %s %.2fms\n%!" label
-      ((Unix.gettimeofday () -. t0) *. 1000.0)
+      ((D.monotonic_now () -. t0) *. 1000.0)
 
 (* Phase 269 diagnostic accumulators (DUCK269_TIMING=1,
    stderr, default off): sampled per-doc slices of the
@@ -3355,12 +3355,12 @@ let build_seed_fallback idx scratch =
 let add_doc_single_col idx did row col_idx =
   idx.build_busy <- true;
   let t269 =
-    if timing269_enabled then ref (Unix.gettimeofday ())
+    if timing269_enabled then ref (D.monotonic_now ())
     else timing269_doc_ctr_f
   in
   let t269_mark id =
     if timing269_enabled then begin
-      let now = Unix.gettimeofday () in
+      let now = D.monotonic_now () in
       timing269_add_id id (now -. !t269);
       t269 := now
     end
@@ -4295,7 +4295,7 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
        and never folds re-entrantly. *)
     D.fold_rows_streaming_classified db table () (fun () row ->
         let t269_0 =
-          if timing269_enabled then Unix.gettimeofday ()
+          if timing269_enabled then D.monotonic_now ()
           else 0.0
         in
         let digest = row_key_digest_gen key_scratch row in
@@ -4323,7 +4323,7 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
         fp_pos := !fp_pos + 1 + String.length key;
         let t269_1 =
           if timing269_enabled then begin
-            let now = Unix.gettimeofday () in
+            let now = D.monotonic_now () in
             timing269_add_id 4 (now -. t269_0);
             now
           end
@@ -4344,7 +4344,7 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
              mark_seen (add_doc idx key !count row col_idxs));
         if timing269_enabled then
           timing269_add_id 5
-            (Unix.gettimeofday () -. t269_1);
+            (D.monotonic_now () -. t269_1);
         incr count)
   with
   | Error _ as e -> e
@@ -4830,7 +4830,7 @@ let sort_tokens tokens =
   else Array.to_list (sort_token_array (Array.of_list tokens))
 
 let encode_index_blob_gen idx =
-  let t_enc_all = Unix.gettimeofday () in
+  let t_enc_all = D.monotonic_now () in
   let lazy_entries =
     match idx.lazy_postings with
     | Some lz -> lazy_dir_entries lz
@@ -5058,11 +5058,11 @@ let encode_index_blob_gen idx =
      the hashtable form). *)
   let token_order =
     let t269_0 =
-      if timing269_enabled then Unix.gettimeofday () else 0.0
+      if timing269_enabled then D.monotonic_now () else 0.0
     in
     let order = sort_token_order tok_str in
     if timing269_enabled then
-      timing269_add_id 7 (Unix.gettimeofday () -. t269_0);
+      timing269_add_id 7 (D.monotonic_now () -. t269_0);
     order
   in
   timing_log "encode-pre-tokens" t_enc_all;
@@ -5947,7 +5947,7 @@ let persist mgr =
     if preencode_enabled () then
       Hashtbl.iter
         (fun name idx ->
-          let t_enc = Unix.gettimeofday () in
+          let t_enc = D.monotonic_now () in
           let blob, trust_off, trust_len =
             encode_index_blob_gen idx
           in
@@ -5959,7 +5959,7 @@ let persist mgr =
         mgr.indexes
   end
   else begin
-  let t_persist = Unix.gettimeofday () in
+  let t_persist = D.monotonic_now () in
   (* phase 271: the sidecar file is about to be
      replaced; packed mappings of the old inode
      must not serve past it *)
@@ -5970,7 +5970,7 @@ let persist mgr =
     mgr.indexes;
   Hashtbl.iter
     (fun name idx ->
-      let t_enc = Unix.gettimeofday () in
+      let t_enc = D.monotonic_now () in
       let blob =
         match Hashtbl.find_opt mgr.preencoded name with
         | Some pe
@@ -6770,7 +6770,7 @@ let ensure_index_def mgr db name table columns tokenizer =
                                   | None -> ())
                                 idx.docs_by_id
                             end;
-                            let t_sync = Unix.gettimeofday () in
+                            let t_sync = D.monotonic_now () in
                             (match
                                sync_index_streaming
                                  ~seen_hint:row_count idx db
@@ -6779,7 +6779,7 @@ let ensure_index_def mgr db name table columns tokenizer =
                              | Error _ as e -> e
                              | Ok (changed, count) ->
                                  timing_log "ensure-sync" t_sync;
-                                 let t_post = Unix.gettimeofday () in
+                                 let t_post = D.monotonic_now () in
                                  let trust_upgraded =
                                    trust <> None
                                    && idx.trust_stat <> trust

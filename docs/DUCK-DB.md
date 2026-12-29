@@ -35572,3 +35572,104 @@ pass/0 fail（非并行、
 OPENCODE_DUCK_DAEMON=off、每文件
 timeout 900s，单次顺序跑完）。TMPDIR 钉
 .tmp309 并清理。
+
+## 第三百一十阶段（2026-12-30，lion 维护排序正确性维度：时钟与时间——系统时钟回拨/跳变下 idle 超时、group commit 窗口、锁等待、mtime 指纹信任；挂着项复测守成 + 顺序全量；保持 PIE）
+
+探针亲测（合成小库、LD_PRELOAD 墙钟偏移
+shim：只偏移 gettimeofday/CLOCK_REALTIME/
+time，CLOCK_MONOTONIC 直通，等价真实时钟
+跳变，不改系统时钟）：daemon idle 界 2s，
+0.5s 时墙钟回拨 -3600s，4.6s 后 daemon
+仍活——idle 永不触发，sealed 明文 work
+文件与进程无限期滞留；idle 界 60s 时墙钟
+前跳 +3600s，daemon 约 2.6s 即提前 idle
+退出。同族墙钟截止遍布 duck 层：kv 文件
+锁与 daemon serve 锁 busy_timeout、db 线程
+锁 busy_timeout、group commit contention
+窗（500ms）与 yield-to-waiters（25ms）、
+fts helper idle/demote/prewarm、client
+auto-daemon 就绪与 spawn 锁、reader/helper
+截止、流式 spool 界——回拨拉长、前跳截断。
+指纹信任年龄（phase284）按当前墙钟算：
+记录后前跳可把年轻指纹（同 tick 翻转
+歧义）催老入信任。
+
+修复：新增 CLOCK_MONOTONIC stub
+（duck_stubs.c，Duck_db.monotonic_now，
+无单调源平台回退 gettimeofday 并明列），
+duck 层全部间隔/截止/耗时统计迁单调钟
+（duck_db/duck_serve/duck_client/
+duck_backend/duck_cli/duck_fts）。
+墙钟只保留：kv 时间戳与 lease 过期
+（跨进程语义、跳变可提前/延后过期，
+界明列）、temp/txid 命名、指纹记录时
+墙龄。指纹信任改记录时墙龄 + 单调
+elapsed（base_stat/verified_base 各带
+stamp，记录点全覆盖）：记录后前跳不
+催老、回拨不返老；sub-ms residue
+捷径不变（证明细粒度时间戳，与跳变
+无关）。checkpoint 调度本身无墙钟
+定时（字节阈值触发），其耗时统计已
+随迁单调。
+
+挂着项复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 25859KiB
+（约 25.3MiB，门 <40MiB，幅度未清）；
+fts_create 委托 125.5ms 对 sqlite
+rebuild 133.5ms（WAL+FULL，本轮低、
+历轮互有高低，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+30.5/120.3/409.3ms、checkpoints 15、
+reload 2.7ms，默认 16x 不变；CJK
+含叶 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致；大 base load off 0.28/on
+4.82ms（约 +4.5ms/20MiB），append save
+off 50.17/on 41.63ms。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（真实本体差分本地脚本
+只回传计数还是接受合成已验先行、
+Win/mac CI 触发还是 Linux-only 明说，
+等用户裁定）；守成项同前（热态树
+Pss 幅度、fts_create/build 口径、
+checkpoint 尾界 16x、CJK 超集有意
+设计、大 base 全区哈希代价、churn
+reload 与混合 p95、daemon 单独 RSS）；
+挂着项新增明列：时钟界（间隔/截止
+单调钟、kv 时间戳与 lease 过期仍
+墙钟、指纹记录时墙龄 + 单调 aging、
+无单调源平台回退墙钟）；其余挂着项
+同 phase309 清单。真阻塞仍在，
+先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（单调 stub 的 Windows 形未验、回退
+墙钟）；粗粒度时间戳 fs 真机未验；
+真断电介质未验（kill-9 与 fault
+injection 亲测，ack 前 fsync 未改）；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase310 24/24
+（docs/PIE、monotonic 前进、shim 编译、
+回拨 idle 仍退出且摘 socket 完整性、
+前跳 idle 不误触发且续服务、锁等待
+回拨不拉长/前跳不截断均约 1.51s、
+年轻记录指纹不被墙龄催老、老记录
+信任、backdate mtime 同尺寸翻转拒绝、
+热峰/fts_create 对照/checkpoint/CJK/
+大 base load 守成）。相关 phase192
+30/30、266 29/29、282 29/29、283
+41/41、284 54/54、301 22/22、308
+49/49、309 42/42。顺序全量 test_duck
+293 文件 293 pass/0 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s；运行时重启中断后分两段
+顺序续跑：前 152 文件 + 后 141 文件，
+不冒充单次全过）。TMPDIR 钉 .tmp310
+并清理。

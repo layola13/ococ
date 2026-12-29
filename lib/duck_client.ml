@@ -300,11 +300,11 @@ let spawned : (string * int) list ref = ref []
    SIGKILL: a zombie left behind would keep [kill pid 0]
    succeeding and the socket file looking owned. *)
 let reap pid =
-  let deadline = Unix.gettimeofday () +. 2.0 in
+  let deadline = Duck_db.monotonic_now () +. 2.0 in
   let rec go escalated =
     match Unix.waitpid [ Unix.WNOHANG ] pid with
     | 0, _ ->
-        if Unix.gettimeofday () >= deadline then begin
+        if Duck_db.monotonic_now () >= deadline then begin
           if not escalated then begin
             (try Unix.kill pid Sys.sigkill
              with Unix.Unix_error _ -> ());
@@ -564,7 +564,7 @@ let wait_ready sock expected pid_opt deadline =
                   (match expected with
                    | Some file -> file
                    | None -> sock)))
-        else if Unix.gettimeofday () >= deadline then
+        else if Duck_db.monotonic_now () >= deadline then
           Error
             (Duck_db.classified Duck_db.Io_error
                (Printf.sprintf
@@ -627,7 +627,7 @@ let ensure_auto db_path =
                   Unix.close fd)
                 (fun () ->
                   let deadline =
-                    Unix.gettimeofday ()
+                    Duck_db.monotonic_now ()
                     +. (float_of_int (auto_timeout_ms ()) /. 1000.0)
                     +. 5.0
                   in
@@ -635,7 +635,7 @@ let ensure_auto db_path =
                     match Unix.lockf fd Unix.F_TLOCK 0 with
                     | () -> true
                     | exception Unix.Unix_error _ ->
-                        if Unix.gettimeofday () >= deadline then
+                        if Duck_db.monotonic_now () >= deadline then
                           false
                         else begin
                           Unix.sleepf 0.01;
@@ -672,7 +672,7 @@ let ensure_auto db_path =
                                  spawned := (sock, pid) :: !spawned
                              | None -> ());
                             let ready_deadline =
-                              Unix.gettimeofday ()
+                              Duck_db.monotonic_now ()
                               +. (float_of_int (auto_timeout_ms ())
                                   /. 1000.0)
                             in
@@ -1141,7 +1141,7 @@ and ensure_reader_spawn_locked file generation = (
                       Error "reader spawn failed"
                   | Ok pid -> (
                       let deadline =
-                        Unix.gettimeofday () +. 5.0
+                        Duck_db.monotonic_now () +. 5.0
                       in
                       let rec wait () =
                         match
@@ -1171,7 +1171,7 @@ and ensure_reader_spawn_locked file generation = (
                                   startup: "
                                 ^ e.Duck_db.message)
                             else if
-                              Unix.gettimeofday () >= deadline
+                              Duck_db.monotonic_now () >= deadline
                             then
                               Error
                                 ("reader not ready: "

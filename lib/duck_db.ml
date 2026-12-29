@@ -2398,6 +2398,13 @@ and db = {
      read of kernel-copied reused frames only while
      the base file still matches this fingerprint *)
   mutable verified_base : (int * int * float * float) option;
+  (* phase 310: (wall age of the fingerprint at
+     recording, monotonic instant of recording) for
+     [verified_base] / [base_stat]; the trust age is
+     then measured on the monotonic clock so a wall
+     jump after recording cannot age a young
+     fingerprint into trust (or un-age an old one) *)
+  mutable verified_base_stamp : (float * float) option;
   (* phase 281/282/283: digest of the base region
      [0, base_len) as this db value loaded / last
      wrote it.  Phase 283 hashes the whole region at
@@ -2438,6 +2445,7 @@ and db = {
      same-tick flip identically); younger fingerprints
      fall back to the digest compare. *)
   mutable base_stat : (int * int * float * float) option;
+  mutable base_stat_stamp : (float * float) option;
   (* phase 165: ATTACHed schemas (name as given, file
      path, read-only flag, the attached db value), in
      attach order.  Connection state only, exactly as
@@ -2720,6 +2728,22 @@ let ov_checksum_feed h b = (h lxor b) * 0x100000001b3
 
 (* Phase 224: the range form runs in C (duck_stubs.c),
    byte-identical 63-bit wraparound semantics. *)
+(* Phase 310: monotonic seconds (CLOCK_MONOTONIC via
+   duck_stubs.c) for every interval/deadline in the
+   duck layer.  Wall-clock rollback previously kept
+   idle daemons/helpers (and sealed plaintext work
+   files) alive indefinitely, stretched lock waits
+   past their busy_timeout, and a forward jump fired
+   idle exit and lock timeouts early.  Falls back to
+   gettimeofday only where the stub reports no
+   monotonic source (non-POSIX). *)
+external monotonic_now_stub : unit -> float
+  = "ocaml_duck_monotonic_now"
+
+let monotonic_now () =
+  let t = monotonic_now_stub () in
+  if t >= 0.0 then t else Unix.gettimeofday ()
+
 external ov_checksum_bytes :
   Bytes.t -> int -> int -> int -> int
   = "ocaml_duck_ov_checksum"
@@ -3522,7 +3546,7 @@ let ov_update_by_stable_id ?fd t (is_ref, id) old replacement =
    general path; packed actions and live deletes
    keep the general path. *)
 let ov_batch_delete_refs_sorted t actions =
-  let t_rds0 = Unix.gettimeofday () in
+  let t_rds0 = monotonic_now () in
   let arr = Array.of_list actions in
   let n = Array.length arr in
   (* phase 265: replay deletes usually arrive in
@@ -3583,7 +3607,7 @@ let ov_batch_delete_refs_sorted t actions =
       end
     in
     timing268_add "refs-verify"
-      (Unix.gettimeofday () -. t_rds0);
+      (monotonic_now () -. t_rds0);
     if not verified then false
     else begin
       if n > 0 then begin
@@ -3659,14 +3683,14 @@ let ov_batch_delete_stable ?(trust_ref_checksum = false) t actions =
          (fun ((is_ref, id), _) -> is_ref && id >= 0)
          actions
   then
-    let t_rds = Unix.gettimeofday () in
+    let t_rds = monotonic_now () in
     let r =
       ov_batch_delete_refs_sorted t
         (List.map (fun ((_, id), old) -> (id, old)) actions)
     in
     timing268_add
       (if r then "refs-sorted-ok" else "refs-sorted-fail")
-      (Unix.gettimeofday () -. t_rds);
+      (monotonic_now () -. t_rds);
     r
   else
   let ov = t.ov_inserted in
@@ -3957,7 +3981,9 @@ let open_db () =
     lock_mutex = Mutex.create (); lock_owner = None;
     lock_depth = 0; lock_pid = Unix.getpid ();
     last_compaction = None; verified_base = None;
+    verified_base_stamp = None;
     base_digest = None; base_stat = None;
+    base_stat_stamp = None;
     attachments = []; savepoints = [] }
 
 (* Phase 84: run [f] under [db]'s recursive lock.  One db
@@ -4012,12 +4038,12 @@ let with_db_lock db f =
     (if db.busy_timeout_ms < 0 then Mutex.lock db.lock_mutex
      else begin
        let deadline =
-         Unix.gettimeofday ()
+         monotonic_now ()
          +. (float_of_int db.busy_timeout_ms /. 1000.0)
        in
        let rec acquire () =
          if Mutex.try_lock db.lock_mutex then ()
-         else if Unix.gettimeofday () >= deadline then
+         else if monotonic_now () >= deadline then
            raise
              (Classified_error
                 (classified Lock_timeout
@@ -4298,6 +4324,17 @@ let base_stat_of path =
           st.Unix.st_ctime )
   | None -> None
 
+(* Phase 310: stamp a recorded fingerprint with its
+   wall age at recording and the monotonic instant,
+   so [fingerprint_trusted] can age it on the
+   monotonic clock alone. *)
+let fingerprint_stamp_of = function
+  | Some (_, _, mtime, ctime) ->
+      Some
+        ( Unix.gettimeofday () -. max mtime ctime,
+          monotonic_now () )
+  | None -> None
+
 (* [?append_from] is the base length before an append
    that only extended the file past it (own journal
    append, snapshot-refresh replay): segment digests
@@ -4323,7 +4360,8 @@ let record_base_digest ?append_from db path =
   db.base_stat <-
     (match (before, after) with
      | Some b, Some a when b = a -> Some a
-     | _ -> None)
+     | _ -> None);
+  db.base_stat_stamp <- fingerprint_stamp_of db.base_stat
 
 (* Phase 284: a matching stat fingerprint only proves
    the hashed / verified bytes are still there if a
@@ -4374,11 +4412,28 @@ let fp_sub_ms_residue t =
   let ms = (t -. floor t) *. 1000.0 in
   abs_float (ms -. floor (ms +. 0.5)) > 0.001
 
-let fingerprint_trusted mtime ctime =
+(* Phase 310: the age is the wall age at recording
+   plus monotonic elapsed since recording, never the
+   current wall age: a forward wall jump after
+   recording must not age a young (same-tick-flip
+   ambiguous) fingerprint into trust, and a rollback
+   must not un-age one already trusted.  A missing
+   stamp (should not happen; every recording site
+   stamps) falls back to the wall age, the pre-310
+   rule.  The residue shortcut is unchanged: it
+   proves fine-grained timestamps, which no clock
+   jump changes. *)
+let fingerprint_trusted stamp mtime ctime =
+  let age_now =
+    match stamp with
+    | Some (age_at_record, mono_at_record) ->
+        age_at_record +. (monotonic_now () -. mono_at_record)
+    | None -> Unix.gettimeofday () -. max mtime ctime
+  in
   match fp_trust_age () with
-  | Some age -> Unix.gettimeofday () -. max mtime ctime >= age
+  | Some age -> age_now >= age
   | None ->
-      Unix.gettimeofday () -. max mtime ctime >= 2.0
+      age_now >= 2.0
       || fp_sub_ms_residue mtime
       || fp_sub_ms_residue ctime
 
@@ -4391,7 +4446,7 @@ let base_digest_matches db path st =
            st.Unix.st_ino = ino && st.Unix.st_size = size
            && st.Unix.st_mtime = mtime
            && st.Unix.st_ctime = ctime
-           && fingerprint_trusted mtime ctime
+           && fingerprint_trusted db.base_stat_stamp mtime ctime
        | None -> false)
       || base_region_digest db path db.base_len = Some digest
 
@@ -4476,6 +4531,7 @@ let rebind_identical_base db path st =
                 t.ov_inserted.ov_ref_ino <- Some new_ino)
             db.tables;
           db.verified_base <- None;
+          db.verified_base_stamp <- None;
           db.base_stat <-
             (if
                before.Unix.st_ino = after.Unix.st_ino
@@ -4487,6 +4543,8 @@ let rebind_identical_base db path st =
                  ( after.Unix.st_ino, after.Unix.st_size,
                    after.Unix.st_mtime, after.Unix.st_ctime )
              else None);
+          db.base_stat_stamp <-
+            fingerprint_stamp_of db.base_stat;
           (match db.snap_fd with
            | Some (p, pid, old_fd) when p = path ->
                (try Unix.close old_fd
@@ -9757,15 +9815,15 @@ let replay_insert_skip_rows db t =
           db.indexes)
 
 let replay_coalesce_flush db rc =
-  let t_flush = Unix.gettimeofday () in
+  let t_flush = monotonic_now () in
   Fun.protect
     ~finally:(fun () ->
       timing268_add "replay-flush"
-        (Unix.gettimeofday () -. t_flush))
+        (monotonic_now () -. t_flush))
     (fun () ->
   rc.rc_table_cache <- None;
   rc.rc_key_cache <- None;
-  let t_irun = Unix.gettimeofday () in
+  let t_irun = monotonic_now () in
   (match rc.rc_irun with
    | None -> ()
    | Some run ->
@@ -9906,8 +9964,8 @@ let replay_coalesce_flush db rc =
        end;
        if overflow then raise (Corrupt "too many rows"));
   timing268_add "replay-flush-irun"
-    (Unix.gettimeofday () -. t_irun);
-  let t_drun = Unix.gettimeofday () in
+    (monotonic_now () -. t_irun);
+  let t_drun = monotonic_now () in
   (match rc.rc_drun with
    | None -> ()
    | Some run ->
@@ -9970,8 +10028,8 @@ let replay_coalesce_flush db rc =
              (Some row) None)
          (List.rev run.rd_rows_rev));
   timing268_add "replay-flush-drun"
-    (Unix.gettimeofday () -. t_drun);
-  let t_krun = Unix.gettimeofday () in
+    (monotonic_now () -. t_drun);
+  let t_krun = monotonic_now () in
   match rc.rc_run with
   | None -> ()
   | Some run ->
@@ -9984,7 +10042,7 @@ let replay_coalesce_flush db rc =
        | Ok () -> ()
        | Error e -> raise (Classified_error e));
   timing268_add "replay-flush-krun"
-    (Unix.gettimeofday () -. t_krun))
+    (monotonic_now () -. t_krun))
 
 (* Decode a 'B'/'E' sub-record to its entries, or
    [None] for any other op.  Raises exactly as the
@@ -11425,7 +11483,7 @@ let () = materialize_hook := materialize_impl
 let replay_batch_frame_streamed db fd offset payload_len
     verify_error =
   let t269_0 =
-    if timing269_enabled then Unix.gettimeofday () else 0.0
+    if timing269_enabled then monotonic_now () else 0.0
   in
   let head =
     try stream_verify_frame fd offset payload_len
@@ -11433,7 +11491,7 @@ let replay_batch_frame_streamed db fd offset payload_len
   in
   let t269_1 =
     if timing269_enabled then begin
-      let now = Unix.gettimeofday () in
+      let now = monotonic_now () in
       timing269_add_id 2 (now -. t269_0);
       now
     end
@@ -11521,7 +11579,7 @@ let replay_batch_frame_streamed db fd offset payload_len
   done;
   replay_coalesce_flush db rc;
   if timing269_enabled then
-    timing269_add_id 3 (Unix.gettimeofday () -. t269_1);
+    timing269_add_id 3 (monotonic_now () -. t269_1);
   if !pos <> payload_len then
     raise (Corrupt "trailing bytes in batch frame");
   db.load_journal_streamed_bytes <-
@@ -12304,7 +12362,7 @@ let deserialize_v34 format fd path file_size =
           ensure !rel (4 + len + trailer);
           let base = !rel - !win_start in
           let t269_0 =
-            if timing269_enabled then Unix.gettimeofday ()
+            if timing269_enabled then monotonic_now ()
             else 0.0
           in
           (* Phase 256: checksum and decode in place
@@ -12330,7 +12388,7 @@ let deserialize_v34 format fd path file_size =
             db.load_journal_streamed_bytes + len;
           let t269_1 =
             if timing269_enabled then begin
-              let now = Unix.gettimeofday () in
+              let now = monotonic_now () in
               timing269_add_id 0 (now -. t269_0);
               now
             end
@@ -12351,7 +12409,7 @@ let deserialize_v34 format fd path file_size =
           in
           if timing269_enabled then
             timing269_add_id 1
-              (Unix.gettimeofday () -. t269_1);
+              (monotonic_now () -. t269_1);
           db.journal_base_frames <-
             db.journal_base_frames + applied;
           db.journal_base_real_frames <-
@@ -12883,10 +12941,10 @@ let read_span_adapt a fd offset buf span_len =
   if a.sa_wide || span_len > 256 * 1024 then
     read_exact_into_at fd offset buf span_len
   else begin
-    let t0 = Unix.gettimeofday () in
+    let t0 = monotonic_now () in
     read_exact_into_at fd offset buf span_len;
     span_adapt_observe a span_len
-      (Unix.gettimeofday () -. t0)
+      (monotonic_now () -. t0)
   end
 
 (* ---- phase 28 sorted ('Y') index segment probe ----
@@ -18690,10 +18748,10 @@ let keyed_apply db t col prepared =
                          end)))
            prepared;
          if !stale then db.sm_index <- None);
-  let t_maint = Unix.gettimeofday () in
+  let t_maint = monotonic_now () in
   keyed_maintain_caches db t pre_stamp prepared;
   timing268_add "keyed-maintain"
-    (Unix.gettimeofday () -. t_maint)
+    (monotonic_now () -. t_maint)
 
 (* Phase 254: de-materialize before a keyed batch.
    A materialized table's single-key update/delete
@@ -19006,10 +19064,10 @@ let keyed_batch_classified ?(deduped = false) db table
                   (fun kp -> kp.kp_new <> Some kp.kp_old)
                   prepared
               in
-              let t_apply = Unix.gettimeofday () in
+              let t_apply = monotonic_now () in
               keyed_apply db t col changed;
               timing268_add "keyed-apply"
-                (Unix.gettimeofday () -. t_apply);
+                (monotonic_now () -. t_apply);
               (* phase 260: replay ([journal_it] false)
                  still records watched tables, so a
                  generation advance feeds the same
@@ -21189,7 +21247,9 @@ let record_verified_base db path =
                  st.Unix.st_mtime,
                  st.Unix.st_ctime )
            else None)
-     with Unix.Unix_error _ | Classified_error _ -> None)
+     with Unix.Unix_error _ | Classified_error _ -> None);
+  db.verified_base_stamp <-
+    fingerprint_stamp_of db.verified_base
 
 (* Phase 143: index incremental merge for an append-only
    (phase 142 prefix-reuse) table.  The old index blocks
@@ -21903,7 +21963,8 @@ let reuse_candidates db path =
                    as the digest skip -- a same-tick flip
                    on a coarse-timestamp filesystem must
                    not skip the verification read *)
-                && fingerprint_trusted fmtime fctime
+                && fingerprint_trusted db.verified_base_stamp fmtime
+                   fctime
             | None -> false
           in
           Some (fd, old_dir_len, reuse, verify_skippable,
@@ -26325,8 +26386,10 @@ let recover_file src dst =
                      db.sm_index <- None;
                      db.packed_segments <- [||];
                      db.verified_base <- None;
+                     db.verified_base_stamp <- None;
                      db.base_digest <- None;
                      db.base_stat <- None;
+                     db.base_stat_stamp <- None;
                      drop_snap_fd db;
                      db.chunk_table_cache <- None;
                      Hashtbl.clear db.chunk_cache;

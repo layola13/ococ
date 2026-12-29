@@ -671,7 +671,7 @@ let daemon_idle_timeout_s () =
 let idle_close_message =
   "daemon idle-close (request not processed; safe to retry)" 
 
-let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0)
+let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0) (* phase 310: kv timestamps / lease expiry stay wall-clock; intervals use D.monotonic_now *)
 
 (* Phase 302: does [<db>.serve.lock] still name the
    inode this daemon holds locked?  A deleted or
@@ -3768,7 +3768,7 @@ let group_write srv op args =
                           | Ok () ->
                               rw_lock_write srv.rw;
                               let swap_t0 =
-                                Unix.gettimeofday ()
+                                D.monotonic_now ()
                               in
                               let swapped =
                                 Fun.protect
@@ -3776,8 +3776,7 @@ let group_write srv op args =
                                     srv.stat_checkpoint_ms <-
                                       srv.stat_checkpoint_ms
                                       + int_of_float
-                                          ((Unix.gettimeofday
-                                              ()
+                                          ((D.monotonic_now ()
                                             -. swap_t0)
                                            *. 1000.0);
                                     rw_unlock_write srv.rw)
@@ -4031,13 +4030,13 @@ let group_write srv op args =
                then ()
                else begin
                rw_lock_write srv.rw;
-               let ckpt_t0 = Unix.gettimeofday () in
+               let ckpt_t0 = D.monotonic_now () in
                Fun.protect
                  ~finally:(fun () ->
                    srv.stat_checkpoint_ms <-
                      srv.stat_checkpoint_ms
                      + int_of_float
-                         ((Unix.gettimeofday () -. ckpt_t0)
+                         ((D.monotonic_now () -. ckpt_t0)
                           *. 1000.0);
                    rw_unlock_write srv.rw)
                  (fun () ->
@@ -4138,7 +4137,7 @@ let group_write srv op args =
     Fun.protect
       ~finally:(fun () -> rw_unlock_write srv.rw)
       (fun () ->
-        let apply_t0 = Unix.gettimeofday () in
+        let apply_t0 = D.monotonic_now () in
         let applied =
           List.map
             (fun req ->
@@ -4157,8 +4156,8 @@ let group_write srv op args =
         srv.stat_gc_apply_ms <-
           srv.stat_gc_apply_ms
           + int_of_float
-              ((Unix.gettimeofday () -. apply_t0) *. 1000.0);
-        let commit_t0 = Unix.gettimeofday () in
+              ((D.monotonic_now () -. apply_t0) *. 1000.0);
+        let commit_t0 = D.monotonic_now () in
         let results, checkpoint_due =
           if srv.dirty then begin
             let commit_result, due =
@@ -4190,7 +4189,7 @@ let group_write srv op args =
         srv.stat_gc_commit_ms <-
           srv.stat_gc_commit_ms
           + int_of_float
-              ((Unix.gettimeofday () -. commit_t0) *. 1000.0);
+              ((D.monotonic_now () -. commit_t0) *. 1000.0);
         srv.stat_gc_writes <-
           srv.stat_gc_writes + List.length batch;
         srv.gc_last_batch <- List.length batch;
@@ -4220,9 +4219,9 @@ let group_write srv op args =
       n
     in
     if waiters () > 0 then begin
-      let deadline = Unix.gettimeofday () +. 0.025 in
+      let deadline = D.monotonic_now () +. 0.025 in
       let rec poll () =
-        if waiters () > 0 && Unix.gettimeofday () < deadline
+        if waiters () > 0 && D.monotonic_now () < deadline
         then begin
           Thread.delay 0.0005;
           poll ()
@@ -4270,7 +4269,7 @@ let group_write srv op args =
           if
             List.length batch < 16
             && (srv.gc_last_batch > 1
-                || Unix.gettimeofday ()
+                || D.monotonic_now ()
                    < srv.gc_contended_until)
           then begin
             (* gather pause: concurrent writers proven,
@@ -4352,7 +4351,7 @@ let group_write srv op args =
      [gc_contended_until]). *)
   if srv.gc_leader then
     srv.gc_contended_until <-
-      Unix.gettimeofday () +. 0.5;
+      D.monotonic_now () +. 0.5;
   let rec wait_or_lead () =
     match own.gc_result with
     | Some result ->
@@ -5331,7 +5330,7 @@ let release db_path fd =
 
 let acquire ~db_path ~busy_timeout_ms =
   let deadline =
-    Unix.gettimeofday ()
+    D.monotonic_now ()
     +. (float_of_int (max 0 busy_timeout_ms) /. 1000.0)
   in
   let rec go () =
@@ -5339,7 +5338,7 @@ let acquire ~db_path ~busy_timeout_ms =
     | `Acquired fd -> Ok fd
     | `Refused e -> Error e
     | `Busy ->
-        if Unix.gettimeofday () >= deadline then
+        if D.monotonic_now () >= deadline then
           err D.Lock_timeout "database is locked"
         else begin
           Unix.sleepf 0.005;
@@ -6166,9 +6165,9 @@ let handle_client srv fd =
       (try Unix.shutdown fd Unix.SHUTDOWN_SEND
        with Unix.Unix_error _ -> ());
       let buf = Bytes.create 8192 in
-      let deadline = Unix.gettimeofday () +. 0.5 in
+      let deadline = D.monotonic_now () +. 0.5 in
       let rec drain () =
-        if Unix.gettimeofday () < deadline then
+        if D.monotonic_now () < deadline then
           match Unix.select [ fd ] [] [] 0.1 with
           | [], _, _ -> ()
           | _ -> (
@@ -6639,12 +6638,12 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                      docs; transactions pin their
                      connection in handle_client). *)
                   let last_activity =
-                    ref (Unix.gettimeofday ())
+                    ref (D.monotonic_now ())
                   in
                   let slot_freed () =
                     Mutex.lock m;
                     decr active;
-                    last_activity := Unix.gettimeofday ();
+                    last_activity := D.monotonic_now ();
                     Condition.broadcast c;
                     Mutex.unlock m
                   in
@@ -6654,7 +6653,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                     | Some bound ->
                         !active = 0
                         && D.attached_databases srv.db = []
-                        && Unix.gettimeofday ()
+                        && D.monotonic_now ()
                            -. !last_activity >= bound
                   in
                   (* [`Ready] = accept may proceed (blocking
@@ -6700,7 +6699,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                           incr accepted;
                           incr active;
                           last_activity :=
-                            Unix.gettimeofday ();
+                            D.monotonic_now ();
                           Mutex.unlock m;
                           (match
                              Thread.create
@@ -7019,10 +7018,10 @@ let stop_daemon_file_core ?(before = fun () -> ())
         let reply = call client "shutdown" [] in
         (try close_client client with Unix.Unix_error _ -> ());
         after sock;
-        let deadline = Unix.gettimeofday () +. 2.0 in
+        let deadline = D.monotonic_now () +. 2.0 in
         let rec wait_gone () =
           if not (Sys.file_exists sock) then Ok ()
-          else if Unix.gettimeofday () >= deadline then
+          else if D.monotonic_now () >= deadline then
             Error
               (D.classified D.Io_error
                  (Printf.sprintf

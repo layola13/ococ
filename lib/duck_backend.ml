@@ -290,7 +290,7 @@ let take_lock lock_path fd =
                 (Unix.error_message e))))
   | Some timeout_ms ->
       let deadline =
-        Unix.gettimeofday () +. (float_of_int timeout_ms /. 1000.0)
+        Duck_db.monotonic_now () +. (float_of_int timeout_ms /. 1000.0)
       in
       let rec attempt () =
         match
@@ -301,7 +301,7 @@ let take_lock lock_path fd =
         with
         | Ok () -> Ok ()
         | Error (Unix.EAGAIN | Unix.EACCES) ->
-            let remaining = deadline -. Unix.gettimeofday () in
+            let remaining = deadline -. Duck_db.monotonic_now () in
             if remaining <= 0.0 then
               Error
                 (Duck_db.classified Duck_db.Lock_timeout
