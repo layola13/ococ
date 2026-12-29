@@ -268,6 +268,46 @@ host-side) with the upstream error verbatim. SDK:
 `provider_exists`, `model_probe`. See `/cxu-save` in
 `plugins/cxu/`.
 
+The same dispatch may set a per-session dialogue call limit
+`{"callLimit": "<n>"}` / `{"callLimit": "off"}` (SDK
+`run_call_limit`) and its rotate switch
+`{"rotateUpstream": "on"|"off"}` (SDK `run_rotate_upstream`).
+The host counts calls per session per model (one per chat
+step plus summary calls, memory only); at limit-2 on a turn
+boundary it compacts in place with the compaction-model
+override (else the current chat model, never the compaction
+agent/native) and continues the same UI session with the
+count reset. Rotate off (default) keeps the same upstream
+session id; rotate on mints a fresh upstream session id for
+subsequent requests (identity headers, affinity,
+prompt_cache_key) while the UI session/conversation is
+unchanged. A failed summary is shown in the transcript,
+blocks re-triggering until a setting changes, and never
+drops history. Reverse RPC `save.status` `{sessionID}` ->
+`{count, limit, rotate, saveModel, model}` (SDK
+`save_status`) exposes the host truth for indicators/panels.
+
+Generic upstream session id override hook: reverse RPC
+`session.upstream_id` `{sessionID, action, upstreamID?}`
+with `action` = `set` | `clear` | `rotate` ->
+`{upstreamID: string|null}` (SDK
+`set_upstream_session_id`, `clear_upstream_session_id`,
+`rotate_upstream_session_id`). It replaces the session id
+sent upstream -- identity headers (`x-opencode-session-id`
+and friends), session affinity and `prompt_cache_key` --
+while the UI session and conversation stay unchanged;
+`rotate` mints a fresh id with the real session-id shape.
+The registry is host memory only, never persisted, and an
+override is cleared when its session is closed/deleted.
+Providers that cap cumulative calls per model per session
+tally against this id, so rotating after a compaction
+starts a fresh provider tally without a new UI session;
+the cxu save call limit rotates through this same registry
+when its rotate switch is on, and clears through it when
+the switch is turned off. (This is distinct from
+`openSession`, which switches the UI to another session,
+and from `session.spawn`, which creates a child session.)
+
 A TUI plugin command may also request a frontend mode switch in
 `dispatch_result`: `{"mode": "mini" | "muse" | "opencode"}`.
 The host exits the current frontend and re-enters the requested

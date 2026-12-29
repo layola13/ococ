@@ -2364,6 +2364,23 @@ type context = {
      disk; a new session (or a restart) starts off. *)
   compaction_model_override : (string, Message.model_ref) Hashtbl.t;
   compaction_model_override_mutex : Mutex.t;
+  (* cxu save call limit (user 2026-12-29): per-session
+     dialogue call limit state (limit/rotate switches,
+     per-model counts, rotated upstream session id). Memory
+     only, keyed by session id; new session starts off. *)
+  save_limits : (string, Save_limit.state) Hashtbl.t;
+  save_limits_mutex : Mutex.t;
+  (* Forced summary model while a save-limit compaction runs
+     for a session (save override, else current chat model --
+     never the compaction agent). Set/cleared by the trigger
+     around the synchronous compaction; summarize reads it. *)
+  save_limit_forced_model : (string, Message.model_ref) Hashtbl.t;
+  (* Generic upstream session id override registry (plugin
+     hook, SDK set/clear/rotate): requests for a session
+     carry the override id in identity headers/affinity/
+     prompt_cache_key while the UI session is unchanged.
+     Memory only; cleared when the session is deleted. *)
+  upstream_session_ids : Upstream_session.t;
   (* Config observers + the domain services they feed
      (config/plugin/observers.ts): shell, websearch, tool-output,
      snapshot, image/compaction settings, watcher, worktree. *)
@@ -4775,6 +4792,10 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       compaction_executor = ref None;
       compaction_model_override = Hashtbl.create 8;
       compaction_model_override_mutex = Mutex.create ();
+      save_limits = Hashtbl.create 8;
+      save_limits_mutex = Mutex.create ();
+      save_limit_forced_model = Hashtbl.create 4;
+      upstream_session_ids = Upstream_session.create ();
       config_wire;
     }
   in
@@ -5484,6 +5505,52 @@ let session_cwd_directory (session : Session.t) =
       absolute
   | _ -> session_directory session
 
+(* ---------- cxu save call limit registry ----------
+   Per-session state in ctx.save_limits (Save_limit). All
+   access under save_limits_mutex; the state record itself
+   is mutated only under it (the trigger runs on the turn
+   thread, counting on step threads, panel dispatch on the
+   plugin thread). *)
+let save_limit_state ctx session_id =
+  Mutex.lock ctx.save_limits_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock ctx.save_limits_mutex)
+    (fun () ->
+      match Hashtbl.find_opt ctx.save_limits session_id with
+      | Some state -> state
+      | None ->
+          let state = Save_limit.create () in
+          Hashtbl.replace ctx.save_limits session_id state;
+          state)
+
+let save_limit_peek ctx session_id =
+  Mutex.lock ctx.save_limits_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock ctx.save_limits_mutex)
+    (fun () -> Hashtbl.find_opt ctx.save_limits session_id)
+
+let save_limit_count_call ctx ~session_id ~(model : Message.model_ref) =
+  if model.providerID <> "" && model.id <> "" then begin
+    let state = save_limit_state ctx session_id in
+    Mutex.lock ctx.save_limits_mutex;
+    Fun.protect
+      ~finally:(fun () -> Mutex.unlock ctx.save_limits_mutex)
+      (fun () ->
+        Save_limit.incr state
+          (Save_limit.model_key model.providerID model.id))
+  end
+
+(* Upstream session id override for a session, when a
+   plugin or host feature set/rotated one. *)
+let save_limit_upstream_id ctx session_id =
+  Upstream_session.get ctx.upstream_session_ids session_id
+
+(* Turn-boundary trigger, installed below once the
+   compaction executor exists (stream_turn runs above it). *)
+let save_limit_turn_hook :
+    (context -> Session.t -> Message.model_ref -> unit) option ref =
+  ref None
+
 let runner_config ?session ?tools ?kind ?output_cap ?verbatim_system
     ?native_safety ctx =
   let recent =
@@ -5534,7 +5601,15 @@ let runner_config ?session ?tools ?kind ?output_cap ?verbatim_system
          (fun (_, _, _, _, description) -> description))
     ?catalog_state_on_change:(snd (catalog_state_for ctx session))
     ?parent_session_id:
-      (Option.bind session (fun (session : Session.t) -> session.parentID))
+      (Option.bind session (fun (session : Session.t) ->
+           Option.map
+             (fun parent ->
+               Option.value (save_limit_upstream_id ctx parent)
+                 ~default:parent)
+             session.parentID))
+    ?upstream_session_id:
+      (Option.bind session (fun (session : Session.t) ->
+           save_limit_upstream_id ctx session.id))
     ?fork_session_id:
       (Option.bind session (fun (session : Session.t) ->
            Option.map (fun (fork : Session.fork) -> fork.sessionID)
@@ -9702,6 +9777,14 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
         session.Session.time_busy <- Some (Message.now_ms ());
         if Session_deep.promote_inbox ~reach:`Input ctx.deep session > 0 then
           persist_session ctx session;
+        (* cxu save call limit: turn-boundary trigger before
+           the first model call of the turn (in-place
+           compaction, optional upstream id rotation; the
+           queued/steer inbox is untouched and this turn's
+           prompt rides the kept tail). *)
+        Option.iter
+          (fun boundary -> boundary ctx session model)
+          !save_limit_turn_hook;
         maybe_generate_title ctx ~session ~model ();
         let emit =
           match (!acp_child_emit_hook, acp_child_of ctx session) with
@@ -10486,6 +10569,10 @@ None
                            })))
       | result -> result
     in
+    (* cxu save call limit counting: one count per chat
+       step (one provider call; step retries not recounted),
+       per session per model. *)
+    save_limit_count_call ctx ~session_id:session.Session.id ~model;
     match attempt_loop 1 history with
     | Error _ as error -> error
     | Ok _ -> (
@@ -11548,7 +11635,94 @@ let register_plugin_host_hooks ctx =
                     Json.String
                       "probe timed out after 30s (the request may                        still finish in the background)" );
                   ("errorType", Json.String "probe.timeout");
-                ])))
+                ])));
+  (* save.status: host truth for the cxu save call limit of
+     one session -- current model count/limit, rotate switch,
+     cheap summary model. The plugin mirrors it for the
+     indicator and panel. *)
+  Plugin_wiring.set_save_status_handler (fun session_id ->
+      let session = Session_store.get ctx.store session_id in
+      let model =
+        Option.bind session (fun session -> session.Session.model)
+      in
+      let state = save_limit_peek ctx session_id in
+      let count, limit, rotate =
+        match state with
+        | None -> (0, None, false)
+        | Some state ->
+            Mutex.lock ctx.save_limits_mutex;
+            Fun.protect
+              ~finally:(fun () -> Mutex.unlock ctx.save_limits_mutex)
+              (fun () ->
+                ( (match model with
+                   | Some model ->
+                       Save_limit.count_of state
+                         (Save_limit.model_key model.providerID
+                            model.id)
+                   | None -> 0),
+                  state.Save_limit.limit,
+                  state.Save_limit.rotate ))
+      in
+      let save_model =
+        Mutex.lock ctx.compaction_model_override_mutex;
+        Fun.protect
+          ~finally:(fun () ->
+            Mutex.unlock ctx.compaction_model_override_mutex)
+          (fun () ->
+            Hashtbl.find_opt ctx.compaction_model_override session_id)
+      in
+      Ok
+        (Json.Object
+           [
+             ("count", Json.Number (string_of_int count));
+             ( "limit",
+               match limit with
+               | Some n -> Json.Number (string_of_int n)
+               | None -> Json.Null );
+             ("rotate", Json.Bool rotate);
+             ( "saveModel",
+               match save_model with
+               | Some model ->
+                   Json.String (model.providerID ^ "/" ^ model.id)
+               | None -> Json.Null );
+             ( "model",
+               match model with
+               | Some model ->
+                   Json.String (model.providerID ^ "/" ^ model.id)
+               | None -> Json.Null );
+           ]));
+  (* session.upstream_id: generic upstream session id
+     override hook (SDK set/clear/rotate). Same registry the
+     save-limit trigger rotates through. *)
+  Plugin_wiring.set_upstream_session_handler
+    (fun session_id action upstream_id ->
+      let result upstream =
+        Ok
+          (Json.Object
+             [
+               ( "upstreamID",
+                 match upstream with
+                 | Some id -> Json.String id
+                 | None -> Json.Null );
+             ])
+      in
+      match action with
+      | "set" ->
+          Option.iter
+            (fun upstream_id ->
+              Upstream_session.set ctx.upstream_session_ids
+                ~session_id ~upstream_id)
+            upstream_id;
+          result upstream_id
+      | "clear" ->
+          Upstream_session.clear ctx.upstream_session_ids session_id;
+          result None
+      | "rotate" ->
+          result
+            (Some
+               (Upstream_session.rotate ctx.upstream_session_ids
+                  session_id))
+      | _ -> Error ("unknown action: " ^ action))
 
 let () = plugin_host_hooks_register := Some register_plugin_host_hooks
 
@@ -11678,13 +11852,26 @@ and build_compaction_executor ctx =
         ~default:(default_agent_id ctx)
     in
     let model =
-      match model_of session_id with
+      match
+        Mutex.lock ctx.save_limits_mutex;
+        Fun.protect
+          ~finally:(fun () -> Mutex.unlock ctx.save_limits_mutex)
+          (fun () ->
+            Hashtbl.find_opt ctx.save_limit_forced_model session_id)
+      with
       | Some model -> model
       | None -> (
-          match default_model_ref ctx with
+          match model_of session_id with
           | Some model -> model
-          | None -> { Message.id = ""; providerID = ""; variant = None })
+          | None -> (
+              match default_model_ref ctx with
+              | Some model -> model
+              | None ->
+                  { Message.id = ""; providerID = ""; variant = None }))
     in
+    (* cxu save call limit: a summary call counts against
+       the summary model. *)
+    save_limit_count_call ctx ~session_id ~model;
     let text = Buffer.create 256 in
     let usage = ref None in
     let request : Session_runner.request =
@@ -11851,6 +12038,7 @@ and build_compaction_executor ctx =
     in
     (* recentUserMessages over the window: task inputs only,
        skills stripped, media parts retained, sized shaped. *)
+    save_limit_count_call ctx ~session_id ~model;
     let retained =
       Compaction.retained_window_json
         (List.map Compaction.entry_of_message messages)
@@ -12042,6 +12230,167 @@ let () =
     Some (fun _job -> ());
   subagent_updated_hook := Some publish_job_updated
 
+(* cxu save call limit trigger (user 2026-12-29): at a turn
+   boundary, when the current model's count in this session
+   reaches limit-2, compact in place with the cheap save
+   model (or the current model when no save model is set --
+   never the compaction agent, never native), then continue
+   this same turn in this same UI session. Rotate switch
+   off (default): same upstream session id continues; the
+   provider cap is per model, so if the main model still
+   reports the limit, switching model continues. Rotate on:
+   a fresh upstream session id is minted internally (headers
+   + affinity + prompt_cache_key), UI session/conversation
+   unchanged, every model tally resets. In-place resets
+   only the current model's cycle tally. A failed summary
+   is shown in the transcript, blocks re-triggering until a
+   setting changes, and the turn proceeds with history
+   intact -- nothing is dropped, no new UI session opens,
+   queued/steer input is untouched. *)
+let save_limit_turn_boundary ctx (session : Session.t)
+    (model : Message.model_ref) =
+  let session_id = session.Session.id in
+  if session.Session.parentID = None && model.providerID <> ""
+     && model.id <> ""
+  then
+    match save_limit_peek ctx session_id with
+    | None -> ()
+    | Some state ->
+        let key = Save_limit.model_key model.providerID model.id in
+        let due, limit, rotate, count =
+          Mutex.lock ctx.save_limits_mutex;
+          Fun.protect
+            ~finally:(fun () -> Mutex.unlock ctx.save_limits_mutex)
+            (fun () ->
+              ( Save_limit.due state key,
+                state.Save_limit.limit,
+                state.Save_limit.rotate,
+                Save_limit.count_of state key ))
+        in
+        if due then
+          match limit with
+          | None -> ()
+          | Some limit ->
+              let override =
+                Mutex.lock ctx.compaction_model_override_mutex;
+                Fun.protect
+                  ~finally:(fun () ->
+                    Mutex.unlock ctx.compaction_model_override_mutex)
+                  (fun () ->
+                    Hashtbl.find_opt ctx.compaction_model_override
+                      session_id)
+              in
+              let summary_model, save_label =
+                match override with
+                | Some cheap -> (cheap, true)
+                | None -> (model, false)
+              in
+              let notice text =
+                ignore
+                  (Session.add_message session
+                     (Message.synthetic
+                        ~metadata:
+                          [ ("notice", Message.String "cxu-save-limit") ]
+                        ~description:text text));
+                persist_session ctx session
+              in
+              Mutex.lock ctx.save_limits_mutex;
+              Hashtbl.replace ctx.save_limit_forced_model session_id
+                summary_model;
+              Mutex.unlock ctx.save_limits_mutex;
+              let outcome =
+                Fun.protect
+                  ~finally:(fun () ->
+                    Mutex.lock ctx.save_limits_mutex;
+                    Hashtbl.remove ctx.save_limit_forced_model
+                      session_id;
+                    Mutex.unlock ctx.save_limits_mutex)
+                  (fun () ->
+                    try
+                      Compaction_exec.compact_for_limit
+                        (compaction_executor ctx) ~session_id
+                        ~model:summary_model ~save_label
+                    with exn ->
+                      Compaction_exec.Failed
+                        {
+                          Message.type_ = "compaction.failed";
+                          message = Printexc.to_string exn;
+                          status = None;
+                          retryAfterMs = None;
+                          response_body = None;
+                        })
+              in
+              (match outcome with
+               | Compaction_exec.Completed _ ->
+                   Mutex.lock ctx.save_limits_mutex;
+                   Fun.protect
+                     ~finally:(fun () ->
+                       Mutex.unlock ctx.save_limits_mutex)
+                     (fun () ->
+                       if rotate then begin
+                         ignore
+                           (Upstream_session.rotate
+                              ctx.upstream_session_ids session_id);
+                         Save_limit.reset_all state
+                       end
+                       else Save_limit.reset_model state key);
+                   if rotate then
+                     notice
+                       (Printf.sprintf
+                          "[cxu-save] Call limit %d reached for %s                            (%d/%d): context compacted with %s/%s                            and the upstream session id rotated;                            same conversation continues, count                            reset."
+                          limit key count limit
+                          summary_model.providerID summary_model.id)
+                   else
+                     notice
+                       (Printf.sprintf
+                          "[cxu-save] Call limit %d reached for %s                            (%d/%d): context compacted in place                            with %s/%s; same session continues,                            count reset. The provider cap is per                            model -- if %s still reports the                            limit, switch model to continue, or                            enable \"rotate upstream session id\"                            in /cxu-save."
+                          limit key count limit
+                          summary_model.providerID summary_model.id
+                          key)
+               | Compaction_exec.Failed error
+                 when error.Message.type_ = "aborted" ->
+                   (* user interrupted the summary: no block, no
+                      notice; the turn itself settles interrupted *)
+                   ()
+               | Compaction_exec.Failed error ->
+                   Mutex.lock ctx.save_limits_mutex;
+                   state.Save_limit.blocked <- true;
+                   Mutex.unlock ctx.save_limits_mutex;
+                   notice
+                     (Printf.sprintf
+                        "[cxu-save] Call limit %d reached for %s                          (%d/%d) but compaction failed: %s.                          Staying in this session with history                          intact; no rotation, count not reset.                          Fix the save model or the limit in                          /cxu-save, or switch model (the cap is                          per model) to continue."
+                        limit key count limit error.Message.message)
+               | Compaction_exec.Skipped
+               | Compaction_exec.Nothing_to_compact ->
+                   (* Nothing to summarize (e.g. one exchange):
+                      rotation alone still resets the provider
+                      tally; in-place just restarts the cycle. *)
+                   Mutex.lock ctx.save_limits_mutex;
+                   Fun.protect
+                     ~finally:(fun () ->
+                       Mutex.unlock ctx.save_limits_mutex)
+                     (fun () ->
+                       if rotate then begin
+                         ignore
+                           (Upstream_session.rotate
+                              ctx.upstream_session_ids session_id);
+                         Save_limit.reset_all state
+                       end
+                       else Save_limit.reset_model state key);
+                   notice
+                     (Printf.sprintf
+                        "[cxu-save] Call limit %d reached for %s                          (%d/%d): nothing to compact; %s, count                          reset."
+                        limit key count limit
+                        (if rotate then
+                           "the upstream session id rotated; same                             conversation continues"
+                         else "same session continues")))
+
+let () = save_limit_turn_hook := Some save_limit_turn_boundary
+
+(* session.compact admission + wake, shared by the goal plugin,
+   the TUI session.compact command, and mini /compact: one
+   pending compaction inbox item (staged revert commits first),
+   then the drain consumes it and runs the summary now. *)
 let compact_session_now ctx session_id =
   Subscription_models.Copilot_auto.mark_reroute session_id;
   ignore
@@ -15959,6 +16308,17 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               in
               (match result with
                | Ok () ->
+                   (* upstream id override + save-limit state
+                      die with the session (memory only) *)
+                   Upstream_session.clear ctx.upstream_session_ids
+                     session_id;
+                   Mutex.lock ctx.save_limits_mutex;
+                   Hashtbl.remove ctx.save_limits session_id;
+                   Hashtbl.remove ctx.save_limit_forced_model
+                     session_id;
+                   Mutex.unlock ctx.save_limits_mutex;
+                   Console_watch.on_session_deleted session_id;
+                   Browser_tools.on_session_deleted session_id;
                    Goal_wire.notify_deleted session_id;
                    Claude_agent.remove ~getenv:Sys.getenv_opt
                      ~storage:(Claude_agent.default_storage ())

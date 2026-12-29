@@ -702,7 +702,13 @@ let run_native ops ~session_id ~agent ~model ~entries ~window ~budget ~spend =
    the compaction message id); automatic runs mint a fresh id.
    Returns the outcome; the compaction message and events settle
    exactly as publish() does. *)
-let execute ops store ~session_id ~reason ~input_id ?held ?lists ?(force = false) () =
+(* [summary_model]: forced summary model for the cxu save
+   call-limit compaction -- the save override when set, else
+   the current chat model (never the compaction agent, never
+   native). The bool labels the divider as a save-model
+   summary; a forced chat model is not labelled $. *)
+let execute ops store ~session_id ~reason ~input_id ?held ?lists
+    ?summary_model ?(force = false) () =
   match Session_store.get store session_id with
   | None -> Skipped
   | Some session ->
@@ -713,21 +719,24 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists ?(force = false
          included: the user explicitly chose the cheap model. *)
       let override = ops.override_of session_id in
       let native =
-        override = None
+        summary_model = None && override = None
         &&
         match session.Session.model with
         | Some model -> ops.native_of model
         | None -> false
       in
       let model =
-        match override with
-        | Some _ as selected -> selected
-        | None ->
-            if native then session.Session.model
-            else
-              match ops.model_of session_id with
-              | Some _ as selected -> selected
-              | None -> session.Session.model
+        match summary_model with
+        | Some (forced, _) -> Some forced
+        | None -> (
+            match override with
+            | Some _ as selected -> selected
+            | None ->
+                if native then session.Session.model
+                else
+                  match ops.model_of session_id with
+                  | Some _ as selected -> selected
+                  | None -> session.Session.model)
       in
       let model_ref =
         Option.value model
@@ -934,7 +943,12 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists ?(force = false
                         else []
                       in
                       let acquired_metadata =
-                        match override with
+                        match
+                          match summary_model with
+                          | Some (forced, true) -> Some forced
+                          | Some (_, false) -> None
+                          | None -> override
+                        with
                         | Some model ->
                             merge_metadata acquired.metadata
                               [
@@ -1367,7 +1381,7 @@ let compact t ~session_id ?id ?delivery () =
    fails the step. Overflow recovery compacts once after a
    context-overflow rejection and retries the step. Both register
    as active so a wake during the summary coalesces. *)
-let run_trigger t ~session_id ~reason =
+let run_trigger t ~session_id ~reason ?summary_model () =
   if is_active t session_id then Skipped
   else begin
     let pending = ref None in
@@ -1377,7 +1391,7 @@ let run_trigger t ~session_id ~reason =
     let outcome =
       try
         execute t.ops t.store ~session_id ~reason ~input_id:None ?held
-          ~lists:(collect_lists t session_id) ()
+          ~lists:(collect_lists t session_id) ?summary_model ()
       with exn ->
         Hashtbl.remove t.active session_id;
         raise exn
@@ -1392,9 +1406,18 @@ let run_trigger t ~session_id ~reason =
     outcome
   end
 
-let auto t ~session_id = run_trigger t ~session_id ~reason:"auto"
+let auto t ~session_id = run_trigger t ~session_id ~reason:"auto" ()
 
-let overflow t ~session_id = run_trigger t ~session_id ~reason:"overflow"
+let overflow t ~session_id =
+  run_trigger t ~session_id ~reason:"overflow" ()
+
+(* cxu save call limit: synchronous in-place compaction at a
+   turn boundary with a forced summary model (save override
+   or the current chat model). Same checkpoint/divider/
+   failure-settle machinery as a manual /compact. *)
+let compact_for_limit t ~session_id ~model ~save_label =
+  run_trigger t ~session_id ~reason:"manual"
+    ~summary_model:(model, save_label) ()
 
 (* ---------- precompute / idle resume (compaction.ts) ---------- *)
 
