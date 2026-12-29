@@ -2530,6 +2530,130 @@ let read_work_range s offset len =
    unseal's authentication refuses, stated as the
    bound (the plaintext digest has no sealed twin
    without hashing the envelope per commit). *)
+(* Phase 295: identical-copy rename over the sealed
+   file (inode moved, size exact) rebinds instead of
+   refusing -- the envelope twin of phase 287.  The
+   proof is authentication + state equality, paid
+   only on the inode-move commit (a retained envelope
+   digest hashed per open/append measurably lifted
+   sealed-daemon RSS past the phase229 bound, so
+   nothing is retained): the candidate must unseal
+   under this session's factors to exactly the acked
+   plaintext prefix of the work file, with the same
+   derived key (the next journal frame is encrypted
+   under it), mode, iters, journal frame count and
+   journal bytes (the append seq chain continues),
+   no torn tail, and a stat stable across the
+   unseal.  A different-content same-size replacement
+   fails authentication or equality and keeps the
+   phase-286 refusal.  Bounds: FULL_DIGEST=off keeps
+   the refusal (operator opted out of full-region
+   proof work); torn tails (size past
+   [s_sealed_len]) refuse in [sealed_stale] before
+   this runs. *)
+let sealed_rebind_identical s db_path old_ino =
+  if Sys.getenv_opt "OPENCODE_DUCK_FULL_DIGEST" = Some "off"
+  then false
+  else
+    let tmp_path = s.s_work_path ^ ".rebind-tmp" in
+    let cleanup () =
+      try Unix.unlink tmp_path with Unix.Unix_error _ -> ()
+    in
+    try
+      let before = Unix.stat db_path in
+      if
+        before.Unix.st_ino = old_ino
+        || before.Unix.st_size <> s.s_sealed_len
+      then false
+      else
+        let fd =
+          Unix.openfile tmp_path
+            [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT;
+              Unix.O_TRUNC ]
+            0o600
+        in
+        let unsealed =
+          Fun.protect
+            ~finally:(fun () -> Unix.close fd)
+            (fun () ->
+              unseal_stream ~passphrase:s.s_passphrase
+                ~machine_id:(Some s.s_machine_id) db_path fd)
+        in
+        let proven =
+          match unsealed with
+          | Ok (meta, key, Some hdr, file_len) ->
+              file_len = s.s_sealed_len
+              && meta.jm_torn_bytes = 0
+              && meta.jm_plain_bytes = s.s_committed_len
+              && meta.jm_journal_frames = s.s_journal_frames
+              && meta.jm_journal_bytes = s.s_journal_bytes
+              && key = s.s_key && hdr.h_mode = s.s_mode
+              && hdr.h_iters = s.s_iters
+              &&
+              (* plaintext equality with the acked work
+                 prefix, streamed in 64KiB chunks *)
+              (try
+                 let a =
+                   Unix.openfile tmp_path
+                     [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+                 in
+                 let b =
+                   Unix.openfile s.s_work_path
+                     [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+                 in
+                 Fun.protect
+                   ~finally:(fun () ->
+                     Unix.close a;
+                     Unix.close b)
+                   (fun () ->
+                     let ba = Bytes.create 65536 in
+                     let bb = Bytes.create 65536 in
+                     let pos = ref 0 in
+                     let eq = ref true in
+                     while !eq && !pos < s.s_committed_len do
+                       let want =
+                         min 65536 (s.s_committed_len - !pos)
+                       in
+                       let rec fill fd buf got =
+                         if got >= want then got
+                         else
+                           let n =
+                             Unix.read fd buf got (want - got)
+                           in
+                           if n = 0 then got
+                           else fill fd buf (got + n)
+                       in
+                       let ga = fill a ba 0 in
+                       let gb = fill b bb 0 in
+                       if
+                         ga <> want || gb <> want
+                         || Bytes.sub ba 0 want
+                            <> Bytes.sub bb 0 want
+                       then eq := false
+                       else pos := !pos + want
+                     done;
+                     !eq)
+               with Unix.Unix_error _ -> false)
+          | _ -> false
+        in
+        cleanup ();
+        if not proven then false
+        else
+          let after = Unix.stat db_path in
+          if
+            after.Unix.st_ino = before.Unix.st_ino
+            && after.Unix.st_size = before.Unix.st_size
+            && after.Unix.st_mtime = before.Unix.st_mtime
+            && after.Unix.st_ctime = before.Unix.st_ctime
+          then begin
+            s.s_sealed_ino <- Some before.Unix.st_ino;
+            true
+          end
+          else false
+    with Unix.Unix_error _ ->
+      cleanup ();
+      false
+
 let sealed_stale s db_path =
   match
     try Some (Unix.stat db_path)
@@ -2538,11 +2662,12 @@ let sealed_stale s db_path =
   | None -> false
   | Some st ->
       if not s.s_has_base then st.Unix.st_size > 0
+      else if st.Unix.st_size <> s.s_sealed_len then true
       else
-        st.Unix.st_size <> s.s_sealed_len
-        || (match s.s_sealed_ino with
-            | Some ino -> st.Unix.st_ino <> ino
-            | None -> false)
+        match s.s_sealed_ino with
+        | Some ino when st.Unix.st_ino <> ino ->
+            not (sealed_rebind_identical s db_path ino)
+        | _ -> false
 
 let commit_work s db_path =
   if sealed_stale s db_path then

@@ -33115,3 +33115,182 @@ append save 计时项 29/30、隔离复跑全绿）、
 计时项，隔离复跑 30/30 全绿；
 OPENCODE_DUCK_DAEMON=off，不冒充单次
 顺序全量）。TMPDIR 钉 .tmp294 并清理。
+
+## 第二百九十五阶段（2026-12-29，挂着项继续清：sealed identical rename 重绑定接线——unseal 认证+状态等价证明；attached sealed/daemon+FTS helper/savepoint×attach×rename 补钉；热峰/checkpoint/CJK/fts_create/大 base load 复测守成；保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite；落后如实列，不声称全面超越。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）执行等用户裁定，本阶段不触发 CI、
+不碰真实库/真实密钥，主库 ack 前 fsync
+语义未改。合成 20000 行小形与大形，预热
+2 + 测 5 中位。
+
+一、sealed identical rename 真洞与修复。
+
+identical rename 线 phase287-294 全扫的是
+明文库；本阶段探针转进程/信封边界，亲测
+抓到真洞：sealed 主库 daemon 空闲期被
+identical copy rename 覆盖后，读 exact 但
+写被 phase286 信封守卫拒（sealed file
+changed under us），attached sealed mount
+同形同拒——字节未变却逼 reload，与
+phase287 修掉的明文形同类，信封层未接线。
+
+修复（lib/duck_sealed.ml
+sealed_rebind_identical）：commit_work 守卫
+尺寸移仍拒；inode 移而尺寸 exact 时做
+认证+状态等价证明——候选信封须以本
+session 因子 unseal 成功、明文与 work
+文件 ack 前缀逐字节等、派生 key/mode/
+iters 同（下一 journal frame 以此 key
+加密）、journal frame 数与字节数同
+（append seq 链续得上）、无 torn tail、
+unseal 前后 stat 稳定，才重绑定
+s_sealed_ino。不同内容同尺寸替换认证或
+等价必败、phase286 拒绝不变。界明列：
+FULL_DIGEST=off 仍拒（操作者已选不做
+全区证明）；torn tail 尺寸超
+s_sealed_len 先行拒。代价只在 inode 移的
+那次 commit：一遍 unseal+明文比对；同
+inode 快径与稳态零新增（先试保留信封
+segmented 摘要版，open/append 哈希把
+sealed daemon RSS 顶过 phase229 界
+13836→14528KiB、界 14336，弃用改此版，
+改后 phase229 隔离 14156KiB 68/68）。
+
+亲测钉死：sealed 主库 rename 后读/写/
+ryw exact，journal append 后二次 rename
+再写 exact，respawn 两行都在；attached
+sealed rename 后 qualified 读/写 exact、
+respawn 在；不同内容 rename（同尺寸中段
+翻转）sealed 主库与 attached sealed 写仍
+拒且信封字节不动；FULL_DIGEST=off
+identical rename 仍拒（界钉）。sealed
+首读 A/B（daemon ping 热后，交替 reps
+预热 2+测 5 中位）：plain 1.90ms 对
+renamed 2.15ms（读路径不触发证明，差为
+噪声量级、不拆分归因；证明成本在随后
+首次写 commit）。
+
+二、其余边界组合补钉（只钉不改）。
+
+plain daemon + FTS helper 活着时 identical
+rename：phrase 搜索 rename 前后均 100
+exact，写新行后 helper re-sync 搜到新行
+（zebra295=1）、row_get exact；plain
+daemon 不同内容 rename 写拒
+replaced-under-us 且文件不动。
+savepoint×attach×rename（embedded）：
+attach 后 savepoint 内 rename attached、
+qualified 写可见、rollback 后写消失且
+aux.t 20000 exact、save 落地 aux/main
+重载 exact；主+aux 双 rename 同形回滚
+exact。daemon post-rename ack 写对
+embedded 重载可见 exact。phase291-294
+邻域复钉全 exact。
+
+三、其余挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25882KiB（约 25.3MiB），
+create 中位 109.2ms、first 约 5.7ms，幅度
+仍高于 sqlite 进程口径，未清，守成门
+<40MiB 粗回归界（Pss 共享敏感，历轮
+25-31MiB 波动；本轮 loadavg 约 1.5）。
+fts_create 委托中位 109.2ms 对 sqlite
+external-content FTS5 rebuild 中位 107.7ms
+（WAL+synchronous=FULL 含 commit fsync，
+预热 2+测 5）：本轮 duck 高约 1.5ms，
+历轮互有高低，不报稳定反超，口径差异
+明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 20.9/97.2/369.6ms、
+checkpoints 13、file 5414034B、reload
+2.3ms，默认 16 不变（phase278 A/B 有据；
+单 rep 不作趋势）。
+CJK 小样本同 phase279-294：含 CJK 叶查询
+duck 21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致（17,19,20,0），
+偏离未清（CJK 子串层为 phase202 有意设计，
+清掉即删功能，维护模式不动）。
+大 base load 全区哈希：load 中位 off
+0.31ms / on 4.79ms（20MiB 一次性约
++4.5ms），append save off 38.04 / on
+35.41ms（增量记录、fsync 方差内）。指纹
+失配比对 O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变（本体
+差分脚本待裁定运行、CI 草案待裁定
+触发）；identical rename 边界补齐 sealed
+信封重绑定（phase295 接线）与 attached
+sealed/daemon-FTS/savepoint×attach 补钉，
+余表级内部 fold 一项；lion 确认三项划掉
+（读排锁、same-size 全区摘要、identical
+rename 重绑定），CJK 超集为有意设计；
+lion 维护模式新排序排 phase296：磁盘满
+ENOSPC（写一半磁盘满时 journal/
+checkpoint/rename 报错回滚还是半写损坏，
+对照 sqlite 语义）与 torn write/部分写
+（fsync 顺序审计+fault injection，呼应
+真断电挂着）；维护模式不开新性能 phase，
+定期顺序全量防并行掩盖时序（本阶段全量
+四并行、披露如下，顺序全量排后续维护
+轮）；热态峰幅度、
+checkpoint 16x、含 CJK 叶查询超集、
+fts_create/build 口径仍挂；其余挂着项
+（resolve miss 双 hash、encode estimate、
+persist write、daemon 单独 RSS、churn
+reload、混合 p95、geopoly 无 oracle、
+真断电、多机）状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度未清
+（本轮约 25.3MiB、历轮至约 30.4MiB）；
+checkpoint 尾界 16x 不变；含 CJK 叶查询
+超集偏离在；fts_create/build 口径未摘挂
+（本轮 109.2 对 107.7、历轮互有高低不报
+稳定反超）；大 base load 全区哈希约
++4.5ms/20MiB、指纹失配比对 O(base)；
+sealed rename 首次写 commit 一遍 unseal
+证明；粗粒度 fs 年轻 base 每 save 一遍
+比对、亚毫秒同 tick 与未 msync mmap
+翻转、sealed 同尺寸原地翻转（unseal
+认证拒绝）为明列界；identical rename
+重绑定界（off 臂/torn/表级内部 fold
+未经入口，sealed 侧 off/torn 同界）明列；
+其余挂着项同 phase275 清单。真阻塞仍在，
+先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验（本机 ns 时间戳）；
+真断电耐久未验（kill-9 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase295 78/78
+（docs/PIE、phase291-294 复钉、sealed 主库
+rename 读/写/二次 rename/respawn、attached
+sealed rename、不同内容拒绝、off 臂界、
+daemon-FTS/savepoint×attach/跨进程可见、
+sealed 首读 A/B、大 base load A/B、热峰/
+fts_create 对照/checkpoint/CJK 守成）；
+相关 phase283 41/41、284 54/54、285
+63/63、286 76/76、287 86/86、288 30/30、
+289 24/24、290 30/30、291 28/28、292
+45/45、293 57/57（四并行中 293 big
+append 计时项 56/57、隔离复跑全绿）、294
+76/76。全量 test_duck_* 278 文件四并行
+亲跑 271 pass、7 fail（285/286/287/289/
+293 append/young-save 计时项、278/295
+daemon spawn unreachable，均并行负载下；
+逐个隔离顺序复跑 278 43/43、285 63/63、
+286 76/76、287 86/86、289 24/24、293
+57/57、295 78/78 全绿；phase229 sealed
+RSS 界隔离 68/68。OPENCODE_DUCK_DAEMON
+=off，不冒充单次顺序全量；顺序全量按
+lion 维护排序排后续轮）。TMPDIR 钉
+.tmp295 并清理。
