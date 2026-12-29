@@ -1,37 +1,138 @@
-(* priten-rule plugin shell (user 2026-12-29): the old
-   feature set is deleted whole -- no 100-call counting, no
-   stopping, no HANDOFF.md auto-handoff, no AGENTS.md
-   generation, no config/state file reads or writes, no
+(* priten-rule plugin: auto-follow-up （自动追问， user
+   2026-12-29, after 0.1.214). Every [interval] completed
+   assistant rounds (default 5) a custom model the user
+   picks generates one follow-up question from the recent
+   context; it is sent as a labelled user message
+   ([priten 自动追问] ...) and the main model answers
+   normally. Default off, per session, manually enabled in
+   the /priten-rule (alias /priten-auto) panel, never
+   persisted: closing/deleting the session, a restart, or
+   a new session starts off; counting lives in host memory.
+
+   Cost shape: generation is one side call to the chosen
+   cheap model; the answer is a normal main-model turn.
+   The panel states this before enabling. Enabling is
+   probe-gated like /cxu-save (hand-typed provider/model,
+   model name unrestricted, provider must resolve in
+   opencode.json / host catalog; cxu relay entries sync
+   into opencode.json). A failed probe refuses to enable,
+   error verbatim.
+
+   The old feature set stays deleted: no 100-call counting,
+   no stopping, no HANDOFF.md, no AGENTS.md generation, no
    threshold/model/auto-spawn/agents subcommands, no
-   default-on switch, no blue P indicator.
+   config/state file writes. Old state files
+   (priten-rule.json / priten-rule-state.json) are never
+   read or deleted automatically; delete them by hand. *)
 
-   What remains is only the package shell: the
-   /priten-rule slash panel stating plainly that there is
-   currently no function and that auto-follow-up
-   （自动追问） arrives in a later section. Nothing here
-   touches the filesystem, the network, hooks, tools, the
-   system prompt, or tool descriptions. Old state files
-   (priten-rule.json / priten-rule-state.json) are left
-   alone; the user may delete them by hand. *)
+let default_interval = 5
+let default_max_consecutive = 3
+let label = "[priten 自动追问]"
 
-let shell_lines =
-  [
-    "priten-rule: 当前无功能（安全壳）。";
-    "旧功能已全部删除：不计数、不停止、不写 HANDOFF.md、";
-    "不生成 AGENTS.md、不读写任何配置/状态文件。";
-    "自动追问功能即将到来，后续小节实现；";
-    "在那之前本插件不注册 hook、不注册工具、无指示器。";
-    "旧状态文件 priten-rule.json / priten-rule-state.json";
-    "不会被自动删除，可手动删除。";
-  ]
+let valid_interval n = n >= 1 && n <= 100
+let valid_max_consecutive n = n >= 1 && n <= 20
 
-let shell_text = String.concat "\n" shell_lines
+(* provider/model split at the first '/'; model ids may
+   contain further slashes and are never whitelist-checked. *)
+let parse_model text =
+  let text = String.trim text in
+  match String.index_opt text '/' with
+  | Some at when at > 0 && at < String.length text - 1 ->
+      let provider = String.sub text 0 at in
+      let model =
+        String.sub text (at + 1) (String.length text - at - 1)
+      in
+      if String.trim provider = "" || String.trim model = "" then None
+      else Some (provider, model)
+  | _ -> None
 
 let removed_message arg =
   "priten-rule: '" ^ arg
   ^ "' 已删除。旧功能（计数/交接/AGENTS.md/threshold/model/"
-  ^ "auto-spawn/agents/on/off）全部移除，当前无功能，"
-  ^ "自动追问即将到来。/priten-rule 打开说明面板。"
+  ^ "auto-spawn/agents）全部移除。自动追问：/priten-rule "
+  ^ "打开面板，/priten-rule on provider/model 开启，"
+  ^ "/priten-rule off 关闭，/priten-rule status 查看。"
 
 let usage =
-  "usage: /priten-rule [status]（当前无功能，自动追问即将到来）"
+  "usage: /priten-rule [on [provider/model]|off|status|\
+   interval <n>|max <n>|test provider/model]（自动追问，\
+   默认关、per-session、不持久化）"
+
+let about_text =
+  "自动追问 auto-follow-up：每间隔 N 轮大模型回答（默认 \
+   5 轮），用你选的自定义模型根据最近上下文自动生成一个\
+   追问，作为带 [priten 自动追问] 标注的用户消息发出，\
+   主模型正常回答。\n\n\
+   成本：生成是一次便宜模型 side call（只带最近上下文\
+   节选）；回答是主模型正常回合。间隔越小、连续上限越大，\
+   额外花费越多。\n\n\
+   默认关、per-session 手动开、不持久化：关/删对话清、\
+   重启清、新对话默认关，计数只在内存。开启前先探针测试\
+   自定义模型（手输 provider/model，模型名不限制）；探针\
+   失败不开启，错误原样显示。\n\n\
+   护栏：用户打断/手动输入暂停本轮；生成失败不发；重复\
+   问题不发；连续自动追问有上限（默认 3，可调）；压缩/\
+   错误轮不计数。蓝 P 指示器显示开启状态与计数进度，\
+   /icon-mean 有说明。\n\n\
+   旧状态文件 priten-rule.json / priten-rule-state.json \
+   不会被自动删除，可手动删除；本插件不读写它们。"
+
+(* opencode.json location, same resolution as cxu:
+   OPENCODE_CONFIG, else OPENCODE_CONFIG_DIR, else
+   XDG_CONFIG_HOME/opencode, else ~/.config/opencode. *)
+let config_dir () =
+  match Sys.getenv_opt "OPENCODE_CONFIG_DIR" with
+  | Some dir when dir <> "" -> dir
+  | _ -> (
+      match Sys.getenv_opt "XDG_CONFIG_HOME" with
+      | Some dir when dir <> "" -> Filename.concat dir "opencode"
+      | _ ->
+          let home =
+            Option.value (Sys.getenv_opt "HOME") ~default:""
+          in
+          Filename.concat
+            (Filename.concat home ".config")
+            "opencode")
+
+let opencode_config_path () =
+  match Sys.getenv_opt "OPENCODE_CONFIG" with
+  | Some path when path <> "" -> path
+  | _ -> Filename.concat (config_dir ()) "opencode.json"
+
+let read_json_file path =
+  try
+    let ic = open_in_bin path in
+    let text =
+      Fun.protect
+        ~finally:(fun () -> close_in_noerr ic)
+        (fun () ->
+          let buf = Buffer.create 4096 in
+          (try
+             while true do
+               Buffer.add_channel buf ic 4096
+             done
+           with End_of_file -> ());
+          Buffer.contents buf)
+    in
+    match Json.parse text with Ok json -> Some json | Error _ -> None
+  with _ -> None
+
+(* Choose-from candidates: provider models declared in
+   opencode.json (cxu relay groups sync there). Hand-typed
+   custom provider/model remains the first-class entry. *)
+let config_candidates () =
+  match read_json_file (opencode_config_path ()) with
+  | Some config -> (
+      match Json.find "provider" config with
+      | Some (Json.Object providers) ->
+          providers
+          |> List.concat_map (fun (provider, entry) ->
+                 match Json.find "models" entry with
+                 | Some (Json.Object models) ->
+                     List.map
+                       (fun (model, _) ->
+                         (provider ^ "/" ^ model, "opencode.json"))
+                       models
+                 | _ -> [])
+      | _ -> [])
+  | None -> []

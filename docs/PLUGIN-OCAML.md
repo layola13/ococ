@@ -287,6 +287,25 @@ drops history. Reverse RPC `save.status` `{sessionID}` ->
 `{count, limit, rotate, saveModel, model}` (SDK
 `save_status`) exposes the host truth for indicators/panels.
 
+A TUI plugin command may also set priten auto-follow-up
+（自动追问） for the dispatching session in `dispatch_result`:
+`{"pritenAuto": "{\"action\":\"on\",\"provider\":..,\"model\":..,
+\"interval\":n,\"maxConsecutive\":n}"}` (a JSON string; also
+`{"action":"off"}` and `{"action":"config",...}`). Host
+memory only, default off, never persisted, a new session
+starts off. The host counts completed assistant rounds
+(compaction/error rounds never count); every `interval`
+rounds (default 5) the chosen custom model generates one
+follow-up question from a capped recent-context excerpt and
+it is sent as a labelled user message the main model
+answers. Manual input/interrupt pauses the round,
+generation failure and duplicate questions send nothing,
+and consecutive auto follow-ups are capped. Reverse RPC
+`priten.status` `{sessionID}` -> `{enabled, model,
+interval, count, maxConsecutive, consecutive, note}` (SDK
+`priten_status`, `run_priten_auto`). See
+`plugins/priten-rule/`.
+
 Generic upstream session id override hook: reverse RPC
 `session.upstream_id` `{sessionID, action, upstreamID?}`
 with `action` = `set` | `clear` | `rotate` ->

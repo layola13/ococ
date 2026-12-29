@@ -1,15 +1,20 @@
-(* priten-rule shell (user 2026-12-29): the old feature
-   set is deleted whole -- no counting, no stopping, no
-   HANDOFF.md, no AGENTS.md, no config/state files, no
-   threshold/model/auto-spawn/agents subcommands, no
-   default-on, no blue P indicator. This test proves the
-   shell: harness text checks, server load declares zero
-   hooks/tools and step/tool hook events pass through
-   untouched with no spawn/injection, the tui panel and
-   status show the no-function shell text, old subcommands
-   error as deleted, and an isolated HOME + project dir
-   file listing is byte-identical before/after (no
-   AGENTS.md / HANDOFF.md / priten-rule*.json created). *)
+(* priten-rule auto-follow-up （自动追问， user 2026-12-29,
+   after 0.1.214): every interval (default 5) completed
+   rounds a custom cheap model generates one follow-up
+   question, sent labelled for the main model to answer.
+   Default off, per session, never persisted. The old
+   feature set stays deleted (no 100-call counting, no
+   HANDOFF.md/AGENTS.md, no threshold/model/auto-spawn/
+   agents). This test proves the plugin surface: harness
+   text/parse checks, server load declares zero hooks/
+   tools, the tui declares /priten-rule + /priten-auto and
+   the blue P indicator slot, the panel shows custom-model
+   + cost rows, status defaults off, probe-gated enable
+   rides dispatch_result pritenAuto, old subcommands error
+   as deleted, and an isolated HOME + project dir file
+   listing is byte-identical before/after. Host counting/
+   guardrails: test_priten_auto; real flow:
+   bench/priten_auto_check.py. *)
 
 let check name condition =
   if not condition then failwith ("check failed: " ^ name)
@@ -67,17 +72,18 @@ let contains haystack needle =
   in
   n = 0 || go 0
 let () =
-  let text = Priten_common.shell_text in
-  check "shell says no function" (contains text "当前无功能");
-  check "shell says no counting" (contains text "不计数");
-  check "shell says no stopping" (contains text "不停止");
-  check "shell says no handoff write"
-    (contains text "不写 HANDOFF.md");
-  check "shell says no agents write"
-    (contains text "不生成 AGENTS.md");
-  check "shell says follow-up coming"
-    (contains text "自动追问");
-  check "removed message" 
+  check "default interval 5" (Priten_common.default_interval = 5);
+  check "default max 3" (Priten_common.default_max_consecutive = 3);
+  check "parse model"
+    (Priten_common.parse_model "mock/a/b" = Some ("mock", "a/b"));
+  check "parse rejects bare"
+    (Priten_common.parse_model "cheap" = None);
+  check "about cost" (contains Priten_common.about_text "成本");
+  check "about guardrails"
+    (contains Priten_common.about_text "重复");
+  check "about old files manual delete"
+    (contains Priten_common.about_text "手动删除");
+  check "removed message"
     (contains (Priten_common.removed_message "threshold") "已删除");
   print_endline "harness ok"
 |}
@@ -129,6 +135,22 @@ let read_until d needle =
         ^ Buffer.contents d.seen);
     let line = input_line d.ic in
     Buffer.add_string d.seen (line ^ "\n");
+    if contains line "\"reverse_id\":" then begin
+      let rid = extract_int_after "\"reverse_id\":" line in
+      let result =
+        if contains line "priten.status" then
+          "{\"enabled\":false,\"model\":null,\"interval\":5,\
+           \"count\":0,\"maxConsecutive\":3,\"consecutive\":0,\
+           \"note\":\"\"}"
+        else if contains line "provider.exists" then
+          "{\"exists\":true,\"source\":\"config\"}"
+        else if contains line "model.probe" then
+          "{\"ok\":true,\"latencyMs\":1}"
+        else "null"
+      in
+      send d
+        (Printf.sprintf "{\"reverse_id\":%s,\"result\":%s}" rid result)
+    end;
     if contains line "\"type\":\"dialog\"" then begin
       let seq = extract_int_after "\"seq\":" line in
       let value =
@@ -234,40 +256,55 @@ let () =
   check "no session spawn" (not (contains server_seen "session.spawn"));
   check "no reverse rpc" (not (contains server_seen "reverse_id"));
   stop server;
-  (* tui: ready declares the slash, no slot texts (no
-     blue P), panel + status show shell text, old
-     subcommands error as deleted *)
+  (* tui: ready declares both slashes + indicator slot,
+     panel shows custom model + cost, status defaults off,
+     probe-gated enable rides pritenAuto, old subcommands
+     error as deleted *)
   let tui = start (Filename.concat plugin "tui") env in
   let ready = read_until tui "\"type\":\"ready\"" in
   check "slash declared" (contains ready "priten-rule");
-  check "no slot texts" (contains ready "\"slotTexts\":[]");
-  check "no indicator slot"
-    (not (contains ready "prompt.footer.indicator"));
-  send tui {|{"type":"dispatch","id":"priten-rule"}|};
+  check "alias declared" (contains ready "priten-auto");
+  check "indicator slot"
+    (contains ready "prompt.footer.indicator");
+  send tui
+    {|{"type":"dispatch","id":"priten-rule","sessionID":"ses_t"}|};
   ignore (read_until tui "\"type\":\"dispatch_result\"");
   let seen = Buffer.contents tui.seen in
-  check "panel shows shell" (contains seen "当前无功能");
-  check "panel shows follow-up coming" (contains seen "自动追问");
-  check "panel has no threshold row"
+  check "panel custom model" (contains seen "Custom provider/model");
+  check "panel cost" (contains seen "cheap");
+  check "panel interval row" (contains seen "Interval:");
+  check "panel no threshold row"
     (not (contains seen "Threshold:"));
-  check "panel has no agents row"
+  check "panel no agents row"
     (not (contains seen "Generate AGENTS.md"));
   send tui
-    {|{"type":"dispatch","id":"priten-rule","input":"status"}|};
-  ignore (read_until tui "\"type\":\"dispatch_result\"");
+    {|{"type":"dispatch","id":"priten-rule","input":"status","sessionID":"ses_t"}|};
+  let line = read_until tui "\"type\":\"dispatch_result\"" in
+  check "status off default" (contains line "priten auto: off");
+  send tui
+    {|{"type":"dispatch","id":"priten-rule","input":"on mock/cheap","sessionID":"ses_t"}|};
+  let line = read_until tui "\"type\":\"dispatch_result\"" in
+  check "enable toast" (contains line "priten auto: on");
+  check "enable rides pritenAuto" (contains line "pritenAuto");
+  check "enable interval default" (contains line "interval");
+  send tui
+    {|{"type":"dispatch","id":"priten-auto","input":"interval 2","sessionID":"ses_t"}|};
+  let line = read_until tui "\"type\":\"dispatch_result\"" in
+  check "interval set" (contains line "interval 2");
+  send tui
+    {|{"type":"dispatch","id":"priten-rule","input":"off","sessionID":"ses_t"}|};
+  let line = read_until tui "\"type\":\"dispatch_result\"" in
+  check "off toast" (contains line "priten auto: off");
   List.iter
     (fun arg ->
       send tui
         (Printf.sprintf
-           {|{"type":"dispatch","id":"priten-rule","input":%S}|} arg);
+           {|{"type":"dispatch","id":"priten-rule","input":%S,"sessionID":"ses_t"}|} arg);
       let line = read_until tui "\"type\":\"dispatch_result\"" in
       check
         ("old subcommand deleted: " ^ arg)
         (contains line "已删除"))
-    [
-      "on"; "off"; "agents"; "threshold 5"; "model a/b";
-      "auto-spawn on";
-    ];
+    [ "agents"; "threshold 5"; "model a/b"; "auto-spawn on" ];
   stop tui;
   (* nothing was written anywhere *)
   check "home unchanged" (snapshot home = before_home);

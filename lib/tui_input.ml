@@ -2087,6 +2087,7 @@ let known_plugin_slash name =
       "savm-safe";
       "savm-safe-config";
       "priten-rule";
+      "priten-auto";
       "cxu-web";
     ]
   || prefix "cxu-relay-"
@@ -2095,7 +2096,7 @@ let plugin_slash_package name =
   if name = "swarm" || name = "swarm-threads" then "swarm"
   else if name = "savm-safe" || name = "savm-safe-config" then
     "savm-safe"
-  else if name = "priten-rule" then "priten-rule"
+  else if name = "priten-rule" || name = "priten-auto" then "priten-rule"
   else if name = "cxu-web" then "cxu-web"
   else if name = "cxu-savmtool" || name = "cxu-savmtool-config"
   then "cxu-savmtool"

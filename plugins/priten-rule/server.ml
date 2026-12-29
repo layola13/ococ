@@ -1,8 +1,10 @@
-(* priten-rule server part: shell only (user 2026-12-29).
-   No hooks, no tools, no counting, no file access. The
-   server executable stays so the package shape and the
-   release gates keep working; auto-follow-up （自动追问）
-   lands in a later section. *)
+(* priten-rule server part: no hooks, no tools. Counting,
+   generation and sending for auto-follow-up （自动追问）
+   are host-side (per-session in-memory registry); the
+   panel/indicator live in the tui part. The server
+   executable stays so the package shape and release gates
+   keep working, and the model tool surface / prompt shape
+   never change. *)
 open Plugin_sdk
 
 let () =
