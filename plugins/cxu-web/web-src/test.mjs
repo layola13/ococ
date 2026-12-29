@@ -6,6 +6,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentioned } from "./src/lib/mention.js";
+import { createPendingTracker, normPendingForms, normPendingPerms } from "./src/lib/pending.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
 import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, KITTY_SERIAL_MAX, parsePtyFrame, createPtyDecoder, tabPtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
@@ -3834,6 +3835,101 @@ ok(styleCss(termLines(atTA.term)[0][0].style)?.backgroundColor === TERM_FG
   // closed tab frames drop (decoder discarded with tab)
   ok(tabPtyFrame(us, "nope", cb) === null,
     "utf8 tab: unknown tab frame dropped");
+}
+
+// --- pending permission/form resync (red probe first: fetch
+// only ran on SSE reconnect behind openedOnce, select/boot
+// never fetched, reconnect blind-overwrote the whole table
+// with no pane sessionId check; probe 0 pass / 6 fail) ---
+{
+  // backend shapes: {data:[{id,sessionID,action,resources}]}
+  const perms = normPendingPerms({ data: [
+    { id: "p1", sessionID: "s1", action: "bash", resources: ["ls", "pwd"] },
+    { id: "p2", sessionID: "s2", action: "edit", resources: [] },
+    { sessionID: "s1", action: "noid" },
+    "junk",
+  ] }, "s1");
+  ok(Object.keys(perms).length === 1 && perms.p1.sessionId === "s1",
+    "pending perms: other-session and id-less rows dropped");
+  ok(perms.p1.label === "bash — ls, pwd", "pending perms: action + resources label");
+  ok(Object.keys(normPendingPerms({ data: [] }, "s1")).length === 0
+    && Object.keys(normPendingPerms(null, "s1")).length === 0,
+    "pending perms: empty/null payload, no fake cards");
+  ok(normPendingPerms([{ id: "p9", permission: "external_directory" }], "s1").p9.label
+    === "external_directory", "pending perms: bare array, no session field kept");
+  const forms = normPendingForms({ data: [
+    { id: "f1", sessionID: "s1", title: "Pick", fields: [{ name: "a" }] },
+    { id: "f2", sessionID: "other", title: "Nope", fields: [] },
+  ] }, "s1");
+  ok(Object.keys(forms).length === 1 && forms.f1.title === "Pick"
+    && forms.f1.fields[0].name === "a" && forms.f1.sessionId === "s1",
+    "pending forms: shape kept, other session dropped");
+  ok(Object.keys(normPendingForms({ data: [] }, "s1")).length === 0,
+    "pending forms: empty payload, no fake cards");
+
+  // tracker merge: plain resync replaces stale table
+  const tr = createPendingTracker();
+  let tok = tr.begin("s1");
+  let merged = tr.merge(tok, "s1", { old: { id: "old" } }, { p1: { id: "p1" } });
+  ok(merged.p1 && !merged.old, "pending merge: snapshot replaces stale cards");
+  // answered during fetch: snapshot still has it, must not resurrect
+  tok = tr.begin("s1");
+  tr.note("p1", "removed");
+  merged = tr.merge(tok, "s1", {}, { p1: { id: "p1" }, p2: { id: "p2" } });
+  ok(!merged.p1 && merged.p2, "pending merge: answered mid-fetch not resurrected");
+  // asked during fetch: snapshot lacks it, live card survives
+  tok = tr.begin("s1");
+  tr.note("p3", "added");
+  merged = tr.merge(tok, "s1", { p3: { id: "p3", label: "live" } }, { p2: { id: "p2" } });
+  ok(merged.p3.label === "live" && merged.p2, "pending merge: asked mid-fetch kept");
+  // asked then answered during fetch
+  tok = tr.begin("s1");
+  tr.note("p4", "added"); tr.note("p4", "removed");
+  merged = tr.merge(tok, "s1", {}, { p4: { id: "p4" } });
+  ok(!merged.p4, "pending merge: add-then-remove mid-fetch stays gone");
+  // pane switched away before snapshot lands: dropped whole
+  tok = tr.begin("s1");
+  ok(tr.merge(tok, "s2", {}, { p1: { id: "p1" } }) === null,
+    "pending merge: pane on another session drops snapshot");
+  ok(tr.merge(tok, null, {}, { p1: { id: "p1" } }) === null,
+    "pending merge: pane cleared drops snapshot");
+  // superseded fetch (rapid A->B, or select racing reconnect)
+  const stale = tr.begin("s1");
+  const fresh = tr.begin("s2");
+  ok(tr.merge(stale, "s1", {}, { p1: { id: "p1" } }) === null,
+    "pending merge: superseded fetch dropped");
+  ok(tr.merge(fresh, "s2", {}, { p9: { id: "p9" } }).p9,
+    "pending merge: newest fetch applies");
+  // invalidate (session cleared) kills in-flight fetch
+  const inflight = tr.begin("s2");
+  tr.invalidate();
+  ok(tr.merge(inflight, "s2", {}, { p9: { id: "p9" } }) === null,
+    "pending merge: invalidate drops in-flight fetch");
+  // per-kind isolation: perm fetch does not supersede form fetch
+  const tp = createPendingTracker(), tf = createPendingTracker();
+  const tokP = tp.begin("s1"), tokF = tf.begin("s1");
+  tp.note("p1", "removed");
+  ok(tf.merge(tokF, "s1", {}, { f1: { id: "f1" } }).f1
+    && !tp.merge(tokP, "s1", {}, { p1: { id: "p1" } }).p1,
+    "pending merge: perm/form trackers independent");
+
+  // wiring: select (boot first-open + switch) and SSE
+  // reconnect share loadPending; no blind overwrite remains
+  const appSrc = readFileSync(new URL("./src/App.jsx", import.meta.url), "utf8");
+  const selBody = appSrc.slice(appSrc.indexOf("const selectSession"),
+    appSrc.indexOf("const selectedModel"));
+  ok(/loadPending\(pane\.idx, id/.test(selBody),
+    "pending wiring: selectSession refetches pending");
+  ok(/selectSession\(panesRef\.current\[0\], first\.id\)/.test(appSrc),
+    "pending wiring: boot first-open routes through selectSession");
+  ok(/loadPending\(pane\.idx, pane\.sessionId\)/.test(appSrc),
+    "pending wiring: SSE reconnect refetches pending");
+  ok(!/updatePane\(pane\.idx, \(p\) => \(\{ \.\.\.p, perms \}\)\)/.test(appSrc)
+    && !/updatePane\(pane\.idx, \(p\) => \(\{ \.\.\.p, forms \}\)\)/.test(appSrc),
+    "pending wiring: no blind whole-table overwrite");
+  ok((appSrc.match(/\.note\(/g) || []).length >= 6,
+    "pending wiring: SSE add/done + local reply note touches");
+  ok(/pendingFailed/.test(appSrc), "pending wiring: fetch failure toasts on select path");
 }
 
 console.log(`cxu-web web-src tests: ${n} passed`);

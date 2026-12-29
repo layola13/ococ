@@ -9,6 +9,7 @@ import { I18N, store } from "./lib/i18n.js";
 import { THEMES, applyTheme, themeById } from "./lib/theme.js";
 import { classifyEvent, normModels, normSession } from "./lib/normalize.js";
 import { mentionFiles, mergeMentioned } from "./lib/mention.js";
+import { createPendingTracker, normPendingForms, normPendingPerms } from "./lib/pending.js";
 
 // Workbench composition mirroring cxu shell/: top bar,
 // history sidebar, conversation panes (split), right
@@ -37,6 +38,12 @@ export default function App() {
   const [lightbox, setLightbox] = useState(null);
   const panesRef = useRef(panes);
   panesRef.current = panes;
+  // Per-pane pending permission/form fetch guards (lib/pending.js):
+  // superseded fetches and cards added/answered mid-fetch must
+  // not resurrect or vanish when the snapshot lands.
+  const pendingRef = useRef(null);
+  if (!pendingRef.current)
+    pendingRef.current = [0, 1].map(() => ({ perms: createPendingTracker(), forms: createPendingTracker() }));
   const settingsTimer = useRef(null);
   const t = useCallback((k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k, [lang]);
 
@@ -66,6 +73,10 @@ export default function App() {
     if (on && !panesRef.current[1].sessionId) {
       const other = sessions.find((s) => !s.archived && s.id !== panesRef.current[0].sessionId);
       if (other) selectSession(panesRef.current[1], other.id);
+    } else if (on && panesRef.current[1].sessionId) {
+      // Pane kept its session while split was off; its pending
+      // cards may have changed unseen.
+      loadPending(1, panesRef.current[1].sessionId, { toastOnError: true });
     }
   };
 
@@ -102,10 +113,47 @@ export default function App() {
     } catch (e) { toast(t("historyFailed") + ": " + errText(e), "error"); }
   }, [t, toast, updatePane]);
 
+  // Refetch still-pending permission/form cards for a pane's
+  // session. Runs on first open and every session switch (via
+  // selectSession, which boot also routes through) and on SSE
+  // reconnect: a refresh/switch/drop misses the ask event
+  // while execution stays suspended server-side, so without
+  // this the card is invisible and the run hangs silently.
+  // Merge is guarded per pane/kind (lib/pending.js): a fetch
+  // superseded by a newer switch/reconnect, or landing after
+  // the pane moved to another session, is dropped; cards
+  // asked/answered while it was in flight win over the
+  // snapshot. Failure keeps existing cards and, on the
+  // user-visible paths, toasts instead of failing silently.
+  const loadPending = useCallback(async (idx, sessionId, opts = {}) => {
+    const trackers = pendingRef.current[idx];
+    if (!sessionId) { trackers.perms.invalidate(); trackers.forms.invalidate(); return; }
+    const jobs = [
+      ["perms", "/permission", normPendingPerms],
+      ["forms", "/form", normPendingForms],
+    ].map(async ([kind, suffix, norm]) => {
+      const token = trackers[kind].begin(sessionId);
+      const data = await api("/api/session/" + encodeURIComponent(sessionId) + suffix);
+      const fetched = norm(data, sessionId);
+      updatePane(idx, (p) => {
+        const merged = trackers[kind].merge(token, p.sessionId, p[kind], fetched);
+        return merged ? { ...p, [kind]: merged } : p;
+      });
+    });
+    const results = await Promise.allSettled(jobs);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed && opts.toastOnError)
+      toast(t("pendingFailed") + ": " + errText(failed.reason), "error");
+  }, [t, toast, updatePane]);
+
   const selectSession = useCallback(async (pane, id) => {
     updatePane(pane.idx, { ...emptyPane(pane.idx), sessionId: id || null });
-    if (id) await loadHistory({ ...pane, sessionId: id, cursor: null }, false);
-  }, [loadHistory, updatePane]);
+    if (id) await Promise.all([
+      loadHistory({ ...pane, sessionId: id, cursor: null }, false),
+      loadPending(pane.idx, id, { toastOnError: true }),
+    ]);
+    else await loadPending(pane.idx, null);
+  }, [loadHistory, loadPending, updatePane]);
 
   const selectedModel = () => {
     if (!modelSel) return null;
@@ -182,12 +230,14 @@ export default function App() {
     const wire = { allow: "once", always: "always", deny: "reject" }[decision] || decision;
     try {
       await post("/api/session/" + encodeURIComponent(perm.sessionId || pane.sessionId) + "/permission/" + encodeURIComponent(perm.id) + "/reply", { decision: wire });
+      pendingRef.current[pane.idx].perms.note(perm.id, "removed");
       updatePane(pane.idx, (p) => { const perms = { ...p.perms }; delete perms[perm.id]; return { ...p, perms }; });
     } catch (e) { toast(t("error") + ": " + errText(e), "error"); }
   };
   const onFormReply = async (pane, form, answer) => {
     try {
       await post("/api/session/" + encodeURIComponent(form.sessionId || pane.sessionId) + "/form/" + encodeURIComponent(form.id) + "/reply", { answer });
+      pendingRef.current[pane.idx].forms.note(form.id, "removed");
       updatePane(pane.idx, (p) => { const forms = { ...p.forms }; delete forms[form.id]; return { ...p, forms }; });
     } catch (e) { toast(t("error") + ": " + errText(e), "error"); }
   };
@@ -242,18 +292,22 @@ export default function App() {
         const resources = asArray(ev.p.resources || []).map((r) => String(r.path || r.name || r)).join(", ");
         const label = [pick(ev.p, "permission", "title", "action", "message"), resources]
           .filter(Boolean).join(" — ") || JSON.stringify(ev.p).slice(0, 240);
+        pendingRef.current[pane.idx].perms.note(id, "added");
         updatePane(pane.idx, (p) => ({ ...p, perms: { ...p.perms,
           [id]: { id, label: String(label), sessionId: ev.sid } } }));
       } else if (ev.kind === "permission-done") {
         const id = String(pick(ev.p, "requestID", "id") || "");
+        pendingRef.current[pane.idx].perms.note(id, "removed");
         updatePane(pane.idx, (p) => { const perms = { ...p.perms }; delete perms[id]; return { ...p, perms }; });
       } else if (ev.kind === "form") {
         const form = ev.p.form || ev.p;
         const id = String(pick(form, "id") || Date.now());
+        pendingRef.current[pane.idx].forms.note(id, "added");
         updatePane(pane.idx, (p) => ({ ...p, running: true, forms: { ...p.forms,
           [id]: { id, sessionId: ev.sid, title: form.title || "", fields: asArray(form.fields || []) } } }));
       } else if (ev.kind === "form-done") {
         const id = String(pick(ev.p, "id") || "");
+        pendingRef.current[pane.idx].forms.note(id, "removed");
         updatePane(pane.idx, (p) => { const forms = { ...p.forms }; delete forms[id]; return { ...p, forms }; });
       } else if (ev.kind === "started") {
         updatePane(pane.idx, (p) => ({ ...p, running: true }));
@@ -285,26 +339,9 @@ export default function App() {
           for (const pane of panesRef.current) {
             if (!pane.sessionId) continue;
             loadHistory(pane, false);
-            api("/api/session/" + encodeURIComponent(pane.sessionId) + "/permission")
-              .then((d) => {
-                const perms = {};
-                for (const r of asArray(d)) {
-                  const id = String(pick(r, "id", "requestID") || "");
-                  if (id) perms[id] = { id, sessionId: pane.sessionId,
-                    label: String(pick(r, "permission", "title", "action", "message") || id) };
-                }
-                updatePane(pane.idx, (p) => ({ ...p, perms }));
-              }).catch(() => {});
-            api("/api/session/" + encodeURIComponent(pane.sessionId) + "/form")
-              .then((d) => {
-                const forms = {};
-                for (const f of asArray(d)) {
-                  const id = String(pick(f, "id") || "");
-                  if (id) forms[id] = { id, sessionId: pane.sessionId,
-                    title: f.title || "", fields: asArray(f.fields || []) };
-                }
-                updatePane(pane.idx, (p) => ({ ...p, forms }));
-              }).catch(() => {});
+            // Same guarded resync as select/boot; silent here
+            // (next reconnect retries, select path toasts).
+            loadPending(pane.idx, pane.sessionId);
           }
         }
         openedOnce = true;
@@ -357,12 +394,19 @@ export default function App() {
     if (list && !panesRef.current[0].sessionId) {
       const first = list.find((s) => !s.archived);
       if (first) await selectSession(panesRef.current[0], first.id);
+    } else if (panesRef.current[0].sessionId) {
+      // Re-boot with a session already shown (password just
+      // saved): its pending cards were never fetched under
+      // the old credentials, so resync them now.
+      await loadPending(0, panesRef.current[0].sessionId, { toastOnError: true });
     }
     if (split && list) {
       const other = list.find((s) => !s.archived && s.id !== panesRef.current[0].sessionId);
       if (other && !panesRef.current[1].sessionId) await selectSession(panesRef.current[1], other.id);
+      else if (panesRef.current[1].sessionId)
+        await loadPending(1, panesRef.current[1].sessionId, { toastOnError: true });
     }
-  }, [t, toast, loadSessions, selectSession, split]);
+  }, [t, toast, loadSessions, selectSession, loadPending, split]);
 
   useEffect(() => { applyTheme(theme); document.documentElement.lang = lang === "zh" ? "zh-CN" : "en"; boot(false); /* once */ // eslint-disable-next-line
   }, []);

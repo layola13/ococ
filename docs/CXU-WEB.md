@@ -1065,6 +1065,39 @@ reduced-motion、conceal 选区复制、inverse 与 ?5
 叠加观感未亲验）；CSS 装饰样式/色单元素共享（上）；
 显式 58 色下划线在 blink 隐藏相不随 fg 熄灭。
 
+首开/切会话 pending permission/form 补拉已补（2026-12-29，
+划掉联通性复扫残留 8，红探针先行 0 pass/6 fail 后转绿）：
+此前补拉只在 SSE 重连时跑（openedOnce 门），待答时刷新
+页面或切到该会话卡片不可见、执行挂起无提示，且重连
+补拉整表盲覆盖、不校验 pane sessionId。现 loadPending
+统一三路：boot 首开与切会话经 selectSession（双栏 pane
+下拉/侧栏/分屏同路）、存密码后 re-boot 已显会话、分屏
+重开保留会话、SSE 重连；与历史并行拉
+GET /api/session/:id/permission|form（后端既有接口，
+{data:[{id,sessionID,action,resources}]} /
+{data:[{id,sessionID,title,fields}]}，不发明新接口）。
+纯逻辑抽 lib/pending.js（mention.js 先例）：
+normPendingPerms/Forms 滤异会话/无 id 行、无 pending
+不造假卡、label 带 action+resources；每 pane 每类一个
+tracker，begin 序号 supersede 旧 fetch（快速切会话、
+select 与重连竞态），apply 时校验 pane sessionId，
+fetch 在途的 SSE ask/replied 与本地 reply 经 note 标记，
+合并时已答不复活、新问不丢、未触碰且快照没有的旧卡
+按已答 elsewhere 删。补拉失败保留现有卡，select/boot
+路径 toast（pendingFailed 中英），重连路径静默等下次
+重连重试。web-src 测试 1189 项（+22，基线 1167），
+bundle 334,770B 重建两次字节一致（sha256
+980b06a4…）。serve 真起（127.0.0.1:4317、隔离 HOME、
+密码鉴权）shell 与 bundle 字节一致、/api/session 与
+pending 接口无 auth 401、空 pending 两接口均
+{data:[]}、POST form 造 pending 后 GET form 真形状
+{id,sessionID,title,fields:[{key,title,type}]} 回读；
+permission create 路由本机配置 effect=allow 造不出
+ask 态 pending（空形状已验、非空形状按后端
+permission_request_json 源码与复扫 N18），进程验完
+停掉。残留：浏览器真机未验（刷新/切会话卡片呈现、
+答卡后执行续跑未亲验）；permission ask 态活体未构造。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
