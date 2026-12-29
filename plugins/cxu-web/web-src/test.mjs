@@ -1364,7 +1364,80 @@ ok(trz5.col === 16,
 const trz6 = tsTerm(30);
 feedTerm(trz6, "\x1b[17G\x1b[g"); resizeTerm(trz6, 30, 12);
 feedTerm(trz6, "\x1b[9G\t");
-ok(trz6.col === 24, "tab resize: rows-only change does not refill stops");
+ok(trz6.col === 24,
+  "tab resize rows-only: anchor 24 fill does not resurrect cleared 16");
+// rows-only resize refills like a cols change (xterm.js
+// BufferSet.resize runs setupTabStops(newCols) whenever the
+// geometry actually changes): clear-all refills defaults,
+// a cleared last default is refilled from its anchor, a
+// custom anchor's spacing continues; both buffers fill,
+// a same-size resize stays a no-op (Terminal.resize)
+const trz7 = tsTerm(30);
+feedTerm(trz7, "\x1b[3g"); resizeTerm(trz7, 30, 12);
+feedTerm(trz7, "\r\t");
+ok(trz7.col === 8, "tab resize rows-only grow: clear-all refills defaults");
+feedTerm(trz7, "\x1b[2I");
+ok(trz7.col === 24, "tab resize rows-only: CHT uses refilled stops");
+feedTerm(trz7, "\x1b[Z");
+ok(trz7.col === 16, "tab resize rows-only: CBT uses refilled stops");
+const trz8 = tsTerm(30);
+feedTerm(trz8, "\x1b[25G\x1b[g"); resizeTerm(trz8, 30, 3);
+feedTerm(trz8, "\x1b[17G\t");
+ok(trz8.col === 24,
+  "tab resize rows-only shrink: cleared last stop refilled from anchor 16");
+const trz9 = tsTerm(30);
+feedTerm(trz9, "\x1b[3g\x1b[4G\x1bH"); resizeTerm(trz9, 30, 10);
+feedTerm(trz9, "\r\t");
+ok(trz9.col === 3, "tab resize rows-only: custom stop kept");
+feedTerm(trz9, "\t");
+ok(trz9.col === 11, "tab resize rows-only: fill continues custom anchor spacing");
+feedTerm(trz9, "\x1b[2I");
+ok(trz9.col === 27, "tab resize rows-only: CHT over anchor-filled stops");
+feedTerm(trz9, "\x1b[Z");
+ok(trz9.col === 19, "tab resize rows-only: CBT over anchor-filled stops");
+const trz10 = tsTerm(30);
+feedTerm(trz10, "\x1b[3g\x1b[4G\x1bH\x1b[?1049h\x1b[25G\x1b[g");
+resizeTerm(trz10, 30, 12);
+feedTerm(trz10, "\x1b[17G\t");
+ok(trz10.col === 24, "tab resize rows-only alt: active alt stops refilled");
+feedTerm(trz10, "\x1b[?1049l\r\t\t");
+ok(trz10.col === 11, "tab resize rows-only alt: stashed main stops refilled too");
+feedTerm(trz10, "\x1b[20G\t");
+ok(trz10.col === 27, "tab resize rows-only alt: no stop crosstalk between buffers");
+const trz11 = tsTerm(30);
+feedTerm(trz11, "\x1b[3g\x1b[4G\x1bH\x1b[?47h\x1b[25G\x1b[g\x1b[?47l");
+resizeTerm(trz11, 30, 12);
+feedTerm(trz11, "\x1b[?47h\x1b[17G\t");
+ok(trz11.col === 24, "tab resize rows-only 47: saved alt stops refilled inactive");
+feedTerm(trz11, "\x1b[?47l\r\t\t");
+ok(trz11.col === 11, "tab resize rows-only 47: main anchor fill independent");
+const trz12 = tsTerm(30);
+feedTerm(trz12, "\x1b[3g"); resizeTerm(trz12, 30, 6);
+feedTerm(trz12, "\r\t");
+ok(trz12.col === 29, "tab resize same-size: no refill, cleared stops stay cleared");
+const trz13 = tsTerm(40);
+feedTerm(trz13, "\x1b[25G\x1b[g\x1b[31G\x1bH");
+resizeTerm(trz13, 30, 6); resizeTerm(trz13, 30, 12);
+feedTerm(trz13, "\x1b[17G\t");
+ok(trz13.col === 29,
+  "tab resize rows-only: stop at exactly cols keeps setupTabStops guard");
+const trz14 = tsTerm(30);
+feedTerm(trz14, "\x1b[3g"); resizeTerm(trz14, 30, NaN);
+feedTerm(trz14, "\r\t");
+ok(trz14.col === 29, "tab resize rows-only: invalid rows falls back, no refill");
+const trz15 = tsTerm(30);
+feedTerm(trz15, "\x1b[3g"); resizeTerm(trz15, 30, 9999);
+feedTerm(trz15, "\r\t");
+ok(trz15.col === 8, "tab resize rows-only: clamped row growth still refills");
+feedTerm(trz15, "\x1b[3g"); resizeTerm(trz15, 30, 9999);
+feedTerm(trz15, "\r\t");
+ok(trz15.col === 29,
+  "tab resize rows-only: repeat past clamp is same-size, no refill");
+const trz16 = tsTerm(30);
+feedTerm(trz16, "\x1b[3g\x1b[6G"); resizeTerm(trz16, 30, 12);
+ok(trz16.col === 5, "tab resize rows-only: refill leaves cursor put");
+feedTerm(trz16, "\t");
+ok(trz16.col === 8, "tab resize rows-only: HT from kept cursor to refilled stop");
 // main/alt per-buffer stops (xterm.js Buffer.tabs): fresh alt
 // defaults like margins/region, 47 keeps alt stops
 const talt = tsTerm();

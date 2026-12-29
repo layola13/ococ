@@ -418,9 +418,9 @@ setupTabStops(newCols) 两 buffer：从新宽前最后一个停
 靠（anchor，无则第 1 列）起每 8 列补齐——变宽补默认
 停靠进新空间，也会复活被清停靠/延续自定义 anchor 间
 距（xterm.js 同行为，测试钉住）；超出新宽的停靠保留、
-变宽回来可用。残留：rows-only/同尺寸 resize 不补齐
-（xterm.js 字面会补，本实现避免容器 resize 复活已清
-停靠，属明示偏差）；tabStopWidth 固定 8 无配置项；
+变宽回来可用。rows-only resize 当时不补齐的明示
+偏差已消除（见本节末 rows-only 补齐段）；tabStopWidth
+固定 8 无配置项；
 浏览器真机未验。web-src 测试 507 项（+84），bundle
 310,535B 重建两次字节一致，serve 真起（127.0.0.1:
 4241、隔离 HOME、密码鉴权）shell 与 bundle 字节一致、
@@ -812,6 +812,39 @@ running、DELETE 204，验完停进程。残留：浏览器真机
 改色后已设索引色同 fg/bg 口径不追溯重绘（设置形态
 记录保证 DECRQSS 回报不降格）。
 
+终端 tab stops rows-only resize 补齐已做（2026-12-29，
+划掉明示偏差「rows-only resize 不补齐」，红探针先行：
+clear-all 后只改 rows 时 HT 落右边缘、清掉末位默认
+停靠不复活、自定义 anchor 间距不延续、main/alt/
+47-saved 三处均不补，共 12 项红后转绿；同尺寸不补、
+anchor 前已清停靠不复活、停靠恰在 cols 的
+setupTabStops 早退守卫三项探针本就绿并钉住）：语义
+照 xterm.js——几何真变化（cols 或 rows 任一）即
+BufferSet.resize 跑 setupTabStops(newCols) 两 buffer，
+rows-only（cols 不变、rows 增或减）走与变宽完全相同
+的 anchor 补齐：从新宽前最后一个停靠（无则第 1 列）
+起每 8 列补齐。补齐不是默认复位：anchor 之前被
+TBC 清掉的停靠保持清除（清 16 且 24 在时 anchor=24，
+16 不复活）、anchor 之后的已清末位停靠按 anchor
+复活、clear-all 后默认停靠全补、自定义 HTS anchor
+的间距延续（3→11/19/27），自定义停靠本身不丢；
+per-buffer 不串（活动 alt 与被压 main、47 保存的
+alt 均各自补齐）；补齐不动光标与内容，HT/CHT/CBT
+补齐前后同一停靠集。仅同尺寸 resize 不补（xterm.js
+Terminal.resize 几何未变早退同口径），含 rows 参数
+无效回退原值、rows 超钳制上限后重复同值两种等效
+同尺寸。web-src 测试 959 项（+20 净增，含旧
+rows-only 不补用例改钉 anchor 不复活中段清除），
+bundle 326,961B 重建两次字节一致（sha256
+1e35dae0…），serve 真起（127.0.0.1:4259、隔离
+HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204，验完停
+进程。残留：浏览器真机未验（容器 resize 触发 rows
+变化时程序已清停靠按 anchor 复活为 xterm.js 同行为，
+真机手感未亲验）；tabStopWidth 固定 8 无配置项
+（同前）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -959,8 +992,8 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   上传状态条与插入渲染未亲验）；终端 origin mode（DECOM
   ?6）已做（见 §7），终端左右边距（DECLRMM ?69/
   DECSLRM）已做（见 §7），终端 tab stops（HT/HTS/
-  TBC/CHT/CBT，per-buffer、resize anchor 补齐）已做
-  （见 §7，rows-only resize 不补齐为明示偏差），终端
+  TBC/CHT/CBT，per-buffer、resize anchor 补齐含
+  rows-only）已做（见 §7），终端
   残留小项：Ambiguous
   宽度按 1 列；XTWINOPS 13t/13;2t/15t/14;2t 已做
   （见 §7：组件实测喂入、无实测不答），残留 CSS 像素

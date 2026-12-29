@@ -717,9 +717,13 @@ function cursorLeft(term, n) {
 // and can resurrect a cleared stop or continue a custom
 // anchor's spacing, exactly as xterm.js does; stops beyond
 // the new width are kept and work again after widening
-// back. A rows-only / same-size resize does not refill
-// (xterm.js would; refilling on every container resize
-// would resurrect cleared stops under the program).
+// back. A rows-only resize refills the same way (the
+// geometry changed, so BufferSet.resize runs); only a
+// same-size resize is a no-op and refills nothing, which
+// matches xterm.js Terminal.resize returning early when
+// neither dimension changed. Refill is anchor-based, not
+// a defaults reset: a cleared stop before the anchor
+// stays cleared, a custom anchor's spacing continues.
 function defaultTabStops(cols) {
   const stops = new Set();
   for (let c = 8; c < cols; c += 8) stops.add(c);
@@ -1192,12 +1196,14 @@ function reflowMain(term, state, newCols) {
 export function resizeTerm(term, cols, screenRows) {
   const newCols = clampInt(cols, term.cols, 1, 1000);
   const colsChanged = newCols !== term.cols;
+  const newRows = clampInt(screenRows, term.screenRows, 1, 500);
+  const rowsChanged = newRows !== term.screenRows;
   // A wrap pending on the right margin survives resize
   // (margins clamp below, the pending column follows).
   const pendingMargin = term.wrapPending && term.marginMode
     && effCol(term) === marginsOf(term).right;
   term.cols = newCols;
-  term.screenRows = clampInt(screenRows, term.screenRows, 1, 500);
+  term.screenRows = newRows;
   const clampRegion = (holder) => {
     if (!holder || !holder.region) return;
     holder.region.top = Math.max(0,
@@ -1221,7 +1227,10 @@ export function resizeTerm(term, cols, screenRows) {
   };
   clampHolderMargins(term); clampHolderMargins(term.main);
   clampHolderMargins(term.altSaved);
-  if (colsChanged) { // xterm.js setupTabStops(newCols), both buffers
+  if (colsChanged || rowsChanged) {
+    // xterm.js BufferSet.resize -> setupTabStops(newCols) on
+    // both buffers whenever the geometry changed, rows-only
+    // included; same-size resize refills nothing
     fillTabStops(term.tabStops, newCols);
     if (term.main) fillTabStops(term.main.tabStops, newCols);
     if (term.altSaved) fillTabStops(term.altSaved.tabStops, newCols);
