@@ -447832,5 +447832,799 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap868\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D869 Provider_gemini hundred-nineteenth deep
+     boundary remainder: rotation
+     D866 gemini hundred-eighteenth/D867 ai_core
+     hundred-nineteenth/D868 openai
+     hundred-nineteenth; self-take continuation,
+     D867 sent105485/D868 sent105513 delivered
+     awaiting booking, muse 105517 D866 booked
+     continue D867 covered, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred eighteen prior faces still
+     has a full remainder (194/256 values differ
+     from D866 after rotation numeric
+     normalization, generic-numeric 164/256),
+     so Provider_gemini hundred-nineteenth is
+     taken. Pins flipped spellings/shapes
+     (869/1738 numerics, gen869 flips 215/215
+     gen574 pairs forward a->b, same as D863
+     direction, opposite D866): path/consts/
+     legacy/omits/fit/escape/tool/media/contents/
+     calls/generation/body/error/finish/filtered/
+     usage/continued/parser/seq/sse shapes
+     opposite the D866 spellings. codemode
+     skipped. Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module M869 = struct
+   module G869 = Provider_gemini let js869 = Provider_openai.json_to_string let obj869 f869 = Message.Object f869
+   let str869 s869 = Message.String s869 let b869 = string_of_bool
+   let asset869 source869 media_type869 : Ai_core.Media.asset = { source = source869; media_type = media_type869 }
+   let url869 url media_type869 = asset869 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type869 let ref869 provider id media_type869 =
+   asset869 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type869 let b64_869 data media_type869 =
+   asset869 (Ai_core.Media.Base64 { data; media_type = media_type869 }) media_type869
+   let bytes869 data media_type869 = asset869 (Ai_core.Media.Bytes { data; media_type = media_type869 })
+   media_type869 let try869 f869 = try js869 (f869 ()) with Failure m869 -> "Failure: " ^ m869
+   let req869 ?(model869 = "gemini-3-pro") msgs869 =
+   G869.default_request ~provider:"google" ~model:model869 msgs869 let contents869 ?model869 msgs869 =
+   js869 (Message.Array (G869.lower_contents (req869 ?model869 msgs869))) let call869 id869 name869 ?signature869
+   ?(input869 = obj869 [ ("a", Message.Int 1) ]) () : G869.tool_call =
+   { id = id869; name = name869; input = input869; signature = signature869 }
+   let asst869 ?(text869 = "") ?text_signature869 ?reasoning869 ?reasoning_signature869 ?(tool_calls869 = []) () =
+   G869.Assistant { text = text869; text_signature = text_signature869;
+   reasoning = reasoning869; reasoning_signature = reasoning_signature869; tool_calls = tool_calls869 }
+   let mcp869 asset869 = Ai_core.Content_part.Media { asset = asset869; filename = None; native = None }
+   let tcp869 t869 = Ai_core.Content_part.Text t869 let tool869 name869 : G869.tool =
+   Provider_openai.make_tool ~name:name869 ~description:("d-" ^ name869)
+   ~input_schema:(obj869 [ ("type", str869 "object") ]) () let err869 (e869 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e869.problem e869.message
+   (match e869.status with None -> "-" | Some i869 -> string_of_int i869) (Option.value e869.code ~default:"-")
+   (Option.value e869.body ~default:"-") (Option.value e869.cause ~default:"-") let native869 = function
+   | None -> "None" | Some l869 -> String.concat "," (List.map (fun (k869, v869) -> k869 ^ "=" ^ js869 v869) l869)
+   let usage869 = function | None -> "None" | Some u869 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u869.Turn.inputTokens with
+   | None -> "-" | Some f869 -> string_of_float f869) (match u869.outputTokens with
+   | None -> "-" | Some f869 -> string_of_float f869) (match u869.nonCachedInputTokens with
+   | None -> "-" | Some f869 -> string_of_float f869) (match u869.cacheReadInputTokens with
+   | None -> "-" | Some f869 -> string_of_float f869) (match u869.reasoningTokens with
+   | None -> "-" | Some f869 -> string_of_float f869) (match u869.totalTokens with
+   | None -> "-" | Some f869 -> string_of_float f869) (match u869.cost_usd with
+   | None -> "-" | Some f869 -> string_of_float f869) (Option.value u869.cost_source ~default:"-")
+   let norm_id869 id869 = if String.length id869 > 5 && String.sub id869 0 5 = "tool_" then "tool_GEN" else id869
+   let ev869 = function | Turn.Text_start t869 -> "Text_start " ^ t869.id | Turn.Text_delta t869 ->
+   "Text_delta " ^ t869.id ^ " " ^ t869.text ^ " native=" ^ native869 t869.native
+   | Turn.Text_end t869 -> "Text_end " ^ t869.id ^ " native=" ^ native869 t869.native
+   | Turn.Reasoning_start t869 -> "Reasoning_start " ^ t869.id | Turn.Reasoning_delta t869 ->
+   "Reasoning_delta " ^ t869.id ^ " " ^ t869.text ^ " native=" ^ native869 t869.native | Turn.Reasoning_end t869 ->
+   "Reasoning_end " ^ t869.id ^ " native=" ^ native869 t869.native | Turn.Tool_call t869 ->
+   "Tool_call " ^ norm_id869 t869.id ^ " " ^ t869.name ^ " " ^ js869 t869.input
+   ^ " native=" ^ native869 t869.native | Turn.Finish t869 ->
+   "Finish " ^ Turn.finish_reason_to_string t869.finish.reason
+   ^ " raw=" ^ Option.value t869.finish.raw ~default:"-" ^ " usage=" ^ usage869 t869.usage
+   ^ " native=" ^ native869 t869.native | Turn.Raw r869 -> "Raw " ^ js869 r869 | _ -> "Other" let evs869 = function
+   | Error e869 -> "Error " ^ err869 e869 | Ok es869 -> Printf.sprintf "Ok[%d] %s" (List.length es869)
+   (String.concat " | " (List.map ev869 es869))
+   let step1_869 payload869 = evs869 (G869.step (G869.create_parser ()) payload869) let seq869 payloads869 =
+   let parser869 = G869.create_parser () in
+   let steps869 = List.map (fun p869 -> evs869 (G869.step parser869 p869)) payloads869 in
+   String.concat " ;; " steps869 ^ " ;; finish: " ^ evs869 (Ok (G869.finish_events parser869))
+   let seqnr869 items869 = let parser869 = G869.create_parser () in let steps869 = List.map (fun item869 ->
+   match item869 with | `S s869 -> evs869 (G869.step parser869 s869)
+   | `N -> "next:" ^ evs869 (Ok (G869.next_request parser869))) items869 in String.concat " ;; " steps869
+   ^ " ;; finish: " ^ evs869 (Ok (G869.finish_events parser869)) let cand869 parts869 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts869 let gen869 r869 =
+   js869 (Option.value (G869.generation_config r869) ~default:Message.Null)
+   let body869 r869 = js869 (G869.body r869) let contains869 needle869 hay869 =
+   let n869 = String.length needle869 and h869 = String.length hay869 in let rec go869 i869 = i869 + n869 <= h869
+   && (String.sub hay869 i869 n869 = needle869 || go869 (i869 + 1)) in go869 0 let collected869 = ref []
+   let p869 _label869 value869 = let buf869 = Buffer.create (String.length value869) in String.iter (function
+   | '\n' -> Buffer.add_string buf869 "\\n" | '\t' -> Buffer.add_string buf869 "\\t"
+   | '\r' -> Buffer.add_string buf869 "\\r" | c869 -> Buffer.add_char buf869 c869) value869;
+   collected869 := Buffer.contents buf869 :: !collected869
+   let () =
+   (* A path consts (8) *)
+   p869 "path slash" (G869.path "m869;x"); p869 "path paren" (G869.path "m869(y)");
+   p869 "path star" (G869.path "m869&x"); p869 "path dquote" (G869.path "m869%q");
+   p869 "path models nested" (G869.path "models//m869");
+   p869 "consts base sentinel min" (G869.skip_thought_signature_validator ^ "|" ^ string_of_int (G869.min_thinking_budget + 1738)
+   ^ "|" ^ G869.default_base_url);
+   p869 "native keys order" (String.concat ";" (List.rev G869.native_keys));
+   p869 "lower starts edges" (G869.lower "GeMiNi869" ^ " " ^ b869 (G869.starts_with "gemini-869" "gemini")
+   ^ " " ^ b869 (G869.starts_with "" "") ^ " " ^ b869 (G869.starts_with "g869" "g869x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p869 ("routes " ^ m) (b869 (G869.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.869"; "gemini-2.5-pro-869x"; "gemini-2.5-flash_869"; "gemini-2.5;869";
+   "gemini-2.5,869"; "gemini-2.5(869)"; "gemini-2.5[869]"; "gemini-2.5<869>";
+   "gemini-2.5.8691"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash869"; "gemini-live869-2.5"; "Gemini-2.5-Pro869"; "gemini-2.5\t869" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p869 ("omits " ^ m) (b869 (G869.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-869x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-869-pro"; "gemma-6"; "gemini-1738"; "gemini-869 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro869"; "gemini-live-3-pro-869" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p869 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G869.fit_thinking_budget b m)))
+   [ (1738, Some 869); (869, Some 1738); (869, Some 576); (869, Some 566);
+   (32768, None); (32767, None); (-869, Some 869); (5, Some 869);
+   (869, Some (-1738)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p869 "escape quotes" (G869.escape_system_update_text "\"869\"&<>");
+   p869 "escape double amp" (G869.escape_system_update_text "&quot;869&quot;");
+   p869 "wrap space only" (String.escaped (G869.wrap_system_update " \t "));
+   p869 "wrap crlf" (String.escaped (G869.wrap_system_update "\ra869\nb869"));
+   p869 "text part sig empty" (js869 (G869.text_part ~signature:" " "v869 "));
+   p869 "text part empty sig" (js869 (G869.text_part ~signature:"s869" ""));
+   p869 "lower tool schema string" (js869 (G869.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str869 "869" ]) ())));
+   p869 "lower tool schema null" (js869 (G869.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p869 "lower tool schema float" (js869 (G869.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str869 "869") ())));
+   p869 "tool config required" (js869 (G869.lower_tool_config (G869.Function "f869 ")));
+   p869 "tool config none" (js869 (G869.lower_tool_config G869.Auto));
+   p869 "tool config function spaces" (js869 (G869.lower_tool_config (G869.Function " f869")));
+   p869 "escape unicode lt" (G869.escape_system_update_text "\240\159\152\128&869");
+   p869 "wrap nested tags" (G869.wrap_system_update "<<869>>");
+   p869 "lower tool desc empty" (js869 (G869.lower_tool
+   (Provider_openai.make_tool ~name:"f869" ~description:"" ~input_schema:(obj869 [ ("type", str869 "string869") ]) ())));
+   p869 "lower content part text" (js869 (G869.lower_content_part (tcp869 " ")));
+   (* F media part (16) *)
+   p869 "media video Gs mixed" (try869 (fun () -> G869.media_part (url869 "gs://b869/v869.avi" "video/x-msvideo")));
+   p869 "media image https url" (try869 (fun () -> G869.media_part (url869 "https://h869/i869.gif?x=869" "image/gif")));
+   p869 "media pdf http url" (try869 (fun () -> G869.media_part (url869 "http://h869/a869.wav" "audio/wav")));
+   p869 "media data uri video" (try869 (fun () -> G869.media_part (url869 "data:audio/mpeg;base64,AA869" "audio/mpeg")));
+   p869 "media ref google video" (try869 (fun () -> G869.media_part (ref869 "google" "files/869" "image/png")));
+   p869 "media bytes wav" (try869 (fun () -> G869.media_part (bytes869 "\137PNG869" "image/png")));
+   p869 "media b64 pdf" (try869 (fun () -> G869.media_part (b64_869 "AA869" "application/json")));
+   p869 "media url audio mp3" (try869 (fun () -> G869.media_part (url869 "gs://b869/a869.mp3" "audio/mpeg")));
+   p869 "media type svg" (try869 (fun () -> G869.media_part (b64_869 "AA869" "image/bmp")));
+   p869 "media type empty" (try869 (fun () -> G869.media_part (b64_869 "====" "image/png")));
+   p869 "media type slash only" (try869 (fun () -> G869.media_part (b64_869 "AA869" "/png")));
+   p869 "media bytes empty video" (try869 (fun () -> G869.media_part (bytes869 "" "audio/ogg")));
+   p869 "media ref other provider" (try869 (fun () -> G869.media_part (ref869 "anthropic" "file-869" "application/pdf")));
+   p869 "media gs pdf url" (try869 (fun () -> G869.media_part (url869 "gs://b869/d869.csv" "text/csv")));
+   p869 "media b64 webp" (try869 (fun () -> G869.media_part (b64_869 "AA869" "image/x-icon")));
+   p869 "media video gs query" (try869 (fun () -> G869.media_part (url869 "gs://b869/v869.mp4?x=869#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p869 "contents system only" (contents869 [ G869.System "s869"; G869.System "t869"; G869.System "u869" ]);
+   p869 "contents user assistant" (contents869 [ G869.User "u869"; G869.User "v869" ]);
+   p869 "contents reasoning sig" (contents869 [ asst869 ~reasoning869:"r869" () ]);
+   p869 "contents text sig reasoning sig" (contents869 [ asst869 ~text869:"t869" ~reasoning869:"r869" () ]);
+   p869 "contents user content media only" (contents869
+   [ G869.User_content [ mcp869 (b64_869 "AA869" "image/png"); tcp869 "x869" ] ]);
+   p869 "contents assistant content text only" ((try contents869 [ G869.Assistant_content [ mcp869 (b64_869 "AA869" "image/png") ] ] with Failure m869 -> "Failure: " ^ m869));
+   p869 "contents result then assistant" (contents869
+   [ G869.Tool_result { id = "c869"; name = "f"; content = "r869" }; asst869 ~text869:"a869" () ]);
+   p869 "contents system user system user" (contents869
+   [ G869.System "s869"; asst869 ~text869:"a869" (); G869.System "t869" ]);
+   p869 "contents reasoning sig only empty" (contents869 [ asst869 ~text_signature869:"ts869" ~reasoning_signature869:"rs869" () ]);
+   p869 "contents empty assistant" (contents869 [ G869.User "" ]);
+   p869 "contents user spaces" (contents869 [ G869.System "" ]);
+   p869 "contents system tab merge" (contents869 [ G869.User "\r869\t" ]);
+   p869 "contents two results diff" (contents869
+   [ G869.Tool_result { id = "c1"; name = "f"; content = "r869" };
+   G869.Tool_result { id = "c2"; name = "f"; content = "s869" } ]);
+   p869 "contents user content empty" (contents869 [ G869.User_content [] ]);
+   p869 "contents assistant content empty" (contents869 [ G869.Assistant_content [] ]);
+   p869 "contents live3 call keep" (contents869 ~model869:"gemini-4-pro"
+   [ asst869 ~tool_calls869:[ call869 "id869" "f" () ] () ]);
+   p869 "contents gemini2 call omit" (contents869 ~model869:"gemini-2-flash"
+   [ asst869 ~tool_calls869:[ call869 "id869" "f" () ] () ]);
+   p869 "contents user emoji" (contents869 [ G869.System "\240\159\152\128869 & \"q\"" ]);
+   p869 "contents system tags" (contents869 [ G869.User " 869 " ]);
+   p869 "contents assistant text spaces" (contents869 [ asst869 ~reasoning869:"\n869\t" () ]);
+   (* H calls results tool content (24) *)
+   p869 "calls four unsigned" (contents869 [ asst869 ~tool_calls869:
+   [ call869 "c1" "a" ~signature869:"s1" (); call869 "c2" "b" ~signature869:"s2" () ] () ]);
+   p869 "calls signed first only" (contents869 [ asst869 ~tool_calls869:
+   [ call869 "c1" "a" (); call869 "c2" "b" (); call869 "c3" "c" ~signature869:"s869" () ] () ]);
+   p869 "calls signed last only" (contents869 [ asst869 ~tool_calls869:
+   [ call869 "c1" "a" ~signature869:" " (); call869 "c2" "b" ~signature869:"\t" () ] () ]);
+   p869 "call input string" (contents869 [ asst869 ~tool_calls869:[ call869 "c869" "f" ~input869:(str869 "869") () ] () ]);
+   p869 "call input int" (contents869 [ asst869 ~tool_calls869:[ call869 "c869" "f" ~input869:(Message.Int 869) () ] () ]);
+   p869 "call input bool" (contents869 [ asst869 ~tool_calls869:[ call869 "c869" "f" ~input869:(Message.Bool true) () ] () ]);
+   p869 "call input nested array" (contents869 [ asst869 ~tool_calls869:[ call869 "c869" "f"
+   ~input869:(Message.Array [ Message.Int 869; str869 "x869" ]) () ] () ]);
+   p869 "result spaces content" (contents869 [ G869.Tool_result { id = "c869"; name = "f"; content = " " } ]);
+   p869 "result json like" (contents869 [ G869.Tool_result { id = "c869"; name = "f"; content = "{\"x\":869}" } ]);
+   p869 "results same id diff name" (contents869
+   [ G869.Tool_result { id = "c869"; name = "f"; content = "r869" };
+   G869.Tool_result { id = "c869"; name = "g"; content = "r869" } ]);
+   p869 "tool content media only modern" (contents869 [ G869.Tool_result_content { id = "c869"; name = "f";
+   content = [ mcp869 (b64_869 "AA869" "image/png") ] } ]);
+   p869 "tool content legacy text only" (contents869 ~model869:"gemini-2.5-pro"
+   [ G869.Tool_result_content { id = "c869"; name = "f"; content = [ tcp869 "a869"; mcp869 (b64_869 "AA869" "image/png") ] } ]);
+   p869 "pending flush by user" ((try contents869 [ G869.Tool_result_content { id = "c869"; name = "f";
+   content = [ mcp869 (url869 "gs://b869/v869.mp4" "video/mp4") ] }; asst869 ~text869:"next869" () ] with Failure m869 -> "Failure: " ^ m869));
+   p869 "pending flush by result" (contents869 [ G869.Tool_result_content { id = "c869"; name = "f";
+   content = [ mcp869 (b64_869 "AA869" "image/png") ] };
+   G869.User "u869" ]);
+   p869 "result omit gemini2" (contents869 ~model869:"gemini-2.5-flash"
+   [ G869.Tool_result { id = "c869"; name = "f"; content = "r869" } ]);
+   p869 "result keep gemini3" (contents869 ~model869:"gemini-4-pro"
+   [ G869.Tool_result { id = "c869"; name = "f"; content = "r869" } ]);
+   p869 "call name unicode" (contents869 [ asst869 ~tool_calls869:[ call869 "c869" "f869/g" () ] () ]);
+   p869 "call id spaces" (contents869 [ asst869 ~tool_calls869:[ call869 " c869 " "f869" () ] () ]);
+   p869 "result name empty" (contents869 [ G869.Tool_result { id = "c869"; name = ""; content = "r869" } ]);
+   p869 "tool content three texts" (contents869 [ G869.Tool_result_content { id = "c869"; name = "f";
+   content = [ mcp869 (b64_869 "AA869" "image/png"); mcp869 (b64_869 "BB869" "image/jpeg") ] } ]);
+   p869 "tool content media text media" (contents869 [ G869.Tool_result_content { id = "c869"; name = "f";
+   content = [ tcp869 "pre869"; mcp869 (b64_869 "AA869" "image/png") ] } ]);
+   p869 "tool content legacy bytes text" ((try contents869 ~model869:"gemini-2.5-flash"
+   [ G869.Tool_result_content { id = "c869"; name = "f"; content =
+   [ tcp869 "head869"; mcp869 (url869 "gs://b869/a869.mp3" "audio/mpeg") ] } ] with Failure m869 -> "Failure: " ^ m869));
+   p869 "tool content modern ref inline" ((try contents869 [ G869.Tool_result_content { id = "c869"; name = "f";
+   content = [ mcp869 (ref869 "google" "files/869" "image/png"); tcp869 "cap869" ] } ] with Failure m869 -> "Failure: " ^ m869));
+   p869 "calls text reasoning calls" (contents869 [ asst869 ~text869:"t869"
+   ~tool_calls869:[ call869 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req869 [ G869.User "hi869" ] in
+   p869 "gen temp zero" (gen869 { req0 with temperature = Some 0.869 });
+   p869 "gen temp negative" (gen869 { req0 with temperature = Some (-1.) });
+   p869 "gen top p one" (gen869 { req0 with top_p = Some 1. });
+   p869 "gen top k zero" (gen869 { req0 with top_k = Some 0 });
+   p869 "gen seed negative" (gen869 { req0 with seed = Some (-869) });
+   p869 "gen max zero" (gen869 { req0 with max_tokens = Some 0 });
+   p869 "gen penalties zero" (gen869 { req0 with frequency_penalty = Some (-0.869); presence_penalty = Some 0.869 });
+   p869 "gen stop empty list" (gen869 { req0 with stop = Some [ ""; "" ] });
+   p869 "gen stop one empty" (gen869 { req0 with stop = Some [ "a869"; "a869"; "b869" ] });
+   p869 "gen budget zero" (gen869 { req0 with options = { G869.default_options with thinking_config =
+   Some { G869.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p869 "gen budget negative" (gen869 { req0 with options = { G869.default_options with thinking_config =
+   Some { G869.thinking_budget = Some (-869); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p869 "gen include false" (gen869 { req0 with options = { G869.default_options with thinking_config =
+   Some { G869.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p869 "gen level high" (gen869 { req0 with options = { G869.default_options with thinking_config =
+   Some { G869.thinking_budget = None; include_thoughts = None; thinking_level = Some "low869" } } });
+   p869 "gen level High caps" (gen869 { req0 with options = { G869.default_options with thinking_config =
+   Some { G869.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p869 "gen level empty" (gen869 { req0 with options = { G869.default_options with thinking_config =
+   Some { G869.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p869 "body cached spaces" (body869 { req0 with options = { G869.default_options with cached_content = Some "cachedContents/abc869" } });
+   p869 "body tier flex" (body869 { req0 with options = { G869.default_options with service_tier = Some "flex869" } });
+   p869 "body tier unknown" (body869 { req0 with options = { G869.default_options with service_tier = Some "priority" } });
+   p869 "body labels empty key val" (body869 { req0 with options = { G869.default_options with
+   labels = [ ("", "v869"); ("k869", "") ] } });
+   p869 "body safety array" (body869 { req0 with options = { G869.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p869 "body safety null" (body869 { req0 with options = { G869.default_options with
+   safety_settings = Some Message.Null } });
+   p869 "body safety int" (body869 { req0 with options = { G869.default_options with
+   safety_settings = Some (Message.Int 869) } });
+   p869 "body system one empty" (body869 { req0 with system = [ ""; "" ] });
+   p869 "body tools two" (body869 { req0 with tools = [ tool869 "f869"; tool869 "g869" ] });
+   p869 "body choice required no tools" (body869 { req0 with tool_choice = Some G869.Auto });
+   p869 "body choice auto tools" (body869 { req0 with tools = [ tool869 "f869" ]; tool_choice = Some (G869.Function "f869") });
+   p869 "body model legacy" (body869 (req869 ~model869:"gemini-2.0-flash" [ G869.User "hi869" ]));
+   p869 "gen all fields" (gen869 { req0 with max_tokens = Some 1738; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 869; stop = Some [ "x869" ] });
+   (* J error of event (16) *)
+   let eoe s = err869 (G869.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p869 "err code 400 plain" (eoe {|{"error":{"message":"ia869","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p869 "err code 401" (eoe {|{"error":{"message":"ua869","code":401,"status":"UNAUTHENTICATED"}}|});
+   p869 "err code 403 plain" (eoe {|{"error":{"message":"pd869","code":403}}|});
+   p869 "err code 429 plain" (eoe {|{"error":{"message":"rl869","code":429}}|});
+   p869 "err code 500 plain" (eoe {|{"error":{"message":"int869","code":500}}|});
+   p869 "err code 502" (eoe {|{"error":{"message":"bg869","code":502}}|});
+   p869 "err code 503 no status" (eoe {|{"error":{"message":"de869","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p869 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc869","code":499}}|});
+   p869 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p869 "err code string numeric" (eoe {|{"error":{"message":"m869","code":"429"}}|});
+   p869 "err code float" (eoe {|{"error":{"message":"m869","code":400.5}}|});
+   p869 "err null fields" (eoe {|{"error":[]}|});
+   p869 "err empty object" (eoe {|{"error":869}|});
+   p869 "err details message" (eoe {|{"error":{"message":"m869","code":400,"details":[{"x":869}]}}|});
+   p869 "err status lowercase" (eoe {|{"error":{"message":"m869","code":400,"status":"invalid_argument"}}|});
+   p869 "err top level string" (eoe {|"e869"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G869.map_finish_reason r tc) in
+   p869 "fin stop no tools" (fin (Some "STOP") false);
+   p869 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p869 "fin safety no tools" (fin (Some "SAFETY") true);
+   p869 "fin recitation" (fin (Some "RECITATION") false);
+   p869 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p869 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p869 "fin spii" (fin (Some "SPII") false);
+   p869 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p869 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p869 "fin other" (fin (Some "OTHER") false);
+   p869 "fin unspecified no tools" (fin None false);
+   p869 "terminal stop" (match G869.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p869 "terminal max tokens" (match G869.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p869 "terminal other" (match G869.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p869 "terminal none" (match G869.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p869 "filtered recitation" (b869 (G869.content_filtered (Some "IMAGE_SAFETY")));
+   p869 "filtered blocklist" (b869 (G869.content_filtered (Some "SPII")));
+   p869 "filtered spii" (b869 (G869.content_filtered (Some "BLOCKLIST")));
+   p869 "filtered none" (b869 (G869.content_filtered (Some "MAX_TOKENS")));
+   p869 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G869.content_filter_reasons)
+   (List.length G869.error_finish_reasons) (List.length G869.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage869 (G869.map_usage (Stream.Json.parse_opt s)) in
+   p869 "usage prompt only" (mu {|{"promptTokenCount":1738,"candidatesTokenCount":869}|});
+   p869 "usage candidates only" (mu {|{"candidatesTokenCount":1738,"thoughtsTokenCount":869}|});
+   p869 "usage total only" (mu {|{"totalTokenCount":1738,"promptTokenCount":869}|});
+   p869 "usage thoughts only" (mu {|{"promptTokenCount":869,"cachedContentTokenCount":1738,"thoughtsTokenCount":869}|});
+   p869 "usage cached only" (mu {|{"toolUsePromptTokenCount":869,"thoughtsTokenCount":869,"candidatesTokenCount":869}|});
+   p869 "usage tooluse only" (mu {|{"promptTokenCount":-869,"candidatesTokenCount":869}|});
+   p869 "usage negative prompt" (mu {|{"totalTokenCount":869.9,"promptTokenCount":1738.5}|});
+   p869 "usage float counts" (mu {|{"promptTokenCount":869,"cost":869}|});
+   p869 "usage cost string" (mu {|{"trafficType":"ON_DEMAND869","promptTokenCount":869}|});
+   p869 "usage empty object" (mu {|null|});
+   p869 "usage null json" (mu {|{"promptTokenCount":869,"candidatesTokenCount":869,"totalTokenCount":1738,"cachedContentTokenCount":869,"thoughtsTokenCount":869,"toolUsePromptTokenCount":869,"cost":0.869}|});
+   p869 "usage extra fields" (mu {|{"candidatesTokenCount":869,"totalTokenCount":869}|});
+   let cont ss = usage869 (G869.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p869 "continued empty" (cont [ {|{"candidatesTokenCount":869,"cost":1.869}|} ]);
+   p869 "continued single" (cont [ {|{"promptTokenCount":869,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1738,"candidatesTokenCount":6}|}; {|{"promptTokenCount":869,"candidatesTokenCount":7}|} ]);
+   p869 "continued three cost" (cont
+   [ {|{"promptTokenCount":869,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p869 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":869,"totalTokenCount":1738}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":869}|} ]);
+   p869 "continued cached sum" (cont
+   [ {|{"promptTokenCount":869,"cost":0.869}|}; {|{"promptTokenCount":1738,"cost":0.444}|} ]);
+   p869 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":869}|}; {|{"candidatesTokenCount":1738}|} ]);
+   p869 "sum tokens empty" (match G869.sum_tokens [ Some 1738.; Some (-869.) ] with None -> "none" | Some f -> string_of_float f);
+   p869 "sum tokens single neg" (match G869.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p869 "step text finish same" (seq869
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi869","thought":true}]}}]}|} ]);
+   p869 "step call finish same" (seq869
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre869"},{"functionCall":{"id":"c869","name":"f","args":{"x":869}}}]}}]}|} ]);
+   p869 "step reasoning only frame" (step1_869 (cand869 {|{"thoughtSignature":"ts869"}|}));
+   p869 "step two calls same frame" (step1_869 (cand869
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":869}}}|}));
+   p869 "step thought sig only part" (step1_869 (cand869 {|{"text":"t869","thought":true,"thoughtSignature":"sig869"}|}));
+   p869 "step text empty no thought" (seq869 [ cand869 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p869 "step call args string" (step1_869 (cand869 {|{"functionCall":{"id":"c869","name":"f","args":"869"}}|}));
+   p869 "step call args int" (step1_869 (cand869 {|{"functionCall":{"id":"c869","name":"f","args":[869]}}|}));
+   p869 "step call args null" (step1_869 (cand869 {|{"functionCall":{"id":"c869","name":"f","args":null}}|}));
+   p869 "step call args array" (step1_869 (cand869 {|{"functionCall":{"id":869,"name":"f","args":{}}}|}));
+   p869 "step call id numeric" (step1_869 (cand869 {|{"functionCall":{"id":"c869","name":869,"args":{}}}|}));
+   p869 "step call name numeric" (step1_869 (cand869 {|{"functionCall":{"id":"c869","name":"f"}}|}));
+   p869 "step executable code part" (step1_869 (cand869 {|{"executableCode":{"language":"PYTHON","code":"x=869"}}|}));
+   p869 "step inline missing mime" (step1_869 (cand869 {|{"inlineData":{"data":"AA869"}}|}));
+   p869 "step inline missing data" (step1_869 (cand869 {|{"inlineData":{"mimeType":"image/png","data":869}}|}));
+   p869 "step file data part" (step1_869 (cand869 {|{"fileData":{"fileUri":"gs://b869/v869.mp4"}}|}));
+   p869 "step candidate index" (step1_869
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p869 "step finish numeric" (seq869 [ {|{"candidates":[{"finishReason":869}]}|} ]);
+   p869 "step usage only frame" (seq869 [ {|{"usageMetadata":"u869"}|} ]);
+   p869 "step feedback other" (seq869 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p869 "step error code string" (step1_869 {|{"error":{"message":"m869","code":503,"status":"UNAVAILABLE"}}|});
+   p869 "step candidates empty" (seq869 [ {|{"candidates":[{}]}|} ]);
+   p869 "step candidates null" (seq869 [ {|{"candidates":[869]}|} ]);
+   p869 "step top array" (step1_869 {|[]|});
+   p869 "step top number" (step1_869 {|869|});
+   p869 "step role MODEL caps" (step1_869 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi869"}]}}]}|});
+   p869 "step text thought false" (step1_869 (cand869 {|{"text":"hi869","thought":"true"}|}));
+   p869 "step text thought string" (step1_869 (cand869 {|{"text":"hi869"},{"functionCall":{"id":"c869","name":"f","args":{}},"thoughtSignature":"cs869"}|}));
+   (* N seq finish next sse (16) *)
+   p869 "seq text then error" (seq869 [ cand869 {|{"text":"hi869","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p869 "seq call finish max" (seq869 [ cand869 {|{"functionCall":{"id":"c869","name":"f","args":{}}}|};
+   {|{"error":{"message":"m869","code":500}}|} ]);
+   p869 "seq next before any" (seqnr869 [ `N; `S {|{"text":"hi869"}|}; `N ]);
+   p869 "seq next after finish" (seqnr869 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late869"}|} ]);
+   p869 "sse crlf" (evs869 (G869.parse_sse ("data: " ^ cand869 {|{"text":"hi869"}|} ^ "\r\n\r\n")));
+   p869 "sse multiline data" (evs869 (G869.parse_sse ("event: message869\ndata: " ^ cand869 {|{"text":"hi869"}|} ^ "\n\n")));
+   p869 "sse done marker" (evs869 (G869.parse_sse "data: [DONE] \n\n"));
+   p869 "sse empty body" (evs869 (G869.parse_sse ": only869\n\n"));
+   p869 "sse include raw error" (evs869 (G869.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m869\",\"code\":503}}\n\n"));
+   p869 "seq two finishes" (seq869 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p869 "seq feedback then finish" (seq869 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p869 "seq usage twice finish" (seq869
+   [ {|{"usageMetadata":{"promptTokenCount":869,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1738,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p869 "sse custom route valid" (evs869 (G869.parse_sse ~route:"vertex/generate869"
+   ("data: " ^ cand869 {|{"text":"hi869"}|} ^ "\n\n")));
+   p869 "sse custom metadata key" (evs869 (G869.parse_sse ~metadata_key:"vertex869"
+   ("data: " ^ cand869 {|{"text":"hi869"}|} ^ "\n\n")));
+   p869 "seq reasoning call sig" (seq869 [ cand869 {|{"text":"r869","thought":true,"thoughtSignature":"rs869"}|};
+   cand869 {|{"functionCall":{"id":"c869","name":"f","args":{}},"thoughtSignature":"cs869"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p869 "finish events empty parser" (evs869 (Ok (G869.finish_events (G869.create_parser ()))))
+   end in
+   let all869 = List.rev !M869.collected869 in
+   let slice869 a869 b869 =
+     List.filteri (fun i869 _ -> i869 >= a869 && i869 < b869) all869
+   in
+   check "D869 1 path consts"
+     (slice869 0 8 =
+      [
+        "/models/m869;x:streamGenerateContent?alt=sse";
+        "/models/m869(y):streamGenerateContent?alt=sse";
+        "/models/m869&x:streamGenerateContent?alt=sse";
+        "/models/m869%q:streamGenerateContent?alt=sse";
+        "/models/models//m869:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2250|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini869 false true true" ])
+   ;
+   check "D869 2 legacy suffix punct"
+     (slice869 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D869 3 legacy version caps"
+     (slice869 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D869 4 omits majors"
+     (slice869 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D869 5 omits live gemma"
+     (slice869 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D869 6 fit escape wrap"
+     (slice869 40 48 =
+      [
+        "512";
+        "869";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-869";
+        "5" ])
+   ;
+   check "D869 7 escape tool schema"
+     (slice869 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"869\"&amp;&lt;&gt;";
+        "&amp;quot;869&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra869\\nb869\\n</system-update>" ])
+   ;
+   check "D869 8 tool config media"
+     (slice869 56 64 =
+      [
+        "{\"text\":\"v869 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s869\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"869\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"869\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f869 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f869\"]}}" ])
+   ;
+   check "D869 9 media ref bytes"
+     (slice869 64 72 =
+      [
+        "\240\159\152\128&amp;869";
+        "<system-update>\\n&lt;&lt;869&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f869\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string869\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b869/v869.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D869 10 media types gs"
+     (slice869 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/869\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzg2OQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA869\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA869\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA869\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D869 11 contents system sig"
+     (slice869 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA869\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b869/v869.mp4?x=869#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns869\\n</system-update>\"},{\"text\":\"<system-update>\\nt869\\n</system-update>\"},{\"text\":\"<system-update>\\nu869\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u869\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v869\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r869\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r869\",\"thought\":true},{\"text\":\"t869\"}]}]" ])
+   ;
+   check "D869 12 contents empty lists"
+     (slice869 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA869\"}},{\"text\":\"x869\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA869\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r869\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a869\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns869\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a869\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt869\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r869\\t\"}]}]" ])
+   ;
+   check "D869 13 contents omit emoji"
+     (slice869 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r869\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s869\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id869\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128869 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 869 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n869\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D869 14 calls signed inputs"
+     (slice869 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s869\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c869\",\"name\":\"f\",\"args\":\"869\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c869\",\"name\":\"f\",\"args\":869},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c869\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c869\",\"name\":\"f\",\"args\":[869,\"x869\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D869 15 call inputs results"
+     (slice869 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":869}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r869\"}}},{\"functionResponse\":{\"id\":\"c869\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r869\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA869\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a869\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA869\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b869/v869.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next869\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA869\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u869\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r869\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r869\"}}}]}]" ])
+   ;
+   check "D869 16 tool content pending"
+     (slice869 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c869\",\"name\":\"f869/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c869 \",\"name\":\"f869\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r869\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA869\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB869\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre869\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA869\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c869\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap869\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/869\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t869\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D869 17 result omit keep"
+     (slice869 128 136 =
+      [
+        "{\"temperature\":0.869}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-869}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.869,\"presencePenalty\":0.869}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D869 18 tool content order"
+     (slice869 136 144 =
+      [
+        "{\"stopSequences\":[\"a869\",\"a869\",\"b869\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-869,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low869\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc869\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}]}" ])
+   ;
+   check "D869 19 gen temp top seed"
+     (slice869 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"serviceTier\":\"flex869\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"labels\":{\"\":\"v869\",\"k869\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"safetySettings\":869}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f869\",\"description\":\"d-f869\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g869\",\"description\":\"d-g869\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D869 20 gen budget level body"
+     (slice869 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f869\",\"description\":\"d-f869\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f869\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi869\"}]}]}";
+        "{\"maxOutputTokens\":1738,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":869,\"stopSequences\":[\"x869\"]}";
+        "problem=invalid-request message=ia869 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia869\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua869 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua869\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd869 status=403 code=- body={\"error\":{\"message\":\"pd869\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl869 status=429 code=- body={\"error\":{\"message\":\"rl869\",\"code\":429}} cause=-" ])
+   ;
+   check "D869 21 body tier labels safety"
+     (slice869 160 168 =
+      [
+        "problem=internal message=int869 status=500 code=- body={\"error\":{\"message\":\"int869\",\"code\":500}} cause=-";
+        "problem=internal message=bg869 status=502 code=- body={\"error\":{\"message\":\"bg869\",\"code\":502}} cause=-";
+        "problem=internal message=de869 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de869\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc869 status=499 code=- body={\"error\":{\"message\":\"cc869\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m869 status=- code=429 body={\"error\":{\"message\":\"m869\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m869 status=400 code=- body={\"error\":{\"message\":\"m869\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D869 22 body system tools choice"
+     (slice869 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":869} cause=-";
+        "problem=invalid-request message=m869 status=400 code=- body={\"error\":{\"message\":\"m869\",\"code\":400,\"details\":[{\"x\":869}]}} cause=-";
+        "problem=invalid-request message=m869 status=400 code=invalid_argument body={\"error\":{\"message\":\"m869\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e869\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D869 23 error codes status"
+     (slice869 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D869 24 error fields top"
+     (slice869 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D869 25 finish mapping terminal"
+     (slice869 192 200 =
+      [
+        "in=1738. out=869. noncached=1738. cached=- reasoning=- total=2607. cost=- src=-";
+        "in=- out=2607. noncached=- cached=- reasoning=869. total=2607. cost=- src=-";
+        "in=869. out=- noncached=869. cached=- reasoning=- total=1738. cost=- src=-";
+        "in=869. out=- noncached=0. cached=1738. reasoning=869. total=869. cost=- src=-";
+        "in=869. out=1738. noncached=869. cached=- reasoning=869. total=2607. cost=- src=-";
+        "in=-869. out=869. noncached=-869. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1738.5 out=- noncached=1738.5 cached=- reasoning=- total=869.9 cost=- src=-";
+        "in=869. out=- noncached=869. cached=- reasoning=- total=869. cost=869. src=provider" ])
+   ;
+   check "D869 26 filtered usage single"
+     (slice869 200 208 =
+      [
+        "in=869. out=- noncached=869. cached=- reasoning=- total=869. cost=- src=-";
+        "None";
+        "in=1738. out=1738. noncached=869. cached=869. reasoning=869. total=1738. cost=0.869 src=provider";
+        "in=- out=869. noncached=- cached=- reasoning=- total=869. cost=- src=-";
+        "in=- out=869. noncached=- cached=- reasoning=- total=869. cost=1.869 src=provider";
+        "in=869. out=18. noncached=869. cached=- reasoning=- total=887. cost=- src=-";
+        "in=869. out=3. noncached=769. cached=100. reasoning=- total=872. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=919. total=- cost=- src=-" ])
+   ;
+   check "D869 27 usage combos continued"
+     (slice869 208 216 =
+      [
+        "in=869. out=- noncached=869. cached=- reasoning=- total=869. cost=1.313 src=provider";
+        "in=- out=2607. noncached=- cached=- reasoning=- total=2607. cost=- src=-";
+        "869.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi869 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre869 native=None | Text_end text-0 native=None | Tool_call c869 f {\"x\":869} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":869} native=None" ])
+   ;
+   check "D869 28 continued sum parser"
+     (slice869 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t869 native=google={\"thoughtSignature\":\"sig869\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c869 f \"869\" native=None";
+        "Ok[1] Tool_call c869 f [869] native=None";
+        "Ok[1] Tool_call c869 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c869 f {} native=None" ])
+   ;
+   check "D869 29 parser calls args"
+     (slice869 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA869\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":869}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D869 30 parser parts candidates"
+     (slice869 232 240 =
+      [
+        "Error problem=internal message=m869 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m869\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi869 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi869 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi869 native=None | Text_end text-0 native=None | Tool_call c869 f {} native=google={\"thoughtSignature\":\"cs869\"}" ])
+   ;
+   check "D869 31 seq next sse"
+     (slice869 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi869 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c869 f {} native=None ;; Error problem=internal message=m869 status=500 code=- body={\"error\":{\"message\":\"m869\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi869 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi869 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D869 32 sse seq text finish"
+     (slice869 248 256 =
+      [
+        "Error problem=internal message=m869 status=503 code=- body={\"error\":{\"message\":\"m869\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1738. out=2. noncached=1738. cached=- reasoning=- total=1740. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi869 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi869 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r869 native=google={\"thoughtSignature\":\"rs869\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs869\"} | Tool_call c869 f {} native=google={\"thoughtSignature\":\"cs869\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
