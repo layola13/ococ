@@ -531651,5 +531651,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap973\"}]}";
         "{\"model\":\"m973\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f973\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D974 Provider_gemini hundred-fifty-fourth
+     deep boundary remainder: rotation
+     D971 gemini hundred-fifty-third/D972 ai_core
+     hundred-fifty-fourth/D973 openai
+     hundred-fifty-fourth; self-take continuation,
+     D971-D973 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred fifty-three prior
+     faces still has a full remainder (180/256
+     values differ from D971 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-fifty-fourth is taken. Pins flipped
+     spellings/shapes (974/1948 numerics, gen974
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D968 direction, opposite D971):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D971 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M974 = struct
+   module G974 = Provider_gemini let js974 = Provider_openai.json_to_string let obj974 f974 = Message.Object f974
+   let str974 s974 = Message.String s974 let b974 = string_of_bool
+   let asset974 source974 media_type974 : Ai_core.Media.asset = { source = source974; media_type = media_type974 }
+   let url974 url media_type974 = asset974 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type974 let ref974 provider id media_type974 =
+   asset974 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type974 let b64_974 data media_type974 =
+   asset974 (Ai_core.Media.Base64 { data; media_type = media_type974 }) media_type974
+   let bytes974 data media_type974 = asset974 (Ai_core.Media.Bytes { data; media_type = media_type974 })
+   media_type974 let try974 f974 = try js974 (f974 ()) with Failure m974 -> "Failure: " ^ m974
+   let req974 ?(model974 = "gemini-3-pro") msgs974 =
+   G974.default_request ~provider:"google" ~model:model974 msgs974 let contents974 ?model974 msgs974 =
+   js974 (Message.Array (G974.lower_contents (req974 ?model974 msgs974))) let call974 id974 name974 ?signature974
+   ?(input974 = obj974 [ ("a", Message.Int 1) ]) () : G974.tool_call =
+   { id = id974; name = name974; input = input974; signature = signature974 }
+   let asst974 ?(text974 = "") ?text_signature974 ?reasoning974 ?reasoning_signature974 ?(tool_calls974 = []) () =
+   G974.Assistant { text = text974; text_signature = text_signature974;
+   reasoning = reasoning974; reasoning_signature = reasoning_signature974; tool_calls = tool_calls974 }
+   let mcp974 asset974 = Ai_core.Content_part.Media { asset = asset974; filename = None; native = None }
+   let tcp974 t974 = Ai_core.Content_part.Text t974 let tool974 name974 : G974.tool =
+   Provider_openai.make_tool ~name:name974 ~description:("d-" ^ name974)
+   ~input_schema:(obj974 [ ("type", str974 "object") ]) () let err974 (e974 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e974.problem e974.message
+   (match e974.status with None -> "-" | Some i974 -> string_of_int i974) (Option.value e974.code ~default:"-")
+   (Option.value e974.body ~default:"-") (Option.value e974.cause ~default:"-") let native974 = function
+   | None -> "None" | Some l974 -> String.concat "," (List.map (fun (k974, v974) -> k974 ^ "=" ^ js974 v974) l974)
+   let usage974 = function | None -> "None" | Some u974 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u974.Turn.inputTokens with
+   | None -> "-" | Some f974 -> string_of_float f974) (match u974.outputTokens with
+   | None -> "-" | Some f974 -> string_of_float f974) (match u974.nonCachedInputTokens with
+   | None -> "-" | Some f974 -> string_of_float f974) (match u974.cacheReadInputTokens with
+   | None -> "-" | Some f974 -> string_of_float f974) (match u974.reasoningTokens with
+   | None -> "-" | Some f974 -> string_of_float f974) (match u974.totalTokens with
+   | None -> "-" | Some f974 -> string_of_float f974) (match u974.cost_usd with
+   | None -> "-" | Some f974 -> string_of_float f974) (Option.value u974.cost_source ~default:"-")
+   let norm_id974 id974 = if String.length id974 > 5 && String.sub id974 0 5 = "tool_" then "tool_GEN" else id974
+   let ev974 = function | Turn.Text_start t974 -> "Text_start " ^ t974.id | Turn.Text_delta t974 ->
+   "Text_delta " ^ t974.id ^ " " ^ t974.text ^ " native=" ^ native974 t974.native
+   | Turn.Text_end t974 -> "Text_end " ^ t974.id ^ " native=" ^ native974 t974.native
+   | Turn.Reasoning_start t974 -> "Reasoning_start " ^ t974.id | Turn.Reasoning_delta t974 ->
+   "Reasoning_delta " ^ t974.id ^ " " ^ t974.text ^ " native=" ^ native974 t974.native | Turn.Reasoning_end t974 ->
+   "Reasoning_end " ^ t974.id ^ " native=" ^ native974 t974.native | Turn.Tool_call t974 ->
+   "Tool_call " ^ norm_id974 t974.id ^ " " ^ t974.name ^ " " ^ js974 t974.input
+   ^ " native=" ^ native974 t974.native | Turn.Finish t974 ->
+   "Finish " ^ Turn.finish_reason_to_string t974.finish.reason
+   ^ " raw=" ^ Option.value t974.finish.raw ~default:"-" ^ " usage=" ^ usage974 t974.usage
+   ^ " native=" ^ native974 t974.native | Turn.Raw r974 -> "Raw " ^ js974 r974 | _ -> "Other" let evs974 = function
+   | Error e974 -> "Error " ^ err974 e974 | Ok es974 -> Printf.sprintf "Ok[%d] %s" (List.length es974)
+   (String.concat " | " (List.map ev974 es974))
+   let step1_974 payload974 = evs974 (G974.step (G974.create_parser ()) payload974) let seq974 payloads974 =
+   let parser974 = G974.create_parser () in
+   let steps974 = List.map (fun p974 -> evs974 (G974.step parser974 p974)) payloads974 in
+   String.concat " ;; " steps974 ^ " ;; finish: " ^ evs974 (Ok (G974.finish_events parser974))
+   let seqnr974 items974 = let parser974 = G974.create_parser () in let steps974 = List.map (fun item974 ->
+   match item974 with | `S s974 -> evs974 (G974.step parser974 s974)
+   | `N -> "next:" ^ evs974 (Ok (G974.next_request parser974))) items974 in String.concat " ;; " steps974
+   ^ " ;; finish: " ^ evs974 (Ok (G974.finish_events parser974)) let cand974 parts974 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts974 let gen974 r974 =
+   js974 (Option.value (G974.generation_config r974) ~default:Message.Null)
+   let body974 r974 = js974 (G974.body r974) let contains974 needle974 hay974 =
+   let n974 = String.length needle974 and h974 = String.length hay974 in let rec go974 i974 = i974 + n974 <= h974
+   && (String.sub hay974 i974 n974 = needle974 || go974 (i974 + 1)) in go974 0 let collected974 = ref []
+   let p974 _label974 value974 = let buf974 = Buffer.create (String.length value974) in String.iter (function
+   | '\n' -> Buffer.add_string buf974 "\\n" | '\t' -> Buffer.add_string buf974 "\\t"
+   | '\r' -> Buffer.add_string buf974 "\\r" | c974 -> Buffer.add_char buf974 c974) value974;
+   collected974 := Buffer.contents buf974 :: !collected974
+   let () =
+   (* A path consts (8) *)
+   p974 "path slash" (G974.path "m974:x"); p974 "path paren" (G974.path "m974{y}");
+   p974 "path star" (G974.path "m974@x"); p974 "path dquote" (G974.path "m974~q");
+   p974 "path models nested" (G974.path "models/m974/");
+   p974 "consts base sentinel min" (G974.default_base_url ^ "@" ^ string_of_int (G974.min_thinking_budget - 974)
+   ^ "@" ^ G974.skip_thought_signature_validator);
+   p974 "native keys order" (String.concat "|" G974.native_keys);
+   p974 "lower starts edges" (G974.lower "974GeMiNi" ^ " " ^ b974 (G974.starts_with "gemini" "gemini-974")
+   ^ " " ^ b974 (G974.starts_with "g" "") ^ " " ^ b974 (G974.starts_with "g" "g974"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p974 ("routes " ^ m) (b974 (G974.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-974x"; "gemini-2.5-pro974x"; "gemini-2.5_flash-974"; "gemini-2.5@974";
+   "gemini-2.5#974"; "gemini-2.5$974"; "gemini-2.5*974"; "gemini-2.5!974";
+   "gemini-2.5.9740"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash974"; "gemini-974-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r974" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p974 ("omits " ^ m) (b974 (G974.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-974-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-974-flash"; "gemma-5"; "gemini-1948-pro"; " gemini-974";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash974"; "gemini-live-3-flash-974" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p974 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G974.fit_thinking_budget b m)))
+   [ (1948, Some 563); (974, Some 1145); (974, Some 573); (974, Some 563);
+   (16384, None); (16383, None); (-974, Some 1948); (4, Some 974);
+   (974, Some (-974)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p974 "escape quotes" (G974.escape_system_update_text "'974'&");
+   p974 "escape double amp" (G974.escape_system_update_text "&lt;974&gt;");
+   p974 "wrap space only" (String.escaped (G974.wrap_system_update "\t"));
+   p974 "wrap crlf" (String.escaped (G974.wrap_system_update "a974\tb974\t"));
+   p974 "text part sig empty" (js974 (G974.text_part ~signature:"\n" "v974"));
+   p974 "text part empty sig" (js974 (G974.text_part ~signature:"" "x974"));
+   p974 "lower tool schema string" (js974 (G974.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj974 [ ("n974", Message.Int 974) ]) ())));
+   p974 "lower tool schema null" (js974 (G974.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p974 "lower tool schema float" (js974 (G974.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.74)) ())));
+   p974 "tool config required" (js974 (G974.lower_tool_config (G974.Function "")));
+   p974 "tool config none" (js974 (G974.lower_tool_config G974.None_choice));
+   p974 "tool config function spaces" (js974 (G974.lower_tool_config G974.Required));
+   p974 "escape unicode lt" (G974.escape_system_update_text "974>\240\159\152\128");
+   p974 "wrap nested tags" (G974.wrap_system_update "</system-update>974<system-update>");
+   p974 "lower tool desc empty" (js974 (G974.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d974" ~input_schema:(obj974 [ ("type", str974 "974") ]) ())));
+   p974 "lower content part text" (js974 (G974.lower_content_part (tcp974 "x974")));
+   (* F media part (16) *)
+   p974 "media video Gs mixed" (try974 (fun () -> G974.media_part (url974 "gs://b974/v974.mov" "video/quicktime")));
+   p974 "media image https url" (try974 (fun () -> G974.media_part (url974 "https://h974/i974.png#974" "image/png")));
+   p974 "media pdf http url" (try974 (fun () -> G974.media_part (url974 "http://h974/a974.flac" "audio/flac")));
+   p974 "media data uri video" (try974 (fun () -> G974.media_part (url974 "data:video/mp4;base64,AA974" "video/mp4")));
+   p974 "media ref google video" (try974 (fun () -> G974.media_part (ref974 "google" "files/974" "video/mp4")));
+   p974 "media bytes wav" (try974 (fun () -> G974.media_part (bytes974 "GIF974" "image/gif")));
+   p974 "media b64 pdf" (try974 (fun () -> G974.media_part (b64_974 "BB974" "application/pdf")));
+   p974 "media url audio mp3" (try974 (fun () -> G974.media_part (url974 "gs://b974/a974.ogg" "audio/ogg")));
+   p974 "media type svg" (try974 (fun () -> G974.media_part (b64_974 "AA974" "image/svg+xml")));
+   p974 "media type empty" (try974 (fun () -> G974.media_part (b64_974 "" "image/png")));
+   p974 "media type slash only" (try974 (fun () -> G974.media_part (b64_974 "AA974" "image/")));
+   p974 "media bytes empty video" (try974 (fun () -> G974.media_part (bytes974 "x974" "audio/wav")));
+   p974 "media ref other provider" (try974 (fun () -> G974.media_part (ref974 "openai" "file-974" "image/png")));
+   p974 "media gs pdf url" (try974 (fun () -> G974.media_part (url974 "gs://b974/d974.txt" "text/plain")));
+   p974 "media b64 webp" (try974 (fun () -> G974.media_part (b64_974 "AA974" "image/webp")));
+   p974 "media video gs query" (try974 (fun () -> G974.media_part (url974 "gs://b974/v974.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p974 "contents system only" (contents974 [ G974.System "s974"; G974.User "u974"; G974.System "t974" ]);
+   p974 "contents user assistant" (contents974 [ G974.User "u974"; asst974 ~text974:"a974" () ]);
+   p974 "contents reasoning sig" (contents974 [ asst974 ~reasoning974:"r974" ~reasoning_signature974:"rs974" () ]);
+   p974 "contents text sig reasoning sig" (contents974 [ asst974 ~text974:"t974" ~text_signature974:"ts974" () ]);
+   p974 "contents user content media only" (contents974
+   [ G974.User_content [ tcp974 "x974"; mcp974 (b64_974 "AA974" "image/png") ] ]);
+   p974 "contents assistant content text only" ((try contents974 [ G974.Assistant_content [ tcp974 "a974"; mcp974 (b64_974 "AA974" "image/png") ] ] with Failure m974 -> "Failure: " ^ m974));
+   p974 "contents result then assistant" (contents974
+   [ G974.User "u974"; G974.Tool_result { id = "c974"; name = "f"; content = "r974" } ]);
+   p974 "contents system user system user" (contents974
+   [ asst974 ~text974:"a974" (); G974.System "s974"; G974.User "u974" ]);
+   p974 "contents reasoning sig only empty" (contents974 [ asst974 ~text974:"" ~reasoning974:"" () ]);
+   p974 "contents empty assistant" (contents974 [ asst974 () ]);
+   p974 "contents user spaces" (contents974 [ G974.User "   " ]);
+   p974 "contents system tab merge" (contents974 [ G974.System "\t974\r" ]);
+   p974 "contents two results diff" (contents974
+   [ G974.Tool_result { id = "c1"; name = "f"; content = "r974" };
+   G974.Tool_result { id = "c2"; name = "g974"; content = "s974" } ]);
+   p974 "contents user content empty" (contents974 [ G974.User_content [ tcp974 "" ] ]);
+   p974 "contents assistant content empty" (contents974 [ G974.Assistant_content [ tcp974 "" ] ]);
+   p974 "contents live3 call keep" (contents974 ~model974:"gemini-3-flash"
+   [ asst974 ~tool_calls974:[ call974 "id974" "f" () ] () ]);
+   p974 "contents gemini2 call omit" (contents974 ~model974:"gemini-2.5-flash"
+   [ asst974 ~tool_calls974:[ call974 "id974" "f" () ] () ]);
+   p974 "contents user emoji" (contents974 [ G974.User "\240\159\152\128974 <x>" ]);
+   p974 "contents system tags" (contents974 [ G974.System " 974 " ]);
+   p974 "contents assistant text spaces" (contents974 [ asst974 ~text974:"\t974\n" () ]);
+   (* H calls results tool content (24) *)
+   p974 "calls four unsigned" (contents974 [ asst974 ~tool_calls974:
+   [ call974 "c1" "a" (); call974 "c2" "b" (); call974 "c3" "c" (); call974 "c4" "d" () ] () ]);
+   p974 "calls signed first only" (contents974 [ asst974 ~tool_calls974:
+   [ call974 "c1" "a" ~signature974:"s974" (); call974 "c2" "b" (); call974 "c3" "c" () ] () ]);
+   p974 "calls signed last only" (contents974 [ asst974 ~tool_calls974:
+   [ call974 "c1" "a" ~signature974:"" (); call974 "c2" "b" ~signature974:"s974" () ] () ]);
+   p974 "call input string" (contents974 [ asst974 ~tool_calls974:[ call974 "c974" "f" ~input974:(str974 "") () ] () ]);
+   p974 "call input int" (contents974 [ asst974 ~tool_calls974:[ call974 "c974" "f" ~input974:(Message.Float 9.74) () ] () ]);
+   p974 "call input bool" (contents974 [ asst974 ~tool_calls974:[ call974 "c974" "f" ~input974:(Message.Bool false) () ] () ]);
+   p974 "call input nested array" (contents974 [ asst974 ~tool_calls974:[ call974 "c974" "f"
+   ~input974:(obj974 [ ("x974", Message.Array [ Message.Int 1948 ]) ]) () ] () ]);
+   p974 "result spaces content" (contents974 [ G974.Tool_result { id = "c974"; name = "f"; content = "" } ]);
+   p974 "result json like" (contents974 [ G974.Tool_result { id = "c974"; name = "f"; content = "[974]" } ]);
+   p974 "results same id diff name" (contents974
+   [ G974.Tool_result { id = "c974"; name = "f"; content = "r974" };
+   G974.Tool_result { id = "c974"; name = "f"; content = "s974" } ]);
+   p974 "tool content media only modern" (contents974 [ G974.Tool_result_content { id = "c974"; name = "f";
+   content = [ tcp974 ""; mcp974 (b64_974 "AA974" "image/png") ] } ]);
+   p974 "tool content legacy text only" (contents974 ~model974:"gemini-2.5-pro"
+   [ G974.Tool_result_content { id = "c974"; name = "f"; content = [ mcp974 (b64_974 "AA974" "image/png"); tcp974 "a974" ] } ]);
+   p974 "pending flush by user" ((try contents974 [ G974.Tool_result_content { id = "c974"; name = "f";
+   content = [ mcp974 (url974 "gs://b974/v974.mov" "video/quicktime") ] }; G974.User "next974" ] with Failure m974 -> "Failure: " ^ m974));
+   p974 "pending flush by result" (contents974 [ G974.Tool_result_content { id = "c974"; name = "f";
+   content = [ mcp974 (b64_974 "AA974" "image/png") ] };
+   G974.Tool_result { id = "c2"; name = "g"; content = "r974" } ]);
+   p974 "result omit gemini2" (contents974 ~model974:"gemini-2-flash"
+   [ G974.Tool_result { id = "c974"; name = "f"; content = "r974" } ]);
+   p974 "result keep gemini3" (contents974 ~model974:"gemini-3-pro"
+   [ G974.Tool_result { id = "c974"; name = "f"; content = "r974" } ]);
+   p974 "call name unicode" (contents974 [ asst974 ~tool_calls974:[ call974 "c974" "f974.g" () ] () ]);
+   p974 "call id spaces" (contents974 [ asst974 ~tool_calls974:[ call974 "" "f974" () ] () ]);
+   p974 "result name empty" (contents974 [ G974.Tool_result { id = ""; name = "f974"; content = "r974" } ]);
+   p974 "tool content three texts" (contents974 [ G974.Tool_result_content { id = "c974"; name = "f";
+   content = [ tcp974 "a974"; tcp974 "b974"; tcp974 "c974" ] } ]);
+   p974 "tool content media text media" (contents974 [ G974.Tool_result_content { id = "c974"; name = "f";
+   content = [ mcp974 (b64_974 "AA974" "image/png"); tcp974 "post974"; mcp974 (b64_974 "BB974" "image/jpeg") ] } ]);
+   p974 "tool content legacy bytes text" ((try contents974 ~model974:"gemini-2.5-flash"
+   [ G974.Tool_result_content { id = "c974"; name = "f"; content =
+   [ mcp974 (bytes974 "x974" "audio/wav"); tcp974 "tail974" ] } ] with Failure m974 -> "Failure: " ^ m974));
+   p974 "tool content modern ref inline" ((try contents974 [ G974.Tool_result_content { id = "c974"; name = "f";
+   content = [ tcp974 "cap974"; mcp974 (ref974 "google" "files/974" "image/png") ] } ] with Failure m974 -> "Failure: " ^ m974));
+   p974 "calls text reasoning calls" (contents974 [ asst974 ~text974:"t974" ~reasoning974:"r974"
+   ~tool_calls974:[ call974 "c1" "a" ~signature974:"s974" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req974 [ G974.User "hi974" ] in
+   p974 "gen temp zero" (gen974 { req0 with temperature = Some 2.974 });
+   p974 "gen temp negative" (gen974 { req0 with temperature = Some 0. });
+   p974 "gen top p one" (gen974 { req0 with top_p = Some 0.974 });
+   p974 "gen top k zero" (gen974 { req0 with top_k = Some 974 });
+   p974 "gen seed negative" (gen974 { req0 with seed = Some 1948 });
+   p974 "gen max zero" (gen974 { req0 with max_tokens = Some (-974) });
+   p974 "gen penalties zero" (gen974 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p974 "gen stop empty list" (gen974 { req0 with stop = Some [] });
+   p974 "gen stop one empty" (gen974 { req0 with stop = Some [ "974" ] });
+   p974 "gen budget zero" (gen974 { req0 with options = { G974.default_options with thinking_config =
+   Some { G974.thinking_budget = Some 974; include_thoughts = Some true; thinking_level = None } } });
+   p974 "gen budget negative" (gen974 { req0 with options = { G974.default_options with thinking_config =
+   Some { G974.thinking_budget = Some 1948; include_thoughts = None; thinking_level = Some "high" } } });
+   p974 "gen include false" (gen974 { req0 with options = { G974.default_options with thinking_config =
+   Some { G974.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium974" } } });
+   p974 "gen level high" (gen974 { req0 with options = { G974.default_options with thinking_config =
+   Some { G974.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH974" } } });
+   p974 "gen level High caps" (gen974 { req0 with options = { G974.default_options with thinking_config =
+   Some { G974.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p974 "gen level empty" (gen974 { req0 with options = { G974.default_options with thinking_config =
+   Some { G974.thinking_budget = None; include_thoughts = None; thinking_level = Some "974" } } });
+   p974 "body cached spaces" (body974 { req0 with options = { G974.default_options with cached_content = Some "" } });
+   p974 "body tier flex" (body974 { req0 with options = { G974.default_options with service_tier = Some "standard974" } });
+   p974 "body tier unknown" (body974 { req0 with options = { G974.default_options with service_tier = Some "" } });
+   p974 "body labels empty key val" (body974 { req0 with options = { G974.default_options with
+   labels = [ ("k974", "v974"); ("k974", "w974") ] } });
+   p974 "body safety array" (body974 { req0 with options = { G974.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 974 ]) } });
+   p974 "body safety null" (body974 { req0 with options = { G974.default_options with
+   safety_settings = Some (str974 "974") } });
+   p974 "body safety int" (body974 { req0 with options = { G974.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p974 "body system one empty" (body974 { req0 with system = [ "s974" ] });
+   p974 "body tools two" (body974 { req0 with tools = [ tool974 "f974" ] });
+   p974 "body choice required no tools" (body974 { req0 with tool_choice = Some G974.Required });
+   p974 "body choice auto tools" (body974 { req0 with tools = [ tool974 "f974"; tool974 "g974" ]; tool_choice = Some G974.None_choice });
+   p974 "body model legacy" (body974 (req974 ~model974:"gemini-974" [ G974.User "hi974" ]));
+   p974 "gen all fields" (gen974 { req0 with max_tokens = Some 974; temperature = Some 9.74;
+   top_p = Some (-0.974); top_k = Some 1948; seed = Some (-1948); stop = Some [ ""; "x974" ] });
+   (* J error of event (16) *)
+   let eoe s = err974 (G974.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p974 "err code 400 plain" (eoe {|{"error":{"message":"ia974","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p974 "err code 401" (eoe {|{"error":{"message":"ua974","code":401,"status":"PERMISSION_DENIED"}}|});
+   p974 "err code 403 plain" (eoe {|{"error":{"message":"pd974","code":403,"status":"PERMISSION_DENIED974"}}|});
+   p974 "err code 429 plain" (eoe {|{"error":{"message":"rl974","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p974 "err code 500 plain" (eoe {|{"error":{"message":"int974","code":501}}|});
+   p974 "err code 502" (eoe {|{"error":{"message":"bg974","code":503}}|});
+   p974 "err code 503 no status" (eoe {|{"error":{"message":"de974","code":504,"status":"UNAVAILABLE"}}|});
+   p974 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc974","code":404}}|});
+   p974 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p974 "err code string numeric" (eoe {|{"error":{"message":"m974","code":"400"}}|});
+   p974 "err code float" (eoe {|{"error":{"message":"m974","code":429.9}}|});
+   p974 "err null fields" (eoe {|{"error":true}|});
+   p974 "err empty object" (eoe {|{"error":null}|});
+   p974 "err details message" (eoe {|{"error":{"message":"m974","code":400,"details":{"x":974}}}|});
+   p974 "err status lowercase" (eoe {|{"error":{"message":"m974","code":400,"status":""}}|});
+   p974 "err top level string" (eoe {|974|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G974.map_finish_reason r tc) in
+   p974 "fin stop no tools" (fin (Some "STOP") true);
+   p974 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p974 "fin safety no tools" (fin (Some "SAFETY") false);
+   p974 "fin recitation" (fin (Some "RECITATION974") false);
+   p974 "fin blocklist" (fin (Some "blocklist") true);
+   p974 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p974 "fin spii" (fin (Some "SPII974") true);
+   p974 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p974 "fin image other" (fin (Some "IMAGE_OTHER974") false);
+   p974 "fin other" (fin (Some "") false);
+   p974 "fin unspecified no tools" (fin None true);
+   p974 "terminal stop" (match G974.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p974 "terminal max tokens" (match G974.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p974 "terminal other" (match G974.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p974 "terminal none" (match G974.terminal_finish_reason (Some "974") with None -> "none" | Some s -> s);
+   p974 "filtered recitation" (b974 (G974.content_filtered (Some "RECITATION")));
+   p974 "filtered blocklist" (b974 (G974.content_filtered (Some "PROHIBITED_CONTENT")));
+   p974 "filtered spii" (b974 (G974.content_filtered (Some "STOP")));
+   p974 "filtered none" (b974 (G974.content_filtered None));
+   p974 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G974.error_finish_reasons)
+   (List.length G974.recoverable_finish_reasons) (List.length G974.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage974 (G974.map_usage (Stream.Json.parse_opt s)) in
+   p974 "usage prompt only" (mu {|{"promptTokenCount":974}|});
+   p974 "usage candidates only" (mu {|{"candidatesTokenCount":974}|});
+   p974 "usage total only" (mu {|{"totalTokenCount":974}|});
+   p974 "usage thoughts only" (mu {|{"thoughtsTokenCount":974}|});
+   p974 "usage cached only" (mu {|{"cachedContentTokenCount":974}|});
+   p974 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1948}|});
+   p974 "usage negative prompt" (mu {|{"promptTokenCount":-1948,"candidatesTokenCount":-974}|});
+   p974 "usage float counts" (mu {|{"promptTokenCount":974.5,"candidatesTokenCount":1948.5}|});
+   p974 "usage cost string" (mu {|{"cost":"974","promptTokenCount":974}|});
+   p974 "usage empty object" (mu {|{}|});
+   p974 "usage null json" (mu {|{"trafficType":"974","promptTokenCount":1948}|});
+   p974 "usage extra fields" (mu {|{"promptTokenCount":974,"candidatesTokenCount":974,"totalTokenCount":974,"cachedContentTokenCount":1948,"thoughtsTokenCount":1948,"toolUsePromptTokenCount":974,"cost":9.74}|});
+   let cont ss = usage974 (G974.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p974 "continued empty" (cont []);
+   p974 "continued single" (cont [ {|{"candidatesTokenCount":974,"cost":1.974}|} ]);
+   p974 "continued three cost" (cont
+   [ {|{"promptTokenCount":974,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1948,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":974,"candidatesTokenCount":7}|} ]);
+   p974 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1948,"cachedContentTokenCount":974,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":974,"candidatesTokenCount":2}|} ]);
+   p974 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1948,"totalTokenCount":974}|}; {|{"thoughtsTokenCount":974,"totalTokenCount":1948}|} ]);
+   p974 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":974,"cost":2.974}|}; {|{"promptTokenCount":1948,"cost":0.974}|} ]);
+   p974 "sum tokens empty" (match G974.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p974 "sum tokens single neg" (match G974.sum_tokens [ Some (-974.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p974 "step text finish same" (seq974
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi974"}]}}]}|} ]);
+   p974 "step call finish same" (seq974
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c974","name":"f","args":{"x":974}}},{"text":"post974"}]}}]}|} ]);
+   p974 "step reasoning only frame" (step1_974 (cand974 {|{"text":"t974","thoughtSignature":"ts974"}|}));
+   p974 "step two calls same frame" (step1_974 (cand974
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":974}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p974 "step thought sig only part" (step1_974 (cand974 {|{"text":"t974","thought":false,"thoughtSignature":"sig974"}|}));
+   p974 "step text empty no thought" (seq974 [ cand974 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p974 "step call args string" (step1_974 (cand974 {|{"functionCall":{"id":"c974","name":"f","args":974}}|}));
+   p974 "step call args int" (step1_974 (cand974 {|{"functionCall":{"id":"c974","name":"f","args":true}}|}));
+   p974 "step call args null" (step1_974 (cand974 {|{"functionCall":{"id":"c974","name":"f","args":"x974"}}|}));
+   p974 "step call args array" (step1_974 (cand974 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p974 "step call id numeric" (step1_974 (cand974 {|{"functionCall":{"id":"c974","args":{}}}|}));
+   p974 "step call name numeric" (step1_974 (cand974 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p974 "step executable code part" (step1_974 (cand974 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK974","output":"974"}}|}));
+   p974 "step inline missing mime" (step1_974 (cand974 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p974 "step inline missing data" (step1_974 (cand974 {|{"inlineData":{"mimeType":974,"data":"AA974"}}|}));
+   p974 "step file data part" (step1_974 (cand974 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b974/v974.mov"}}|}));
+   p974 "step candidate index" (step1_974
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p974 "step finish numeric" (seq974 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p974 "step usage only frame" (seq974 [ {|{"usageMetadata":{"promptTokenCount":974}}|} ]);
+   p974 "step feedback other" (seq974 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p974 "step error code string" (step1_974 {|{"error":{"message":"m974","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p974 "step candidates empty" (seq974 [ {|{"candidates":[]}|} ]);
+   p974 "step candidates null" (seq974 [ {|{"candidates":null}|} ]);
+   p974 "step top array" (step1_974 {|{}|});
+   p974 "step top number" (step1_974 {|"x974"|});
+   p974 "step role MODEL caps" (step1_974 {|{"candidates":[{"content":{"role":"MODEL974","parts":[{"text":"hi974"}]}}]}|});
+   p974 "step text thought false" (step1_974 (cand974 {|{"text":"hi974","thought":false}|}));
+   p974 "step text thought string" (step1_974 (cand974 {|{"functionCall":{"id":"c974","name":"f","args":{}},"thoughtSignature":"cs974"},{"text":"hi974"}|}));
+   (* N seq finish next sse (16) *)
+   p974 "seq text then error" (seq974 [ cand974 {|{"text":"hi974"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p974 "seq call finish max" (seq974 [ cand974 {|{"functionCall":{"id":"c974","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p974 "seq next before any" (seqnr974 [ `S {|{"text":"hi974"}|}; `N ]);
+   p974 "seq next after finish" (seqnr974 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p974 "sse crlf" (evs974 (G974.parse_sse ("data: " ^ cand974 {|{"text":"hi974"}|} ^ "\n")));
+   p974 "sse multiline data" (evs974 (G974.parse_sse ("id: 974\ndata: " ^ cand974 {|{"text":"hi974"}|} ^ "\n\n")));
+   p974 "sse done marker" (evs974 (G974.parse_sse "data: [DONE]\n\n"));
+   p974 "sse empty body" (evs974 (G974.parse_sse ""));
+   p974 "sse include raw error" (evs974 (G974.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m974\",\"code\":500}}\n\n"));
+   p974 "seq two finishes" (seq974 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p974 "seq feedback then finish" (seq974 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p974 "seq usage twice finish" (seq974
+   [ {|{"usageMetadata":{"promptTokenCount":1948,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":974,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p974 "sse custom route valid" (evs974 (G974.parse_sse ~route:"google/generate974"
+   ("data: " ^ cand974 {|{"text":"hi974"}|} ^ "\n\n")));
+   p974 "sse custom metadata key" (evs974 (G974.parse_sse ~metadata_key:"google974"
+   ("data: " ^ cand974 {|{"text":"hi974"}|} ^ "\n\n")));
+   p974 "seq reasoning call sig" (seq974 [ cand974 {|{"functionCall":{"id":"c974","name":"f","args":{}},"thoughtSignature":"cs974"}|};
+   cand974 {|{"text":"r974","thought":true,"thoughtSignature":"rs974"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p974 "finish events empty parser" (evs974 (Ok (G974.next_request (G974.create_parser ()))))
+   end in
+   let all974 = List.rev !M974.collected974 in
+   let slice974 a974 b974 =
+     List.filteri (fun i974 _ -> i974 >= a974 && i974 < b974) all974
+   in
+   check "D974 1 path consts"
+     (slice974 0 8 =
+      [
+        "/models/m974:x:streamGenerateContent?alt=sse";
+        "/models/m974{y}:streamGenerateContent?alt=sse";
+        "/models/m974@x:streamGenerateContent?alt=sse";
+        "/models/m974~q:streamGenerateContent?alt=sse";
+        "/models/models/m974/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-462@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "974gemini true false true" ])
+   ;
+   check "D974 2 legacy suffix punct"
+     (slice974 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D974 3 legacy version caps"
+     (slice974 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D974 4 omits majors"
+     (slice974 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D974 5 omits live gemma"
+     (slice974 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D974 6 fit escape wrap"
+     (slice974 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-974";
+        "4" ])
+   ;
+   check "D974 7 escape tool schema"
+     (slice974 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'974'&amp;";
+        "&amp;lt;974&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na974\\tb974\\t\\n</system-update>" ])
+   ;
+   check "D974 8 tool config media"
+     (slice974 56 64 =
+      [
+        "{\"text\":\"v974\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x974\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n974\":974}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.74}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D974 9 media ref bytes"
+     (slice974 64 72 =
+      [
+        "974&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;974&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d974\",\"parametersJsonSchema\":{\"type\":\"974\"}}";
+        "{\"text\":\"x974\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b974/v974.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D974 10 media types gs"
+     (slice974 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/974\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTc0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB974\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA974\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA974\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk3NA==\"}}" ])
+   ;
+   check "D974 11 contents system sig"
+     (slice974 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA974\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b974/v974.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns974\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u974\"},{\"text\":\"<system-update>\\nt974\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u974\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a974\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r974\",\"thought\":true,\"thoughtSignature\":\"rs974\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t974\",\"thoughtSignature\":\"ts974\"}]}]" ])
+   ;
+   check "D974 12 contents empty lists"
+     (slice974 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x974\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA974\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a974\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA974\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u974\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r974\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a974\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns974\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u974\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t974\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D974 13 contents omit emoji"
+     (slice974 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r974\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g974\",\"response\":{\"name\":\"g974\",\"content\":\"s974\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id974\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128974 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 974 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t974\\n\"}]}]" ])
+   ;
+   check "D974 14 calls signed inputs"
+     (slice974 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s974\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s974\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c974\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c974\",\"name\":\"f\",\"args\":9.74},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c974\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c974\",\"name\":\"f\",\"args\":{\"x974\":[1948]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D974 15 call inputs results"
+     (slice974 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[974]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r974\"}}},{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s974\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA974\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a974\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA974\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b974/v974.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next974\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA974\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r974\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r974\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r974\"}}}]}]" ])
+   ;
+   check "D974 16 tool content pending"
+     (slice974 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c974\",\"name\":\"f974.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f974\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f974\",\"response\":{\"name\":\"f974\",\"content\":\"r974\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a974\\nb974\\nc974\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post974\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA974\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB974\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail974\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk3NA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c974\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap974\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/974\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r974\",\"thought\":true},{\"text\":\"t974\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s974\"}]}]" ])
+   ;
+   check "D974 17 result omit keep"
+     (slice974 128 136 =
+      [
+        "{\"temperature\":2.974}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.974}";
+        "{\"topK\":974}";
+        "{\"seed\":1948}";
+        "{\"maxOutputTokens\":-974}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D974 18 tool content order"
+     (slice974 136 144 =
+      [
+        "{\"stopSequences\":[\"974\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":974,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1948,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium974\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH974\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"974\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}]}" ])
+   ;
+   check "D974 19 gen temp top seed"
+     (slice974 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"serviceTier\":\"standard974\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"labels\":{\"k974\":\"v974\",\"k974\":\"w974\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"safetySettings\":[974]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"safetySettings\":\"974\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s974\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f974\",\"description\":\"d-f974\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D974 20 gen budget level body"
+     (slice974 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f974\",\"description\":\"d-f974\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g974\",\"description\":\"d-g974\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi974\"}]}]}";
+        "{\"maxOutputTokens\":974,\"temperature\":9.74,\"topP\":-0.974,\"topK\":1948,\"seed\":-1948,\"stopSequences\":[\"\",\"x974\"]}";
+        "problem=invalid-request message=ia974 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia974\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua974 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua974\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd974 status=403 code=PERMISSION_DENIED974 body={\"error\":{\"message\":\"pd974\",\"code\":403,\"status\":\"PERMISSION_DENIED974\"}} cause=-";
+        "problem=rate-limit message=rl974 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl974\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D974 21 body tier labels safety"
+     (slice974 160 168 =
+      [
+        "problem=internal message=int974 status=501 code=- body={\"error\":{\"message\":\"int974\",\"code\":501}} cause=-";
+        "problem=internal message=bg974 status=503 code=- body={\"error\":{\"message\":\"bg974\",\"code\":503}} cause=-";
+        "problem=internal message=de974 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de974\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc974 status=404 code=- body={\"error\":{\"message\":\"cc974\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m974 status=- code=400 body={\"error\":{\"message\":\"m974\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m974 status=429 code=- body={\"error\":{\"message\":\"m974\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D974 22 body system tools choice"
+     (slice974 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m974 status=400 code=- body={\"error\":{\"message\":\"m974\",\"code\":400,\"details\":{\"x\":974}}} cause=-";
+        "problem=invalid-request message=m974 status=400 code= body={\"error\":{\"message\":\"m974\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=974 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D974 23 error codes status"
+     (slice974 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D974 24 error fields top"
+     (slice974 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "974";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D974 25 finish mapping terminal"
+     (slice974 192 200 =
+      [
+        "in=974. out=- noncached=974. cached=- reasoning=- total=974. cost=- src=-";
+        "in=- out=974. noncached=- cached=- reasoning=- total=974. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=974. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=974. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=974. reasoning=- total=- cost=- src=-";
+        "in=1948. out=- noncached=1948. cached=- reasoning=- total=1948. cost=- src=-";
+        "in=-1948. out=-974. noncached=-1948. cached=- reasoning=- total=-2922. cost=- src=-";
+        "in=974.5 out=1948.5 noncached=974.5 cached=- reasoning=- total=2923. cost=- src=-" ])
+   ;
+   check "D974 26 filtered usage single"
+     (slice974 200 208 =
+      [
+        "in=974. out=- noncached=974. cached=- reasoning=- total=974. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1948. out=- noncached=1948. cached=- reasoning=- total=1948. cost=- src=-";
+        "in=1948. out=2922. noncached=0. cached=1948. reasoning=1948. total=974. cost=9.74 src=provider";
+        "None";
+        "in=- out=974. noncached=- cached=- reasoning=- total=974. cost=1.974 src=provider";
+        "in=974. out=18. noncached=974. cached=- reasoning=- total=992. cost=- src=-";
+        "in=1948. out=3. noncached=974. cached=974. reasoning=- total=1951. cost=- src=-" ])
+   ;
+   check "D974 27 usage combos continued"
+     (slice974 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2922. total=- cost=- src=-";
+        "in=974. out=- noncached=974. cached=- reasoning=- total=974. cost=3.948 src=provider";
+        "none";
+        "-974.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi974 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c974 f {\"x\":974} native=None | Text_start text-0 | Text_delta text-0 post974 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t974 native=google={\"thoughtSignature\":\"ts974\"}";
+        "Ok[2] Tool_call c1 f {\"y\":974} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D974 28 continued sum parser"
+     (slice974 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t974 native=google={\"thoughtSignature\":\"sig974\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c974 f 974 native=None";
+        "Ok[1] Tool_call c974 f true native=None";
+        "Ok[1] Tool_call c974 f \"x974\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D974 29 parser calls args"
+     (slice974 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":974,\"data\":\"AA974\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=974. out=- noncached=974. cached=- reasoning=- total=974. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D974 30 parser parts candidates"
+     (slice974 232 240 =
+      [
+        "Error problem=rate-limit message=m974 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m974\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi974 native=None";
+        "Ok[3] Tool_call c974 f {} native=google={\"thoughtSignature\":\"cs974\"} | Text_start text-0 | Text_delta text-0 hi974 native=None" ])
+   ;
+   check "D974 31 seq next sse"
+     (slice974 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi974 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c974 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi974 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D974 32 sse seq text finish"
+     (slice974 248 256 =
+      [
+        "Error problem=internal message=m974 status=500 code=- body={\"error\":{\"message\":\"m974\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=974. out=1. noncached=974. cached=- reasoning=- total=975. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi974 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi974 native=None";
+        "Ok[1] Tool_call c974 f {} native=google={\"thoughtSignature\":\"cs974\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r974 native=google={\"thoughtSignature\":\"rs974\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs974\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
