@@ -34735,3 +34735,175 @@ OPENCODE_DUCK_DAEMON=off）：运行时重启
 日志无 FAIL、后段 phase230-303 共 74
 文件全 pass，不冒充单次全量全过。
 TMPDIR 钉 .tmp303 并清理。
+
+## 第三百零四阶段（2026-12-29，lion 维护排序正确性维度：SIGBUS——packed mmap FTS sidecar 被外部截断/收缩；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段按 lion 排序做 SIGBUS 维度：
+phase271 packed mmap FTS sidecar 索引后，
+sidecar 文件被外部截断/收缩，mmap 访问
+是否 SIGBUS 杀进程（daemon/helper/
+embedded 各路径）还是分类报错。全仓
+grep mmap 只有一处：duck_fts 的
+Unix.map_file packed sidecar（其余为注释
+与 pragma 名）；daemon、FTS helper、
+embedded 共用同一 Duck_fts 代码。两真
+阻塞（真实 opencode.db 本体差分、Win/mac
+CI 实跑）等用户裁定，不触发 CI、不碰
+真实库。合成数据；ack 前 fsync 未降。
+
+探针（合成 20000 行、sidecar 2291016B，
+fork 子进程隔离、父进程中途截断到
+4096B、量退出信号）：截断落在两次搜索
+之间时既有 sidecar stat 复核已丢弃
+packed、回退堆解码/重建、结果精确；
+但截断落在 packed 求值中途（宽前缀
+row* 扫 token 目录与 entry 流）与 packed
+创建中途（checksum 全扫）时，子进程均
+被 SIGBUS 杀死（W SIGNALED，Sys.sigbus），
+daemon/helper/embedded 同路。真洞确认：
+stat 复核只关两次搜索之间的窗口，访问
+中途的截断无防护。
+
+修复：C stub ocaml_duck_mmap_guard 在
+packed 创建与求值外层武装映射地址范围
+（thread-local，调用方持 manager mutex）；
+SIGBUS handler 对落在范围内的 fault 页
+以匿名零页 MAP_FIXED 影子替换后返回，
+访问读零继续；调用方在受护段后复核
+sidecar stat（创建后、求值后各一次），
+有变即丢弃 packed 形/结果、回退既有堆
+解码/重建，零影子字节永不对外服务。
+零字节对受护解码器安全（已审计）：
+varint 读 0、计数受 blob_len 界、创建
+checksum 不符、每扫前进或 Sidecar_bad。
+longjmp 方案探针否决：跳过 OCaml 帧后
+分配/陷阱指针（寄存器、仅 C 调用边界
+同步 Caml state）悬空，回退路径亲测
+fatal OOM/SIGSEGV。handler 只在 SIGBUS
+为默认 disposition 时安装（phase300
+SIGXFSZ 同式）：宿主 ignore/自有 handler
+时 guard 报不可用、packed 服务自关、
+回退精确；宿主事后替换 handler 重开
+死亡窗口（界明列）。范围外 SIGBUS 链式
+转发既有 disposition 后以默认重抛，真
+bus error 仍死不循环。非 POSIX guard
+不可用、packed 关（Win/mac 未验）。
+相对 sqlite 偏离：sqlite 设 mmap_size
+后截断库文件亲测 SIGBUS 死（python
+oracle rc=-7、20000 行 WAL+checkpoint
+后截到 4096B）；duck sidecar 是缓存、
+截断后回退重建精确存活，为有意偏离
+（sqlite 无 mmap 时读截断页报
+SQLITE_IOERR_SHORT_READ 类错误，与
+duck 回退重建口径亦不同，明列）。
+
+亲测：eval 中途截断四档延迟子进程全
+存活、宽前缀与随后 phrase 结果与基线
+逐 id 精确；create 中途截断四档全存活
+精确；两次搜索间截到 4096B/0 精确
+回退；截断后同尺寸恢复存活精确（stat
+ctime 变、丢弃重建）；宿主 SIGBUS
+ignore/自有 handler 时 packed 关、回退
+精确；daemon+helper 搜索循环中途截断/
+恢复 40 次搜索全精确、helper 同 pid
+存活、ping 正常。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+31062KiB（约 30.3MiB），create 中位
+135.0ms、first 约 6.5ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB
+（本轮 loadavg 约 2.4、读数偏高）。
+fts_create 委托中位 135.0ms 对 sqlite
+external-content FTS5 rebuild 中位
+184.0ms（WAL+synchronous=FULL 含 commit
+fsync）：本轮 duck 低，历轮互有高低，
+不报稳定反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 28.2/121.9/346.6ms、
+checkpoints 15、file 5413545B、reload
+2.5ms，默认 16 不变（单 rep 不作趋势，
+本轮 p50 偏高与 loadavg 同向）。
+CJK 小样本同 phase279-303：含 CJK 叶
+查询 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.29ms / on 5.55ms（20MiB 一次性），
+append save off 51.58 / on 46.38ms
+（fsync 方差内）。指纹失配比对
+O(base) 界不变。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变；packed mmap SIGBUS 守卫
+入守成耐久行；lion 维护模式不开新
+性能 phase；热态峰幅度、checkpoint
+16x、含 CJK 叶查询超集、fts_create/
+build 口径仍挂；其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 30.3MiB、历轮 25.3 至
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 28.2ms）；含 CJK 叶
+查询超集偏离在；fts_create/build 口径
+未摘挂（本轮 135.0 对 184.0、历轮互有
+高低不报稳定反超）；大 base load 全区
+哈希代价、指纹失配比对 O(base)；
+SIGBUS 守卫界明列（宿主事后替换
+handler 重开死亡窗口、非 POSIX packed
+关、截断同 stat 恢复零影子界、handler
+内 mmap 非 async-signal-safe 形式界）；
+plaintext vanished/shrunk 拒绝相对
+sqlite fd/cache 语义偏离明列，lazy 读
+删/截/父目录移走后 io 界、事务内
+applied 写 vanished/shrunk 后重放可能
+重复界、外部 compact rename 覆盖可采用
+界、.lock 执行中被删 stale_base 兜底界、
+组件 symlink 指向 identical 副本重绑定
+进副本界明列；SIGXFSZ ignore 子进程
+继承界与宿主 handler 界明列；新文件
+0600 对 sqlite umask 0644 偏离明列；
+只读目录 append 落地对 sqlite 拒绝
+偏离明列（rename 型写现同拒）；sealed
+complete-invalid 无截断入口明列；
+ACL/xattr rename 丢失界明列；零字节
+文件拒绝（sqlite 开空库）偏离明列；
+hardlink snapshot 断链界明列；identical
+rename 重绑定界（off 臂/torn/表级内部
+fold）明列；其余挂着项同 phase275
+清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（SIGBUS 守卫为 POSIX，Windows 无
+SIGBUS 语义、packed 关未验）；粗粒度
+时间戳 fs 真机未验；真断电介质未验
+（kill-9 与 fault injection 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称
+lion 合并门槛满足，不声称全面超越
+sqlite。
+
+验证：新增 test_duck_phase304 20/20
+（docs/PIE、eval/create 中途截断存活
+精确、两次搜索间截断、截断恢复、宿主
+SIGBUS disposition、daemon+helper 截断
+循环、sqlite mmap SIGBUS oracle、热峰/
+fts_create 对照/checkpoint/CJK/大 base
+load 守成）。相关 phase271 27/27、272 28/28、292
+45/45、293 57/57、294 76/76、295
+78/78、296 58/58、297 33/33、298
+50/50、299 72/72、300 34/34、301
+22/22、302 21/21、303 22/22。顺序
+全量 test_duck_* 287 文件（非并行、
+OPENCODE_DUCK_DAEMON=off）分段顺序
+续跑披露：1-192 四段各 48 pass、193-238
+段日志无 FAIL（该段汇总因运行时重启
+丢失，中断点 phase255 隔离复跑 53/53）、
+239-264 段 26 pass、265-287 段 23
+pass，合计 287 文件无 FAIL，不冒充
+单次全量全过。TMPDIR 钉 .tmp304 并清理。

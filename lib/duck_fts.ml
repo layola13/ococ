@@ -8038,6 +8038,22 @@ external madvise_dontneed_ba :
   packed_map -> int -> int -> bool
   = "ocaml_duck_madvise_dontneed_ba"
 
+(* Phase 304: run [f] with a SIGBUS guard armed
+   for exactly this mapping (see the C stub): a
+   sidecar truncated/shrunk under the live mapping
+   mid-access zero-page-shadows the faulting page
+   instead of killing the process; the caller
+   re-proves the sidecar stat afterwards and
+   discards the packed form / result on any
+   change, falling back to the heap decode/rebuild
+   path.  [None] only when the guard is
+   unavailable (host SIGBUS disposition not
+   default, or non-POSIX), in which case [f]
+   never ran and packed serving disables itself. *)
+external mmap_guard :
+  packed_map -> (unit -> 'a) -> 'a option
+  = "ocaml_duck_mmap_guard"
+
 let packed_enabled () =
   Sys.getenv_opt "OPENCODE_DUCK_FTS_PACKED" <> Some "off"
 
@@ -8077,6 +8093,7 @@ let packed_create mgr name expect =
                   (Unix.map_file fd Bigarray.char
                      Bigarray.c_layout false [| size |]))
           in
+          let create_body () =
           let byte i =
             Char.code (Bigarray.Array1.unsafe_get map i)
           in
@@ -8365,11 +8382,23 @@ let packed_create mgr name expect =
                        so residency is on-demand again *)
                     ignore
                       (madvise_dontneed_ba map 0 size);
-                    Some pk
+                    (* phase 304: a sidecar swapped or
+                       shrunk during the scan must not
+                       be adopted even if every touched
+                       page happened to stay resident *)
+                    if
+                      packed_stat_of path
+                      = Some sidecar_stat
+                    then Some pk
+                    else None
                   end
                 end
               end
           end
+          in
+          (match mmap_guard map create_body with
+           | Some result -> result
+           | None -> None)
         with _ -> None)
     | _ -> None
 
@@ -8921,10 +8950,20 @@ let packed_search mgr db name query limit weights =
                                             `Ok
                                         | None -> (
                                             try
-                                              doc_count :=
-                                                packed_eval_leaf
-                                                  pk leaf initial
-                                                  weights;
+                                              (match
+                                                 mmap_guard
+                                                   pk.pk_map
+                                                   (fun () ->
+                                                     packed_eval_leaf
+                                                       pk leaf
+                                                       initial
+                                                       weights)
+                                               with
+                                               | Some n ->
+                                                   doc_count := n
+                                               | None ->
+                                                   raise
+                                                     Sidecar_bad);
                                               if
                                                 hot_cap > 0
                                                 && !doc_count
@@ -9012,6 +9051,24 @@ let packed_search mgr db name query limit weights =
                                               `Ok
                                             with Sidecar_bad ->
                                               `Bad)
+                                      in
+                                      (* phase 304: sidecar
+                                         changed under the
+                                         evaluation (shrunk
+                                         pages still resident,
+                                         or shrunk and regrown)
+                                         -- discard the packed
+                                         result, fall back *)
+                                      let outcome =
+                                        if
+                                          outcome = `Ok
+                                          && packed_stat_of
+                                               (sidecar_path
+                                                  mgr.db_path)
+                                             <> Some
+                                                  pk.pk_sidecar_stat
+                                        then `Bad
+                                        else outcome
                                       in
                                       let cleanup () =
                                         for k = 0 to

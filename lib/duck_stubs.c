@@ -2232,6 +2232,168 @@ CAMLprim value ocaml_duck_madvise_dontneed_ba(value ba,
 #endif
 }
 
+
+/* Phase 304: SIGBUS guard for the packed mmap
+   sidecar.  The sidecar is a cache file another
+   process (or a truncating writer) can shrink
+   under a live mapping; touching a page past the
+   new EOF raises SIGBUS and kills the process --
+   daemon, FTS helper and embedded alike
+   (probe-measured phase 304: truncation during
+   packed creation and during packed evaluation
+   both died by SIGBUS, while truncation between
+   searches was already caught by the sidecar
+   stat re-proof).
+   [ocaml_duck_mmap_guard] runs the callback with
+   a thread-local range armed for exactly the
+   mapping; the SIGBUS handler replaces a faulting
+   page inside the range with an anonymous zero
+   page (MAP_FIXED) and returns, so the access
+   completes reading zeros instead of dying.  The
+   caller re-proves the sidecar stat after the
+   guarded section and discards the packed form /
+   result on any change, falling back to the heap
+   decode/rebuild path exactly as on any other
+   packed doubt, so zero-shadowed bytes are never
+   served.  Zero bytes are safe inputs to every
+   guarded decoder meanwhile: varints read as 0,
+   counts stay bounded by the blob length checks,
+   the creation checksum mismatches, and every
+   scan advances or raises Sidecar_bad (audited
+   phase 304).  A longjmp out of the callback was
+   tried first and rejected: it abandons OCaml
+   frames whose allocation/trap pointers live in
+   registers synced to Caml state only at C-call
+   boundaries, corrupting the heap (probe-measured
+   fatal OOM / SIGSEGV in the fallback).
+   A SIGBUS outside the armed range is not ours:
+   the previous disposition is honoured (chained
+   if custom, then re-raised under SIG_DFL if it
+   returns, so a genuine bus error still kills
+   instead of looping on the faulting instruction).
+   The handler is installed only while SIGBUS
+   still has its default disposition (the phase
+   300 SIGXFSZ pattern): a host that ignores
+   SIGBUS or installs its own handler keeps it,
+   and the guard then reports unavailable ([None]
+   without running the callback), so packed
+   serving disables itself rather than touching
+   the mapping unguarded.  A host that replaces
+   the handler after installation re-opens the
+   death window (documented bound).  Only pages
+   containing an in-range fault address are
+   replaced, so a neighbouring mapping past the
+   page-rounded end is never clobbered; the
+   bigarray finalizer unmaps the whole range,
+   zero pages included.  POSIX only; elsewhere
+   the guard is unavailable and packed serving
+   is off. */
+#if defined(__linux__) || defined(__APPLE__)
+#include <signal.h>
+#include <pthread.h>
+#include <errno.h>
+#include <caml/callback.h>
+
+static __thread volatile uintptr_t duck_guard_lo;
+static __thread volatile uintptr_t duck_guard_hi;
+static __thread volatile sig_atomic_t duck_guard_armed;
+static struct sigaction duck_guard_prev;
+static int duck_guard_installed;
+static long duck_guard_page;
+static pthread_mutex_t duck_guard_install_m =
+    PTHREAD_MUTEX_INITIALIZER;
+
+static void duck_sigbus_handler(int sig, siginfo_t *info,
+                                void *ctx) {
+  int saved_errno = errno;
+  if (duck_guard_armed && info != NULL) {
+    uintptr_t addr = (uintptr_t)info->si_addr;
+    if (addr >= duck_guard_lo && addr < duck_guard_hi &&
+        duck_guard_page > 0) {
+      uintptr_t page =
+          addr & ~((uintptr_t)duck_guard_page - 1);
+      void *r = mmap((void *)page, (size_t)duck_guard_page,
+                     PROT_READ,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+                     -1, 0);
+      if (r != MAP_FAILED) {
+        errno = saved_errno;
+        return;
+      }
+    }
+  }
+  errno = saved_errno;
+  if ((duck_guard_prev.sa_flags & SA_SIGINFO) &&
+      duck_guard_prev.sa_sigaction != NULL)
+    duck_guard_prev.sa_sigaction(sig, info, ctx);
+  else if (duck_guard_prev.sa_handler != SIG_DFL &&
+           duck_guard_prev.sa_handler != SIG_IGN &&
+           duck_guard_prev.sa_handler != NULL)
+    duck_guard_prev.sa_handler(sig);
+  signal(sig, SIG_DFL);
+  raise(sig);
+  _exit(128 + sig);
+}
+
+static int duck_guard_ensure_installed(void) {
+  int ok;
+  pthread_mutex_lock(&duck_guard_install_m);
+  if (!duck_guard_installed) {
+    struct sigaction cur;
+    long page = sysconf(_SC_PAGESIZE);
+    if (page > 0 && (page & (page - 1)) == 0 &&
+        sigaction(SIGBUS, NULL, &cur) == 0 &&
+        !(cur.sa_flags & SA_SIGINFO) &&
+        cur.sa_handler == SIG_DFL) {
+      struct sigaction act;
+      memset(&act, 0, sizeof(act));
+      act.sa_sigaction = duck_sigbus_handler;
+      act.sa_flags = SA_SIGINFO;
+      sigemptyset(&act.sa_mask);
+      if (sigaction(SIGBUS, &act, &duck_guard_prev) == 0) {
+        duck_guard_page = page;
+        duck_guard_installed = 1;
+      }
+    }
+  }
+  ok = duck_guard_installed;
+  pthread_mutex_unlock(&duck_guard_install_m);
+  return ok;
+}
+#endif
+
+CAMLprim value ocaml_duck_mmap_guard(value ba, value cb) {
+  CAMLparam2(ba, cb);
+#if defined(__linux__) || defined(__APPLE__)
+  if (!duck_guard_ensure_installed())
+    CAMLreturn(Val_none);
+  {
+    volatile uintptr_t prev_lo = duck_guard_lo;
+    volatile uintptr_t prev_hi = duck_guard_hi;
+    volatile sig_atomic_t prev_armed = duck_guard_armed;
+    uintptr_t lo = (uintptr_t)Caml_ba_data_val(ba);
+    long dim = Caml_ba_array_val(ba)->dim[0];
+    duck_guard_lo = lo;
+    duck_guard_hi = lo + (uintptr_t)(dim > 0 ? dim : 0);
+    duck_guard_armed = 1;
+    value res = caml_callback_exn(cb, Val_unit);
+    duck_guard_armed = prev_armed;
+    duck_guard_lo = prev_lo;
+    duck_guard_hi = prev_hi;
+    if (Is_exception_result(res))
+      caml_raise(Extract_exception(res));
+    CAMLlocal1(out);
+    out = caml_alloc(1, 0);
+    Store_field(out, 0, res);
+    CAMLreturn(out);
+  }
+#else
+  (void)ba;
+  (void)cb;
+  CAMLreturn(Val_none);
+#endif
+}
+
 /* Phase 271: lane64 over a bigarray slice,
    dropping each completed 1MiB chunk's clean
    file pages with madvise(DONTNEED) as the
