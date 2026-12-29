@@ -43,10 +43,11 @@ type unicode61_options = {
    joins a token; fold runs map cp -> cp+delta over
    [lo,hi].  Codepoints >= 0x30000 are token
    characters except the tags/variation plane
-   0xE0000..0xE0FFF (probed); invalid 5/6-byte UTF-8
-   sequences are separators here where sqlite's
-   permissive decoder makes them token characters
-   (documented bound, valid UTF-8 unaffected). *)
+   0xE0000..0xE0FFF (probed).  Phase 307: the
+   permissive decoder below now matches sqlite on
+   5/6-byte, truncated, overlong and extended
+   sequences too; only overflow past 6-byte
+   sequences remains a documented bound. *)
 let fts_token_ranges =
   [|
     (0x30,0x39); (0x41,0x5a); (0x61,0x7a); (0xaa,0xaa); (0xb2,0xb3); (0xb5,0xb5);
@@ -583,44 +584,57 @@ let fts_is_dropped_mark cp =
   && Array.exists (fun m -> m = cp) fts_dropped_marks
 
 (* UTF-8 decode at [i]: (codepoint, length), or
-   (-1, 1) for an invalid byte, which the tokenizer
-   treats as a separator and resynchronizes after --
-   sqlite's unicode61 behavior on invalid input,
-   including overlong forms and surrogates as
-   separators and 4-byte forms above U+10FFFF as
-   token characters. *)
+   (-1, length) for a separator sequence.  Phase 307:
+   sqlite unicode61's permissive decoder, probed
+   against fts5vocab -- a lead byte 0xc0..0xfd seeds
+   the codepoint with its payload bits and greedily
+   consumes every following continuation byte,
+   however many or few: truncated forms decode from
+   the bytes present (e4 b8 -> U+0138, a token
+   character), overlong forms decode to their value
+   (e0 83 a9 -> U+00E9), 5/6-byte forms and forms
+   above U+10FFFF are token characters, and extra
+   continuation bytes extend the codepoint.  A result
+   below 0x80, a surrogate, or 0xFFFE/0xFFFF is a
+   separator consuming the whole sequence; a stray
+   continuation byte and 0xFE/0xFF are one-byte
+   separators.  Accumulation wraps modulo 2^32, so a
+   pathological run of continuation bytes stays
+   bounded; sqlite's own overflow behaviour past
+   6-byte sequences is compiler-UB-flavoured and not
+   reproduced byte-for-byte there (documented bound,
+   valid UTF-8 unaffected). *)
 let fts_utf8_decode s i =
   let n = String.length s in
-  let byte j = Char.code s.[j] in
-  let cont j = j < n && byte j land 0xc0 = 0x80 in
-  let b0 = byte i in
+  let b0 = Char.code s.[i] in
   if b0 < 0x80 then (b0, 1)
-  else if b0 >= 0xc0 && b0 < 0xe0 && cont (i + 1) then
-    let cp = ((b0 land 0x1f) lsl 6) lor (byte (i + 1) land 0x3f) in
-    if cp >= 0x80 then (cp, 2) else (-1, 1)
-  else if
-    b0 >= 0xe0 && b0 < 0xf0 && cont (i + 1) && cont (i + 2)
-  then
-    let cp =
-      ((b0 land 0x0f) lsl 12)
-      lor ((byte (i + 1) land 0x3f) lsl 6)
-      lor (byte (i + 2) land 0x3f)
+  else if b0 < 0xc0 || b0 >= 0xfe then (-1, 1)
+  else begin
+    let init =
+      if b0 < 0xe0 then b0 land 0x1f
+      else if b0 < 0xf0 then b0 land 0x0f
+      else if b0 < 0xf8 then b0 land 0x07
+      else if b0 < 0xfc then b0 land 0x03
+      else b0 land 0x01
     in
-    if cp >= 0x800 && not (cp >= 0xd800 && cp <= 0xdfff)
-    then (cp, 3)
-    else (-1, 1)
-  else if
-    b0 >= 0xf0 && b0 < 0xf8 && cont (i + 1) && cont (i + 2)
-    && cont (i + 3)
-  then
-    let cp =
-      ((b0 land 0x07) lsl 18)
-      lor ((byte (i + 1) land 0x3f) lsl 12)
-      lor ((byte (i + 2) land 0x3f) lsl 6)
-      lor (byte (i + 3) land 0x3f)
-    in
-    if cp >= 0x10000 then (cp, 4) else (-1, 1)
-  else (-1, 1)
+    let cp = ref init in
+    let j = ref (i + 1) in
+    while
+      !j < n && Char.code s.[!j] land 0xc0 = 0x80
+    do
+      cp :=
+        ((!cp lsl 6) lor (Char.code s.[!j] land 0x3f))
+        land 0xffffffff;
+      incr j
+    done;
+    let cp = !cp in
+    if
+      cp < 0x80
+      || (cp >= 0xd800 && cp <= 0xdfff)
+      || cp = 0xfffe || cp = 0xffff
+    then (-1, !j - i)
+    else (cp, !j - i)
+  end
 
 let fts_utf8_encode buf cp =
   if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
@@ -637,7 +651,11 @@ let fts_utf8_encode buf cp =
       (Char.chr (0x80 lor (cp land 0x3f)))
   end
   else begin
-    Buffer.add_char buf (Char.chr (0xf0 lor (cp lsr 18)));
+    (* phase 307: mask like sqlite3Utf8Write, so a
+       codepoint above U+10FFFF from a 5/6-byte or
+       extended sequence re-encodes in 4 bytes *)
+    Buffer.add_char buf
+      (Char.chr (0xf0 lor ((cp lsr 18) land 0x07)));
     Buffer.add_char buf
       (Char.chr (0x80 lor ((cp lsr 12) land 0x3f)));
     Buffer.add_char buf

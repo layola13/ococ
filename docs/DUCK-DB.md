@@ -35238,3 +35238,154 @@ pass/0 fail（非并行、
 OPENCODE_DUCK_DAEMON=off、每文件
 timeout 900s，单次顺序跑完未分段）。
 TMPDIR 钉 .tmp306 并清理。
+
+## 第三百零七阶段（2026-12-30，lion 维护排序正确性维度：无效 UTF-8 与二进制数据——键/值/表名/列名无效字节、NUL、CESU-8 孤代理形、超长组合字符的字节精确与分类拒绝；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段做无效 UTF-8/二进制维度：合成
+小库逐形亲测（0xfffe、a\0b、CESU-8
+孤代理对、超长形 c0af、截断形 e4b8、
+孤续字节、>U+10FFFF、5/6 字节形、控制
+字节、5000 个组合记号），对照 sqlite3
+同形行为作 oracle（TEXT 容忍无效字节、
+排序 memcmp、FTS unicode61 分词、
+json_quote 原样透传）。两真阻塞（真实
+opencode.db 本体差分、Win/mac CI 实跑）
+等用户裁定，不触发 CI、不碰真实库。
+合成数据；ack 前 fsync 未降。
+
+探针结论（已守住的）：键/值插入、索引
+lookup、save/reload、update/delete 按
+二进制键、compact、backup 全字节精确；
+排序为 memcmp（sqlite BINARY 同形）；
+表名/列名无效字节、NUL、控制字节、空
+名、引号、CESU 形、1000B 长列名创建/
+插入/重载精确（表名 63B 界不变，列名
+无界同 sqlite）；dump 值侧控制字节走
+X'hex'、高字节原样、无 U+FFFD 注入，
+dump→import→dump 逐字同；kv 二进制
+键/值 set/get 精确、scan memcmp 序；
+JSON 高字节原样透传（同 sqlite
+json_quote）、NUL/控制转义、内部往返
+精确，孤代理 \u 转义为 U+FFFD（既有
+口径钉住）；daemon row_put/row_get
+二进制往返精确；sealed 往返逐字同；
+sqlite convert 导入 TEXT/BLOB 字节精确
+（BLOB 与 TEXT 区分在 duck 侧合并为
+Text，既有界），导出无效 UTF-8 文本写
+BLOB 形、CESU 形写 TEXT，字节精确。
+
+真洞三处：其一，FTS unicode61 解码器
+把 5/6 字节形、截断形、超长形一律当
+分隔符，sqlite 宽容解码器却把它们作
+token 字符与词粘连（phase66 起明列的
+文档界）：如 f8 88 80 80 80 后接 world，
+duck 命中 world、sqlite 不命中（词为
+粘连形）；e4 b8 后接 hello，sqlite 词为
+U+0138 粘连 hello、duck 却命中 hello；
+e0 83 a9（超长 é）sqlite 折叠粘连、
+duck 分隔。命中集两侧互有超集，偏离
+sqlite。其二，dump 对标识符含控制
+字节整库拒绝——create 与 import_dump
+都原样接受 NUL/控制/换行名，duck 自
+建库却 dump 不出，往返不对称（sqlite
+.dump 原样输出）。其三，重名列名被
+接受（sqlite 拒绝）：列 lookup 静默
+first-match，sqlite export 到导出时才
+拒绝，错误发现太晚。
+
+修复：unicode61 解码改 sqlite 宽容
+模型（fts5vocab 逐形探针定型）——
+0xc0..0xfd 引导字节以 payload 位为
+种子、贪婪消费全部后续续字节（多
+少都行：截断形按现有字节解、超长形
+按值解、5/6 字节与 >U+10FFFF 为
+token 字符、额外续字节扩展码点）；
+结果 <0x80、代理、0xFFFE/0xFFFF 为
+整段分隔符；孤续字节与 0xFE/0xFF 为
+单字节分隔符；累积按 2^32 回绕有界，
+编码按 sqlite3Utf8Write 掩码 4 字节。
+界明列：超过 6 字节序列的溢出行为
+sqlite 侧是编译器 UB 风味（同 cp 不同
+字节长分类可异），不逐字复现，合法
+UTF-8 不受影响。dump 标识符改原样
+输出（引号加倍不变），import 既有
+解析逐字读回。create_table 重名列
+分类拒绝（duplicate column name，
+同 sqlite）；既有文件 load 不追溯
+拒绝，旧库仍可读。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25943KiB（约 25.3MiB），create 中位
+128.1ms、first 约 5.5ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB。
+fts_create 委托中位 128.1ms 对 sqlite
+external-content FTS5 rebuild 中位
+132.1ms（WAL+synchronous=FULL 含 commit
+fsync）：本轮 duck 低、区间重叠，历轮
+互有高低，不报稳定反超，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 28.2/309.7/391.4ms、
+checkpoints 14、reload 2.4ms，默认 16
+不变（单 rep 不作趋势）。CJK 小样本同
+前：含 CJK 叶查询 duck 21,7,19,22,17,20
+为 sqlite 22,17,7,20 超集，database 序
+两侧一致（17,19,20,0），偏离未清（有意
+设计）。大 base load 全区哈希：load
+中位 off 0.29ms / on 5.45ms（约
++5.2ms/20MiB），append save off 28.79 /
+on 55.84ms（fsync 方差内）。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（真实本体差分本地脚本
+只回传计数还是接受合成已验先行、
+Win/mac CI 触发还是 Linux-only 明说，
+等用户裁定）；守成项同前（热态树
+Pss 幅度、fts_create/build 口径、
+checkpoint 尾界 16x、CJK 超集有意
+设计、大 base 全区哈希代价、churn
+reload 与混合 p95、daemon 单独 RSS）；
+挂着项新增明列：FTS 解码溢出区
+（>6 字节序列）与 sqlite UB 行为不
+逐字复现、JSON 孤代理转义 U+FFFD、
+sqlite convert BLOB/TEXT 区分合并、
+列名无界（表名 63B 界）与 sqlite
+同形、空表名/空列名接受同 sqlite；
+其余挂着项同 phase306 清单（geopoly
+无 oracle、真断电未验、多机不支持、
+symlink junction 未验等）。真阻塞
+仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验；真断电介质
+未验（kill-9 与 fault injection 亲测，
+ack 前 fsync 未改）；geopoly 无 oracle；
+全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不
+支持；不声称 lion 合并门槛满足，不声称
+全面超越 sqlite。
+
+验证：新增 test_duck_phase307 34/34
+（docs/PIE、二进制值/名/kv/JSON/daemon/
+sealed/convert 精确、重名列拒绝、dump
+控制名往返、FTS 命中集对 sqlite oracle
+一致、热峰/fts_create 对照/checkpoint/
+CJK/大 base load 守成）。相关 phase66
+16/16、68 17/17、75 17/17、161 41/41、
+162 29/29、202 67/67、205 101/101、
+208 274/274、292 45/45、293 57/57、
+294 76/76、295 78/78、296 58/58、
+297 33/33、298 50/50、299 72/72、
+300 34/34、301 22/22、302 21/21、
+303 22/22、304 20/20、305 21/21、
+306 26/26。顺序全量 test_duck 290 文件 290
+pass/0 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s；运行时重启中断后分两段
+顺序续跑：前 145 文件 + 后 145 文件，
+不冒充单次全过）。
+TMPDIR 钉 .tmp307 并清理。

@@ -5514,6 +5514,14 @@ let create_table_classified db name columns =
     Error
       (classified Other_error
          ("over " ^ string_of_int max_columns ^ " columns"))
+  else if
+    (* phase 307: sqlite refuses duplicate column
+       names; accepting them made column lookup
+       silently first-match and export refuse later *)
+    List.length (List.sort_uniq String.compare columns)
+    <> List.length columns
+  then
+    Error (classified Other_error "duplicate column name")
   else if find_table db name <> None then
     Error (classified Other_error ("table exists: " ^ name))
   else if List.length db.tables >= max_tables then
@@ -26396,10 +26404,10 @@ let recover_file src dst =
    the quoted string, as sqlite quote() leaves them.
    High bytes (>= 0x80) stay literal: cell bytes are
    preserved exactly, valid UTF-8 or not.
-   Identifiers are double-quoted with quotes doubled;
-   an identifier carrying control bytes is an honest
-   [Other_error] instead of a dump no reader could
-   trust.  A zero-column table dumps as
+   Identifiers are double-quoted with quotes doubled
+   and otherwise raw, control bytes included (phase
+   307, sqlite .dump shape; import parses them back
+   byte-exactly).  A zero-column table dumps as
    CREATE TABLE "t" (); with INSERT ... VALUES ();
    rows -- a duck shape sqlite has no equivalent for,
    round-tripped here and documented as the bound.
@@ -26464,15 +26472,12 @@ type import_report = {
 let dump_bad message =
   raise (Classified_error (classified Other_error message))
 
+(* Phase 307: identifiers dump raw inside the quotes,
+   control bytes and NUL included, as sqlite .dump
+   emits them; import_dump already parses them back
+   byte-exactly, so refusing here only made a
+   duck-created db undumpable. *)
 let dump_quote_ident s =
-  String.iter
-    (fun ch ->
-      let c = Char.code ch in
-      if c < 0x20 || c = 0x7f then
-        dump_bad
-          ("dump: identifier contains control bytes: "
-          ^ String.escaped s))
-    s;
   "\""
   ^ String.concat "\"\"" (String.split_on_char '"' s)
   ^ "\""
