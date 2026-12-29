@@ -1027,11 +1027,12 @@ def run_tests(router, mock, tmp, store_path):
                 "body = sys.stdin.read()\n"
                 "json.dump({'meta': meta, 'body': json.loads(body)}, "
                 "open(%r, 'w'))\n"
-                "resp = json.dumps({'id': 'r', 'object': 'response', "
-                "'status': 'completed', 'model': 'free-x', 'output': "
-                "[{'type': 'message', 'id': 'm', 'role': 'assistant', "
-                "'status': 'completed', 'content': [{'type': 'output_text', "
-                "'text': 'free ok', 'annotations': []}]}]})\n"
+                "resp = json.dumps({'id': 'chatcmpl-r', 'object': "
+                "'chat.completion', 'model': 'free-x', 'choices': "
+                "[{'index': 0, 'message': {'role': 'assistant', "
+                "'content': 'free ok'}, 'finish_reason': 'stop'}], "
+                "'usage': {'prompt_tokens': 1, 'completion_tokens': 1, "
+                "'total_tokens': 2}})\n"
                 "sys.stdout.write('HTTP/1.1 200 OK\\r\\nContent-Type: "
                 "application/json\\r\\n\\r\\n' + resp)\n" % capture)
     os.chmod(os.path.join(fakebin, "sqrequest"), 0o755)
@@ -1048,18 +1049,46 @@ def run_tests(router, mock, tmp, store_path):
         check(headers.get("x-openairouter-transport") == "sqrequest",
               "sqrequest transport header", dict(headers))
         sent = json.load(open(capture))
+        # free models are chat-completions in the core catalog; a
+        # Responses body here is the wrong shape (429 free limit)
         check(sent["meta"]["url"] ==
-              "https://opencode.ai/inference/openai/v1/responses",
+              "https://opencode.ai/inference/openai/v1/chat/completions",
               "free upstream URL", sent["meta"]["url"])
         hdrs = sent["meta"]["headers"]
-        check(hdrs.get("Authorization") == "Bearer public",
+        check(hdrs.get("authorization") == "Bearer public",
               "free Bearer public", hdrs)
         check(hdrs.get("User-Agent", "").startswith("opencode/latest/"),
               "companion User-Agent", hdrs)
         check(hdrs.get("x-opencode-client") == "cli",
               "companion x-opencode-client", hdrs)
+        check(list(hdrs)[:7] == ["x-opencode-session-id",
+              "x-session-affinity", "X-Session-Id", "User-Agent",
+              "x-opencode-project", "x-opencode-session",
+              "x-opencode-client"],
+              "companion header order", list(hdrs))
+        check("b3" in hdrs and "traceparent" in hdrs,
+              "trace headers", list(hdrs))
+        sid = hdrs.get("x-opencode-session-id", "")
+        check(sid.startswith("ses_") and len(sid) == 30,
+              "session id shape", sid)
         check(sent["body"]["model"] == "free-x", "free model name",
               sent["body"]["model"])
+        check("instructions" not in sent["body"]
+              and "prompt_cache_key" not in sent["body"]
+              and "store" not in sent["body"],
+              "chat body has no Responses fields", list(sent["body"]))
+        msgs = sent["body"].get("messages") or []
+        check(msgs and msgs[0]["role"] == "system"
+              and "OpenCode" in msgs[0]["content"]
+              and "# Your Model" in msgs[0]["content"],
+              "system message first with identity", msgs[:1])
+        tools = sent["body"].get("tools") or []
+        check(tools and all(t["type"] == "function"
+              and t["function"]["strict"] is False for t in tools),
+              "nested function tools", tools[:1])
+        check(sent["body"].get("stream_options") ==
+              {"include_usage": True},
+              "stream_options", sent["body"].get("stream_options"))
     finally:
         free_router.stop()
 
@@ -1069,11 +1098,10 @@ def run_tests(router, mock, tmp, store_path):
     with open(os.path.join(fakebin2, "curl"), "w") as f:
         f.write("#!/usr/bin/env python3\n"
                 "import json, sys\n"
-                "resp = json.dumps({'id': 'r', 'object': 'response', "
-                "'status': 'completed', 'model': 'free-x', 'output': "
-                "[{'type': 'message', 'id': 'm', 'role': 'assistant', "
-                "'status': 'completed', 'content': [{'type': 'output_text', "
-                "'text': 'curl ok', 'annotations': []}]}]})\n"
+                "resp = json.dumps({'id': 'chatcmpl-r', 'object': "
+                "'chat.completion', 'model': 'free-x', 'choices': "
+                "[{'index': 0, 'message': {'role': 'assistant', "
+                "'content': 'curl ok'}, 'finish_reason': 'stop'}]})\n"
                 "sys.stdout.write('HTTP/1.1 200 OK\\r\\nContent-Type: "
                 "application/json\\r\\n\\r\\n' + resp)\n")
     os.chmod(os.path.join(fakebin2, "curl"), 0o755)

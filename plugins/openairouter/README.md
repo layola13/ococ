@@ -111,6 +111,21 @@ restricted or hardcoded; upstream errors are passed through verbatim.
   exactly opencode's prompt/tool set and no bridge tools; occx-only
   capabilities are reachable there only through opencode equivalents
   (documented residual in `docs/TOOL-MAPPING.md`).
+- **Free-channel shape** mirrors the core free chain per model
+  protocol from the bundled catalog: most free models are
+  chat-completions, so the router posts `messages` (system first,
+  core parts joined as the core joins them), nested function tools,
+  `stream_options.include_usage` and `max_completion_tokens` to
+  `/inference/openai/v1/chat/completions`, with companion headers in
+  core order plus `b3`/`traceparent`, and converts chat replies
+  (streamed or not) back to Responses items. Responses-native free
+  models keep `/responses` with the system parts as a leading
+  developer input message. Known residuals: Anthropic-messages and
+  systemone free models still take the Responses path; the codemode
+  catalog/skills system parts are not reproduced; upstream tool
+  descriptions/schemas are the router's catalog rendering, not the
+  core's verbatim tool definitions; no catalog companion fetch is
+  made. Real-upstream acceptance is unverified (mock-verified only).
 - Protocol selection uses opencode's existing protocol
   implementations; the router does not reinvent LLM protocols.
 
