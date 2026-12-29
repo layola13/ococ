@@ -456607,5 +456607,816 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D880 Provider_openai hundred-twenty-third deep
+     boundary remainder: rotation D877 openai
+     hundred-twenty-second/D878 gemini
+     hundred-twenty-second/D879 ai_core
+     hundred-twenty-third, next openai
+     hundred-twenty-third; self-take continuation,
+     D877-D879 delivered, member msgs record-only,
+     no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twenty-second prior
+     faces still has a full remainder (160/256
+     values differ from D877 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     hundred-twenty-third is taken.
+     Pins flipped spellings/shapes with
+     880/1760 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D874
+     direction, opposite D877, no exceptions;
+     e/DBL_MIN invariant literals measured,
+     neither contains ren target 877, see
+     gen880.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body880.inc /
+     labels880.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P880 = Provider_openai in
+  let js880 = P880.json_to_string in
+  let obj880 f880 = Message.Object f880 in
+  let str880 s880 = Message.String s880 in
+  let so880 = function None -> "None" | Some s880 -> "Some " ^ s880 in
+  let fo880 = function
+    | None -> "None" | Some f880 -> "Some " ^ string_of_float f880 in
+  let io880 = function
+    | None -> "None" | Some i880 -> "Some " ^ string_of_int i880 in
+  let b880 = string_of_bool in
+  let req880 ?(provider880 = "openai") ?(base_url880 = "")
+      ?(model880 = "m880") msgs880 =
+    { (P880.default_request ~provider:provider880 ~model:model880 msgs880)
+      with P880.base_url = base_url880 } in
+  let err880 (e880 : P880.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e880.problem e880.message (io880 e880.status) (so880 e880.code)
+      (so880 e880.body)
+      (match e880.http with
+       | None -> "None"
+       | Some h880 ->
+           h880.Provider_error.url ^ "/" ^ string_of_int h880.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k880, v880) -> k880 ^ "=" ^ v880) h880.headers))
+      (io880 e880.retry_after_ms) (so880 e880.cause) in
+  let usage880 = function
+    | None -> "None"
+    | Some (u880 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo880 u880.inputTokens) (fo880 u880.outputTokens)
+          (fo880 u880.nonCachedInputTokens) (fo880 u880.cacheReadInputTokens)
+          (fo880 u880.cacheWriteInputTokens) (fo880 u880.reasoningTokens)
+          (fo880 u880.totalTokens) (fo880 u880.cost_usd)
+          (match u880.cost_source with None -> "-" | Some s880 -> s880) in
+  let ev880 = function
+    | Turn.Text_start t880 -> "Text_start " ^ t880.id
+    | Turn.Text_delta t880 -> "Text_delta " ^ t880.id ^ " " ^ t880.text
+    | Turn.Text_end t880 -> "Text_end " ^ t880.id
+    | Turn.Reasoning_start t880 -> "Reasoning_start " ^ t880.id
+    | Turn.Reasoning_delta t880 ->
+        "Reasoning_delta " ^ t880.id ^ " " ^ t880.text
+    | Turn.Reasoning_end t880 -> "Reasoning_end " ^ t880.id
+    | Turn.Tool_input_start t880 -> "Tool_input_start " ^ t880.id ^ " " ^ t880.name
+    | Turn.Tool_input_delta t880 ->
+        "Tool_input_delta " ^ t880.id ^ " " ^ t880.name ^ " " ^ t880.text
+    | Turn.Tool_input_end t880 -> "Tool_input_end " ^ t880.id ^ " " ^ t880.name
+    | Turn.Tool_input_error t880 ->
+        "Tool_input_error " ^ t880.id ^ " " ^ t880.name ^ " raw=" ^ t880.raw
+    | Turn.Tool_call t880 ->
+        "Tool_call " ^ t880.id ^ " " ^ t880.name ^ " " ^ js880 t880.input
+        ^ " pe=" ^ (match t880.providerExecuted with
+                    | None -> "-" | Some x880 -> b880 x880)
+        ^ " nat=" ^ (match t880.native with
+                     | None -> "-" | Some ns880 -> js880 (obj880 ns880))
+    | Turn.Finish t880 ->
+        "Finish " ^ Turn.finish_reason_to_string t880.finish.Turn.reason
+        ^ " raw=" ^ Option.value t880.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage880 t880.usage
+    | Turn.Raw r880 -> "Raw " ^ js880 r880
+    | _ -> "Other" in
+  let evs880 = function
+    | Ok es880 ->
+        "Ok[" ^ string_of_int (List.length es880) ^ "] "
+        ^ String.concat " | " (List.map ev880 es880)
+    | Error e880 -> "Error " ^ err880 e880 in
+  let seq880 ?(require880 = true) ?(raw880 = false) payloads880 =
+    let parser880 =
+      P880.create_parser ~require_finish_reason:require880
+        ~include_raw:raw880 () in
+    let steps880 =
+      List.map (fun p880 -> evs880 (P880.step parser880 p880)) payloads880 in
+    String.concat " ;; " steps880
+    ^ " ;; finish: " ^ evs880 (P880.finish_events parser880) in
+  let sse880 ?(require880 = true) ?(raw880 = false) body880 =
+    evs880
+      (P880.parse_sse ~require_finish_reason:require880 ~include_raw:raw880
+         body880) in
+  let expl880 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t880 ->
+        "targets[" ^ String.concat "," t880.targets ^ "]cap="
+        ^ io880 t880.max_breakpoints in
+  let asset880 source880 mt880 : Ai_core.Media.asset =
+    { source = source880; media_type = mt880 } in
+  let bytes880 mt880 data880 =
+    asset880 (Ai_core.Media.Bytes { data = data880; media_type = mt880 }) mt880 in
+  let b64_880 mt880 data880 =
+    asset880 (Ai_core.Media.Base64 { data = data880; media_type = mt880 }) mt880 in
+  let url880 mt880 u880 =
+    asset880
+      (Ai_core.Media.Url { url = u880; media_type = Some mt880; expires_at = None })
+      mt880 in
+  let ref880 mt880 =
+    asset880
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt880 })
+      mt880 in
+  let try880 f880 = try js880 (f880 ()) with Failure m880 -> "Failure:" ^ m880 in
+  let text880 t880 = Ai_core.Content_part.Text t880 in
+  let med880 ?filename880 a880 =
+    Ai_core.Content_part.Media { asset = a880; filename = filename880; native = None } in
+  let marker880 = Some (obj880 [ ("type", str880 "ephemeral") ]) in
+  let asst880 ?(text880 = "") ?reasoning880 ?(parts880 = []) ?(calls880 = []) () =
+    P880.Assistant
+      { text = text880; reasoning = reasoning880; reasoning_parts = parts880;
+        tool_calls = calls880 } in
+  let call880 id880 name880 input880 : P880.tool_call =
+    { id = id880; name = name880; input = input880; native = None } in
+  let tool880 name880 =
+    P880.make_tool ~name:name880 ~description:"d" ~input_schema:(obj880 []) () in
+  let body880 r880 = try880 (fun () -> P880.body r880) in
+  let schema880 =
+    obj880
+      [ ("type", str880 "object");
+        ("properties", obj880 [ ("input", obj880 [ ("type", str880 "string") ]) ]);
+        ("required", Message.Array [ str880 "input" ]) ] in
+  let ff880 name880 =
+    P880.make_tool ~name:name880 ~description:"d" ~input_schema:schema880
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl880 r880 = expl880 (P880.explicit_of_request r880) in
+  let fr880 r880 =
+    match P880.map_finish_reason r880 with
+    | Ok f880 -> Turn.finish_reason_to_string f880
+    | Error e880 -> "Error:" ^ e880.problem ^ ":" ^ e880.message in
+   let collected880 = ref [] in
+   let p880 _label880 value880 = collected880 := value880 :: !collected880 in
+  (
+  p880 "consts rev" (P880.adapter ^ "|" ^ P880.path ^ "|" ^ P880.default_base_url);
+  p880 "body empty model slash" (body880 (req880 ~model880:"880~Model?880&z=1760" []));
+  p880 "js float 0" (js880 (Message.Float (880.875)));
+  p880 "js float 1" (js880 (Message.Float (-880.880)));
+  p880 "js float 2" (js880 (Message.Float (-8.80e12)));
+  p880 "js float 3" (js880 (Message.Float (1.760e13)));
+  p880 "js float 4" (js880 (Message.Float (1760.880)));
+  p880 "js float 5" (js880 (Message.Float (3e-323)));
+  p880 "js float 6" (js880 (Message.Float (-8.80e-308)));
+  p880 "js float 7" (js880 (Message.Float (1.7976931348623157e308)));
+  p880 "mj '00'" (js880 (P880.message_of_json (Json.Number "00880")));
+  p880 "mj '-00'" (js880 (P880.message_of_json (Json.Number "-880.5")));
+  p880 "mj '+2'" (js880 (P880.message_of_json (Json.Number "880e-3")));
+  p880 "mj '007'" (js880 (P880.message_of_json (Json.Number "880__880")));
+  p880 "mj '2.'" (js880 (P880.message_of_json (Json.Number ".880e2")));
+  p880 "mj '.25'" (js880 (P880.message_of_json (Json.Number "+.880")));
+  p880 "mj '2e'" (js880 (P880.message_of_json (Json.Number "880E")));
+  p880 "mj '2e-'" (js880 (P880.message_of_json (Json.Number "880E-")));
+  p880 "mj '0x1f'" (js880 (P880.message_of_json (Json.Number "0o17")));
+  p880 "mj '2_000'" (js880 (P880.message_of_json (Json.Number "_880")));
+  p880 "jom 0.2" (Json.to_string (P880.json_of_message (Message.Float (-0.))));
+  p880 "jom 2e6" (Json.to_string (P880.json_of_message (Message.Float (8.80e6))));
+  p880 "jom 2e7" (Json.to_string (P880.json_of_message (Message.Float (-8.80e7))));
+  p880 "jom -2e-7" (Json.to_string (P880.json_of_message (Message.Float (3.141592653589793))));
+  p880 "jom 5.491234880890123" (Json.to_string (P880.json_of_message (Message.Float (-. nan))));
+  p880 "jom nan" (Json.to_string (P880.json_of_message (Message.Float (infinity))));
+  p880 "jom infinity" (Json.to_string (P880.json_of_message (Message.Float (880880.880))));
+  p880 "jom neg_infinity" (Json.to_string (P880.json_of_message (Message.Float (880880880880880880.))));
+  p880 "field shape" (js880 (obj880 (P880.opt_field "zz880" (Some (Message.Array [])) [("yy880", Message.Bool true)])));
+  p880 "field shape" (io880 (P880.int_field "mm880" (obj880 [("mm880", str880 "880")])));
+  p880 "native header" ((match P880.native_header (Some [("a", obj880 [("header", Message.Bool true)])]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "native header" ((match P880.native_header (Some [("a", Message.Int 880)]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "native header" ((match P880.native_header (Some [("a", obj880 [("header", Message.Float 8.80)]); ("b", obj880 [("header", Message.Array [str880 "h880"])])]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "native header" ((match P880.native_header (Some [("a", obj880 [("HEADER", str880 "cap880")])]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "native header" ((match P880.native_header (Some [("a", obj880 [("header", obj880 [("y880", Message.Int 1760)])])]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "native header" ((match P880.native_header (Some [("k880", obj880 [("header", obj880 [("header", str880 "1760")])])]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "native header" ((match P880.native_header (Some [("a", obj880 [("header", str880 "first880"); ("header", str880 "second880")])]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "native header" ((match P880.native_header (Some [("header", str880 "bare880")]) with None -> "None" | Some j880 -> Json.to_string j880));
+  p880 "audio audio/aac880" (P880.audio_format "audio/wav880");
+  p880 "audio audio/x-aac880" (P880.audio_format "audio/x-wav880");
+  p880 "audio audio/xx-aac880" (P880.audio_format "audio/vnd.wav880");
+  p880 "audio audio/X-AAC880" (P880.audio_format "Audio/Wav880");
+  p880 "audio aac" (P880.audio_format "wav");
+  p880 "audio x-flac" (P880.audio_format "x-wav");
+  p880 "audio audio/vnd.wave;codecs=880" (P880.audio_format "audio/webm;codecs=880");
+  p880 "audio audio/" (P880.audio_format "audio/880");
+  p880 "audio /" (P880.audio_format "/880");
+  p880 "audio " (P880.audio_format "");
+  p880 "media" (try880 (fun () -> P880.lower_media_part (bytes880 "image/avif880" "zz880") None));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (b64_880 "image/tiff880" "SUkq") (Some "x880.tiff")));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (url880 "video/mkv880" "http://v880") None));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (bytes880 "video/avi880" "zz880") None));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (ref880 "audio/wav880") None));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (ref880 "image/png880") (Some "n880.png")));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (bytes880 "text/md880" "#880") None));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (url880 "audio/wav" "http://j880") None));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (bytes880 "audio/flac880" "zz880") (Some "a880.flac")));
+  p880 "media" (try880 (fun () -> P880.lower_media_part (b64_880 "audio/aac880" "RklG") None));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content None [text880 "c880"; text880 "d880"; text880 "e880"]));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content marker880 [med880 (bytes880 "image/png" "zz"); text880 "m880"]));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content None [med880 (url880 "image/jpeg" "http://j"); med880 (url880 "image/png" "http://i")]));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content marker880 [med880 (url880 "image/gif" "http://g")]));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content None [text880 " "]));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content None [med880 (url880 "image/png" "http://i"); med880 (url880 "image/gif" "http://g"); text880 "after880"]));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content marker880 [text880 "y880"; text880 "z880"]));
+  p880 "luc" (try880 (fun () -> P880.lower_user_content (Some (obj880 [("type", str880 "ephemeral"); ("ttl", Message.Int 880)])) [text880 "b880"]));
+  p880 "wrap lower" (P880.wrap_system_update "&amp;880;");
+  p880 "wrap lower" (P880.wrap_system_update "'880' & \"x\"");
+  p880 "wrap lower" (P880.wrap_system_update "&lt;880&gt;");
+  p880 "wrap lower" (try880 (fun () -> P880.lower_message (P880.System "\n880")));
+  p880 "wrap lower" (try880 (fun () -> P880.lower_message (P880.User "  u880  ")));
+  p880 "wrap lower" (try880 (fun () -> P880.lower_message (P880.System_update "\t")));
+  p880 "wrap lower" (try880 (fun () -> P880.lower_message ~groq:true (P880.System_update "")));
+  p880 "wrap lower" (try880 (fun () -> P880.lower_message (P880.User_content [text880 ""])));
+  p880 "wrap lower" (try880 (fun () -> P880.lower_message (P880.User_content [text880 "h880"])));
+  p880 "wrap lower" (try880 (fun () -> P880.lower_message ~custom:(P880.custom_tools [ff880 "g880"] ["text"]) (P880.User "u880")));
+  p880 "assistant" (try880 (fun () -> P880.lower_message (asst880 ~reasoning880:"r880" ~text880:"" ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message (asst880 ~text880:"" ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message ~groq:true (asst880 ~text880:"t880" ~reasoning880:"r880" ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message (asst880 ~calls880:[call880 "880" "f880" (Message.Array [])] ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message (asst880 ~text880:"t" ~calls880:[call880 "1" "f" (str880 "raw880")] ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message (asst880 ~calls880:[call880 "1" "f" (Message.Bool true); call880 "22" "g" (Message.Float (-8.80))] ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message ~custom:(P880.custom_tools [ff880 "f880"] ["text"]) (asst880 ~calls880:[call880 "1" "f" (obj880 [("input", str880 "")])] ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message ~custom:(P880.custom_tools [ff880 "f880"] ["text"]) (asst880 ~calls880:[call880 "1" "f" (obj880 [("input", Message.Int 880)])] ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message ~custom:(P880.custom_tools [ff880 "f880"] ["text"]) (asst880 ~calls880:[call880 "1" "g" (obj880 [("input", Message.Array [])])] ())));
+  p880 "assistant" (try880 (fun () -> P880.lower_message (asst880 ~parts880:[("q880", Some [("openai", obj880 [("k880", str880 "v880")])]); ("p880", None)] ~text880:"t880" ())));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Tool_result {id="y880"; content="s880"})));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Tool_result {id=""; content=""})));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Tool_result_content {id="1"; content=[text880 "cap880 head"; med880 (url880 "image/png" "http://i")]})));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Tool_result_content {id="1"; content=[text880 "only880"; text880 "more880"]})));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Assistant_content [text880 ""])));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Assistant_content [med880 (url880 "image/png" "http://i"); text880 "a880"])));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Assistant_compaction {provider="r880"; id=Some "i880"; encrypted=None; text=Some "t880"})));
+  p880 "toolcontent" (try880 (fun () -> P880.lower_message (P880.Effort_update (Some "high880"))));
+  p880 "cached" (try880 (fun () -> P880.lower_message_cached None (P880.System "s880")));
+  p880 "cached" (try880 (fun () -> P880.lower_message_cached marker880 (P880.User_content [text880 "c880"])));
+  p880 "cached" (try880 (fun () -> P880.lower_message_cached None (P880.User "u880")));
+  p880 "cached" (try880 (fun () -> P880.lower_message_cached marker880 (P880.User_content [text880 "b880"; text880 "a880"])));
+  p880 "cached" (try880 (fun () -> P880.lower_message_cached None (asst880 ~text880:"t880" ~reasoning880:"r880" ())));
+  p880 "cached" (try880 (fun () -> P880.lower_message_cached None (P880.Tool_result {id="1"; content="r880"})));
+  p880 "cached" (js880 (Message.Array (P880.lower_messages_cached None (P880.User "u880"))));
+  p880 "cached" (js880 (Message.Array (P880.lower_messages_cached marker880 (P880.Tool_result_content {id="1"; content=[text880 "a880"; text880 "b880"]}))));
+  p880 "cached" (js880 (Message.Array (P880.lower_messages_cached marker880 (P880.User_content [med880 (url880 "image/png" "http://i")]))));
+  p880 "cached" (try880 (fun () -> P880.lower_message_cached None (P880.System_update "x880")));
+  p880 "has tool" (b880 (P880.has_tool_history [P880.User "u880"; P880.Tool_result {id="1"; content="r880"}]));
+  p880 "has tool" (b880 (P880.has_tool_history [asst880 ~text880:"t880" ()]));
+  p880 "has tool" (b880 (P880.has_tool_history [P880.System "s880"]));
+  p880 "has tool" (b880 (P880.has_tool_history [P880.Assistant_content [text880 "a880"]]));
+  p880 "has tool" (b880 (P880.has_tool_history [asst880 ~reasoning880:"r880" ()]));
+  p880 "has tool" (b880 (P880.has_tool_history [P880.Tool_result_content {id="1"; content=[text880 "r880"]}; P880.User "u880"]));
+  p880 "contains" (b880 (P880.contains_sub "8805" "05"));
+  p880 "contains" (b880 (P880.contains_sub "abc880" "c5"));
+  p880 "contains" (b880 (P880.contains_sub "880" ""));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"groq-880" ~base_url880:"" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"groq880" ~base_url880:"" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"groq880" ~base_url880:"" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"openrouter-880" ~base_url880:"" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"openrouter880" ~base_url880:"" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"openrouter880" ~base_url880:"" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"together-880" ~base_url880:"" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"together880" ~base_url880:"" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"together880" ~base_url880:"" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"fireworks-880" ~base_url880:"" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"fireworks880" ~base_url880:"" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"fireworks880" ~base_url880:"" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"cerebras-880" ~base_url880:"" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"cerebras880" ~base_url880:"" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"cerebras880" ~base_url880:"" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"xai-880" ~base_url880:"" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"xai880" ~base_url880:"" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"xai880" ~base_url880:"" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"perplexity-880" ~base_url880:"" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"perplexity880" ~base_url880:"" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"perplexity880" ~base_url880:"" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"x" ~base_url880:"https://api.deepseek.com/v1" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"x" ~base_url880:"https://api.deepseek.com/v1" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"x" ~base_url880:"https://api.deepseek.com/v1" [])));
+  p880 "detect" (P880.max_tokens_field (req880 ~provider880:"x" ~base_url880:"https://api.moonshot.ai/v1" []) ^ "/" ^ b880 (P880.supports_store (req880 ~provider880:"x" ~base_url880:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b880 (P880.supports_strict_mode (req880 ~provider880:"x" ~base_url880:"https://api.z.ai/api/paas/v4" [])));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"openai" ~base_url880:"" ~model880:"gpt-880-mini" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"digitalocean" ~base_url880:"" ~model880:"claude-880" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"openrouter" ~base_url880:"" ~model880:"anthropic/claude-880-sonnet" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"openrouter" ~base_url880:"" ~model880:"openai/gpt-880" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"alibaba" ~base_url880:"" ~model880:"qwen3-880" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"alibaba" ~base_url880:"" ~model880:"qwq-880-max" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"alibaba" ~base_url880:"" ~model880:"glm-880-air" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"x" ~base_url880:"https://openrouter.ai/api/v1" ~model880:"google/gemini-880-pro" []));
+  p880 "explicit" (show_expl880 (req880 ~provider880:"x" ~base_url880:"https://inference.do-ai.run/v1" ~model880:"m880" []));
+  p880 "split" ((let (s880,o880,r880)=P880.split_system [P880.System "a880"; P880.System "b880"] in String.concat "+" s880 ^ "@" ^ string_of_int o880 ^ "/" ^ string_of_int (List.length r880)));
+  p880 "split" ((let (s880,o880,r880)=P880.split_system [P880.User "u"; P880.System "a880"; P880.System_update "x880"] in String.concat "+" s880 ^ "@" ^ string_of_int o880 ^ "/" ^ string_of_int (List.length r880)));
+  p880 "split" ((let (s880,o880,r880)=P880.split_system [P880.System_update "x880"; P880.User "u"] in String.concat "+" s880 ^ "@" ^ string_of_int o880 ^ "/" ^ string_of_int (List.length r880)));
+  p880 "split" ((let (s880,o880,r880)=P880.split_system [P880.System "d880"; P880.User "u"; P880.System ""] in String.concat "+" s880 ^ "@" ^ string_of_int o880 ^ "/" ^ string_of_int (List.length r880)));
+  p880 "abstract" ((let a880=P880.abstract_message (P880.System_update "s880") in a880.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt880 -> pt880.Ai_core.Cache_policy.kind) a880.content)));
+  p880 "abstract" ((let a880=P880.abstract_message (P880.User_content [text880 "u880"]) in a880.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt880 -> pt880.Ai_core.Cache_policy.kind) a880.content)));
+  p880 "abstract" ((let a880=P880.abstract_message (P880.Tool_result_content {id="1"; content=[text880 "r880"]}) in a880.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt880 -> pt880.Ai_core.Cache_policy.kind) a880.content)));
+  p880 "abstract" ((let a880=P880.abstract_message (asst880 ~text880:"a880" ()) in a880.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt880 -> pt880.Ai_core.Cache_policy.kind) a880.content)));
+  p880 "abstract" ((let a880=P880.abstract_message (P880.Effort_update (Some "low880")) in a880.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt880 -> pt880.Ai_core.Cache_policy.kind) a880.content)));
+  p880 "cache" ((let (mm880,tm880)=P880.cache_markers (req880 [P880.System "s880"; P880.User "u880"]) in string_of_int (List.length mm880) ^ "/" ^ string_of_int (List.length tm880)));
+  p880 "cache" ((let (mm880,tm880)=P880.cache_markers { (req880 ~provider880:"openrouter" [P880.User "u"; P880.System "s"]) with P880.tools=[tool880 "f880"; tool880 "g880"] } in String.concat "," (List.map (fun (i880,m880)->string_of_int i880 ^ "=" ^ (match m880 with None->"-"|Some v880->js880 v880)) mm880) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v880->js880 v880) tm880)));
+  p880 "cache" ((let p880=P880.cache_placement { (req880 ~provider880:"digitalocean" [P880.User "u"]) with P880.tools=[tool880 "f880"] } in string_of_int (List.length p880.system_hints) ^ "/" ^ string_of_int (List.length p880.message_hints) ^ "/" ^ string_of_int (List.length p880.tool_hints)));
+  p880 "cache" (body880 { (req880 ~provider880:"openrouter" [P880.User "u"]) with P880.tools=[tool880 "f880"; tool880 "g880"] });
+  p880 "cache" (body880 { (req880 [P880.System "s"; P880.User "u"]) with P880.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p880 "cache" (body880 { (req880 [P880.System "s"; P880.User "u"]) with P880.cache=None; cache_marker_writer=Some true });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.max_tokens=Some 0 });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.temperature=Some 1.880 });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.top_p=Some 1.880; frequency_penalty=Some (-0.880); presence_penalty=Some 0.880 });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.seed=Some (-880); stop=Some ["b880"; "c880"] });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.reasoning_effort=Some "high880" });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.store=Some false });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.parallel_tool_calls=Some true });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex880"; verbosity=Some "high880" });
+  p880 "body opts" (body880 { (req880 [P880.User "u"]) with P880.stream_usage=false });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tools=[] });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tools=[tool880 "g880"; tool880 "f880"]; tool_choice=Some P880.Required });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tools=[tool880 "g880"]; tool_choice=Some P880.Auto });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tools=[tool880 "f880"; tool880 "g880"]; tool_choice=Some P880.None_choice });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tools=[tool880 "f880"]; tool_choice=Some (P880.Function "f880") });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tool_choice=Some P880.Required });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tool_choice=Some (P880.Function "z880") });
+  p880 "body tools" (body880 { (req880 [P880.User "u"]) with P880.tools=[P880.make_tool ~name:"n880" ~description:"d880" ~input_schema:(obj880 []) ()] });
+  p880 "body tools" (body880 { (req880 ~provider880:"groq" [P880.User "u"]) with P880.groq=false; tools=[tool880 "f880"] });
+  p880 "body msgs" (body880 (req880 [P880.User "u880"; asst880 ~text880:"a880" (); P880.System "s880"]));
+  p880 "body msgs" (body880 (req880 [P880.System_update "x880"; P880.User "u"]));
+  p880 "body msgs" (body880 (req880 [P880.System_update "x880"; P880.System "s880"; P880.User "u"]));
+  p880 "body msgs" (body880 (req880 [P880.System "s880"; P880.System ""; P880.User "u"]));
+  p880 "body msgs" (body880 { (req880 [P880.User "u"]) with P880.groq=true; reasoning_format=Some "parsed880"; include_reasoning=Some true; user=None });
+  p880 "body msgs" (body880 { (req880 ~model880:"gpt-oss-880" [P880.User "u"]) with P880.groq=true });
+  p880 "body msgs" (body880 { (req880 [asst880 ~reasoning880:"r880" ()]) with P880.groq=true });
+  p880 "body msgs" (body880 (req880 [P880.User "u880"; P880.Tool_result {id="1"; content="r880"}]));
+  p880 "classify" (err880 (P880.classify ~message:"" ()));
+  p880 "classify" (err880 (P880.classify ~message:"m880" ~status:0 ()));
+  p880 "classify" (err880 (P880.classify ~message:"rate_limit880" ~status:429 ()));
+  p880 "classify" (err880 (P880.classify ~message:"quota880" ~status:403 ()));
+  p880 "classify" (err880 (P880.classify ~message:"m" ~status:880 ~code:"invalid_api_key880" ()));
+  p880 "classify" (err880 (P880.classify ~message:"m" ~status:880 ~code:"model_not_found880" ()));
+  p880 "classify" (err880 (P880.classify ~message:"m" ~status:880 ~retry_after_ms:0 ()));
+  p880 "classify" (err880 (P880.classify ~message:"m" ~status:880 ~headers:[("Retry-After","880")] ~url:"https://api.openai.com/v880" ()));
+  p880 "classify" (err880 (P880.classify ~message:"context_length880" ~status:400 ()));
+  p880 "http ci" (err880 (P880.with_http (P880.classify ~message:"m880" ()) ~url:"https://c880/x" ~status:0 ~headers:[]));
+  p880 "http ci" (err880 (P880.with_http (P880.classify ~message:"m880b" ~status:880 ()) ~url:"https://d880" ~status:880 ~headers:[("Z880","w")]));
+  p880 "http ci" (b880 (P880.contains_ci "World880" "WOR"));
+  p880 "http ci" (b880 (P880.contains_ci "World880" "880x"));
+  p880 "http ci" (b880 (P880.contains_ci "a" "A"));
+  p880 "http ci" (b880 (P880.contains_ci "" ""));
+  p880 "finish stop" (fr880 "Stop");
+  p880 "finish length" (fr880 "LENGTH");
+  p880 "finish tool_calls" (fr880 "tool_calls880");
+  p880 "finish content_filter" (fr880 "content_filter880");
+  p880 "finish function_call" (fr880 "function_call880");
+  p880 "finish eos" (fr880 "eos");
+  p880 "finish end_turn" (fr880 "end_turn880");
+  p880 "finish max_tokens" (fr880 "max_tokens880");
+  p880 "finish refusal" (fr880 "refusal880");
+  p880 "usage" (fo880 (P880.sum_tokens [Some 8.80; Some 880.]));
+  p880 "usage" (fo880 (P880.sum_tokens [Some 880.; Some (-880.)]));
+  p880 "usage" (usage880 (P880.map_usage (Some (obj880 [("prompt_tokens",Message.Int 0)]))));
+  p880 "usage" (usage880 (P880.map_usage None));
+  p880 "usage" (usage880 (P880.map_usage (Some (obj880 [("prompt_tokens",Message.Int 1760);("completion_tokens",Message.Int 880);("total_tokens",Message.Int 880)]))));
+  p880 "usage" (usage880 (P880.map_usage (Some (obj880 [("prompt_tokens",Message.Int 880);("prompt_tokens_details",obj880 [("cached_tokens",Message.Int 1760)])]))));
+  p880 "usage" (usage880 (P880.map_usage (Some (obj880 [("completion_tokens",Message.Int 880);("completion_tokens_details",obj880 [("reasoning_tokens",Message.Int 0)])]))));
+  p880 "usage" (usage880 (P880.map_usage (Some (obj880 [("prompt_tokens",str880 "880");("completion_tokens",Message.Float 880.9)]))));
+  p880 "usage" (usage880 (P880.map_usage (Some (obj880 [("cost",Message.Float (-0.880))]))));
+  p880 "reasoning" ((match P880.reasoning_delta (obj880 [("reasoning_content",str880 "")]) with None->"None"|Some (k880,t880)->k880^"="^t880));
+  p880 "reasoning" ((match P880.reasoning_delta (obj880 [("reasoning_text",str880 "r880")]) with None->"None"|Some (k880,t880)->k880^"="^t880));
+  p880 "reasoning" ((match P880.reasoning_delta (obj880 [("reasoning",str880 "r880");("reasoning_text",str880 "r880b")]) with None->"None"|Some (k880,t880)->k880^"="^t880));
+  p880 "reasoning" ((match P880.reasoning_delta (obj880 [("reasoning",Message.Int 880)]) with None->"None"|Some (k880,t880)->k880^"="^t880));
+  p880 "reasoning" (so880 (P880.reasoning_detail_text (obj880 [("reasoning_details",Message.Array [obj880 [("type",str880 "reasoning.summary");("summary",str880 "S880")]])]) ~hide_summary:false));
+  p880 "reasoning" (so880 (P880.reasoning_detail_text (obj880 [("reasoning_details",Message.Array [obj880 [("type",str880 "reasoning.text");("text",str880 "T880")]])]) ~hide_summary:true));
+  p880 "reasoning" (so880 (P880.reasoning_detail_text (obj880 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p880 "reasoning" (so880 (P880.reasoning_detail_text (obj880 [("reasoning_details",Message.Array [obj880 [("type",str880 "reasoning.encrypted880")]])]) ~hide_summary:false));
+  p880 "step" (seq880 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c880\",\"function\":{\"name\":\"f880\",\"arguments\":\"{\\\"x\\\":880}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p880 "step" (seq880 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p880 "step" (seq880 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p880 "step" (seq880 ["{\"error\":{\"message\":\"boom880\",\"code\":880}}"]);
+  p880 "step" (seq880 ["880garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a880\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p880 "step" (seq880 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p880 "step" (seq880 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p880 "step" (seq880 ["{\"choices\":[{\"delta\":\"x880\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p880 "step" (seq880 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r880\",\"content\":\"a880\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p880 "step usage" (seq880 ["{\"usage\":{\"completion_tokens\":880,\"completion_tokens_details\":{\"reasoning_tokens\":880}}}"; "[DONE]"]);
+  p880 "step usage" (seq880 ["{\"choices\":[{\"delta\":{\"content\":\"a880\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":880}}"; "[DONE]"]);
+  p880 "step usage" (seq880 ~raw880:false ["{\"choices\":[{\"delta\":{\"content\":\"a880\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p880 "step usage" (seq880 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r880\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p880 "step usage" (seq880 ["{\"choices\":[{\"delta\":{\"content\":\"x880\"},\"finish_reason\":\"stop880\"}]}"; "[DONE]"]);
+  p880 "step usage" (seq880 ["{\"choices\":[{\"delta\":{\"content\":\"a880\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.880}}"; "[DONE]"]);
+  p880 "step tools" (seq880 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d880\",\"function\":{\"name\":\"g880\",\"arguments\":\"{\\\"y\\\":880}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p880 "step tools" (seq880 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c880\",\"function\":{\"name\":\"f880\",\"arguments\":\"[880\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"880\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p880 "step tools" (seq880 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c880\",\"function\":{\"name\":\"f880\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c880\",\"function\":{\"name\":\"f880\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p880 "step tools" (seq880 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c880\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p880 "step tools" (seq880 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f880\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p880 "step tools" (seq880 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c880\",\"function\":{\"name\":\"f880\",\"arguments\":\"[880\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p880 "sse" (sse880 "id:880\ndata: {\"choices\":[{\"delta\":{\"content\":\"a880\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p880 "sse" (sse880 "retry:880\ndata: {\"choices\":[{\"delta\":{\"content\":\"b880\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p880 "sse" (sse880 "data:[DONE]\n\n");
+  p880 "sse" (sse880 "\n\n");
+  p880 "sse" (sse880 ~require880:true "data: {\"choices\":[{\"delta\":{\"content\":\"a880\"},\"finish_reason\":\"length\"}]}\n\n");
+  p880 "sse" (sse880 "event:error880\ndata: {\"error\":{\"message\":\"boom880\"}}\n\n");
+  p880 "sse" (sse880 "data: {\"choices\":[{\"delta\":{\"content\":\"a880\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p880 "sse" (sse880 "data: {\"choices\":[{\"delta\":{\"content\":\"a880\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p880 "custom" (String.concat "," (List.map fst (P880.custom_tools [ff880 "f880"] ["grammar880"; "text"])));
+  p880 "custom" (String.concat "," (List.map fst (P880.custom_tools [ff880 "g880"] ["text"; "grammar880"])));
+  p880 "custom" (String.concat "," (List.map fst (P880.custom_tools [] ["text"])));
+  p880 "custom" (body880 { (req880 [P880.User "u"]) with P880.tools=[ff880 "f880"]; freeform_formats=["text"; "grammar880"] });
+  p880 "custom" (body880 { (req880 [P880.User "u"]) with P880.tools=[ff880 "f880"; tool880 "g880"]; freeform_formats=["grammar880"] });
+  p880 "custom" (body880 { (req880 [P880.User "u"; asst880 ~calls880:[call880 "c1" "f880" (obj880 [("input",str880 "bye880")])] ()]) with P880.tools=[ff880 "f880"]; freeform_formats=["text"] });
+  p880 "tail" (body880 (req880 ~provider880:"openrouter" ~base_url880:"https://example.org" ~model880:"m880" [P880.User "u"]));
+  p880 "tail" (js880 (Message.Array [Message.Object [("a880", Message.Int 1760)]; str880 "y880"]));
+  p880 "tail" (seq880 ["{\"choices\":[{\"delta\":{\"content\":\"a880\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1760\"}}"]);
+  p880 "tail" (usage880 (P880.map_usage (Some (obj880 [("cost",Message.Float 8.80);("completion_tokens",Message.Int 880)]))));
+  p880 "tail" (fr880 "stop880");
+  p880 "tail" (P880.audio_format "audio/ogg;codecs=opus");
+  p880 "tail" (try880 (fun () -> P880.lower_message (P880.User_content [text880 "cap880"; med880 (url880 "image/png" "http://i")])));
+  p880 "tail" (body880 { (req880 [P880.User "u"]) with P880.tools=[tool880 "f880"]; parallel_tool_calls=Some true; tool_choice=Some P880.Auto })
+   );
+   let all880 = List.rev !collected880 in
+   let slice880 a880 b880 =
+     List.filteri (fun i880 _ -> i880 >= a880 && i880 < b880) all880
+   in
+   check "D880 1 consts rev"
+     (slice880 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"880~Model?880&z=1760\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "880.875";
+        "-880.88";
+        "-8800000000000.0";
+        "17600000000000.0";
+        "1760.88";
+        "2.96439e-323" ])
+   ;
+   check "D880 2 js float 6"
+     (slice880 8 16 =
+      [
+        "-8.8e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "880";
+        "-880.5";
+        "0.88";
+        "880880";
+        "88.0";
+        "0.88" ])
+   ;
+   check "D880 3 mj '2e'"
+     (slice880 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "880.0";
+        "-0";
+        "8.8e+06";
+        "-8.8e+07";
+        "3.14159" ])
+   ;
+   check "D880 4 jom 5.491234880890123"
+     (slice880 24 32 =
+      [
+        "-nan";
+        "inf";
+        "880881";
+        "8.80881e+17";
+        "{\"yy880\":true,\"zz880\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D880 5 native header"
+     (slice880 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first880\"";
+        "None";
+        "wav880";
+        "wav880" ])
+   ;
+   check "D880 6 audio audio/xx-aac880"
+     (slice880 40 48 =
+      [
+        "vnd.wav880";
+        "Wav880";
+        "wav";
+        "wav";
+        "webm;codecs=880";
+        "880";
+        "880";
+        "" ])
+   ;
+   check "D880 7 media"
+     (slice880 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif880;base64,eno4ODA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff880;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v880\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi880;base64,eno4ODA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md880";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D880 8 media"
+     (slice880 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4ODA=\",\"format\":\"flac880\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac880\"}}";
+        "\"c880d880e880\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m880\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after880\"}]" ])
+   ;
+   check "D880 9 luc"
+     (slice880 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y880\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z880\"}]";
+        "[{\"type\":\"text\",\"text\":\"b880\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":880}}]";
+        "<system-update>\010&amp;amp;880;\010</system-update>";
+        "<system-update>\010'880' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;880&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n880\"}";
+        "{\"role\":\"user\",\"content\":\"  u880  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D880 10 wrap lower"
+     (slice880 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h880\"}";
+        "{\"role\":\"user\",\"content\":\"u880\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r880\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t880\",\"reasoning\":\"r880\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"880\",\"type\":\"function\",\"function\":{\"name\":\"f880\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D880 11 assistant"
+     (slice880 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw880\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.8\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":880}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t880\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y880\",\"content\":\"s880\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D880 12 toolcontent"
+     (slice880 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap880 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only880\\nmore880\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s880\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c880\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D880 13 cached"
+     (slice880 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u880\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b880\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a880\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t880\",\"reasoning_content\":\"r880\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r880\"}";
+        "[{\"role\":\"user\",\"content\":\"u880\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a880\\nb880\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx880\\n</system-update>\"}" ])
+   ;
+   check "D880 14 has tool"
+     (slice880 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D880 15 contains"
+     (slice880 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D880 16 detect"
+     (slice880 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D880 17 explicit"
+     (slice880 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a880+b880@2/0";
+        "@0/3";
+        "@0/2";
+        "d880@1/2";
+        "user:text" ])
+   ;
+   check "D880 18 abstract"
+     (slice880 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D880 19 cache"
+     (slice880 144 152 =
+      [
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.88,\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.88,\"frequency_penalty\":-0.88,\"presence_penalty\":0.88,\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-880,\"stop\":[\"b880\",\"c880\"],\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high880\",\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D880 20 body opts"
+     (slice880 152 160 =
+      [
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high880\",\"service_tier\":\"flex880\",\"metadata\":{}}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f880\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D880 21 body tools"
+     (slice880 160 168 =
+      [
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z880\", which is not one of the request's tools";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n880\",\"description\":\"d880\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u880\"},{\"role\":\"assistant\",\"content\":\"a880\"},{\"role\":\"system\",\"content\":\"s880\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx880\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx880\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s880\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"system\",\"content\":\"s880\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D880 22 body msgs"
+     (slice880 168 176 =
+      [
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed880\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r880\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u880\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r880\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m880 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit880 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota880 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D880 23 classify"
+     (slice880 176 184 =
+      [
+        "problem=internal msg=m status=Some 880 code=Some invalid_api_key880 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 880 code=Some model_not_found880 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 880 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 880 code=None body=None http=https://api.openai.com/v880/880/retry-after=880 retry=None cause=None";
+        "problem=invalid-request msg=context_length880 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m880 status=Some 0 code=None body=None http=https://c880/x/0/ retry=None cause=None";
+        "problem=internal msg=m880b status=Some 880 code=None body=None http=https://d880/880/z880=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D880 24 http ci"
+     (slice880 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D880 25 finish eos"
+     (slice880 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 888.8";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D880 26 usage"
+     (slice880 200 208 =
+      [
+        "in=Some 1760. out=Some 880. nonc=Some 1760. cr=None cw=None rs=None tot=Some 880. cost=None src=-";
+        "in=Some 880. out=None nonc=Some 0. cr=Some 1760. cw=None rs=None tot=Some 880. cost=None src=-";
+        "in=None out=Some 880. nonc=None cr=None cw=None rs=Some 0. tot=Some 880. cost=None src=-";
+        "in=None out=Some 880.9 nonc=None cr=None cw=None rs=None tot=Some 880.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r880";
+        "reasoning=r880" ])
+   ;
+   check "D880 27 reasoning"
+     (slice880 208 216 =
+      [
+        "None";
+        "Some S880";
+        "Some T880";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c880 f880 | Tool_input_delta c880 f880 {\"x\":880} ;; Ok[3] Tool_input_end c880 f880 | Tool_call c880 f880 {\"x\":880} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D880 28 step"
+     (slice880 216 224 =
+      [
+        "Error problem=internal msg=boom880 status=Some 880 code=None body=Some {\"error\":{\"message\":\"boom880\",\"code\":880}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a880 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r880 | Text_start text-0 | Text_delta text-0 a880 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a880 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 880. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 880. cost=None src=-" ])
+   ;
+   check "D880 29 step usage"
+     (slice880 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a880 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r880 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x880 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop880 usage=None ;; finish: Ok[1] Finish unknown raw=stop880 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a880 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.88 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.88 src=provider";
+        "Ok[2] Tool_input_start d880 g880 | Tool_input_delta d880 g880 {\"y\":880} ;; Ok[3] Tool_input_end d880 g880 | Tool_call d880 g880 {\"y\":880} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c880 f880 | Tool_input_delta c880 f880 {} | Tool_input_delta c880 f880 {} ;; Ok[3] Tool_input_end c880 f880 | Tool_input_error c880 f880 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D880 30 step tools"
+     (slice880 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c880 f880 | Tool_input_delta c880 f880 [880 ;; Ok[3] Tool_input_end c880 f880 | Tool_input_error c880 f880 raw=[880 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a880 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b880 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a880 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom880 status=None code=None body=Some {\"error\":{\"message\":\"boom880\"}} http=None retry=None cause=None" ])
+   ;
+   check "D880 31 sse"
+     (slice880 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a880 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a880 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f880";
+        "g880";
+        "";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f880\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f880\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f880\",\"input\":\"bye880\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f880\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D880 32 tail"
+     (slice880 248 256 =
+      [
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a880\":1760},\"y880\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a880 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1760 status=None code=None body=Some {\"error\":{\"message\":\"late1760\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 880. nonc=None cr=None cw=None rs=None tot=Some 880. cost=Some 8.8 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap880\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m880\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f880\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
