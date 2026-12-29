@@ -451814,5 +451814,818 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D874 Provider_openai hundred-twenty-first deep
+     boundary remainder: rotation D871 openai
+     hundred-twentieth/D872 gemini
+     hundred-twentieth/D873 ai_core
+     hundred-twenty-first, next openai
+     hundred-twenty-first; self-take continuation,
+     D871-D873 delivered, muse105610 D871 booked
+     continue D872, muse105616 D872 booked
+     continue D873, member msgs record-only,
+     no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twentieth prior faces
+     still has a full remainder (159/256 values
+     differ from D871 after rotation numeric
+     normalization, generic-numeric 136/256),
+     so Provider_openai hundred-twenty-first
+     is taken.
+     Pins flipped spellings/shapes with
+     874/1748 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D868
+     direction, opposite D871, no exceptions;
+     e/DBL_MIN invariant literals measured,
+     neither contains ren target 871, see
+     gen874.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body874.inc /
+     labels874.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P874 = Provider_openai in
+  let js874 = P874.json_to_string in
+  let obj874 f874 = Message.Object f874 in
+  let str874 s874 = Message.String s874 in
+  let so874 = function None -> "None" | Some s874 -> "Some " ^ s874 in
+  let fo874 = function
+    | None -> "None" | Some f874 -> "Some " ^ string_of_float f874 in
+  let io874 = function
+    | None -> "None" | Some i874 -> "Some " ^ string_of_int i874 in
+  let b874 = string_of_bool in
+  let req874 ?(provider874 = "openai") ?(base_url874 = "")
+      ?(model874 = "m874") msgs874 =
+    { (P874.default_request ~provider:provider874 ~model:model874 msgs874)
+      with P874.base_url = base_url874 } in
+  let err874 (e874 : P874.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e874.problem e874.message (io874 e874.status) (so874 e874.code)
+      (so874 e874.body)
+      (match e874.http with
+       | None -> "None"
+       | Some h874 ->
+           h874.Provider_error.url ^ "/" ^ string_of_int h874.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k874, v874) -> k874 ^ "=" ^ v874) h874.headers))
+      (io874 e874.retry_after_ms) (so874 e874.cause) in
+  let usage874 = function
+    | None -> "None"
+    | Some (u874 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo874 u874.inputTokens) (fo874 u874.outputTokens)
+          (fo874 u874.nonCachedInputTokens) (fo874 u874.cacheReadInputTokens)
+          (fo874 u874.cacheWriteInputTokens) (fo874 u874.reasoningTokens)
+          (fo874 u874.totalTokens) (fo874 u874.cost_usd)
+          (match u874.cost_source with None -> "-" | Some s874 -> s874) in
+  let ev874 = function
+    | Turn.Text_start t874 -> "Text_start " ^ t874.id
+    | Turn.Text_delta t874 -> "Text_delta " ^ t874.id ^ " " ^ t874.text
+    | Turn.Text_end t874 -> "Text_end " ^ t874.id
+    | Turn.Reasoning_start t874 -> "Reasoning_start " ^ t874.id
+    | Turn.Reasoning_delta t874 ->
+        "Reasoning_delta " ^ t874.id ^ " " ^ t874.text
+    | Turn.Reasoning_end t874 -> "Reasoning_end " ^ t874.id
+    | Turn.Tool_input_start t874 -> "Tool_input_start " ^ t874.id ^ " " ^ t874.name
+    | Turn.Tool_input_delta t874 ->
+        "Tool_input_delta " ^ t874.id ^ " " ^ t874.name ^ " " ^ t874.text
+    | Turn.Tool_input_end t874 -> "Tool_input_end " ^ t874.id ^ " " ^ t874.name
+    | Turn.Tool_input_error t874 ->
+        "Tool_input_error " ^ t874.id ^ " " ^ t874.name ^ " raw=" ^ t874.raw
+    | Turn.Tool_call t874 ->
+        "Tool_call " ^ t874.id ^ " " ^ t874.name ^ " " ^ js874 t874.input
+        ^ " pe=" ^ (match t874.providerExecuted with
+                    | None -> "-" | Some x874 -> b874 x874)
+        ^ " nat=" ^ (match t874.native with
+                     | None -> "-" | Some ns874 -> js874 (obj874 ns874))
+    | Turn.Finish t874 ->
+        "Finish " ^ Turn.finish_reason_to_string t874.finish.Turn.reason
+        ^ " raw=" ^ Option.value t874.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage874 t874.usage
+    | Turn.Raw r874 -> "Raw " ^ js874 r874
+    | _ -> "Other" in
+  let evs874 = function
+    | Ok es874 ->
+        "Ok[" ^ string_of_int (List.length es874) ^ "] "
+        ^ String.concat " | " (List.map ev874 es874)
+    | Error e874 -> "Error " ^ err874 e874 in
+  let seq874 ?(require874 = true) ?(raw874 = false) payloads874 =
+    let parser874 =
+      P874.create_parser ~require_finish_reason:require874
+        ~include_raw:raw874 () in
+    let steps874 =
+      List.map (fun p874 -> evs874 (P874.step parser874 p874)) payloads874 in
+    String.concat " ;; " steps874
+    ^ " ;; finish: " ^ evs874 (P874.finish_events parser874) in
+  let sse874 ?(require874 = true) ?(raw874 = false) body874 =
+    evs874
+      (P874.parse_sse ~require_finish_reason:require874 ~include_raw:raw874
+         body874) in
+  let expl874 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t874 ->
+        "targets[" ^ String.concat "," t874.targets ^ "]cap="
+        ^ io874 t874.max_breakpoints in
+  let asset874 source874 mt874 : Ai_core.Media.asset =
+    { source = source874; media_type = mt874 } in
+  let bytes874 mt874 data874 =
+    asset874 (Ai_core.Media.Bytes { data = data874; media_type = mt874 }) mt874 in
+  let b64_874 mt874 data874 =
+    asset874 (Ai_core.Media.Base64 { data = data874; media_type = mt874 }) mt874 in
+  let url874 mt874 u874 =
+    asset874
+      (Ai_core.Media.Url { url = u874; media_type = Some mt874; expires_at = None })
+      mt874 in
+  let ref874 mt874 =
+    asset874
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt874 })
+      mt874 in
+  let try874 f874 = try js874 (f874 ()) with Failure m874 -> "Failure:" ^ m874 in
+  let text874 t874 = Ai_core.Content_part.Text t874 in
+  let med874 ?filename874 a874 =
+    Ai_core.Content_part.Media { asset = a874; filename = filename874; native = None } in
+  let marker874 = Some (obj874 [ ("type", str874 "ephemeral") ]) in
+  let asst874 ?(text874 = "") ?reasoning874 ?(parts874 = []) ?(calls874 = []) () =
+    P874.Assistant
+      { text = text874; reasoning = reasoning874; reasoning_parts = parts874;
+        tool_calls = calls874 } in
+  let call874 id874 name874 input874 : P874.tool_call =
+    { id = id874; name = name874; input = input874; native = None } in
+  let tool874 name874 =
+    P874.make_tool ~name:name874 ~description:"d" ~input_schema:(obj874 []) () in
+  let body874 r874 = try874 (fun () -> P874.body r874) in
+  let schema874 =
+    obj874
+      [ ("type", str874 "object");
+        ("properties", obj874 [ ("input", obj874 [ ("type", str874 "string") ]) ]);
+        ("required", Message.Array [ str874 "input" ]) ] in
+  let ff874 name874 =
+    P874.make_tool ~name:name874 ~description:"d" ~input_schema:schema874
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl874 r874 = expl874 (P874.explicit_of_request r874) in
+  let fr874 r874 =
+    match P874.map_finish_reason r874 with
+    | Ok f874 -> Turn.finish_reason_to_string f874
+    | Error e874 -> "Error:" ^ e874.problem ^ ":" ^ e874.message in
+   let collected874 = ref [] in
+   let p874 _label874 value874 = collected874 := value874 :: !collected874 in
+  (
+  p874 "consts rev" (P874.adapter ^ "|" ^ P874.path ^ "|" ^ P874.default_base_url);
+  p874 "body empty model slash" (body874 (req874 ~model874:"874~Model?874&z=1748" []));
+  p874 "js float 0" (js874 (Message.Float (874.875)));
+  p874 "js float 1" (js874 (Message.Float (-874.874)));
+  p874 "js float 2" (js874 (Message.Float (-8.74e12)));
+  p874 "js float 3" (js874 (Message.Float (1.748e13)));
+  p874 "js float 4" (js874 (Message.Float (1748.874)));
+  p874 "js float 5" (js874 (Message.Float (3e-323)));
+  p874 "js float 6" (js874 (Message.Float (-8.74e-308)));
+  p874 "js float 7" (js874 (Message.Float (1.7976931348623157e308)));
+  p874 "mj '00'" (js874 (P874.message_of_json (Json.Number "00874")));
+  p874 "mj '-00'" (js874 (P874.message_of_json (Json.Number "-874.5")));
+  p874 "mj '+2'" (js874 (P874.message_of_json (Json.Number "874e-3")));
+  p874 "mj '007'" (js874 (P874.message_of_json (Json.Number "874__874")));
+  p874 "mj '2.'" (js874 (P874.message_of_json (Json.Number ".874e2")));
+  p874 "mj '.25'" (js874 (P874.message_of_json (Json.Number "+.874")));
+  p874 "mj '2e'" (js874 (P874.message_of_json (Json.Number "874E")));
+  p874 "mj '2e-'" (js874 (P874.message_of_json (Json.Number "874E-")));
+  p874 "mj '0x1f'" (js874 (P874.message_of_json (Json.Number "0o17")));
+  p874 "mj '2_000'" (js874 (P874.message_of_json (Json.Number "_874")));
+  p874 "jom 0.2" (Json.to_string (P874.json_of_message (Message.Float (-0.))));
+  p874 "jom 2e6" (Json.to_string (P874.json_of_message (Message.Float (8.74e6))));
+  p874 "jom 2e7" (Json.to_string (P874.json_of_message (Message.Float (-8.74e7))));
+  p874 "jom -2e-7" (Json.to_string (P874.json_of_message (Message.Float (3.141592653589793))));
+  p874 "jom 5.491234874890123" (Json.to_string (P874.json_of_message (Message.Float (-. nan))));
+  p874 "jom nan" (Json.to_string (P874.json_of_message (Message.Float (infinity))));
+  p874 "jom infinity" (Json.to_string (P874.json_of_message (Message.Float (874874.874))));
+  p874 "jom neg_infinity" (Json.to_string (P874.json_of_message (Message.Float (874874874874874874.))));
+  p874 "field shape" (js874 (obj874 (P874.opt_field "zz874" (Some (Message.Array [])) [("yy874", Message.Bool true)])));
+  p874 "field shape" (io874 (P874.int_field "mm874" (obj874 [("mm874", str874 "874")])));
+  p874 "native header" ((match P874.native_header (Some [("a", obj874 [("header", Message.Bool true)])]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "native header" ((match P874.native_header (Some [("a", Message.Int 874)]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "native header" ((match P874.native_header (Some [("a", obj874 [("header", Message.Float 8.74)]); ("b", obj874 [("header", Message.Array [str874 "h874"])])]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "native header" ((match P874.native_header (Some [("a", obj874 [("HEADER", str874 "cap874")])]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "native header" ((match P874.native_header (Some [("a", obj874 [("header", obj874 [("y874", Message.Int 1748)])])]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "native header" ((match P874.native_header (Some [("k874", obj874 [("header", obj874 [("header", str874 "1748")])])]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "native header" ((match P874.native_header (Some [("a", obj874 [("header", str874 "first874"); ("header", str874 "second874")])]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "native header" ((match P874.native_header (Some [("header", str874 "bare874")]) with None -> "None" | Some j874 -> Json.to_string j874));
+  p874 "audio audio/aac874" (P874.audio_format "audio/wav874");
+  p874 "audio audio/x-aac874" (P874.audio_format "audio/x-wav874");
+  p874 "audio audio/xx-aac874" (P874.audio_format "audio/vnd.wav874");
+  p874 "audio audio/X-AAC874" (P874.audio_format "Audio/Wav874");
+  p874 "audio aac" (P874.audio_format "wav");
+  p874 "audio x-flac" (P874.audio_format "x-wav");
+  p874 "audio audio/vnd.wave;codecs=874" (P874.audio_format "audio/webm;codecs=874");
+  p874 "audio audio/" (P874.audio_format "audio/874");
+  p874 "audio /" (P874.audio_format "/874");
+  p874 "audio " (P874.audio_format "");
+  p874 "media" (try874 (fun () -> P874.lower_media_part (bytes874 "image/avif874" "zz874") None));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (b64_874 "image/tiff874" "SUkq") (Some "x874.tiff")));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (url874 "video/mkv874" "http://v874") None));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (bytes874 "video/avi874" "zz874") None));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (ref874 "audio/wav874") None));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (ref874 "image/png874") (Some "n874.png")));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (bytes874 "text/md874" "#874") None));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (url874 "audio/wav" "http://j874") None));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (bytes874 "audio/flac874" "zz874") (Some "a874.flac")));
+  p874 "media" (try874 (fun () -> P874.lower_media_part (b64_874 "audio/aac874" "RklG") None));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content None [text874 "c874"; text874 "d874"; text874 "e874"]));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content marker874 [med874 (bytes874 "image/png" "zz"); text874 "m874"]));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content None [med874 (url874 "image/jpeg" "http://j"); med874 (url874 "image/png" "http://i")]));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content marker874 [med874 (url874 "image/gif" "http://g")]));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content None [text874 " "]));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content None [med874 (url874 "image/png" "http://i"); med874 (url874 "image/gif" "http://g"); text874 "after874"]));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content marker874 [text874 "y874"; text874 "z874"]));
+  p874 "luc" (try874 (fun () -> P874.lower_user_content (Some (obj874 [("type", str874 "ephemeral"); ("ttl", Message.Int 874)])) [text874 "b874"]));
+  p874 "wrap lower" (P874.wrap_system_update "&amp;874;");
+  p874 "wrap lower" (P874.wrap_system_update "'874' & \"x\"");
+  p874 "wrap lower" (P874.wrap_system_update "&lt;874&gt;");
+  p874 "wrap lower" (try874 (fun () -> P874.lower_message (P874.System "\n874")));
+  p874 "wrap lower" (try874 (fun () -> P874.lower_message (P874.User "  u874  ")));
+  p874 "wrap lower" (try874 (fun () -> P874.lower_message (P874.System_update "\t")));
+  p874 "wrap lower" (try874 (fun () -> P874.lower_message ~groq:true (P874.System_update "")));
+  p874 "wrap lower" (try874 (fun () -> P874.lower_message (P874.User_content [text874 ""])));
+  p874 "wrap lower" (try874 (fun () -> P874.lower_message (P874.User_content [text874 "h874"])));
+  p874 "wrap lower" (try874 (fun () -> P874.lower_message ~custom:(P874.custom_tools [ff874 "g874"] ["text"]) (P874.User "u874")));
+  p874 "assistant" (try874 (fun () -> P874.lower_message (asst874 ~reasoning874:"r874" ~text874:"" ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message (asst874 ~text874:"" ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message ~groq:true (asst874 ~text874:"t874" ~reasoning874:"r874" ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message (asst874 ~calls874:[call874 "874" "f874" (Message.Array [])] ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message (asst874 ~text874:"t" ~calls874:[call874 "1" "f" (str874 "raw874")] ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message (asst874 ~calls874:[call874 "1" "f" (Message.Bool true); call874 "22" "g" (Message.Float (-8.74))] ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message ~custom:(P874.custom_tools [ff874 "f874"] ["text"]) (asst874 ~calls874:[call874 "1" "f" (obj874 [("input", str874 "")])] ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message ~custom:(P874.custom_tools [ff874 "f874"] ["text"]) (asst874 ~calls874:[call874 "1" "f" (obj874 [("input", Message.Int 874)])] ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message ~custom:(P874.custom_tools [ff874 "f874"] ["text"]) (asst874 ~calls874:[call874 "1" "g" (obj874 [("input", Message.Array [])])] ())));
+  p874 "assistant" (try874 (fun () -> P874.lower_message (asst874 ~parts874:[("q874", Some [("openai", obj874 [("k874", str874 "v874")])]); ("p874", None)] ~text874:"t874" ())));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Tool_result {id="y874"; content="s874"})));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Tool_result {id=""; content=""})));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Tool_result_content {id="1"; content=[text874 "cap874 head"; med874 (url874 "image/png" "http://i")]})));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Tool_result_content {id="1"; content=[text874 "only874"; text874 "more874"]})));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Assistant_content [text874 ""])));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Assistant_content [med874 (url874 "image/png" "http://i"); text874 "a874"])));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Assistant_compaction {provider="r874"; id=Some "i874"; encrypted=None; text=Some "t874"})));
+  p874 "toolcontent" (try874 (fun () -> P874.lower_message (P874.Effort_update (Some "high874"))));
+  p874 "cached" (try874 (fun () -> P874.lower_message_cached None (P874.System "s874")));
+  p874 "cached" (try874 (fun () -> P874.lower_message_cached marker874 (P874.User_content [text874 "c874"])));
+  p874 "cached" (try874 (fun () -> P874.lower_message_cached None (P874.User "u874")));
+  p874 "cached" (try874 (fun () -> P874.lower_message_cached marker874 (P874.User_content [text874 "b874"; text874 "a874"])));
+  p874 "cached" (try874 (fun () -> P874.lower_message_cached None (asst874 ~text874:"t874" ~reasoning874:"r874" ())));
+  p874 "cached" (try874 (fun () -> P874.lower_message_cached None (P874.Tool_result {id="1"; content="r874"})));
+  p874 "cached" (js874 (Message.Array (P874.lower_messages_cached None (P874.User "u874"))));
+  p874 "cached" (js874 (Message.Array (P874.lower_messages_cached marker874 (P874.Tool_result_content {id="1"; content=[text874 "a874"; text874 "b874"]}))));
+  p874 "cached" (js874 (Message.Array (P874.lower_messages_cached marker874 (P874.User_content [med874 (url874 "image/png" "http://i")]))));
+  p874 "cached" (try874 (fun () -> P874.lower_message_cached None (P874.System_update "x874")));
+  p874 "has tool" (b874 (P874.has_tool_history [P874.User "u874"; P874.Tool_result {id="1"; content="r874"}]));
+  p874 "has tool" (b874 (P874.has_tool_history [asst874 ~text874:"t874" ()]));
+  p874 "has tool" (b874 (P874.has_tool_history [P874.System "s874"]));
+  p874 "has tool" (b874 (P874.has_tool_history [P874.Assistant_content [text874 "a874"]]));
+  p874 "has tool" (b874 (P874.has_tool_history [asst874 ~reasoning874:"r874" ()]));
+  p874 "has tool" (b874 (P874.has_tool_history [P874.Tool_result_content {id="1"; content=[text874 "r874"]}; P874.User "u874"]));
+  p874 "contains" (b874 (P874.contains_sub "8745" "05"));
+  p874 "contains" (b874 (P874.contains_sub "abc874" "c5"));
+  p874 "contains" (b874 (P874.contains_sub "874" ""));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"groq-874" ~base_url874:"" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"groq874" ~base_url874:"" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"groq874" ~base_url874:"" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"openrouter-874" ~base_url874:"" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"openrouter874" ~base_url874:"" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"openrouter874" ~base_url874:"" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"together-874" ~base_url874:"" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"together874" ~base_url874:"" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"together874" ~base_url874:"" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"fireworks-874" ~base_url874:"" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"fireworks874" ~base_url874:"" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"fireworks874" ~base_url874:"" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"cerebras-874" ~base_url874:"" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"cerebras874" ~base_url874:"" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"cerebras874" ~base_url874:"" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"xai-874" ~base_url874:"" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"xai874" ~base_url874:"" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"xai874" ~base_url874:"" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"perplexity-874" ~base_url874:"" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"perplexity874" ~base_url874:"" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"perplexity874" ~base_url874:"" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"x" ~base_url874:"https://api.deepseek.com/v1" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"x" ~base_url874:"https://api.deepseek.com/v1" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"x" ~base_url874:"https://api.deepseek.com/v1" [])));
+  p874 "detect" (P874.max_tokens_field (req874 ~provider874:"x" ~base_url874:"https://api.moonshot.ai/v1" []) ^ "/" ^ b874 (P874.supports_store (req874 ~provider874:"x" ~base_url874:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b874 (P874.supports_strict_mode (req874 ~provider874:"x" ~base_url874:"https://api.z.ai/api/paas/v4" [])));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"openai" ~base_url874:"" ~model874:"gpt-874-mini" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"digitalocean" ~base_url874:"" ~model874:"claude-874" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"openrouter" ~base_url874:"" ~model874:"anthropic/claude-874-sonnet" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"openrouter" ~base_url874:"" ~model874:"openai/gpt-874" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"alibaba" ~base_url874:"" ~model874:"qwen3-874" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"alibaba" ~base_url874:"" ~model874:"qwq-874-max" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"alibaba" ~base_url874:"" ~model874:"glm-874-air" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"x" ~base_url874:"https://openrouter.ai/api/v1" ~model874:"google/gemini-874-pro" []));
+  p874 "explicit" (show_expl874 (req874 ~provider874:"x" ~base_url874:"https://inference.do-ai.run/v1" ~model874:"m874" []));
+  p874 "split" ((let (s874,o874,r874)=P874.split_system [P874.System "a874"; P874.System "b874"] in String.concat "+" s874 ^ "@" ^ string_of_int o874 ^ "/" ^ string_of_int (List.length r874)));
+  p874 "split" ((let (s874,o874,r874)=P874.split_system [P874.User "u"; P874.System "a874"; P874.System_update "x874"] in String.concat "+" s874 ^ "@" ^ string_of_int o874 ^ "/" ^ string_of_int (List.length r874)));
+  p874 "split" ((let (s874,o874,r874)=P874.split_system [P874.System_update "x874"; P874.User "u"] in String.concat "+" s874 ^ "@" ^ string_of_int o874 ^ "/" ^ string_of_int (List.length r874)));
+  p874 "split" ((let (s874,o874,r874)=P874.split_system [P874.System "d874"; P874.User "u"; P874.System ""] in String.concat "+" s874 ^ "@" ^ string_of_int o874 ^ "/" ^ string_of_int (List.length r874)));
+  p874 "abstract" ((let a874=P874.abstract_message (P874.System_update "s874") in a874.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt874 -> pt874.Ai_core.Cache_policy.kind) a874.content)));
+  p874 "abstract" ((let a874=P874.abstract_message (P874.User_content [text874 "u874"]) in a874.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt874 -> pt874.Ai_core.Cache_policy.kind) a874.content)));
+  p874 "abstract" ((let a874=P874.abstract_message (P874.Tool_result_content {id="1"; content=[text874 "r874"]}) in a874.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt874 -> pt874.Ai_core.Cache_policy.kind) a874.content)));
+  p874 "abstract" ((let a874=P874.abstract_message (asst874 ~text874:"a874" ()) in a874.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt874 -> pt874.Ai_core.Cache_policy.kind) a874.content)));
+  p874 "abstract" ((let a874=P874.abstract_message (P874.Effort_update (Some "low874")) in a874.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt874 -> pt874.Ai_core.Cache_policy.kind) a874.content)));
+  p874 "cache" ((let (mm874,tm874)=P874.cache_markers (req874 [P874.System "s874"; P874.User "u874"]) in string_of_int (List.length mm874) ^ "/" ^ string_of_int (List.length tm874)));
+  p874 "cache" ((let (mm874,tm874)=P874.cache_markers { (req874 ~provider874:"openrouter" [P874.User "u"; P874.System "s"]) with P874.tools=[tool874 "f874"; tool874 "g874"] } in String.concat "," (List.map (fun (i874,m874)->string_of_int i874 ^ "=" ^ (match m874 with None->"-"|Some v874->js874 v874)) mm874) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v874->js874 v874) tm874)));
+  p874 "cache" ((let p874=P874.cache_placement { (req874 ~provider874:"digitalocean" [P874.User "u"]) with P874.tools=[tool874 "f874"] } in string_of_int (List.length p874.system_hints) ^ "/" ^ string_of_int (List.length p874.message_hints) ^ "/" ^ string_of_int (List.length p874.tool_hints)));
+  p874 "cache" (body874 { (req874 ~provider874:"openrouter" [P874.User "u"]) with P874.tools=[tool874 "f874"; tool874 "g874"] });
+  p874 "cache" (body874 { (req874 [P874.System "s"; P874.User "u"]) with P874.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p874 "cache" (body874 { (req874 [P874.System "s"; P874.User "u"]) with P874.cache=None; cache_marker_writer=Some true });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.max_tokens=Some 0 });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.temperature=Some 1.874 });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.top_p=Some 1.874; frequency_penalty=Some (-0.874); presence_penalty=Some 0.874 });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.seed=Some (-874); stop=Some ["b874"; "c874"] });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.reasoning_effort=Some "high874" });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.store=Some false });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.parallel_tool_calls=Some true });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex874"; verbosity=Some "high874" });
+  p874 "body opts" (body874 { (req874 [P874.User "u"]) with P874.stream_usage=false });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tools=[] });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tools=[tool874 "g874"; tool874 "f874"]; tool_choice=Some P874.Required });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tools=[tool874 "g874"]; tool_choice=Some P874.Auto });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tools=[tool874 "f874"; tool874 "g874"]; tool_choice=Some P874.None_choice });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tools=[tool874 "f874"]; tool_choice=Some (P874.Function "f874") });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tool_choice=Some P874.Required });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tool_choice=Some (P874.Function "z874") });
+  p874 "body tools" (body874 { (req874 [P874.User "u"]) with P874.tools=[P874.make_tool ~name:"n874" ~description:"d874" ~input_schema:(obj874 []) ()] });
+  p874 "body tools" (body874 { (req874 ~provider874:"groq" [P874.User "u"]) with P874.groq=false; tools=[tool874 "f874"] });
+  p874 "body msgs" (body874 (req874 [P874.User "u874"; asst874 ~text874:"a874" (); P874.System "s874"]));
+  p874 "body msgs" (body874 (req874 [P874.System_update "x874"; P874.User "u"]));
+  p874 "body msgs" (body874 (req874 [P874.System_update "x874"; P874.System "s874"; P874.User "u"]));
+  p874 "body msgs" (body874 (req874 [P874.System "s874"; P874.System ""; P874.User "u"]));
+  p874 "body msgs" (body874 { (req874 [P874.User "u"]) with P874.groq=true; reasoning_format=Some "parsed874"; include_reasoning=Some true; user=None });
+  p874 "body msgs" (body874 { (req874 ~model874:"gpt-oss-874" [P874.User "u"]) with P874.groq=true });
+  p874 "body msgs" (body874 { (req874 [asst874 ~reasoning874:"r874" ()]) with P874.groq=true });
+  p874 "body msgs" (body874 (req874 [P874.User "u874"; P874.Tool_result {id="1"; content="r874"}]));
+  p874 "classify" (err874 (P874.classify ~message:"" ()));
+  p874 "classify" (err874 (P874.classify ~message:"m874" ~status:0 ()));
+  p874 "classify" (err874 (P874.classify ~message:"rate_limit874" ~status:429 ()));
+  p874 "classify" (err874 (P874.classify ~message:"quota874" ~status:403 ()));
+  p874 "classify" (err874 (P874.classify ~message:"m" ~status:874 ~code:"invalid_api_key874" ()));
+  p874 "classify" (err874 (P874.classify ~message:"m" ~status:874 ~code:"model_not_found874" ()));
+  p874 "classify" (err874 (P874.classify ~message:"m" ~status:874 ~retry_after_ms:0 ()));
+  p874 "classify" (err874 (P874.classify ~message:"m" ~status:874 ~headers:[("Retry-After","874")] ~url:"https://api.openai.com/v874" ()));
+  p874 "classify" (err874 (P874.classify ~message:"context_length874" ~status:400 ()));
+  p874 "http ci" (err874 (P874.with_http (P874.classify ~message:"m874" ()) ~url:"https://c874/x" ~status:0 ~headers:[]));
+  p874 "http ci" (err874 (P874.with_http (P874.classify ~message:"m874b" ~status:874 ()) ~url:"https://d874" ~status:874 ~headers:[("Z874","w")]));
+  p874 "http ci" (b874 (P874.contains_ci "World874" "WOR"));
+  p874 "http ci" (b874 (P874.contains_ci "World874" "874x"));
+  p874 "http ci" (b874 (P874.contains_ci "a" "A"));
+  p874 "http ci" (b874 (P874.contains_ci "" ""));
+  p874 "finish stop" (fr874 "Stop");
+  p874 "finish length" (fr874 "LENGTH");
+  p874 "finish tool_calls" (fr874 "tool_calls874");
+  p874 "finish content_filter" (fr874 "content_filter874");
+  p874 "finish function_call" (fr874 "function_call874");
+  p874 "finish eos" (fr874 "eos");
+  p874 "finish end_turn" (fr874 "end_turn874");
+  p874 "finish max_tokens" (fr874 "max_tokens874");
+  p874 "finish refusal" (fr874 "refusal874");
+  p874 "usage" (fo874 (P874.sum_tokens [Some 8.74; Some 874.]));
+  p874 "usage" (fo874 (P874.sum_tokens [Some 874.; Some (-874.)]));
+  p874 "usage" (usage874 (P874.map_usage (Some (obj874 [("prompt_tokens",Message.Int 0)]))));
+  p874 "usage" (usage874 (P874.map_usage None));
+  p874 "usage" (usage874 (P874.map_usage (Some (obj874 [("prompt_tokens",Message.Int 1748);("completion_tokens",Message.Int 874);("total_tokens",Message.Int 874)]))));
+  p874 "usage" (usage874 (P874.map_usage (Some (obj874 [("prompt_tokens",Message.Int 874);("prompt_tokens_details",obj874 [("cached_tokens",Message.Int 1748)])]))));
+  p874 "usage" (usage874 (P874.map_usage (Some (obj874 [("completion_tokens",Message.Int 874);("completion_tokens_details",obj874 [("reasoning_tokens",Message.Int 0)])]))));
+  p874 "usage" (usage874 (P874.map_usage (Some (obj874 [("prompt_tokens",str874 "874");("completion_tokens",Message.Float 874.9)]))));
+  p874 "usage" (usage874 (P874.map_usage (Some (obj874 [("cost",Message.Float (-0.874))]))));
+  p874 "reasoning" ((match P874.reasoning_delta (obj874 [("reasoning_content",str874 "")]) with None->"None"|Some (k874,t874)->k874^"="^t874));
+  p874 "reasoning" ((match P874.reasoning_delta (obj874 [("reasoning_text",str874 "r874")]) with None->"None"|Some (k874,t874)->k874^"="^t874));
+  p874 "reasoning" ((match P874.reasoning_delta (obj874 [("reasoning",str874 "r874");("reasoning_text",str874 "r874b")]) with None->"None"|Some (k874,t874)->k874^"="^t874));
+  p874 "reasoning" ((match P874.reasoning_delta (obj874 [("reasoning",Message.Int 874)]) with None->"None"|Some (k874,t874)->k874^"="^t874));
+  p874 "reasoning" (so874 (P874.reasoning_detail_text (obj874 [("reasoning_details",Message.Array [obj874 [("type",str874 "reasoning.summary");("summary",str874 "S874")]])]) ~hide_summary:false));
+  p874 "reasoning" (so874 (P874.reasoning_detail_text (obj874 [("reasoning_details",Message.Array [obj874 [("type",str874 "reasoning.text");("text",str874 "T874")]])]) ~hide_summary:true));
+  p874 "reasoning" (so874 (P874.reasoning_detail_text (obj874 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p874 "reasoning" (so874 (P874.reasoning_detail_text (obj874 [("reasoning_details",Message.Array [obj874 [("type",str874 "reasoning.encrypted874")]])]) ~hide_summary:false));
+  p874 "step" (seq874 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c874\",\"function\":{\"name\":\"f874\",\"arguments\":\"{\\\"x\\\":874}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p874 "step" (seq874 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p874 "step" (seq874 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p874 "step" (seq874 ["{\"error\":{\"message\":\"boom874\",\"code\":874}}"]);
+  p874 "step" (seq874 ["874garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a874\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p874 "step" (seq874 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p874 "step" (seq874 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p874 "step" (seq874 ["{\"choices\":[{\"delta\":\"x874\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p874 "step" (seq874 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r874\",\"content\":\"a874\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p874 "step usage" (seq874 ["{\"usage\":{\"completion_tokens\":874,\"completion_tokens_details\":{\"reasoning_tokens\":874}}}"; "[DONE]"]);
+  p874 "step usage" (seq874 ["{\"choices\":[{\"delta\":{\"content\":\"a874\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":874}}"; "[DONE]"]);
+  p874 "step usage" (seq874 ~raw874:false ["{\"choices\":[{\"delta\":{\"content\":\"a874\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p874 "step usage" (seq874 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r874\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p874 "step usage" (seq874 ["{\"choices\":[{\"delta\":{\"content\":\"x874\"},\"finish_reason\":\"stop874\"}]}"; "[DONE]"]);
+  p874 "step usage" (seq874 ["{\"choices\":[{\"delta\":{\"content\":\"a874\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.874}}"; "[DONE]"]);
+  p874 "step tools" (seq874 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d874\",\"function\":{\"name\":\"g874\",\"arguments\":\"{\\\"y\\\":874}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p874 "step tools" (seq874 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c874\",\"function\":{\"name\":\"f874\",\"arguments\":\"[874\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"874\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p874 "step tools" (seq874 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c874\",\"function\":{\"name\":\"f874\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c874\",\"function\":{\"name\":\"f874\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p874 "step tools" (seq874 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c874\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p874 "step tools" (seq874 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f874\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p874 "step tools" (seq874 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c874\",\"function\":{\"name\":\"f874\",\"arguments\":\"[874\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p874 "sse" (sse874 "id:874\ndata: {\"choices\":[{\"delta\":{\"content\":\"a874\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p874 "sse" (sse874 "retry:874\ndata: {\"choices\":[{\"delta\":{\"content\":\"b874\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p874 "sse" (sse874 "data:[DONE]\n\n");
+  p874 "sse" (sse874 "\n\n");
+  p874 "sse" (sse874 ~require874:true "data: {\"choices\":[{\"delta\":{\"content\":\"a874\"},\"finish_reason\":\"length\"}]}\n\n");
+  p874 "sse" (sse874 "event:error874\ndata: {\"error\":{\"message\":\"boom874\"}}\n\n");
+  p874 "sse" (sse874 "data: {\"choices\":[{\"delta\":{\"content\":\"a874\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p874 "sse" (sse874 "data: {\"choices\":[{\"delta\":{\"content\":\"a874\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p874 "custom" (String.concat "," (List.map fst (P874.custom_tools [ff874 "f874"] ["grammar874"; "text"])));
+  p874 "custom" (String.concat "," (List.map fst (P874.custom_tools [ff874 "g874"] ["text"; "grammar874"])));
+  p874 "custom" (String.concat "," (List.map fst (P874.custom_tools [] ["text"])));
+  p874 "custom" (body874 { (req874 [P874.User "u"]) with P874.tools=[ff874 "f874"]; freeform_formats=["text"; "grammar874"] });
+  p874 "custom" (body874 { (req874 [P874.User "u"]) with P874.tools=[ff874 "f874"; tool874 "g874"]; freeform_formats=["grammar874"] });
+  p874 "custom" (body874 { (req874 [P874.User "u"; asst874 ~calls874:[call874 "c1" "f874" (obj874 [("input",str874 "bye874")])] ()]) with P874.tools=[ff874 "f874"]; freeform_formats=["text"] });
+  p874 "tail" (body874 (req874 ~provider874:"openrouter" ~base_url874:"https://example.org" ~model874:"m874" [P874.User "u"]));
+  p874 "tail" (js874 (Message.Array [Message.Object [("a874", Message.Int 1748)]; str874 "y874"]));
+  p874 "tail" (seq874 ["{\"choices\":[{\"delta\":{\"content\":\"a874\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1748\"}}"]);
+  p874 "tail" (usage874 (P874.map_usage (Some (obj874 [("cost",Message.Float 8.74);("completion_tokens",Message.Int 874)]))));
+  p874 "tail" (fr874 "stop874");
+  p874 "tail" (P874.audio_format "audio/ogg;codecs=opus");
+  p874 "tail" (try874 (fun () -> P874.lower_message (P874.User_content [text874 "cap874"; med874 (url874 "image/png" "http://i")])));
+  p874 "tail" (body874 { (req874 [P874.User "u"]) with P874.tools=[tool874 "f874"]; parallel_tool_calls=Some true; tool_choice=Some P874.Auto })
+   );
+   let all874 = List.rev !collected874 in
+   let slice874 a874 b874 =
+     List.filteri (fun i874 _ -> i874 >= a874 && i874 < b874) all874
+   in
+   check "D874 1 consts rev"
+     (slice874 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"874~Model?874&z=1748\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "874.875";
+        "-874.874";
+        "-8740000000000.0";
+        "17480000000000.0";
+        "1748.87";
+        "2.96439e-323" ])
+   ;
+   check "D874 2 js float 6"
+     (slice874 8 16 =
+      [
+        "-8.74e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "874";
+        "-874.5";
+        "0.874";
+        "874874";
+        "87.4";
+        "0.874" ])
+   ;
+   check "D874 3 mj '2e'"
+     (slice874 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "874.0";
+        "-0";
+        "8.74e+06";
+        "-8.74e+07";
+        "3.14159" ])
+   ;
+   check "D874 4 jom 5.491234874890123"
+     (slice874 24 32 =
+      [
+        "-nan";
+        "inf";
+        "874875";
+        "8.74875e+17";
+        "{\"yy874\":true,\"zz874\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D874 5 native header"
+     (slice874 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first874\"";
+        "None";
+        "wav874";
+        "wav874" ])
+   ;
+   check "D874 6 audio audio/xx-aac874"
+     (slice874 40 48 =
+      [
+        "vnd.wav874";
+        "Wav874";
+        "wav";
+        "wav";
+        "webm;codecs=874";
+        "874";
+        "874";
+        "" ])
+   ;
+   check "D874 7 media"
+     (slice874 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif874;base64,eno4NzQ=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff874;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v874\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi874;base64,eno4NzQ=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md874";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D874 8 media"
+     (slice874 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4NzQ=\",\"format\":\"flac874\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac874\"}}";
+        "\"c874d874e874\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m874\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after874\"}]" ])
+   ;
+   check "D874 9 luc"
+     (slice874 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y874\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z874\"}]";
+        "[{\"type\":\"text\",\"text\":\"b874\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":874}}]";
+        "<system-update>\010&amp;amp;874;\010</system-update>";
+        "<system-update>\010'874' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;874&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n874\"}";
+        "{\"role\":\"user\",\"content\":\"  u874  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D874 10 wrap lower"
+     (slice874 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h874\"}";
+        "{\"role\":\"user\",\"content\":\"u874\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r874\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t874\",\"reasoning\":\"r874\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"874\",\"type\":\"function\",\"function\":{\"name\":\"f874\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D874 11 assistant"
+     (slice874 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw874\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.74\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":874}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t874\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y874\",\"content\":\"s874\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D874 12 toolcontent"
+     (slice874 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap874 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only874\\nmore874\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s874\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c874\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D874 13 cached"
+     (slice874 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u874\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b874\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a874\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t874\",\"reasoning_content\":\"r874\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r874\"}";
+        "[{\"role\":\"user\",\"content\":\"u874\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a874\\nb874\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx874\\n</system-update>\"}" ])
+   ;
+   check "D874 14 has tool"
+     (slice874 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D874 15 contains"
+     (slice874 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D874 16 detect"
+     (slice874 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D874 17 explicit"
+     (slice874 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a874+b874@2/0";
+        "@0/3";
+        "@0/2";
+        "d874@1/2";
+        "user:text" ])
+   ;
+   check "D874 18 abstract"
+     (slice874 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D874 19 cache"
+     (slice874 144 152 =
+      [
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.874,\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.874,\"frequency_penalty\":-0.874,\"presence_penalty\":0.874,\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-874,\"stop\":[\"b874\",\"c874\"],\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high874\",\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D874 20 body opts"
+     (slice874 152 160 =
+      [
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high874\",\"service_tier\":\"flex874\",\"metadata\":{}}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f874\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D874 21 body tools"
+     (slice874 160 168 =
+      [
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z874\", which is not one of the request's tools";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n874\",\"description\":\"d874\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u874\"},{\"role\":\"assistant\",\"content\":\"a874\"},{\"role\":\"system\",\"content\":\"s874\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx874\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx874\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s874\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"system\",\"content\":\"s874\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D874 22 body msgs"
+     (slice874 168 176 =
+      [
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed874\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r874\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u874\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r874\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m874 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit874 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota874 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D874 23 classify"
+     (slice874 176 184 =
+      [
+        "problem=internal msg=m status=Some 874 code=Some invalid_api_key874 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 874 code=Some model_not_found874 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 874 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 874 code=None body=None http=https://api.openai.com/v874/874/retry-after=874 retry=None cause=None";
+        "problem=invalid-request msg=context_length874 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m874 status=Some 0 code=None body=None http=https://c874/x/0/ retry=None cause=None";
+        "problem=internal msg=m874b status=Some 874 code=None body=None http=https://d874/874/z874=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D874 24 http ci"
+     (slice874 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D874 25 finish eos"
+     (slice874 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 882.74";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D874 26 usage"
+     (slice874 200 208 =
+      [
+        "in=Some 1748. out=Some 874. nonc=Some 1748. cr=None cw=None rs=None tot=Some 874. cost=None src=-";
+        "in=Some 874. out=None nonc=Some 0. cr=Some 1748. cw=None rs=None tot=Some 874. cost=None src=-";
+        "in=None out=Some 874. nonc=None cr=None cw=None rs=Some 0. tot=Some 874. cost=None src=-";
+        "in=None out=Some 874.9 nonc=None cr=None cw=None rs=None tot=Some 874.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r874";
+        "reasoning=r874" ])
+   ;
+   check "D874 27 reasoning"
+     (slice874 208 216 =
+      [
+        "None";
+        "Some S874";
+        "Some T874";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c874 f874 | Tool_input_delta c874 f874 {\"x\":874} ;; Ok[3] Tool_input_end c874 f874 | Tool_call c874 f874 {\"x\":874} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D874 28 step"
+     (slice874 216 224 =
+      [
+        "Error problem=internal msg=boom874 status=Some 874 code=None body=Some {\"error\":{\"message\":\"boom874\",\"code\":874}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a874 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r874 | Text_start text-0 | Text_delta text-0 a874 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a874 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 874. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 874. cost=None src=-" ])
+   ;
+   check "D874 29 step usage"
+     (slice874 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a874 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r874 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x874 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop874 usage=None ;; finish: Ok[1] Finish unknown raw=stop874 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a874 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.874 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.874 src=provider";
+        "Ok[2] Tool_input_start d874 g874 | Tool_input_delta d874 g874 {\"y\":874} ;; Ok[3] Tool_input_end d874 g874 | Tool_call d874 g874 {\"y\":874} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c874 f874 | Tool_input_delta c874 f874 {} | Tool_input_delta c874 f874 {} ;; Ok[3] Tool_input_end c874 f874 | Tool_input_error c874 f874 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D874 30 step tools"
+     (slice874 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c874 f874 | Tool_input_delta c874 f874 [874 ;; Ok[3] Tool_input_end c874 f874 | Tool_input_error c874 f874 raw=[874 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a874 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b874 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a874 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom874 status=None code=None body=Some {\"error\":{\"message\":\"boom874\"}} http=None retry=None cause=None" ])
+   ;
+   check "D874 31 sse"
+     (slice874 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a874 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a874 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f874";
+        "g874";
+        "";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f874\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f874\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f874\",\"input\":\"bye874\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f874\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D874 32 tail"
+     (slice874 248 256 =
+      [
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a874\":1748},\"y874\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a874 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1748 status=None code=None body=Some {\"error\":{\"message\":\"late1748\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 874. nonc=None cr=None cw=None rs=None tot=Some 874. cost=Some 8.74 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap874\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m874\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f874\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
