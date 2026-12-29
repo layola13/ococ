@@ -150,6 +150,18 @@ let plan ~config_directories ~config_directory (entries : Plugin.entry list) :
               else Some item)
       operations
   in
+  (* one load per target: discovered + configured naming the
+     same directory (mergePluginTargets) must not spawn two
+     hosts / a duplicate-id failure; first position wins, the
+     item itself is already the configured copy via lookup *)
+  let items =
+    List.fold_left
+      (fun kept item ->
+        if List.exists (fun (k : plan_item) -> k.target = item.target) kept
+        then kept
+        else kept @ [ item ])
+      [] items
+  in
   { items; diagnostics = List.rev !diagnostics }
 
 (* ---------- loaded set ---------- *)

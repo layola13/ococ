@@ -1186,7 +1186,10 @@ let visible_plugin_entries ~show_internal entries =
    rows, as the original TUI registry and plugin.list are separate
    inventories over the same packages. *)
 let plugin_entries_of_infos (infos : Plugin.info list) =
-  infos
+  (* dedup first: same id via config + discovery (or two
+     installed copies) is one TUI row + one Server row, never
+     two identical rows sharing a dialog key *)
+  Plugin.dedup_infos infos
   |> List.concat_map (fun (info : Plugin.info) ->
          let target, version, outdated, updating, package_target, local =
            match info.source with

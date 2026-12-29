@@ -109,4 +109,64 @@ let () =
   let state, _ = Tui_app.dispatch_command state "plugins.list" in
   assert (contains (lines_text state) "No items available");
   assert (not (contains (lines_text state) "No plugins installed"));
+  (* duplicate registration: same id via config + discovery, and
+     a second installed copy under another path -- one TUI row
+     and one Server row, kept copy path named in description *)
+  let dup_infos =
+    [
+      {
+        Plugin.id = Some "cxu-web";
+        source =
+          Plugin.Local "/home/tester/.config/opencode/plugins/cxu-web";
+        features = { Plugin.no_features with server = true; tui = true };
+        state = Plugin.Active;
+      };
+      {
+        Plugin.id = Some "cxu-web";
+        source =
+          Plugin.Local "/home/tester/.config/opencode/plugins/cxu-web";
+        features = { Plugin.no_features with server = true; tui = true };
+        state = Plugin.Active;
+      };
+      {
+        Plugin.id = Some "cxu-web";
+        source = Plugin.Local "/home/tester/proj/.opencode/plugins/cxu-web";
+        features = { Plugin.no_features with server = true };
+        state = Plugin.Active;
+      };
+      {
+        Plugin.id = Some "codex-skin";
+        source =
+          Plugin.Local "/home/tester/.config/opencode/plugins/codex-skin";
+        features = { Plugin.no_features with server = true; tui = true };
+        state = Plugin.Failed { error = "stale host"; ref_ = None };
+      };
+    ]
+  in
+  assert (List.length (Plugin.dedup_infos dup_infos) = 2);
+  let dup_entries = Tui_feature.plugin_entries_of_infos dup_infos in
+  let count_key key =
+    List.length
+      (List.filter
+         (fun (e : Tui_feature.plugin_entry) -> e.key = key)
+         dup_entries)
+  in
+  assert (count_key "tui:cxu-web" = 1);
+  assert (count_key "server:cxu-web" = 1);
+  let state = make_state dup_entries in
+  let state, _ = Tui_app.dispatch_command state "plugins.list" in
+  let text = lines_text state in
+  assert (contains text "cxu-web");
+  assert (contains text "~/.config/opencode/plugins/cxu-web");
+  assert (contains text "failed, local");
+  (* space on failed TUI row: readable error + cleanup hint *)
+  let state, _ = step state (`Key (`ASCII 'c', [])) in
+  let state, _ = step state (`Key (`ASCII 'o', [])) in
+  let state, _ = step state (`Key (`ASCII 'd', [])) in
+  let state, _ = step state (`Key (`ASCII ' ', [])) in
+  let text = lines_text state in
+  assert (contains text "TUI plugin error");
+  assert (contains text "stale host");
+  assert (contains text "Remove ~/.config/opencode/plugins/codex-skin");
+  assert (contains text "-codex-skin");
   print_endline "test_par81 ok"

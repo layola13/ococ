@@ -20775,7 +20775,7 @@ let plugins_of_ctx ctx =
     if is_directory path then
       {
         Plugin.id = Some (Plugin.package_id path);
-        source = Plugin.Local path;
+        source = Plugin.Local (Plugin.normalize_path path);
         features =
           Plugin.features_of_entrypoints (Plugin.resolve_entrypoints path);
         state = Plugin.Active;
@@ -20784,7 +20784,7 @@ let plugins_of_ctx ctx =
       (* a discovered/configured source file is a server plugin *)
       {
         Plugin.id = None;
-        source = Plugin.Local path;
+        source = Plugin.Local (Plugin.normalize_path path);
         features = { Plugin.no_features with server = true };
         state = Plugin.Active;
       }
@@ -20811,8 +20811,13 @@ let plugins_of_ctx ctx =
     Plugin.discover_in paths.config
     @ Plugin.discover_in (Filename.concat (Sys.getcwd ()) ".opencode")
   in
+  (* configured first, discovered second; dedup keeps the
+     configured copy when both name the same plugin (the
+     cxu-web-twice dialog rows) *)
   let infos =
-    List.map info_of_target operations @ List.map info_of_local discovered
+    Plugin.dedup_infos
+      (List.map info_of_target operations
+      @ List.map info_of_local discovered)
   in
   (* server plugin load failures from the wiring inventory, and
      TUI setup failures, mark the row failed (home/footer.tsx
@@ -28134,7 +28139,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
       if is_directory path then
         {
           Plugin.id = Some (Plugin.package_id path);
-          source = Plugin.Local path;
+          source = Plugin.Local (Plugin.normalize_path path);
           features =
             Plugin.features_of_entrypoints
               (Plugin.resolve_entrypoints path);
@@ -28143,7 +28148,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
       else
         {
           Plugin.id = None;
-          source = Plugin.Local path;
+          source = Plugin.Local (Plugin.normalize_path path);
           features = { Plugin.no_features with server = true };
           state = Plugin.Active;
         }
@@ -28164,11 +28169,15 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
           state = Plugin.Active;
         }
     in
+    (* same merge as plugins_of_ctx: config + discovery naming
+       one plugin is one row; the duplicate-failed partition
+       below then only fires for a builtin/external id clash *)
     let external_rows =
-      List.map info_of_target targets
-      @ List.map info_of_local
-          (Plugin.discover_in paths.config
-          @ Plugin.discover_in (Filename.concat directory ".opencode"))
+      Plugin.dedup_infos
+        (List.map info_of_target targets
+        @ List.map info_of_local
+            (Plugin.discover_in paths.config
+            @ Plugin.discover_in (Filename.concat directory ".opencode")))
     in
     (* supervisor.ts: pre builtins, package plugins, post builtins;
        a duplicate id becomes a failed row after the active rows *)

@@ -11257,6 +11257,13 @@ let plugins_dialog state ?filter ?selected () =
       (fun (entry : Tui_feature.plugin_entry) ->
         Tui_dialog.make_item ~value:entry.key
           ~title:(plugin_display_label entry)
+          (* local rows name their path: which installed copy
+             this row is (config vs discovered duplicates are
+             merged, the kept copy must be identifiable) *)
+          ?description:
+            (if entry.local && entry.id <> None then
+               Some (plugin_display_target entry)
+             else None)
           ~category:(match entry.runtime with `Tui -> "TUI" | `Server -> "Server")
           ~search_text:(plugin_display_target entry)
           ?footer:
@@ -11318,7 +11325,19 @@ let open_plugin_detail state entry index =
         (match entry.runtime with `Tui -> "TUI" | `Server -> "Server")
         ^ " plugin error";
       source = Some source;
-      error = Option.value entry.error ~default:"Unknown plugin error";
+      error =
+        Option.value entry.error ~default:"Unknown plugin error"
+        ^
+        (* stale local installs (stopped plugin batches) fail
+           here forever with no exit named; say how to clear
+           one: delete the directory, or disable by id *)
+        (if entry.local then
+           Printf.sprintf
+             "\n\nOld or broken local plugin? Remove %s, or add \
+              \"-%s\" to the plugins list in your config to \
+              disable it."
+             source (plugin_display_label entry)
+         else "");
       context =
         Some
           (Printf.sprintf "Plugin: %s\nStatus: failed\nRuntime: %s\nSource: %s"

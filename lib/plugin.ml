@@ -796,6 +796,47 @@ type info = {
   state : state;
 }
 
+(* One inventory row per plugin (tui plugin/discovery.ts
+   mergePluginTargets + context.tsx desired-by-id): the same
+   package reached through explicit config AND auto-discovery
+   (or installed twice under two paths) is one plugin, not two
+   rows. First occurrence wins -- callers list configured
+   targets before discovered ones, so explicit config is the
+   copy that stays; features union across copies so a copy
+   whose entrypoints resolved wider does not lose a part. *)
+let dedup_infos (infos : info list) : info list =
+  let source_key info =
+    match info.source with
+    | Local path -> "local:" ^ normalize_path path
+    | Package { target; _ } -> "package:" ^ target
+    | Builtin -> "builtin:" ^ Option.value info.id ~default:""
+    | Sdk -> "sdk:" ^ Option.value info.id ~default:""
+  in
+  let same a b =
+    (match (a.id, b.id) with
+     | Some x, Some y -> x = y
+     | _ -> false)
+    || source_key a = source_key b
+  in
+  let merge kept dup =
+    {
+      kept with
+      features =
+        {
+          server = kept.features.server || dup.features.server;
+          tui = kept.features.tui || dup.features.tui;
+          rpc = kept.features.rpc || dup.features.rpc;
+          gui = kept.features.gui || dup.features.gui;
+        };
+    }
+  in
+  List.fold_left
+    (fun kept info ->
+      if List.exists (same info) kept then
+        List.map (fun k -> if same info k then merge k info else k) kept
+      else kept @ [ info ])
+    [] infos
+
 let source_to_json = function
   | Builtin -> Json.Object [ ("type", Json.String "builtin") ]
   | Sdk -> Json.Object [ ("type", Json.String "sdk") ]
