@@ -438263,5 +438263,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap856\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m856\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f856\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D857 Provider_gemini hundred-fifteenth deep
+     boundary remainder: rotation
+     D854 gemini hundred-fourteenth/D855 ai_core
+     hundred-fifteenth/D856 openai
+     hundred-fifteenth; self-take continuation,
+     D854-D856 delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred fourteen prior faces still has a
+     full remainder (180/256 values differ from
+     D854 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-fifteenth is taken. Pins flipped
+     spellings/shapes (857/1714 numerics, gen857
+     flips 215/215 gen574 pairs forward a->b,
+     same as D851 direction, opposite D854): path/
+     consts/legacy/omits/fit/escape/tool/media/
+     contents/calls/generation/body/error/finish/
+     filtered/usage/continued/parser/seq/sse shapes
+     opposite the D854 spellings. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M857 = struct
+   module G857 = Provider_gemini let js857 = Provider_openai.json_to_string let obj857 f857 = Message.Object f857
+   let str857 s857 = Message.String s857 let b857 = string_of_bool
+   let asset857 source857 media_type857 : Ai_core.Media.asset = { source = source857; media_type = media_type857 }
+   let url857 url media_type857 = asset857 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type857 let ref857 provider id media_type857 =
+   asset857 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type857 let b64_857 data media_type857 =
+   asset857 (Ai_core.Media.Base64 { data; media_type = media_type857 }) media_type857
+   let bytes857 data media_type857 = asset857 (Ai_core.Media.Bytes { data; media_type = media_type857 })
+   media_type857 let try857 f857 = try js857 (f857 ()) with Failure m857 -> "Failure: " ^ m857
+   let req857 ?(model857 = "gemini-3-pro") msgs857 =
+   G857.default_request ~provider:"google" ~model:model857 msgs857 let contents857 ?model857 msgs857 =
+   js857 (Message.Array (G857.lower_contents (req857 ?model857 msgs857))) let call857 id857 name857 ?signature857
+   ?(input857 = obj857 [ ("a", Message.Int 1) ]) () : G857.tool_call =
+   { id = id857; name = name857; input = input857; signature = signature857 }
+   let asst857 ?(text857 = "") ?text_signature857 ?reasoning857 ?reasoning_signature857 ?(tool_calls857 = []) () =
+   G857.Assistant { text = text857; text_signature = text_signature857;
+   reasoning = reasoning857; reasoning_signature = reasoning_signature857; tool_calls = tool_calls857 }
+   let mcp857 asset857 = Ai_core.Content_part.Media { asset = asset857; filename = None; native = None }
+   let tcp857 t857 = Ai_core.Content_part.Text t857 let tool857 name857 : G857.tool =
+   Provider_openai.make_tool ~name:name857 ~description:("d-" ^ name857)
+   ~input_schema:(obj857 [ ("type", str857 "object") ]) () let err857 (e857 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e857.problem e857.message
+   (match e857.status with None -> "-" | Some i857 -> string_of_int i857) (Option.value e857.code ~default:"-")
+   (Option.value e857.body ~default:"-") (Option.value e857.cause ~default:"-") let native857 = function
+   | None -> "None" | Some l857 -> String.concat "," (List.map (fun (k857, v857) -> k857 ^ "=" ^ js857 v857) l857)
+   let usage857 = function | None -> "None" | Some u857 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u857.Turn.inputTokens with
+   | None -> "-" | Some f857 -> string_of_float f857) (match u857.outputTokens with
+   | None -> "-" | Some f857 -> string_of_float f857) (match u857.nonCachedInputTokens with
+   | None -> "-" | Some f857 -> string_of_float f857) (match u857.cacheReadInputTokens with
+   | None -> "-" | Some f857 -> string_of_float f857) (match u857.reasoningTokens with
+   | None -> "-" | Some f857 -> string_of_float f857) (match u857.totalTokens with
+   | None -> "-" | Some f857 -> string_of_float f857) (match u857.cost_usd with
+   | None -> "-" | Some f857 -> string_of_float f857) (Option.value u857.cost_source ~default:"-")
+   let norm_id857 id857 = if String.length id857 > 5 && String.sub id857 0 5 = "tool_" then "tool_GEN" else id857
+   let ev857 = function | Turn.Text_start t857 -> "Text_start " ^ t857.id | Turn.Text_delta t857 ->
+   "Text_delta " ^ t857.id ^ " " ^ t857.text ^ " native=" ^ native857 t857.native
+   | Turn.Text_end t857 -> "Text_end " ^ t857.id ^ " native=" ^ native857 t857.native
+   | Turn.Reasoning_start t857 -> "Reasoning_start " ^ t857.id | Turn.Reasoning_delta t857 ->
+   "Reasoning_delta " ^ t857.id ^ " " ^ t857.text ^ " native=" ^ native857 t857.native | Turn.Reasoning_end t857 ->
+   "Reasoning_end " ^ t857.id ^ " native=" ^ native857 t857.native | Turn.Tool_call t857 ->
+   "Tool_call " ^ norm_id857 t857.id ^ " " ^ t857.name ^ " " ^ js857 t857.input
+   ^ " native=" ^ native857 t857.native | Turn.Finish t857 ->
+   "Finish " ^ Turn.finish_reason_to_string t857.finish.reason
+   ^ " raw=" ^ Option.value t857.finish.raw ~default:"-" ^ " usage=" ^ usage857 t857.usage
+   ^ " native=" ^ native857 t857.native | Turn.Raw r857 -> "Raw " ^ js857 r857 | _ -> "Other" let evs857 = function
+   | Error e857 -> "Error " ^ err857 e857 | Ok es857 -> Printf.sprintf "Ok[%d] %s" (List.length es857)
+   (String.concat " | " (List.map ev857 es857))
+   let step1_857 payload857 = evs857 (G857.step (G857.create_parser ()) payload857) let seq857 payloads857 =
+   let parser857 = G857.create_parser () in
+   let steps857 = List.map (fun p857 -> evs857 (G857.step parser857 p857)) payloads857 in
+   String.concat " ;; " steps857 ^ " ;; finish: " ^ evs857 (Ok (G857.finish_events parser857))
+   let seqnr857 items857 = let parser857 = G857.create_parser () in let steps857 = List.map (fun item857 ->
+   match item857 with | `S s857 -> evs857 (G857.step parser857 s857)
+   | `N -> "next:" ^ evs857 (Ok (G857.next_request parser857))) items857 in String.concat " ;; " steps857
+   ^ " ;; finish: " ^ evs857 (Ok (G857.finish_events parser857)) let cand857 parts857 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts857 let gen857 r857 =
+   js857 (Option.value (G857.generation_config r857) ~default:Message.Null)
+   let body857 r857 = js857 (G857.body r857) let contains857 needle857 hay857 =
+   let n857 = String.length needle857 and h857 = String.length hay857 in let rec go857 i857 = i857 + n857 <= h857
+   && (String.sub hay857 i857 n857 = needle857 || go857 (i857 + 1)) in go857 0 let collected857 = ref []
+   let p857 _label857 value857 = let buf857 = Buffer.create (String.length value857) in String.iter (function
+   | '\n' -> Buffer.add_string buf857 "\\n" | '\t' -> Buffer.add_string buf857 "\\t"
+   | '\r' -> Buffer.add_string buf857 "\\r" | c857 -> Buffer.add_char buf857 c857) value857;
+   collected857 := Buffer.contents buf857 :: !collected857
+   let () =
+   (* A path consts (8) *)
+   p857 "path slash" (G857.path "m857;x"); p857 "path paren" (G857.path "m857(y)");
+   p857 "path star" (G857.path "m857&x"); p857 "path dquote" (G857.path "m857%q");
+   p857 "path models nested" (G857.path "models//m857");
+   p857 "consts base sentinel min" (G857.skip_thought_signature_validator ^ "|" ^ string_of_int (G857.min_thinking_budget + 1714)
+   ^ "|" ^ G857.default_base_url);
+   p857 "native keys order" (String.concat ";" (List.rev G857.native_keys));
+   p857 "lower starts edges" (G857.lower "GeMiNi857" ^ " " ^ b857 (G857.starts_with "gemini-857" "gemini")
+   ^ " " ^ b857 (G857.starts_with "" "") ^ " " ^ b857 (G857.starts_with "g857" "g857x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p857 ("routes " ^ m) (b857 (G857.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.857"; "gemini-2.5-pro-857x"; "gemini-2.5-flash_857"; "gemini-2.5;857";
+   "gemini-2.5,857"; "gemini-2.5(857)"; "gemini-2.5[857]"; "gemini-2.5<857>";
+   "gemini-2.5.8571"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash857"; "gemini-live857-2.5"; "Gemini-2.5-Pro857"; "gemini-2.5\t857" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p857 ("omits " ^ m) (b857 (G857.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-857x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-857-pro"; "gemma-6"; "gemini-1714"; "gemini-857 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro857"; "gemini-live-3-pro-857" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p857 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G857.fit_thinking_budget b m)))
+   [ (1714, Some 857); (857, Some 1714); (857, Some 576); (857, Some 566);
+   (32768, None); (32767, None); (-857, Some 857); (5, Some 857);
+   (857, Some (-1714)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p857 "escape quotes" (G857.escape_system_update_text "\"857\"&<>");
+   p857 "escape double amp" (G857.escape_system_update_text "&quot;857&quot;");
+   p857 "wrap space only" (String.escaped (G857.wrap_system_update " \t "));
+   p857 "wrap crlf" (String.escaped (G857.wrap_system_update "\ra857\nb857"));
+   p857 "text part sig empty" (js857 (G857.text_part ~signature:" " "v857 "));
+   p857 "text part empty sig" (js857 (G857.text_part ~signature:"s857" ""));
+   p857 "lower tool schema string" (js857 (G857.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str857 "857" ]) ())));
+   p857 "lower tool schema null" (js857 (G857.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p857 "lower tool schema float" (js857 (G857.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str857 "857") ())));
+   p857 "tool config required" (js857 (G857.lower_tool_config (G857.Function "f857 ")));
+   p857 "tool config none" (js857 (G857.lower_tool_config G857.Auto));
+   p857 "tool config function spaces" (js857 (G857.lower_tool_config (G857.Function " f857")));
+   p857 "escape unicode lt" (G857.escape_system_update_text "\240\159\152\128&857");
+   p857 "wrap nested tags" (G857.wrap_system_update "<<857>>");
+   p857 "lower tool desc empty" (js857 (G857.lower_tool
+   (Provider_openai.make_tool ~name:"f857" ~description:"" ~input_schema:(obj857 [ ("type", str857 "string857") ]) ())));
+   p857 "lower content part text" (js857 (G857.lower_content_part (tcp857 " ")));
+   (* F media part (16) *)
+   p857 "media video Gs mixed" (try857 (fun () -> G857.media_part (url857 "gs://b857/v857.avi" "video/x-msvideo")));
+   p857 "media image https url" (try857 (fun () -> G857.media_part (url857 "https://h857/i857.gif?x=857" "image/gif")));
+   p857 "media pdf http url" (try857 (fun () -> G857.media_part (url857 "http://h857/a857.wav" "audio/wav")));
+   p857 "media data uri video" (try857 (fun () -> G857.media_part (url857 "data:audio/mpeg;base64,AA857" "audio/mpeg")));
+   p857 "media ref google video" (try857 (fun () -> G857.media_part (ref857 "google" "files/857" "image/png")));
+   p857 "media bytes wav" (try857 (fun () -> G857.media_part (bytes857 "\137PNG857" "image/png")));
+   p857 "media b64 pdf" (try857 (fun () -> G857.media_part (b64_857 "AA857" "application/json")));
+   p857 "media url audio mp3" (try857 (fun () -> G857.media_part (url857 "gs://b857/a857.mp3" "audio/mpeg")));
+   p857 "media type svg" (try857 (fun () -> G857.media_part (b64_857 "AA857" "image/bmp")));
+   p857 "media type empty" (try857 (fun () -> G857.media_part (b64_857 "====" "image/png")));
+   p857 "media type slash only" (try857 (fun () -> G857.media_part (b64_857 "AA857" "/png")));
+   p857 "media bytes empty video" (try857 (fun () -> G857.media_part (bytes857 "" "audio/ogg")));
+   p857 "media ref other provider" (try857 (fun () -> G857.media_part (ref857 "anthropic" "file-857" "application/pdf")));
+   p857 "media gs pdf url" (try857 (fun () -> G857.media_part (url857 "gs://b857/d857.csv" "text/csv")));
+   p857 "media b64 webp" (try857 (fun () -> G857.media_part (b64_857 "AA857" "image/x-icon")));
+   p857 "media video gs query" (try857 (fun () -> G857.media_part (url857 "gs://b857/v857.mp4?x=857#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p857 "contents system only" (contents857 [ G857.System "s857"; G857.System "t857"; G857.System "u857" ]);
+   p857 "contents user assistant" (contents857 [ G857.User "u857"; G857.User "v857" ]);
+   p857 "contents reasoning sig" (contents857 [ asst857 ~reasoning857:"r857" () ]);
+   p857 "contents text sig reasoning sig" (contents857 [ asst857 ~text857:"t857" ~reasoning857:"r857" () ]);
+   p857 "contents user content media only" (contents857
+   [ G857.User_content [ mcp857 (b64_857 "AA857" "image/png"); tcp857 "x857" ] ]);
+   p857 "contents assistant content text only" ((try contents857 [ G857.Assistant_content [ mcp857 (b64_857 "AA857" "image/png") ] ] with Failure m857 -> "Failure: " ^ m857));
+   p857 "contents result then assistant" (contents857
+   [ G857.Tool_result { id = "c857"; name = "f"; content = "r857" }; asst857 ~text857:"a857" () ]);
+   p857 "contents system user system user" (contents857
+   [ G857.System "s857"; asst857 ~text857:"a857" (); G857.System "t857" ]);
+   p857 "contents reasoning sig only empty" (contents857 [ asst857 ~text_signature857:"ts857" ~reasoning_signature857:"rs857" () ]);
+   p857 "contents empty assistant" (contents857 [ G857.User "" ]);
+   p857 "contents user spaces" (contents857 [ G857.System "" ]);
+   p857 "contents system tab merge" (contents857 [ G857.User "\r857\t" ]);
+   p857 "contents two results diff" (contents857
+   [ G857.Tool_result { id = "c1"; name = "f"; content = "r857" };
+   G857.Tool_result { id = "c2"; name = "f"; content = "s857" } ]);
+   p857 "contents user content empty" (contents857 [ G857.User_content [] ]);
+   p857 "contents assistant content empty" (contents857 [ G857.Assistant_content [] ]);
+   p857 "contents live3 call keep" (contents857 ~model857:"gemini-4-pro"
+   [ asst857 ~tool_calls857:[ call857 "id857" "f" () ] () ]);
+   p857 "contents gemini2 call omit" (contents857 ~model857:"gemini-2-flash"
+   [ asst857 ~tool_calls857:[ call857 "id857" "f" () ] () ]);
+   p857 "contents user emoji" (contents857 [ G857.System "\240\159\152\128857 & \"q\"" ]);
+   p857 "contents system tags" (contents857 [ G857.User " 857 " ]);
+   p857 "contents assistant text spaces" (contents857 [ asst857 ~reasoning857:"\n857\t" () ]);
+   (* H calls results tool content (24) *)
+   p857 "calls four unsigned" (contents857 [ asst857 ~tool_calls857:
+   [ call857 "c1" "a" ~signature857:"s1" (); call857 "c2" "b" ~signature857:"s2" () ] () ]);
+   p857 "calls signed first only" (contents857 [ asst857 ~tool_calls857:
+   [ call857 "c1" "a" (); call857 "c2" "b" (); call857 "c3" "c" ~signature857:"s857" () ] () ]);
+   p857 "calls signed last only" (contents857 [ asst857 ~tool_calls857:
+   [ call857 "c1" "a" ~signature857:" " (); call857 "c2" "b" ~signature857:"\t" () ] () ]);
+   p857 "call input string" (contents857 [ asst857 ~tool_calls857:[ call857 "c857" "f" ~input857:(str857 "857") () ] () ]);
+   p857 "call input int" (contents857 [ asst857 ~tool_calls857:[ call857 "c857" "f" ~input857:(Message.Int 857) () ] () ]);
+   p857 "call input bool" (contents857 [ asst857 ~tool_calls857:[ call857 "c857" "f" ~input857:(Message.Bool true) () ] () ]);
+   p857 "call input nested array" (contents857 [ asst857 ~tool_calls857:[ call857 "c857" "f"
+   ~input857:(Message.Array [ Message.Int 857; str857 "x857" ]) () ] () ]);
+   p857 "result spaces content" (contents857 [ G857.Tool_result { id = "c857"; name = "f"; content = " " } ]);
+   p857 "result json like" (contents857 [ G857.Tool_result { id = "c857"; name = "f"; content = "{\"x\":857}" } ]);
+   p857 "results same id diff name" (contents857
+   [ G857.Tool_result { id = "c857"; name = "f"; content = "r857" };
+   G857.Tool_result { id = "c857"; name = "g"; content = "r857" } ]);
+   p857 "tool content media only modern" (contents857 [ G857.Tool_result_content { id = "c857"; name = "f";
+   content = [ mcp857 (b64_857 "AA857" "image/png") ] } ]);
+   p857 "tool content legacy text only" (contents857 ~model857:"gemini-2.5-pro"
+   [ G857.Tool_result_content { id = "c857"; name = "f"; content = [ tcp857 "a857"; mcp857 (b64_857 "AA857" "image/png") ] } ]);
+   p857 "pending flush by user" ((try contents857 [ G857.Tool_result_content { id = "c857"; name = "f";
+   content = [ mcp857 (url857 "gs://b857/v857.mp4" "video/mp4") ] }; asst857 ~text857:"next857" () ] with Failure m857 -> "Failure: " ^ m857));
+   p857 "pending flush by result" (contents857 [ G857.Tool_result_content { id = "c857"; name = "f";
+   content = [ mcp857 (b64_857 "AA857" "image/png") ] };
+   G857.User "u857" ]);
+   p857 "result omit gemini2" (contents857 ~model857:"gemini-2.5-flash"
+   [ G857.Tool_result { id = "c857"; name = "f"; content = "r857" } ]);
+   p857 "result keep gemini3" (contents857 ~model857:"gemini-4-pro"
+   [ G857.Tool_result { id = "c857"; name = "f"; content = "r857" } ]);
+   p857 "call name unicode" (contents857 [ asst857 ~tool_calls857:[ call857 "c857" "f857/g" () ] () ]);
+   p857 "call id spaces" (contents857 [ asst857 ~tool_calls857:[ call857 " c857 " "f857" () ] () ]);
+   p857 "result name empty" (contents857 [ G857.Tool_result { id = "c857"; name = ""; content = "r857" } ]);
+   p857 "tool content three texts" (contents857 [ G857.Tool_result_content { id = "c857"; name = "f";
+   content = [ mcp857 (b64_857 "AA857" "image/png"); mcp857 (b64_857 "BB857" "image/jpeg") ] } ]);
+   p857 "tool content media text media" (contents857 [ G857.Tool_result_content { id = "c857"; name = "f";
+   content = [ tcp857 "pre857"; mcp857 (b64_857 "AA857" "image/png") ] } ]);
+   p857 "tool content legacy bytes text" ((try contents857 ~model857:"gemini-2.5-flash"
+   [ G857.Tool_result_content { id = "c857"; name = "f"; content =
+   [ tcp857 "head857"; mcp857 (url857 "gs://b857/a857.mp3" "audio/mpeg") ] } ] with Failure m857 -> "Failure: " ^ m857));
+   p857 "tool content modern ref inline" ((try contents857 [ G857.Tool_result_content { id = "c857"; name = "f";
+   content = [ mcp857 (ref857 "google" "files/857" "image/png"); tcp857 "cap857" ] } ] with Failure m857 -> "Failure: " ^ m857));
+   p857 "calls text reasoning calls" (contents857 [ asst857 ~text857:"t857"
+   ~tool_calls857:[ call857 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req857 [ G857.User "hi857" ] in
+   p857 "gen temp zero" (gen857 { req0 with temperature = Some 0.857 });
+   p857 "gen temp negative" (gen857 { req0 with temperature = Some (-1.) });
+   p857 "gen top p one" (gen857 { req0 with top_p = Some 1. });
+   p857 "gen top k zero" (gen857 { req0 with top_k = Some 0 });
+   p857 "gen seed negative" (gen857 { req0 with seed = Some (-857) });
+   p857 "gen max zero" (gen857 { req0 with max_tokens = Some 0 });
+   p857 "gen penalties zero" (gen857 { req0 with frequency_penalty = Some (-0.857); presence_penalty = Some 0.857 });
+   p857 "gen stop empty list" (gen857 { req0 with stop = Some [ ""; "" ] });
+   p857 "gen stop one empty" (gen857 { req0 with stop = Some [ "a857"; "a857"; "b857" ] });
+   p857 "gen budget zero" (gen857 { req0 with options = { G857.default_options with thinking_config =
+   Some { G857.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p857 "gen budget negative" (gen857 { req0 with options = { G857.default_options with thinking_config =
+   Some { G857.thinking_budget = Some (-857); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p857 "gen include false" (gen857 { req0 with options = { G857.default_options with thinking_config =
+   Some { G857.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p857 "gen level high" (gen857 { req0 with options = { G857.default_options with thinking_config =
+   Some { G857.thinking_budget = None; include_thoughts = None; thinking_level = Some "low857" } } });
+   p857 "gen level High caps" (gen857 { req0 with options = { G857.default_options with thinking_config =
+   Some { G857.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p857 "gen level empty" (gen857 { req0 with options = { G857.default_options with thinking_config =
+   Some { G857.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p857 "body cached spaces" (body857 { req0 with options = { G857.default_options with cached_content = Some "cachedContents/abc857" } });
+   p857 "body tier flex" (body857 { req0 with options = { G857.default_options with service_tier = Some "flex857" } });
+   p857 "body tier unknown" (body857 { req0 with options = { G857.default_options with service_tier = Some "priority" } });
+   p857 "body labels empty key val" (body857 { req0 with options = { G857.default_options with
+   labels = [ ("", "v857"); ("k857", "") ] } });
+   p857 "body safety array" (body857 { req0 with options = { G857.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p857 "body safety null" (body857 { req0 with options = { G857.default_options with
+   safety_settings = Some Message.Null } });
+   p857 "body safety int" (body857 { req0 with options = { G857.default_options with
+   safety_settings = Some (Message.Int 857) } });
+   p857 "body system one empty" (body857 { req0 with system = [ ""; "" ] });
+   p857 "body tools two" (body857 { req0 with tools = [ tool857 "f857"; tool857 "g857" ] });
+   p857 "body choice required no tools" (body857 { req0 with tool_choice = Some G857.Auto });
+   p857 "body choice auto tools" (body857 { req0 with tools = [ tool857 "f857" ]; tool_choice = Some (G857.Function "f857") });
+   p857 "body model legacy" (body857 (req857 ~model857:"gemini-2.0-flash" [ G857.User "hi857" ]));
+   p857 "gen all fields" (gen857 { req0 with max_tokens = Some 1714; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 857; stop = Some [ "x857" ] });
+   (* J error of event (16) *)
+   let eoe s = err857 (G857.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p857 "err code 400 plain" (eoe {|{"error":{"message":"ia857","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p857 "err code 401" (eoe {|{"error":{"message":"ua857","code":401,"status":"UNAUTHENTICATED"}}|});
+   p857 "err code 403 plain" (eoe {|{"error":{"message":"pd857","code":403}}|});
+   p857 "err code 429 plain" (eoe {|{"error":{"message":"rl857","code":429}}|});
+   p857 "err code 500 plain" (eoe {|{"error":{"message":"int857","code":500}}|});
+   p857 "err code 502" (eoe {|{"error":{"message":"bg857","code":502}}|});
+   p857 "err code 503 no status" (eoe {|{"error":{"message":"de857","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p857 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc857","code":499}}|});
+   p857 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p857 "err code string numeric" (eoe {|{"error":{"message":"m857","code":"429"}}|});
+   p857 "err code float" (eoe {|{"error":{"message":"m857","code":400.5}}|});
+   p857 "err null fields" (eoe {|{"error":[]}|});
+   p857 "err empty object" (eoe {|{"error":857}|});
+   p857 "err details message" (eoe {|{"error":{"message":"m857","code":400,"details":[{"x":857}]}}|});
+   p857 "err status lowercase" (eoe {|{"error":{"message":"m857","code":400,"status":"invalid_argument"}}|});
+   p857 "err top level string" (eoe {|"e857"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G857.map_finish_reason r tc) in
+   p857 "fin stop no tools" (fin (Some "STOP") false);
+   p857 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p857 "fin safety no tools" (fin (Some "SAFETY") true);
+   p857 "fin recitation" (fin (Some "RECITATION") false);
+   p857 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p857 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p857 "fin spii" (fin (Some "SPII") false);
+   p857 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p857 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p857 "fin other" (fin (Some "OTHER") false);
+   p857 "fin unspecified no tools" (fin None false);
+   p857 "terminal stop" (match G857.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p857 "terminal max tokens" (match G857.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p857 "terminal other" (match G857.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p857 "terminal none" (match G857.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p857 "filtered recitation" (b857 (G857.content_filtered (Some "IMAGE_SAFETY")));
+   p857 "filtered blocklist" (b857 (G857.content_filtered (Some "SPII")));
+   p857 "filtered spii" (b857 (G857.content_filtered (Some "BLOCKLIST")));
+   p857 "filtered none" (b857 (G857.content_filtered (Some "MAX_TOKENS")));
+   p857 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G857.content_filter_reasons)
+   (List.length G857.error_finish_reasons) (List.length G857.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage857 (G857.map_usage (Stream.Json.parse_opt s)) in
+   p857 "usage prompt only" (mu {|{"promptTokenCount":1714,"candidatesTokenCount":857}|});
+   p857 "usage candidates only" (mu {|{"candidatesTokenCount":1714,"thoughtsTokenCount":857}|});
+   p857 "usage total only" (mu {|{"totalTokenCount":1714,"promptTokenCount":857}|});
+   p857 "usage thoughts only" (mu {|{"promptTokenCount":857,"cachedContentTokenCount":1714,"thoughtsTokenCount":857}|});
+   p857 "usage cached only" (mu {|{"toolUsePromptTokenCount":857,"thoughtsTokenCount":857,"candidatesTokenCount":857}|});
+   p857 "usage tooluse only" (mu {|{"promptTokenCount":-857,"candidatesTokenCount":857}|});
+   p857 "usage negative prompt" (mu {|{"totalTokenCount":857.9,"promptTokenCount":1714.5}|});
+   p857 "usage float counts" (mu {|{"promptTokenCount":857,"cost":857}|});
+   p857 "usage cost string" (mu {|{"trafficType":"ON_DEMAND857","promptTokenCount":857}|});
+   p857 "usage empty object" (mu {|null|});
+   p857 "usage null json" (mu {|{"promptTokenCount":857,"candidatesTokenCount":857,"totalTokenCount":1714,"cachedContentTokenCount":857,"thoughtsTokenCount":857,"toolUsePromptTokenCount":857,"cost":0.857}|});
+   p857 "usage extra fields" (mu {|{"candidatesTokenCount":857,"totalTokenCount":857}|});
+   let cont ss = usage857 (G857.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p857 "continued empty" (cont [ {|{"candidatesTokenCount":857,"cost":1.857}|} ]);
+   p857 "continued single" (cont [ {|{"promptTokenCount":857,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1714,"candidatesTokenCount":6}|}; {|{"promptTokenCount":857,"candidatesTokenCount":7}|} ]);
+   p857 "continued three cost" (cont
+   [ {|{"promptTokenCount":857,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p857 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":857,"totalTokenCount":1714}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":857}|} ]);
+   p857 "continued cached sum" (cont
+   [ {|{"promptTokenCount":857,"cost":0.857}|}; {|{"promptTokenCount":1714,"cost":0.444}|} ]);
+   p857 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":857}|}; {|{"candidatesTokenCount":1714}|} ]);
+   p857 "sum tokens empty" (match G857.sum_tokens [ Some 1714.; Some (-857.) ] with None -> "none" | Some f -> string_of_float f);
+   p857 "sum tokens single neg" (match G857.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p857 "step text finish same" (seq857
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi857","thought":true}]}}]}|} ]);
+   p857 "step call finish same" (seq857
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre857"},{"functionCall":{"id":"c857","name":"f","args":{"x":857}}}]}}]}|} ]);
+   p857 "step reasoning only frame" (step1_857 (cand857 {|{"thoughtSignature":"ts857"}|}));
+   p857 "step two calls same frame" (step1_857 (cand857
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":857}}}|}));
+   p857 "step thought sig only part" (step1_857 (cand857 {|{"text":"t857","thought":true,"thoughtSignature":"sig857"}|}));
+   p857 "step text empty no thought" (seq857 [ cand857 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p857 "step call args string" (step1_857 (cand857 {|{"functionCall":{"id":"c857","name":"f","args":"857"}}|}));
+   p857 "step call args int" (step1_857 (cand857 {|{"functionCall":{"id":"c857","name":"f","args":[857]}}|}));
+   p857 "step call args null" (step1_857 (cand857 {|{"functionCall":{"id":"c857","name":"f","args":null}}|}));
+   p857 "step call args array" (step1_857 (cand857 {|{"functionCall":{"id":857,"name":"f","args":{}}}|}));
+   p857 "step call id numeric" (step1_857 (cand857 {|{"functionCall":{"id":"c857","name":857,"args":{}}}|}));
+   p857 "step call name numeric" (step1_857 (cand857 {|{"functionCall":{"id":"c857","name":"f"}}|}));
+   p857 "step executable code part" (step1_857 (cand857 {|{"executableCode":{"language":"PYTHON","code":"x=857"}}|}));
+   p857 "step inline missing mime" (step1_857 (cand857 {|{"inlineData":{"data":"AA857"}}|}));
+   p857 "step inline missing data" (step1_857 (cand857 {|{"inlineData":{"mimeType":"image/png","data":857}}|}));
+   p857 "step file data part" (step1_857 (cand857 {|{"fileData":{"fileUri":"gs://b857/v857.mp4"}}|}));
+   p857 "step candidate index" (step1_857
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p857 "step finish numeric" (seq857 [ {|{"candidates":[{"finishReason":857}]}|} ]);
+   p857 "step usage only frame" (seq857 [ {|{"usageMetadata":"u857"}|} ]);
+   p857 "step feedback other" (seq857 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p857 "step error code string" (step1_857 {|{"error":{"message":"m857","code":503,"status":"UNAVAILABLE"}}|});
+   p857 "step candidates empty" (seq857 [ {|{"candidates":[{}]}|} ]);
+   p857 "step candidates null" (seq857 [ {|{"candidates":[857]}|} ]);
+   p857 "step top array" (step1_857 {|[]|});
+   p857 "step top number" (step1_857 {|857|});
+   p857 "step role MODEL caps" (step1_857 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi857"}]}}]}|});
+   p857 "step text thought false" (step1_857 (cand857 {|{"text":"hi857","thought":"true"}|}));
+   p857 "step text thought string" (step1_857 (cand857 {|{"text":"hi857"},{"functionCall":{"id":"c857","name":"f","args":{}},"thoughtSignature":"cs857"}|}));
+   (* N seq finish next sse (16) *)
+   p857 "seq text then error" (seq857 [ cand857 {|{"text":"hi857","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p857 "seq call finish max" (seq857 [ cand857 {|{"functionCall":{"id":"c857","name":"f","args":{}}}|};
+   {|{"error":{"message":"m857","code":500}}|} ]);
+   p857 "seq next before any" (seqnr857 [ `N; `S {|{"text":"hi857"}|}; `N ]);
+   p857 "seq next after finish" (seqnr857 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late857"}|} ]);
+   p857 "sse crlf" (evs857 (G857.parse_sse ("data: " ^ cand857 {|{"text":"hi857"}|} ^ "\r\n\r\n")));
+   p857 "sse multiline data" (evs857 (G857.parse_sse ("event: message857\ndata: " ^ cand857 {|{"text":"hi857"}|} ^ "\n\n")));
+   p857 "sse done marker" (evs857 (G857.parse_sse "data: [DONE] \n\n"));
+   p857 "sse empty body" (evs857 (G857.parse_sse ": only857\n\n"));
+   p857 "sse include raw error" (evs857 (G857.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m857\",\"code\":503}}\n\n"));
+   p857 "seq two finishes" (seq857 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p857 "seq feedback then finish" (seq857 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p857 "seq usage twice finish" (seq857
+   [ {|{"usageMetadata":{"promptTokenCount":857,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1714,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p857 "sse custom route valid" (evs857 (G857.parse_sse ~route:"vertex/generate857"
+   ("data: " ^ cand857 {|{"text":"hi857"}|} ^ "\n\n")));
+   p857 "sse custom metadata key" (evs857 (G857.parse_sse ~metadata_key:"vertex857"
+   ("data: " ^ cand857 {|{"text":"hi857"}|} ^ "\n\n")));
+   p857 "seq reasoning call sig" (seq857 [ cand857 {|{"text":"r857","thought":true,"thoughtSignature":"rs857"}|};
+   cand857 {|{"functionCall":{"id":"c857","name":"f","args":{}},"thoughtSignature":"cs857"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p857 "finish events empty parser" (evs857 (Ok (G857.finish_events (G857.create_parser ()))))
+   end in
+   let all857 = List.rev !M857.collected857 in
+   let slice857 a857 b857 =
+     List.filteri (fun i857 _ -> i857 >= a857 && i857 < b857) all857
+   in
+   check "D857 1 path consts"
+     (slice857 0 8 =
+      [
+        "/models/m857;x:streamGenerateContent?alt=sse";
+        "/models/m857(y):streamGenerateContent?alt=sse";
+        "/models/m857&x:streamGenerateContent?alt=sse";
+        "/models/m857%q:streamGenerateContent?alt=sse";
+        "/models/models//m857:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2226|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini857 false true true" ])
+   ;
+   check "D857 2 legacy suffix punct"
+     (slice857 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D857 3 legacy version caps"
+     (slice857 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D857 4 omits majors"
+     (slice857 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D857 5 omits live gemma"
+     (slice857 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D857 6 fit escape wrap"
+     (slice857 40 48 =
+      [
+        "512";
+        "857";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-857";
+        "5" ])
+   ;
+   check "D857 7 escape tool schema"
+     (slice857 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"857\"&amp;&lt;&gt;";
+        "&amp;quot;857&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra857\\nb857\\n</system-update>" ])
+   ;
+   check "D857 8 tool config media"
+     (slice857 56 64 =
+      [
+        "{\"text\":\"v857 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s857\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"857\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"857\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f857 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f857\"]}}" ])
+   ;
+   check "D857 9 media ref bytes"
+     (slice857 64 72 =
+      [
+        "\240\159\152\128&amp;857";
+        "<system-update>\\n&lt;&lt;857&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f857\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string857\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b857/v857.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D857 10 media types gs"
+     (slice857 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/857\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzg1Nw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA857\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA857\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA857\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D857 11 contents system sig"
+     (slice857 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA857\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b857/v857.mp4?x=857#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns857\\n</system-update>\"},{\"text\":\"<system-update>\\nt857\\n</system-update>\"},{\"text\":\"<system-update>\\nu857\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u857\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v857\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r857\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r857\",\"thought\":true},{\"text\":\"t857\"}]}]" ])
+   ;
+   check "D857 12 contents empty lists"
+     (slice857 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA857\"}},{\"text\":\"x857\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA857\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r857\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a857\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns857\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a857\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt857\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r857\\t\"}]}]" ])
+   ;
+   check "D857 13 contents omit emoji"
+     (slice857 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r857\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s857\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id857\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128857 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 857 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n857\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D857 14 calls signed inputs"
+     (slice857 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s857\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c857\",\"name\":\"f\",\"args\":\"857\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c857\",\"name\":\"f\",\"args\":857},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c857\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c857\",\"name\":\"f\",\"args\":[857,\"x857\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D857 15 call inputs results"
+     (slice857 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":857}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r857\"}}},{\"functionResponse\":{\"id\":\"c857\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r857\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA857\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a857\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA857\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b857/v857.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next857\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA857\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u857\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r857\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r857\"}}}]}]" ])
+   ;
+   check "D857 16 tool content pending"
+     (slice857 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c857\",\"name\":\"f857/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c857 \",\"name\":\"f857\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r857\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA857\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB857\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre857\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA857\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c857\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap857\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/857\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t857\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D857 17 result omit keep"
+     (slice857 128 136 =
+      [
+        "{\"temperature\":0.857}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-857}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.857,\"presencePenalty\":0.857}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D857 18 tool content order"
+     (slice857 136 144 =
+      [
+        "{\"stopSequences\":[\"a857\",\"a857\",\"b857\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-857,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low857\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc857\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}]}" ])
+   ;
+   check "D857 19 gen temp top seed"
+     (slice857 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"serviceTier\":\"flex857\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"labels\":{\"\":\"v857\",\"k857\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"safetySettings\":857}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f857\",\"description\":\"d-f857\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g857\",\"description\":\"d-g857\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D857 20 gen budget level body"
+     (slice857 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f857\",\"description\":\"d-f857\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f857\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi857\"}]}]}";
+        "{\"maxOutputTokens\":1714,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":857,\"stopSequences\":[\"x857\"]}";
+        "problem=invalid-request message=ia857 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia857\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua857 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua857\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd857 status=403 code=- body={\"error\":{\"message\":\"pd857\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl857 status=429 code=- body={\"error\":{\"message\":\"rl857\",\"code\":429}} cause=-" ])
+   ;
+   check "D857 21 body tier labels safety"
+     (slice857 160 168 =
+      [
+        "problem=internal message=int857 status=500 code=- body={\"error\":{\"message\":\"int857\",\"code\":500}} cause=-";
+        "problem=internal message=bg857 status=502 code=- body={\"error\":{\"message\":\"bg857\",\"code\":502}} cause=-";
+        "problem=internal message=de857 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de857\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc857 status=499 code=- body={\"error\":{\"message\":\"cc857\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m857 status=- code=429 body={\"error\":{\"message\":\"m857\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m857 status=400 code=- body={\"error\":{\"message\":\"m857\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D857 22 body system tools choice"
+     (slice857 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":857} cause=-";
+        "problem=invalid-request message=m857 status=400 code=- body={\"error\":{\"message\":\"m857\",\"code\":400,\"details\":[{\"x\":857}]}} cause=-";
+        "problem=invalid-request message=m857 status=400 code=invalid_argument body={\"error\":{\"message\":\"m857\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e857\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D857 23 error codes status"
+     (slice857 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D857 24 error fields top"
+     (slice857 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D857 25 finish mapping terminal"
+     (slice857 192 200 =
+      [
+        "in=1714. out=857. noncached=1714. cached=- reasoning=- total=2571. cost=- src=-";
+        "in=- out=2571. noncached=- cached=- reasoning=857. total=2571. cost=- src=-";
+        "in=857. out=- noncached=857. cached=- reasoning=- total=1714. cost=- src=-";
+        "in=857. out=- noncached=0. cached=1714. reasoning=857. total=857. cost=- src=-";
+        "in=857. out=1714. noncached=857. cached=- reasoning=857. total=2571. cost=- src=-";
+        "in=-857. out=857. noncached=-857. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1714.5 out=- noncached=1714.5 cached=- reasoning=- total=857.9 cost=- src=-";
+        "in=857. out=- noncached=857. cached=- reasoning=- total=857. cost=857. src=provider" ])
+   ;
+   check "D857 26 filtered usage single"
+     (slice857 200 208 =
+      [
+        "in=857. out=- noncached=857. cached=- reasoning=- total=857. cost=- src=-";
+        "None";
+        "in=1714. out=1714. noncached=857. cached=857. reasoning=857. total=1714. cost=0.857 src=provider";
+        "in=- out=857. noncached=- cached=- reasoning=- total=857. cost=- src=-";
+        "in=- out=857. noncached=- cached=- reasoning=- total=857. cost=1.857 src=provider";
+        "in=857. out=18. noncached=857. cached=- reasoning=- total=875. cost=- src=-";
+        "in=857. out=3. noncached=757. cached=100. reasoning=- total=860. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=907. total=- cost=- src=-" ])
+   ;
+   check "D857 27 usage combos continued"
+     (slice857 208 216 =
+      [
+        "in=857. out=- noncached=857. cached=- reasoning=- total=857. cost=1.301 src=provider";
+        "in=- out=2571. noncached=- cached=- reasoning=- total=2571. cost=- src=-";
+        "857.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi857 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre857 native=None | Text_end text-0 native=None | Tool_call c857 f {\"x\":857} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":857} native=None" ])
+   ;
+   check "D857 28 continued sum parser"
+     (slice857 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t857 native=google={\"thoughtSignature\":\"sig857\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c857 f \"857\" native=None";
+        "Ok[1] Tool_call c857 f [857] native=None";
+        "Ok[1] Tool_call c857 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c857 f {} native=None" ])
+   ;
+   check "D857 29 parser calls args"
+     (slice857 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA857\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":857}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D857 30 parser parts candidates"
+     (slice857 232 240 =
+      [
+        "Error problem=internal message=m857 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m857\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi857 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi857 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi857 native=None | Text_end text-0 native=None | Tool_call c857 f {} native=google={\"thoughtSignature\":\"cs857\"}" ])
+   ;
+   check "D857 31 seq next sse"
+     (slice857 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi857 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c857 f {} native=None ;; Error problem=internal message=m857 status=500 code=- body={\"error\":{\"message\":\"m857\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi857 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi857 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D857 32 sse seq text finish"
+     (slice857 248 256 =
+      [
+        "Error problem=internal message=m857 status=503 code=- body={\"error\":{\"message\":\"m857\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1714. out=2. noncached=1714. cached=- reasoning=- total=1716. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi857 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi857 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r857 native=google={\"thoughtSignature\":\"rs857\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs857\"} | Tool_call c857 f {} native=google={\"thoughtSignature\":\"cs857\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
