@@ -444627,5 +444627,814 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D865 Provider_openai hundred-eighteenth deep
+     boundary remainder: rotation D862 openai
+     hundred-seventeenth/D863 gemini hundred-seventeenth/
+     D864 ai_core hundred-eighteenth, next openai
+     hundred-eighteenth; self-take continuation,
+     D862-D864 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-seventeenth prior faces still
+     has a full remainder (160/256 values
+     differ from D862 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai hundred-eighteenth is taken.
+     Pins flipped spellings/shapes with
+     865/1730 values (255/255 gen573 shapes
+     flipped forward a->b, same as D859
+     direction, opposite D862, no exceptions;
+     pi/DBL_MAX invariant literals measured,
+     DBL_MAX contains ren target 862 and is
+     sentinel-protected, see gen865.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body865.inc /
+     labels865.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P865 = Provider_openai in
+  let js865 = P865.json_to_string in
+  let obj865 f865 = Message.Object f865 in
+  let str865 s865 = Message.String s865 in
+  let so865 = function None -> "None" | Some s865 -> "Some " ^ s865 in
+  let fo865 = function
+    | None -> "None" | Some f865 -> "Some " ^ string_of_float f865 in
+  let io865 = function
+    | None -> "None" | Some i865 -> "Some " ^ string_of_int i865 in
+  let b865 = string_of_bool in
+  let req865 ?(provider865 = "openai") ?(base_url865 = "")
+      ?(model865 = "m865") msgs865 =
+    { (P865.default_request ~provider:provider865 ~model:model865 msgs865)
+      with P865.base_url = base_url865 } in
+  let err865 (e865 : P865.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e865.problem e865.message (io865 e865.status) (so865 e865.code)
+      (so865 e865.body)
+      (match e865.http with
+       | None -> "None"
+       | Some h865 ->
+           h865.Provider_error.url ^ "/" ^ string_of_int h865.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k865, v865) -> k865 ^ "=" ^ v865) h865.headers))
+      (io865 e865.retry_after_ms) (so865 e865.cause) in
+  let usage865 = function
+    | None -> "None"
+    | Some (u865 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo865 u865.inputTokens) (fo865 u865.outputTokens)
+          (fo865 u865.nonCachedInputTokens) (fo865 u865.cacheReadInputTokens)
+          (fo865 u865.cacheWriteInputTokens) (fo865 u865.reasoningTokens)
+          (fo865 u865.totalTokens) (fo865 u865.cost_usd)
+          (match u865.cost_source with None -> "-" | Some s865 -> s865) in
+  let ev865 = function
+    | Turn.Text_start t865 -> "Text_start " ^ t865.id
+    | Turn.Text_delta t865 -> "Text_delta " ^ t865.id ^ " " ^ t865.text
+    | Turn.Text_end t865 -> "Text_end " ^ t865.id
+    | Turn.Reasoning_start t865 -> "Reasoning_start " ^ t865.id
+    | Turn.Reasoning_delta t865 ->
+        "Reasoning_delta " ^ t865.id ^ " " ^ t865.text
+    | Turn.Reasoning_end t865 -> "Reasoning_end " ^ t865.id
+    | Turn.Tool_input_start t865 -> "Tool_input_start " ^ t865.id ^ " " ^ t865.name
+    | Turn.Tool_input_delta t865 ->
+        "Tool_input_delta " ^ t865.id ^ " " ^ t865.name ^ " " ^ t865.text
+    | Turn.Tool_input_end t865 -> "Tool_input_end " ^ t865.id ^ " " ^ t865.name
+    | Turn.Tool_input_error t865 ->
+        "Tool_input_error " ^ t865.id ^ " " ^ t865.name ^ " raw=" ^ t865.raw
+    | Turn.Tool_call t865 ->
+        "Tool_call " ^ t865.id ^ " " ^ t865.name ^ " " ^ js865 t865.input
+        ^ " pe=" ^ (match t865.providerExecuted with
+                    | None -> "-" | Some x865 -> b865 x865)
+        ^ " nat=" ^ (match t865.native with
+                     | None -> "-" | Some ns865 -> js865 (obj865 ns865))
+    | Turn.Finish t865 ->
+        "Finish " ^ Turn.finish_reason_to_string t865.finish.Turn.reason
+        ^ " raw=" ^ Option.value t865.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage865 t865.usage
+    | Turn.Raw r865 -> "Raw " ^ js865 r865
+    | _ -> "Other" in
+  let evs865 = function
+    | Ok es865 ->
+        "Ok[" ^ string_of_int (List.length es865) ^ "] "
+        ^ String.concat " | " (List.map ev865 es865)
+    | Error e865 -> "Error " ^ err865 e865 in
+  let seq865 ?(require865 = true) ?(raw865 = false) payloads865 =
+    let parser865 =
+      P865.create_parser ~require_finish_reason:require865
+        ~include_raw:raw865 () in
+    let steps865 =
+      List.map (fun p865 -> evs865 (P865.step parser865 p865)) payloads865 in
+    String.concat " ;; " steps865
+    ^ " ;; finish: " ^ evs865 (P865.finish_events parser865) in
+  let sse865 ?(require865 = true) ?(raw865 = false) body865 =
+    evs865
+      (P865.parse_sse ~require_finish_reason:require865 ~include_raw:raw865
+         body865) in
+  let expl865 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t865 ->
+        "targets[" ^ String.concat "," t865.targets ^ "]cap="
+        ^ io865 t865.max_breakpoints in
+  let asset865 source865 mt865 : Ai_core.Media.asset =
+    { source = source865; media_type = mt865 } in
+  let bytes865 mt865 data865 =
+    asset865 (Ai_core.Media.Bytes { data = data865; media_type = mt865 }) mt865 in
+  let b64_865 mt865 data865 =
+    asset865 (Ai_core.Media.Base64 { data = data865; media_type = mt865 }) mt865 in
+  let url865 mt865 u865 =
+    asset865
+      (Ai_core.Media.Url { url = u865; media_type = Some mt865; expires_at = None })
+      mt865 in
+  let ref865 mt865 =
+    asset865
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt865 })
+      mt865 in
+  let try865 f865 = try js865 (f865 ()) with Failure m865 -> "Failure:" ^ m865 in
+  let text865 t865 = Ai_core.Content_part.Text t865 in
+  let med865 ?filename865 a865 =
+    Ai_core.Content_part.Media { asset = a865; filename = filename865; native = None } in
+  let marker865 = Some (obj865 [ ("type", str865 "ephemeral") ]) in
+  let asst865 ?(text865 = "") ?reasoning865 ?(parts865 = []) ?(calls865 = []) () =
+    P865.Assistant
+      { text = text865; reasoning = reasoning865; reasoning_parts = parts865;
+        tool_calls = calls865 } in
+  let call865 id865 name865 input865 : P865.tool_call =
+    { id = id865; name = name865; input = input865; native = None } in
+  let tool865 name865 =
+    P865.make_tool ~name:name865 ~description:"d" ~input_schema:(obj865 []) () in
+  let body865 r865 = try865 (fun () -> P865.body r865) in
+  let schema865 =
+    obj865
+      [ ("type", str865 "object");
+        ("properties", obj865 [ ("input", obj865 [ ("type", str865 "string") ]) ]);
+        ("required", Message.Array [ str865 "input" ]) ] in
+  let ff865 name865 =
+    P865.make_tool ~name:name865 ~description:"d" ~input_schema:schema865
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl865 r865 = expl865 (P865.explicit_of_request r865) in
+  let fr865 r865 =
+    match P865.map_finish_reason r865 with
+    | Ok f865 -> Turn.finish_reason_to_string f865
+    | Error e865 -> "Error:" ^ e865.problem ^ ":" ^ e865.message in
+   let collected865 = ref [] in
+   let p865 _label865 value865 = collected865 := value865 :: !collected865 in
+  (
+  p865 "consts rev" (P865.path ^ "|" ^ P865.default_base_url ^ "|" ^ P865.adapter);
+  p865 "body empty model slash" (body865 (req865 ~model865:"865@Model:865;z=1730" []));
+  p865 "js float 0" (js865 (Message.Float (865.375)));
+  p865 "js float 1" (js865 (Message.Float (-0.865)));
+  p865 "js float 2" (js865 (Message.Float (8.65e11)));
+  p865 "js float 3" (js865 (Message.Float (-1.730e14)));
+  p865 "js float 4" (js865 (Message.Float (865.1730)));
+  p865 "js float 5" (js865 (Message.Float (2e-323)));
+  p865 "js float 6" (js865 (Message.Float (8.65e-308)));
+  p865 "js float 7" (js865 (Message.Float (2.2250738585072014e-308)));
+  p865 "mj '00'" (js865 (P865.message_of_json (Json.Number "86500")));
+  p865 "mj '-00'" (js865 (P865.message_of_json (Json.Number "+865.5")));
+  p865 "mj '+2'" (js865 (P865.message_of_json (Json.Number "865E3")));
+  p865 "mj '007'" (js865 (P865.message_of_json (Json.Number "865_000_865")));
+  p865 "mj '2.'" (js865 (P865.message_of_json (Json.Number "865.e2")));
+  p865 "mj '.25'" (js865 (P865.message_of_json (Json.Number "-.865")));
+  p865 "mj '2e'" (js865 (P865.message_of_json (Json.Number "865e")));
+  p865 "mj '2e-'" (js865 (P865.message_of_json (Json.Number "865e+")));
+  p865 "mj '0x1f'" (js865 (P865.message_of_json (Json.Number "0b101")));
+  p865 "mj '2_000'" (js865 (P865.message_of_json (Json.Number "865_")));
+  p865 "jom 0.2" (Json.to_string (P865.json_of_message (Message.Float (0.))));
+  p865 "jom 2e6" (Json.to_string (P865.json_of_message (Message.Float (-8.65e5))));
+  p865 "jom 2e7" (Json.to_string (P865.json_of_message (Message.Float (8.65e-7))));
+  p865 "jom -2e-7" (Json.to_string (P865.json_of_message (Message.Float (2.718281828459045))));
+  p865 "jom 5.491234865890123" (Json.to_string (P865.json_of_message (Message.Float (nan))));
+  p865 "jom nan" (Json.to_string (P865.json_of_message (Message.Float (neg_infinity))));
+  p865 "jom infinity" (Json.to_string (P865.json_of_message (Message.Float (865.865))));
+  p865 "jom neg_infinity" (Json.to_string (P865.json_of_message (Message.Float (-865865865865865865.))));
+  p865 "field shape" (js865 (obj865 (P865.opt_field "aa865" (Some Message.Null) [("bb865", Message.Int 865)])));
+  p865 "field shape" (io865 (P865.int_field "nn865" (obj865 [("nn865", Message.Bool false)])));
+  p865 "native header" ((match P865.native_header (Some [("a", obj865 [("header", Message.Array [])])]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "native header" ((match P865.native_header (Some [("a", str865 "header")]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "native header" ((match P865.native_header (Some [("a", obj865 [("header", Message.Int 1730)]); ("b", obj865 [("header", Message.Array [str865 "h865"])])]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "native header" ((match P865.native_header (Some [("a", obj865 [("Header", str865 "cap865")])]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "native header" ((match P865.native_header (Some [("a", obj865 [("header", obj865 [("z865", str865 "nested865")])])]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "native header" ((match P865.native_header (Some [("k865", obj865 [("header", obj865 [])])]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "native header" ((match P865.native_header (Some [("a", obj865 [("header", Message.Null); ("header", str865 "second865")])]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "native header" ((match P865.native_header (Some [("header", obj865 [("header", str865 "deep865")])]) with None -> "None" | Some j865 -> Json.to_string j865));
+  p865 "audio audio/aac865" (P865.audio_format "audio/opus865");
+  p865 "audio audio/x-aac865" (P865.audio_format "audio/x-opus865");
+  p865 "audio audio/xx-aac865" (P865.audio_format "audio/vnd.opus865");
+  p865 "audio audio/X-AAC865" (P865.audio_format "Audio/Opus865");
+  p865 "audio aac" (P865.audio_format "opus");
+  p865 "audio x-flac" (P865.audio_format "x-opus");
+  p865 "audio audio/vnd.wave;codecs=865" (P865.audio_format "audio/ogg; codecs=865");
+  p865 "audio audio/" (P865.audio_format "audio865");
+  p865 "audio /" (P865.audio_format "865/");
+  p865 "audio " (P865.audio_format " ");
+  p865 "media" (try865 (fun () -> P865.lower_media_part (bytes865 "image/jxl865" "zz865") None));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (b64_865 "image/bmp865" "Qk0=") (Some "x865.bmp")));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (url865 "video/webm865" "http://v865") None));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (bytes865 "video/mov865" "zz865") None));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (ref865 "audio/mpeg865") None));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (ref865 "image/gif865") (Some "n865.gif")));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (bytes865 "text/csv865" "a,865") None));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (url865 "audio/mpeg" "http://j865") None));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (bytes865 "audio/aac865" "zz865") (Some "a865.aac")));
+  p865 "media" (try865 (fun () -> P865.lower_media_part (b64_865 "audio/opus865" "T2dn") None));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content None [text865 "a865"; text865 "b865"]));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content marker865 [text865 "m865"; med865 (bytes865 "image/png" "zz")]));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content None [med865 (url865 "image/png" "http://i"); med865 (url865 "image/jpeg" "http://j")]));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content marker865 []));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content None [text865 ""]));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content None [med865 (url865 "image/png" "http://i"); text865 "after865"]));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content marker865 [text865 "x865"]));
+  p865 "luc" (try865 (fun () -> P865.lower_user_content (Some (obj865 [("type", str865 "ephemeral"); ("ttl", str865 "865")])) [text865 "b865"]));
+  p865 "wrap lower" (P865.wrap_system_update "&865;");
+  p865 "wrap lower" (P865.wrap_system_update "\"865\" & 'x'");
+  p865 "wrap lower" (P865.wrap_system_update "&quot;865&quot;");
+  p865 "wrap lower" (try865 (fun () -> P865.lower_message (P865.System "\r865")));
+  p865 "wrap lower" (try865 (fun () -> P865.lower_message (P865.User "\t u865 \n")));
+  p865 "wrap lower" (try865 (fun () -> P865.lower_message (P865.System_update "  ")));
+  p865 "wrap lower" (try865 (fun () -> P865.lower_message ~groq:true (P865.System_update "x865")));
+  p865 "wrap lower" (try865 (fun () -> P865.lower_message (P865.User_content [])));
+  p865 "wrap lower" (try865 (fun () -> P865.lower_message (P865.User_content [text865 "h865"; text865 "i865"])));
+  p865 "wrap lower" (try865 (fun () -> P865.lower_message ~custom:(P865.custom_tools [ff865 "f865"] ["grammar865"]) (P865.User "u865")));
+  p865 "assistant" (try865 (fun () -> P865.lower_message (asst865 ~text865:"a865" ~reasoning865:"r865" ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message (asst865 ~reasoning865:"" ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message ~groq:true (asst865 ~reasoning865:"r865" ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message (asst865 ~calls865:[call865 "865" "f865" (Message.Array [Message.Int 865])] ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message (asst865 ~text865:"t" ~calls865:[call865 "1" "f" (obj865 [("n865", str865 "v865")])] ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message (asst865 ~calls865:[call865 "1" "f" (Message.Float 8.65); call865 "22" "g" (Message.Bool false)] ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message ~custom:(P865.custom_tools [ff865 "f865"] ["text"]) (asst865 ~calls865:[call865 "1" "f" (obj865 [("input", str865 "hi865")])] ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message ~custom:(P865.custom_tools [ff865 "f865"] ["text"]) (asst865 ~calls865:[call865 "1" "f" (obj865 [("input", Message.Null)])] ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message ~custom:(P865.custom_tools [ff865 "f865"] ["text"]) (asst865 ~calls865:[call865 "1" "g" (obj865 [("input", obj865 [])])] ())));
+  p865 "assistant" (try865 (fun () -> P865.lower_message (asst865 ~parts865:[("p865", None); ("q865", Some [("openai", obj865 [("k865", str865 "v865")])])] ~text865:"t865" ())));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Tool_result {id="x865"; content="r865"})));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Tool_result {id=" "; content=" "})));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Tool_result_content {id="1"; content=[med865 (url865 "image/png" "http://i"); text865 "cap865 tail"]})));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Tool_result_content {id="1"; content=[text865 "only865"]})));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Assistant_content [])));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Assistant_content [text865 "a865"; med865 (url865 "image/png" "http://i")])));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Assistant_compaction {provider="r865"; id=None; encrypted=Some "e865"; text=None})));
+  p865 "toolcontent" (try865 (fun () -> P865.lower_message (P865.Effort_update (Some "low865"))));
+  p865 "cached" (try865 (fun () -> P865.lower_message_cached marker865 (P865.System "s865")));
+  p865 "cached" (try865 (fun () -> P865.lower_message_cached None (P865.User_content [text865 "c865"])));
+  p865 "cached" (try865 (fun () -> P865.lower_message_cached marker865 (P865.User "u865")));
+  p865 "cached" (try865 (fun () -> P865.lower_message_cached marker865 (P865.User_content [text865 "a865"; text865 "b865"])));
+  p865 "cached" (try865 (fun () -> P865.lower_message_cached marker865 (asst865 ~text865:"t865" ~reasoning865:"r865" ())));
+  p865 "cached" (try865 (fun () -> P865.lower_message_cached marker865 (P865.Tool_result {id="1"; content="r865"})));
+  p865 "cached" (js865 (Message.Array (P865.lower_messages_cached marker865 (P865.User "u865"))));
+  p865 "cached" (js865 (Message.Array (P865.lower_messages_cached None (P865.Tool_result_content {id="1"; content=[text865 "a865"; text865 "b865"]}))));
+  p865 "cached" (js865 (Message.Array (P865.lower_messages_cached None (P865.User_content [med865 (url865 "image/png" "http://i")]))));
+  p865 "cached" (try865 (fun () -> P865.lower_message_cached marker865 (P865.System_update "x865")));
+  p865 "has tool" (b865 (P865.has_tool_history [P865.Tool_result {id="1"; content="r865"}]));
+  p865 "has tool" (b865 (P865.has_tool_history [asst865 ~calls865:[call865 "1" "f865" (obj865 [])] ()]));
+  p865 "has tool" (b865 (P865.has_tool_history [P865.System_update "x865"]));
+  p865 "has tool" (b865 (P865.has_tool_history [P865.Assistant_content [med865 (url865 "image/png" "http://i")]]));
+  p865 "has tool" (b865 (P865.has_tool_history [asst865 ~parts865:[("p865", None)] ()]));
+  p865 "has tool" (b865 (P865.has_tool_history [P865.User "u865"; P865.Tool_result_content {id="1"; content=[text865 "r865"]}]));
+  p865 "contains" (b865 (P865.contains_sub "8655" "55"));
+  p865 "contains" (b865 (P865.contains_sub "abc" "c865"));
+  p865 "contains" (b865 (P865.contains_sub "" "865"));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"groq865" ~base_url865:"" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"groq865" ~base_url865:"" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"groq865" ~base_url865:"" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"openrouter865" ~base_url865:"" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"openrouter865" ~base_url865:"" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"openrouter865" ~base_url865:"" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"together865" ~base_url865:"" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"together865" ~base_url865:"" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"together865" ~base_url865:"" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"fireworks865" ~base_url865:"" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"fireworks865" ~base_url865:"" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"fireworks865" ~base_url865:"" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"cerebras865" ~base_url865:"" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"cerebras865" ~base_url865:"" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"cerebras865" ~base_url865:"" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"xai865" ~base_url865:"" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"xai865" ~base_url865:"" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"xai865" ~base_url865:"" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"perplexity865" ~base_url865:"" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"perplexity865" ~base_url865:"" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"perplexity865" ~base_url865:"" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"x" ~base_url865:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"x" ~base_url865:"https://api.deepseek.com/v1" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"x" ~base_url865:"https://api.deepseek.com/v1" [])));
+  p865 "detect" (P865.max_tokens_field (req865 ~provider865:"x" ~base_url865:"https://api.moonshot.cn/v1" []) ^ "/" ^ b865 (P865.supports_store (req865 ~provider865:"x" ~base_url865:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b865 (P865.supports_strict_mode (req865 ~provider865:"x" ~base_url865:"https://api.z.ai/api/paas/v4" [])));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"openai" ~base_url865:"" ~model865:"gpt-865" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"digitalocean" ~base_url865:"" ~model865:"m865" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"openrouter" ~base_url865:"" ~model865:"anthropic/claude-865" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"openrouter" ~base_url865:"" ~model865:"openai/gpt-865-mini" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"alibaba" ~base_url865:"" ~model865:"qwen3-865-max" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"alibaba" ~base_url865:"" ~model865:"qwq-865" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"alibaba" ~base_url865:"" ~model865:"glm-865" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"x" ~base_url865:"https://openrouter.ai/api/v1" ~model865:"google/gemini-865" []));
+  p865 "explicit" (show_expl865 (req865 ~provider865:"x" ~base_url865:"https://inference.do-ai.run/v1" ~model865:"claude865" []));
+  p865 "split" ((let (s865,o865,r865)=P865.split_system [P865.System "a865"] in String.concat "+" s865 ^ "@" ^ string_of_int o865 ^ "/" ^ string_of_int (List.length r865)));
+  p865 "split" ((let (s865,o865,r865)=P865.split_system [P865.System_update "x865"; P865.System "a865"; P865.User "u"] in String.concat "+" s865 ^ "@" ^ string_of_int o865 ^ "/" ^ string_of_int (List.length r865)));
+  p865 "split" ((let (s865,o865,r865)=P865.split_system [P865.User "u"; P865.System_update "x865"] in String.concat "+" s865 ^ "@" ^ string_of_int o865 ^ "/" ^ string_of_int (List.length r865)));
+  p865 "split" ((let (s865,o865,r865)=P865.split_system [P865.System ""; P865.User "u"; P865.System "d865"] in String.concat "+" s865 ^ "@" ^ string_of_int o865 ^ "/" ^ string_of_int (List.length r865)));
+  p865 "abstract" ((let a865=P865.abstract_message (P865.System "s865") in a865.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt865 -> pt865.Ai_core.Cache_policy.kind) a865.content)));
+  p865 "abstract" ((let a865=P865.abstract_message (P865.User "u865") in a865.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt865 -> pt865.Ai_core.Cache_policy.kind) a865.content)));
+  p865 "abstract" ((let a865=P865.abstract_message (P865.Tool_result {id="1"; content="r865"}) in a865.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt865 -> pt865.Ai_core.Cache_policy.kind) a865.content)));
+  p865 "abstract" ((let a865=P865.abstract_message (P865.Assistant_content [text865 "a865"]) in a865.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt865 -> pt865.Ai_core.Cache_policy.kind) a865.content)));
+  p865 "abstract" ((let a865=P865.abstract_message (P865.Effort_update None) in a865.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt865 -> pt865.Ai_core.Cache_policy.kind) a865.content)));
+  p865 "cache" ((let (mm865,tm865)=P865.cache_markers (req865 [P865.User "u865"]) in string_of_int (List.length mm865) ^ "/" ^ string_of_int (List.length tm865)));
+  p865 "cache" ((let (mm865,tm865)=P865.cache_markers { (req865 ~provider865:"openrouter" [P865.System "s"; P865.User "u"]) with P865.tools=[tool865 "f865"] } in String.concat "," (List.map (fun (i865,m865)->string_of_int i865 ^ "=" ^ (match m865 with None->"-"|Some v865->js865 v865)) mm865) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v865->js865 v865) tm865)));
+  p865 "cache" ((let p865=P865.cache_placement { (req865 ~provider865:"digitalocean" [P865.System "s"; P865.User "u"]) with P865.tools=[tool865 "f865"; tool865 "g865"] } in string_of_int (List.length p865.system_hints) ^ "/" ^ string_of_int (List.length p865.message_hints) ^ "/" ^ string_of_int (List.length p865.tool_hints)));
+  p865 "cache" (body865 { (req865 ~provider865:"openrouter" [P865.System "s"; P865.User "u"]) with P865.tools=[tool865 "f865"] });
+  p865 "cache" (body865 { (req865 [P865.System "s"; P865.User "u"]) with P865.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p865 "cache" (body865 { (req865 [P865.System "s"; P865.User "u"]) with P865.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.max_tokens=Some 865 });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.temperature=Some 0.865 });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.top_p=Some 0.865; frequency_penalty=Some 0.865; presence_penalty=Some (-0.865) });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.seed=Some 865; stop=Some ["b865"] });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.reasoning_effort=Some "low865" });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.store=Some true });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.parallel_tool_calls=Some false });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.metadata=Some [("k865","v865")]; safety_identifier=Some "s865"; prompt_cache_key=Some "k865"; service_tier=Some "default865"; verbosity=Some "low865" });
+  p865 "body opts" (body865 { (req865 [P865.User "u"]) with P865.stream_usage=true });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tools=[tool865 "f865"] });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tools=[tool865 "f865"; tool865 "g865"]; tool_choice=Some P865.Auto });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tools=[tool865 "f865"; tool865 "g865"]; tool_choice=Some P865.Required });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tools=[tool865 "f865"]; tool_choice=Some P865.None_choice });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tools=[tool865 "f865"]; tool_choice=Some (P865.Function "g865") });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tool_choice=Some P865.Auto });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tool_choice=Some P865.None_choice });
+  p865 "body tools" (body865 { (req865 [P865.User "u"]) with P865.tools=[P865.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p865 "body tools" (body865 { (req865 ~provider865:"groq" [P865.User "u"]) with P865.groq=true; tools=[tool865 "f865"] });
+  p865 "body msgs" (body865 (req865 [P865.System "s865"; P865.User "u865"; asst865 ~text865:"a865" (); P865.User "v865"]));
+  p865 "body msgs" (body865 (req865 [P865.User "u"; P865.System_update "x865"; P865.User "v865"]));
+  p865 "body msgs" (body865 (req865 [P865.System "s865"; P865.System_update "x865"; P865.User "u"]));
+  p865 "body msgs" (body865 (req865 [P865.System ""; P865.System "s865"; P865.User "u"]));
+  p865 "body msgs" (body865 { (req865 [P865.User "u"]) with P865.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u865" });
+  p865 "body msgs" (body865 { (req865 ~model865:"gpt-oss-865b" [P865.User "u"]) with P865.groq=true });
+  p865 "body msgs" (body865 { (req865 [asst865 ~text865:"t865" ~reasoning865:"r865" ()]) with P865.groq=true });
+  p865 "body msgs" (body865 (req865 [P865.Tool_result {id="1"; content="r865"}; P865.User "u865"]));
+  p865 "classify" (err865 (P865.classify ~message:"m865" ()));
+  p865 "classify" (err865 (P865.classify ~message:"" ~status:865 ()));
+  p865 "classify" (err865 (P865.classify ~message:"Rate limit exceeded865" ()));
+  p865 "classify" (err865 (P865.classify ~message:"insufficient quota865" ~status:402 ()));
+  p865 "classify" (err865 (P865.classify ~message:"m" ~status:865 ~code:"invalid api key865" ()));
+  p865 "classify" (err865 (P865.classify ~message:"m" ~status:865 ~code:"model not found865" ()));
+  p865 "classify" (err865 (P865.classify ~message:"m" ~status:865 ~retry_after_ms:865 ()));
+  p865 "classify" (err865 (P865.classify ~message:"m" ~status:865 ~headers:[("retry-after","865")] ~url:"https://api.openai.com/v865" ()));
+  p865 "classify" (err865 (P865.classify ~message:"Context length exceeded865" ~status:865 ()));
+  p865 "http ci" (err865 (P865.with_http (P865.classify ~message:"m865" ()) ~url:"https://c865" ~status:865 ~headers:[]));
+  p865 "http ci" (err865 (P865.with_http (P865.classify ~message:"m865b" ~status:865 ()) ~url:"https://d865" ~status:(-865) ~headers:[("Z865","w")]));
+  p865 "http ci" (b865 (P865.contains_ci "World865" "ORL"));
+  p865 "http ci" (b865 (P865.contains_ci "World865" "orld865 "));
+  p865 "http ci" (b865 (P865.contains_ci "" "a"));
+  p865 "http ci" (b865 (P865.contains_ci "xyz865" ""));
+  p865 "finish stop" (fr865 "STOP");
+  p865 "finish length" (fr865 "Length");
+  p865 "finish tool_calls" (fr865 "tool-calls");
+  p865 "finish content_filter" (fr865 "content-filter");
+  p865 "finish function_call" (fr865 "function-call");
+  p865 "finish eos" (fr865 "EOS");
+  p865 "finish end_turn" (fr865 "end-turn");
+  p865 "finish max_tokens" (fr865 "max-tokens");
+  p865 "finish refusal" (fr865 "Refusal");
+  p865 "usage" (fo865 (P865.sum_tokens [Some 865.; Some 8.65]));
+  p865 "usage" (fo865 (P865.sum_tokens [Some (-865.); Some 865.]));
+  p865 "usage" (usage865 (P865.map_usage None));
+  p865 "usage" (usage865 (P865.map_usage (Some (obj865 []))));
+  p865 "usage" (usage865 (P865.map_usage (Some (obj865 [("prompt_tokens",Message.Int 865);("completion_tokens",Message.Int 865);("total_tokens",Message.Int 1730)]))));
+  p865 "usage" (usage865 (P865.map_usage (Some (obj865 [("prompt_tokens",Message.Int 865);("prompt_tokens_details",obj865 [("cached_tokens",Message.Int 865)])]))));
+  p865 "usage" (usage865 (P865.map_usage (Some (obj865 [("completion_tokens",Message.Int 865);("completion_tokens_details",obj865 [("reasoning_tokens",Message.Int 865)])]))));
+  p865 "usage" (usage865 (P865.map_usage (Some (obj865 [("prompt_tokens",Message.Float 865.9);("completion_tokens",str865 "865")]))));
+  p865 "usage" (usage865 (P865.map_usage (Some (obj865 [("cost",Message.Float 0.865)]))));
+  p865 "reasoning" ((match P865.reasoning_delta (obj865 [("reasoning_content",str865 "r865")]) with None->"None"|Some (k865,t865)->k865^"="^t865));
+  p865 "reasoning" ((match P865.reasoning_delta (obj865 [("reasoning",str865 "r865")]) with None->"None"|Some (k865,t865)->k865^"="^t865));
+  p865 "reasoning" ((match P865.reasoning_delta (obj865 [("reasoning_text",str865 "r865b");("reasoning",str865 "r865")]) with None->"None"|Some (k865,t865)->k865^"="^t865));
+  p865 "reasoning" ((match P865.reasoning_delta (obj865 []) with None->"None"|Some (k865,t865)->k865^"="^t865));
+  p865 "reasoning" (so865 (P865.reasoning_detail_text (obj865 [("reasoning_details",Message.Array [obj865 [("type",str865 "reasoning.text");("text",str865 "T865")]])]) ~hide_summary:false));
+  p865 "reasoning" (so865 (P865.reasoning_detail_text (obj865 [("reasoning_details",Message.Array [obj865 [("type",str865 "summary");("summary",str865 "S865")]])]) ~hide_summary:true));
+  p865 "reasoning" (so865 (P865.reasoning_detail_text (obj865 [("reasoning_details",str865 "x865")]) ~hide_summary:false));
+  p865 "reasoning" (so865 (P865.reasoning_detail_text (obj865 [("reasoning_details",Message.Array [obj865 [("type",str865 "other865")]])]) ~hide_summary:false));
+  p865 "step" (seq865 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e865\",\"function\":{\"name\":\"g865\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p865 "step" (seq865 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p865 "step" (seq865 ["{\"choices\":[{\"delta\":{\"refusal\":\"no865\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p865 "step" (seq865 ["{\"error\":{\"message\":\"boom865\",\"code\":\"c865\"}}"]);
+  p865 "step" (seq865 ["garbage865"; "{\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p865 "step" (seq865 ["{\"choices\":[{\"delta\":{\"content\":865},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p865 "step" (seq865 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p865 "step" (seq865 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p865 "step" (seq865 ["{\"choices\":[{\"delta\":{\"content\":\"a865\",\"reasoning_content\":\"r865\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p865 "step usage" (seq865 ["{\"usage\":{\"prompt_tokens\":865,\"prompt_tokens_details\":{\"cached_tokens\":865}}}"; "[DONE]"]);
+  p865 "step usage" (seq865 ["{\"choices\":[{\"delta\":{\"content\":\"a865\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1730}}"; "[DONE]"]);
+  p865 "step usage" (seq865 ~raw865:true ["{\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p865 "step usage" (seq865 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r865\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p865 "step usage" (seq865 ["{\"choices\":[{\"delta\":{\"content\":\"x865\"},\"finish_reason\":\"eos865\"}]}"; "[DONE]"]);
+  p865 "step usage" (seq865 ["{\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":8.65}}"; "[DONE]"]);
+  p865 "step tools" (seq865 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d865\",\"function\":{\"name\":\"g865\",\"arguments\":\"{\\\"y\\\":865}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p865 "step tools" (seq865 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c865\",\"function\":{\"name\":\"f865\",\"arguments\":\"{\\\"x865\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"865\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p865 "step tools" (seq865 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c865\",\"function\":{\"name\":\"f865\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c865\",\"function\":{\"name\":\"f865\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p865 "step tools" (seq865 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c865\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p865 "step tools" (seq865 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":865,\"function\":{\"name\":\"f865\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p865 "step tools" (seq865 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c865\",\"function\":{\"name\":\"f865\",\"arguments\":\"not json865\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p865 "sse" (sse865 "id: 865\ndata: {\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p865 "sse" (sse865 "retry: 865\ndata: {\"choices\":[{\"delta\":{\"content\":\"b865\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p865 "sse" (sse865 "data: [DONE] \n\n");
+  p865 "sse" (sse865 "");
+  p865 "sse" (sse865 ~require865:false "data: {\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"length\"}]}\n\n");
+  p865 "sse" (sse865 "event: error865\ndata: {\"error\":{\"message\":\"boom865\"}}\n\n");
+  p865 "sse" (sse865 "data: {\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p865 "sse" (sse865 "data: {\"choices\":[{\"delta\":{\"content\":\"a865\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p865 "custom" (String.concat "," (List.map fst (P865.custom_tools [ff865 "f865"] ["text"; "grammar865"])));
+  p865 "custom" (String.concat "," (List.map fst (P865.custom_tools [ff865 "f865"; ff865 "g865"] ["text"])));
+  p865 "custom" (String.concat "," (List.map fst (P865.custom_tools [ff865 "f865"] [])));
+  p865 "custom" (body865 { (req865 [P865.User "u"]) with P865.tools=[ff865 "f865"]; freeform_formats=["grammar865"; "text"] });
+  p865 "custom" (body865 { (req865 [P865.User "u"]) with P865.tools=[tool865 "g865"; ff865 "f865"]; freeform_formats=["text"] });
+  p865 "custom" (body865 { (req865 [P865.User "u"; asst865 ~calls865:[call865 "c1" "f865" (obj865 [("input",str865 "hi865")])] ()]) with P865.tools=[ff865 "f865"]; freeform_formats=["text"] });
+  p865 "tail" (body865 (req865 ~provider865:"openrouter" ~base_url865:"https://example.org/v865" ~model865:"org865/m865" [P865.User "u"]));
+  p865 "tail" (js865 (Message.Array [Message.Array [Message.Int 865]; Message.Null; str865 "y865"]));
+  p865 "tail" (seq865 ["{\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late865\"}}"]);
+  p865 "tail" (usage865 (P865.map_usage (Some (obj865 [("cost",Message.Float 0.865);("prompt_tokens",Message.Int 1730)]))));
+  p865 "tail" (fr865 "length865");
+  p865 "tail" (P865.audio_format "audio/ogg; codecs=opus865");
+  p865 "tail" (try865 (fun () -> P865.lower_message (P865.User_content [med865 (url865 "image/png" "http://i"); text865 "cap865"])));
+  p865 "tail" (body865 { (req865 [P865.User "u"]) with P865.tools=[tool865 "f865"]; parallel_tool_calls=Some false; tool_choice=Some P865.None_choice })
+   );
+   let all865 = List.rev !collected865 in
+   let slice865 a865 b865 =
+     List.filteri (fun i865 _ -> i865 >= a865 && i865 < b865) all865
+   in
+   check "D865 1 consts rev"
+     (slice865 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"865@Model:865;z=1730\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "865.375";
+        "-0.865";
+        "865000000000.0";
+        "-173000000000000.0";
+        "865.173";
+        "1.97626e-323" ])
+   ;
+   check "D865 2 js float 6"
+     (slice865 8 16 =
+      [
+        "8.65e-308";
+        "2.22507e-308";
+        "86500";
+        "865.5";
+        "865000.0";
+        "865000865";
+        "86500.0";
+        "-0.865" ])
+   ;
+   check "D865 3 mj '2e'"
+     (slice865 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "865";
+        "0";
+        "-865000";
+        "8.65e-07";
+        "2.71828" ])
+   ;
+   check "D865 4 jom 5.491234865890123"
+     (slice865 24 32 =
+      [
+        "nan";
+        "-inf";
+        "865.865";
+        "-8.65866e+17";
+        "{\"bb865\":865,\"aa865\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D865 5 native header"
+     (slice865 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep865\"";
+        "opus865";
+        "opus865" ])
+   ;
+   check "D865 6 audio audio/xx-aac865"
+     (slice865 40 48 =
+      [
+        "vnd.opus865";
+        "Opus865";
+        "opus";
+        "opus";
+        "ogg; codecs=865";
+        "audio865";
+        "";
+        " " ])
+   ;
+   check "D865 7 media"
+     (slice865 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl865;base64,eno4NjU=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp865;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v865\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov865;base64,eno4NjU=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv865";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D865 8 media"
+     (slice865 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4NjU=\",\"format\":\"aac865\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus865\"}}";
+        "\"a865b865\"";
+        "[{\"type\":\"text\",\"text\":\"m865\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after865\"}]" ])
+   ;
+   check "D865 9 luc"
+     (slice865 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x865\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b865\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"865\"}}]";
+        "<system-update>\010&amp;865;\010</system-update>";
+        "<system-update>\010\"865\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;865&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r865\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u865 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D865 10 wrap lower"
+     (slice865 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx865\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h865i865\"}";
+        "{\"role\":\"user\",\"content\":\"u865\"}";
+        "{\"role\":\"assistant\",\"content\":\"a865\",\"reasoning_content\":\"r865\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r865\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"865\",\"type\":\"function\",\"function\":{\"name\":\"f865\",\"arguments\":\"[865]\"}}]}" ])
+   ;
+   check "D865 11 assistant"
+     (slice865 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n865\\\":\\\"v865\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"8.65\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi865\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t865\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x865\",\"content\":\"r865\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D865 12 toolcontent"
+     (slice865 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap865 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only865\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s865\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c865\"}" ])
+   ;
+   check "D865 13 cached"
+     (slice865 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u865\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a865\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b865\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t865\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r865\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r865\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u865\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a865\\nb865\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx865\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D865 14 has tool"
+     (slice865 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D865 15 contains"
+     (slice865 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D865 16 detect"
+     (slice865 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D865 17 explicit"
+     (slice865 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a865@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D865 18 abstract"
+     (slice865 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D865 19 cache"
+     (slice865 144 152 =
+      [
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":865,\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.865,\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.865,\"frequency_penalty\":0.865,\"presence_penalty\":-0.865,\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":865,\"stop\":[\"b865\"],\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low865\",\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D865 20 body opts"
+     (slice865 152 160 =
+      [
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k865\",\"verbosity\":\"low865\",\"service_tier\":\"default865\",\"metadata\":{\"k865\":\"v865\"},\"safety_identifier\":\"s865\"}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g865\", which is not one of the request's tools" ])
+   ;
+   check "D865 21 body tools"
+     (slice865 160 168 =
+      [
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"system\",\"content\":\"s865\"},{\"role\":\"user\",\"content\":\"u865\"},{\"role\":\"assistant\",\"content\":\"a865\"},{\"role\":\"user\",\"content\":\"v865\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx865\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v865\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"system\",\"content\":\"s865\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx865\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s865\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D865 22 body msgs"
+     (slice865 168 176 =
+      [
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u865\"}";
+        "{\"model\":\"gpt-oss-865b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t865\",\"reasoning\":\"r865\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r865\"},{\"role\":\"user\",\"content\":\"u865\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m865 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 865 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded865 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota865 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D865 23 classify"
+     (slice865 176 184 =
+      [
+        "problem=internal msg=m status=Some 865 code=Some invalid api key865 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 865 code=Some model not found865 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 865 code=None body=None http=None retry=Some 865 cause=None";
+        "problem=internal msg=m status=Some 865 code=None body=None http=https://api.openai.com/v865/865/retry-after=865 retry=None cause=None";
+        "problem=internal msg=Context length exceeded865 status=Some 865 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m865 status=Some 865 code=None body=None http=https://c865/865/ retry=None cause=None";
+        "problem=internal msg=m865b status=Some 865 code=None body=None http=https://d865/-865/z865=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D865 24 http ci"
+     (slice865 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D865 25 finish eos"
+     (slice865 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 873.65";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D865 26 usage"
+     (slice865 200 208 =
+      [
+        "in=Some 865. out=Some 865. nonc=Some 865. cr=None cw=None rs=None tot=Some 1730. cost=None src=-";
+        "in=Some 865. out=None nonc=Some 0. cr=Some 865. cw=None rs=None tot=Some 865. cost=None src=-";
+        "in=None out=Some 865. nonc=None cr=None cw=None rs=Some 865. tot=Some 865. cost=None src=-";
+        "in=Some 865.9 out=None nonc=Some 865.9 cr=None cw=None rs=None tot=Some 865.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.865 src=provider";
+        "reasoning_content=r865";
+        "reasoning=r865";
+        "reasoning=r865" ])
+   ;
+   check "D865 27 reasoning"
+     (slice865 208 216 =
+      [
+        "None";
+        "Some T865";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e865 g865 | Tool_input_delta e865 g865 {} ;; Ok[3] Tool_input_end e865 g865 | Tool_call e865 g865 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no865 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D865 28 step"
+     (slice865 216 224 =
+      [
+        "Error problem=unknown msg=boom865 status=None code=Some c865 body=Some {\"error\":{\"message\":\"boom865\",\"code\":\"c865\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a865 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r865 | Text_start text-0 | Text_delta text-0 a865 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a865 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1730. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1730. cost=None src=-" ])
+   ;
+   check "D865 29 step usage"
+     (slice865 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a865\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a865 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r865 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x865 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos865 usage=None ;; finish: Ok[1] Finish unknown raw=eos865 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a865 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.65 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.65 src=provider";
+        "Ok[2] Tool_input_start d865 g865 | Tool_input_delta d865 g865 {\"y\":865} ;; Ok[3] Tool_input_end d865 g865 | Tool_call d865 g865 {\"y\":865} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c865 f865 | Tool_input_delta c865 f865 {} | Tool_input_delta c865 f865 {} ;; Ok[3] Tool_input_end c865 f865 | Tool_input_error c865 f865 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D865 30 step tools"
+     (slice865 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c865 f865 | Tool_input_delta c865 f865 not json865 ;; Ok[3] Tool_input_end c865 f865 | Tool_input_error c865 f865 raw=not json865 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a865 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b865 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a865 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom865 status=None code=None body=Some {\"error\":{\"message\":\"boom865\"}} http=None retry=None cause=None" ])
+   ;
+   check "D865 31 sse"
+     (slice865 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a865 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a865 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f865";
+        "f865,g865";
+        "";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f865\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f865\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f865\",\"input\":\"hi865\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f865\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D865 32 tail"
+     (slice865 248 256 =
+      [
+        "{\"model\":\"org865/m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[865],null,\"y865\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a865 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late865 status=None code=None body=Some {\"error\":{\"message\":\"late865\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1730. out=None nonc=Some 1730. cr=None cw=None rs=None tot=Some 1730. cost=Some 0.865 src=provider";
+        "unknown";
+        "ogg; codecs=opus865";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap865\"}]}";
+        "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
