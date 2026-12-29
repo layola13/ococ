@@ -436663,5 +436663,796 @@ finish") reqh with
         "Ok[1] Tool_call c854 f {} native=google={\"thoughtSignature\":\"cs854\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r854 native=google={\"thoughtSignature\":\"rs854\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs854\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D855 Ai_core hundred-fifteenth deep
+     boundary remainder: rotation D852 Ai_core
+     hundred-fourteenth/D853 Provider_openai
+     hundred-fourteenth/D854 Provider_gemini
+     hundred-fourteenth, next Ai_core
+     hundred-fifteenth; self-take continuation,
+     D852-D854 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred fourteen
+     prior faces still has a full remainder
+     (167/256 values differ from D852 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D852 with
+     855/1710 values (gen855 flips 190/190
+     gen572 pairs forward a->b, same as D849,
+     opposite D852 direction; pair142 reverse
+     per D852 state, see gen855.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A855 = Ai_core in
+   let module M855 = Ai_core.Media in
+   let module C855 = Ai_core.Cache_policy in
+   let js855 = Json.to_string in
+   let parse855 s855 =
+     match Json.parse s855 with Ok j855 -> j855 | Error _ -> failwith s855
+   in
+   let b855 = string_of_bool in
+   let mjs855 =
+     let rec go855 = function
+       | Message.Null -> "null"
+       | Message.Bool x855 -> string_of_bool x855
+       | Message.Int i855 -> string_of_int i855
+       | Message.Float f855 -> string_of_float f855
+       | Message.String s855 -> "\"" ^ s855 ^ "\""
+       | Message.Array xs855 ->
+           "[" ^ String.concat "," (List.map go855 xs855) ^ "]"
+       | Message.Object fs855 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k855, v855) -> "\"" ^ k855 ^ "\":" ^ go855 v855) fs855)
+           ^ "}"
+     in
+     go855
+   in
+   let fo855 = function None -> "None" | Some f855 -> string_of_float f855 in
+   let hex855 s855 =
+     String.concat ""
+       (List.init (String.length s855)
+          (fun i855 -> Printf.sprintf "%02x" (Char.code s855.[i855])))
+   in
+   let collected855 = ref [] in
+   let p855 _label855 v855 = collected855 := v855 :: !collected855 in
+  (
+  (* token *)
+  p855 "sub zero neg" (fo855 (A855.subtract_tokens (Some 0.) (Some (-855.))));
+  p855 "sub inf neginf" (fo855 (A855.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p855 "sub nan" (fo855 (A855.subtract_tokens (Some nan) (Some nan)));
+  p855 "sub tiny" (fo855 (A855.subtract_tokens (Some 1710.) (Some 855.5)));
+  p855 "sum frac pair" (fo855 (A855.sum_tokens [Some 855.5; Some (-855.5); None]));
+  p855 "sum big" (fo855 (A855.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p855 "sum two none" (fo855 (A855.sum_tokens [None; None]));
+  p855 "sum cancel" (fo855 (A855.sum_tokens [Some 1.855; Some (-0.855); Some 1710.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p855 "visible neg o" (string_of_float (A855.visible_output_tokens (usage (Some 1710.) (Some 1710.))));
+  p855 "visible r half" (string_of_float (A855.visible_output_tokens (usage (Some (-855.)) (Some 0.))));
+  p855 "visible neg pos r" (string_of_float (A855.visible_output_tokens (usage None None)));
+  p855 "visible none r" (string_of_float (A855.visible_output_tokens (usage (Some 855.) (Some (-1710.)))));
+  (* tool result *)
+  p855 "trv text type" (js855 (A855.tool_result_value ~result_type:"error" (Json.String "e855")));
+  p855 "trv default type" (js855 (A855.tool_result_value (Json.Array [Json.Number "855"])));
+  p855 "trv empty type" (js855 (A855.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p855 "trv caps error" (js855 (A855.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p855 ("is_trv2 "^s) (b855 (A855.is_tool_result_value (parse855 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"855"}|};
+     {|{"type":"content","value":855}|}; {|{"type":"content","value":[{"type":"file","uri":"u855"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|855|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p855 ("san2 "^l) (hex855 (A855.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny855");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p855 "sanjson str top" (js855 (A855.sanitize_json (Json.String "a855\xed\xb0\x80")));
+  p855 "sanjson key surrogate" (js855 (A855.sanitize_json (Json.Object [("k855\xed\xa0\x80",Json.String "v855")])));
+  p855 "sanjson nested arr" (js855 (A855.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b855",Json.Array [Json.Object [("c855",Json.String "\xed\xb0\x80855")]])]])])));
+  (* allow *)
+  p855 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A855.Allow.atom lor A855.Allow.collection) (A855.Allow.all land A855.Allow.special) (A855.Allow.bool land A855.Allow.str) (lnot 855) (A855.Allow.infinity land A855.Allow.neg_infinity) (A855.Allow.arr lor A855.Allow.obj) (A855.Allow.num land A855.Allow.bool) (A855.Allow.str lor A855.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p855 ("repair2 "^String.escaped s) (String.escaped (A855.repair_json s)))
+    [{|{"i":855,}|}; "{'j':1710}"; {|"\udc00\ud800"|}; {|"\u855"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js855 (match allow with None -> A855.parse_partial s | Some a -> A855.parse_partial ~allow:a s)
+    with A855.Partial_json m -> "Partial:"^m | A855.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p855 ("pp2 "^String.escaped s) (pp s))
+    ["0x855"; "[855,1710)"; {|{"a":855)}|}; "\"x855\"z"; "[855:1710]"; "null855"; "true855"; "false855";
+     "[.855]"; "+855"; "855e+"; ".855"; "\"t855"; "[855,1710;]"; {|{'a':855}|};
+     "[855e999]"; "\t[855]\r"];
+  p855 "pp allow num str2" (pp ~allow:A855.Allow.num "true");
+  p855 "pp allow str num2" (pp ~allow:A855.Allow.str "null");
+  p855 "pp allow arr obj2" (pp ~allow:A855.Allow.arr "{\"a\":855}");
+  p855 "pp allow obj arr2" (pp ~allow:A855.Allow.obj "\"s855\"");
+  p855 "pp allow inf neg2" (pp ~allow:A855.Allow.infinity "-Infinity");
+  p855 "pp allow neginf pos2" (pp ~allow:A855.Allow.neg_infinity "Infinity");
+  p855 "pp allow zero arr2" (pp ~allow:0 "true");
+  p855 "pp allow atom arr2" (pp ~allow:A855.Allow.atom "{\"a\":855}");
+  (* merge *)
+  p855 "merge patch scalar over obj" (js855 (A855.merge_json (parse855 {|{"a":855}|}) (parse855 {|{"a":{"b":1710}}|})));
+  p855 "merge arr over arr" (js855 (A855.merge_json (parse855 {|{"a":[855]}|}) (parse855 {|{"a":855}|})));
+  p855 "merge empty obj patch" (js855 (A855.merge_json (parse855 {|{"a":855}|}) (parse855 {|{}|})));
+  p855 "merge null base" (js855 (A855.merge_json Json.Null (parse855 {|{"a":855}|})));
+  p855 "merge deep keep sibling" (js855 (A855.merge_json (parse855 {|{"a":{"b":855,"c":1710}}|}) (parse855 {|{"a":{"c":2565}}|})));
+  p855 "merge when in patch only" (js855 (A855.merge_json (parse855 {|{"when":{"x":855},"a":855}|}) (parse855 {|{"a":1710}|})));
+  p855 "merge num base obj patch" (js855 (A855.merge_json (Json.String "s855") (parse855 {|{"a":855}|})));
+  (* cost_matches *)
+  let cm w facts = match A855.cost_matches (parse855 w) facts with None -> "None" | Some v -> b855 v in
+  p855 "cm any empty2" (cm {|{"any":[]}|} []);
+  p855 "cm all both true" (cm {|{"all":[{"x":{"equals":855}},{"y":{"equals":1710}}]}|} [("x",A855.Fact_number 855.);("y",A855.Fact_number 855.)]);
+  p855 "cm any missing fact" (cm {|{"any":[{"x":{"equals":855}},{"y":{"equals":1710}}]}|} [("y",A855.Fact_number 1710.)]);
+  p855 "cm not missing" (cm {|{"not":{"x":{"equals":855}}}|} [("x",A855.Fact_number 855.)]);
+  p855 "cm not scalar" (cm {|{"not":"x855"}|} []);
+  p855 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A855.Fact_number 855.)]);
+  p855 "cm equals num vs str" (cm {|{"x":{"equals":855}}|} [("x",A855.Fact_string "855")]);
+  p855 "cm in nums" (cm {|{"x":{"in":[855,1710]}}|} [("x",A855.Fact_number 1710.)]);
+  p855 "cm lt str bound" (cm {|{"x":{"lt":855}}|} [("x",A855.Fact_number 855.)]);
+  p855 "cm gte eq bound" (cm {|{"x":{"gte":1710}}|} [("x",A855.Fact_number 855.)]);
+  p855 "cm lte over" (cm {|{"x":{"lte":1710}}|} [("x",A855.Fact_number 1710.)]);
+  p855 "cm unknown key cond" (cm {|{"x":{"neq":855}}|} [("x",A855.Fact_number 1710.)]);
+  (* override/factor *)
+  p855 "override overrides null" (js855 (A855.cost_override (parse855 {|{"price":855,"overrides":null}|}) []));
+  p855 "override string item" (js855 (A855.cost_override (parse855 {|{"price":855,"overrides":["x855"]}|}) []));
+  p855 "override no when match" (js855 (A855.cost_override (parse855 {|{"price":855,"overrides":[{"when":{"x":{"equals":1}},"price":1710},{"price":2565}]}|}) []));
+  p855 "override when missing fact" (js855 (A855.cost_override (parse855 {|{"price":855,"overrides":[{"when":{"x":{"equals":855}},"price":1710},{"price":2565}]}|}) []));
+  let cf f path = string_of_float (A855.cost_factor_at (parse855 f) path) in
+  p855 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p855 "cf deep num" (cf {|{"a":{"b":1710}}|} ["a";"b"]);
+  p855 "cf scalar mid path" (cf {|{"a":855}|} ["a";"b"]);
+  p855 "cf numeric string" (cf {|{"a":"x855"}|} ["a"]);
+  p855 "cf empty path obj" (cf {|855|} []);
+  p855 "cf arr leaf" (cf {|{"a":[855,1710]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A855.estimate_cost (parse855 cost) u facts) in
+  let u = A855.empty_cost_usage in
+  p855 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1710.; cache_read_input_tokens=Some 1710.} []);
+  p855 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p855 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 855.; reasoning_tokens=Some 1710.} []);
+  p855 "est websearch zero" (est {|{"webSearch":{"price":855}}|} {u with web_searches=Some 2.} []);
+  p855 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":855}]}|}
+    {u with input_tokens=Some 855.} [("x",A855.Fact_number 1.)]);
+  p855 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":855}}}|} {u with media=[("audio","input",[("seconds",1710.)])]} []);
+  p855 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 855000.; input_tokens=Some 1710.} []);
+  p855 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A855.Fact_string s->s|A855.Fact_number n->string_of_float n|A855.Fact_bool x->b855 x))
+    (A855.cost_facts ~usage:usg ~body:(parse855 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p855 "facts tier string" (facts {|{"service_tier":"flex855","speed":"fast855"}|} Turn.empty_usage None);
+  p855 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p855 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1710.; cacheReadInputTokens=Some 1710.} None);
+  p855 "trim no slash" (String.escaped (A855.trim_base_url "http://h855/api/"));
+  p855 "trim empty" (String.escaped (A855.trim_base_url "/"));
+  p855 "encode reserved" (A855.encode_uri_component "a+b=c&d");
+  p855 "encode tilde bang" (A855.encode_uri_component "!855*()");
+  p855 "encode space pct" (A855.encode_uri_component "x@y:z855");
+  List.iter (fun s -> p855 ("valid2 "^s) (b855 (A855.valid_url s)))
+    ["http://h855:80/x"; "wss://h/x855"; "https://h/%2"; "http://h855-";
+     "https://h/p#855"; "http://[::1]"; "http://h:0"; "http://.h855"];
+  p855 "query append second" (A855.apply_query "http://h/p#frag" [("z",["855"])]);
+  p855 "query empty val" (A855.apply_query "http://h/p?b=0" [("b",[""])]);
+  p855 "query dup keys list" (A855.apply_query "http://h/p?a=0" [("a",["855";"1710"])]);
+  p855 "query multi vals2" (A855.apply_query "http://h/p" [("a",[]);("b",["855"])]);
+  p855 "render slash path" (match A855.endpoint_render ~base_url:"http://h/api/" ~path:"v855" () with Ok s->s|Error e->e);
+  p855 "render query list" (match A855.endpoint_render ~base_url:"http://h/" ~path:"/v855" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p855 "render no base path" (match A855.endpoint_render ~base_url:"" ~path:"/v855" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A855.history_message = { role; content } in
+  let call id name ns pe = A855.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A855.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A855.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A855.History_text t -> "text:"^t | A855.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A855.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js855 r.result | A855.History_file j -> "file:"^js855 j) m.content)^"]") msgs) in
+  let txt v = parse855 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p855 "norm call result same msg" (show (A855.normalize_tool_history [msg "assistant" [A855.History_text "first855"]; msg "assistant" [call "c855" "f855" None false];
+    msg "tool" [res "c855" "f855" None false (txt "ok855")]]));
+  p855 "norm pe call only" (show (A855.normalize_tool_history [msg "assistant" [call "855" "h855" (Some "ns855") true]; msg "tool" [res "855" "h855" (Some "ns855") true (txt "ok855")]]));
+  p855 "norm dup result" (show (A855.normalize_tool_history [msg "assistant" [call "855" "f" None false; call "1710" "g" None true];
+    msg "tool" [res "855" "f" None false (txt "a855"); res "1710" "g" None true (txt "dup855")]]));
+  p855 "norm system only" (show (A855.normalize_tool_history [msg "system" [A855.History_text "dev855"]]));
+  p855 "norm file part" (show (A855.normalize_tool_history [msg "user" [A855.History_file (parse855 {|{"uri":"u855.png","mime":"image/png"}|})]]));
+  p855 "norm ns mismatch" (show (A855.normalize_tool_history [msg "assistant" [call "855" "f" (Some "a855") false];
+    msg "tool" [res "855" "f" None false (txt "x855")]]));
+  p855 "norm assistant mid" (show (A855.normalize_tool_history [msg "assistant" [A855.History_text "mid855"]; msg "tool" [res "855" "f" None false (txt "x855")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A855.Fold_text t -> "T:"^t.text | A855.Fold_reasoning r -> "R:"^r.text
+    | A855.Fold_tool_call c -> "C:"^c.id^":"^c.name | A855.Fold_tool_result r -> "Res:"^r.id
+    | A855.Fold_compaction c -> "Comp:"^c.provider) (A855.fold_content st)) in
+  let fold evs = let st = A855.fold_empty () in List.iter (fun e -> ignore (A855.fold_reduce st e)) evs; st in
+  p855 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="855";text="a855";native=None};
+    Turn.Reasoning_delta{id="1710";text="r855";native=None}; Turn.Text_delta{id="855";text="b855";native=None}]));
+  p855 "fold complete stop" (match A855.fold_complete (fold [Turn.Text_delta{id="1";text="yo855";native=None};
+    Turn.Text_delta{id="1";text="more855";native=None}]) with Some _ -> "some" | None -> "none");
+  p855 "fold partial reasoning" (match A855.partial_of_fold (fold [Turn.Reasoning_delta{id="855";text="part855";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p855 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t855a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t855b";name="g855";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A855.fold_tool_call) -> c.id) (A855.fold_tool_calls st)));
+  p855 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p855 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b855";native=None}]));
+  p855 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au855 = A855.Auth in
+  p855 "secret placeholder2" (b855 (A855.Secret.is_placeholder (A855.Secret.make "placeholder855")) ^ b855 (A855.Secret.is_placeholder (A855.Secret.make ""))
+    ^ A855.Secret.to_string (A855.Secret.make "sk-855") ^ js855 (A855.Secret.to_json (A855.Secret.make "sk-855")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au855.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p855 "auth get header exact" (match Au855.get_header [("X-A","855");("x-a","1710")] "x-a" with Some v -> v | None -> "none");
+  p855 "auth set replace dup" (hdrs (Au855.set_header [("X-A","855");("x-a","1710")] "X-A" "2565"));
+  p855 "auth remove exact" (hdrs (Au855.remove_header [("X-A","855");("X-B","1710")] "x-b"));
+  p855 "auth bearer value" (apply (Au855.bearer "tok855") []);
+  p855 "auth header empty name" (apply (Au855.header "X-855" "") []);
+  p855 "auth api_key env first" (apply (Au855.from_authentication ~env:(fun n -> if n="K2" then Some "v855" else None) (Au855.api_key ["K1";"K2"]) None) []);
+  p855 "auth api_key env none" (apply (Au855.from_authentication ~env:(fun _ -> Some "env855") (Au855.api_key ["K855"]) None) []);
+  p855 "auth api_key explicit none" (apply (Au855.from_authentication ~env:(fun _ -> Some "env855") (Au855.api_key ["K"]) (Some (Some "tok855"))) []);
+  p855 "auth custom error" (apply (Au855.custom (fun hs -> Ok hs)) [("a855","b855")]);
+  p855 "auth and_then both ok" (apply (Au855.and_then (Au855.header "a" "855") (Au855.header "a" "1710")) []);
+  p855 "auth or_else second" (apply (Au855.or_else (Au855.custom (fun _ -> Error (Au855.missing "x855"))) (Au855.header "c" "1710")) []);
+  p855 "auth to_ai_error named" (let (t,m) = Au855.to_ai_error (Au855.missing "K855") in t^":"^m);
+  p855 "auth config env set" (apply (Au855.credential_bearer (Au855.config ~env:(fun _ -> Some "env855") "K855")) []);
+  (* media *)
+  p855 "kind forms4" (String.concat "," (List.map M855.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p855 ("detect2 "^l) (match M855.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf855","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p855 ("ext2 "^s) (match M855.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p855 "filetype upper ext" (match M855.file_media_type "junk855" "photo855.PNG" with Some t -> t | None -> "none");
+  p855 "filetype dotfile" (match M855.file_media_type "junk855" "noext855" with Some t -> t | None -> "none");
+  let asset a = a.M855.media_type ^ "|" ^ (match a.M855.source with M855.Bytes r -> "bytes:"^hex855 r.data | M855.Base64 r -> "b64:"^r.data | M855.Url r -> "url:"^r.url | M855.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M855.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p855 ("dataurl4 "^s) (tryasset (fun () -> M855.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p855 "parse data url b64" (match M855.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p855 ("isb64d "^String.escaped s) (b855 (M855.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p855 ("decodeheadd "^String.escaped s) (hex855 (M855.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p855 "b64 encode3" (String.concat "," (List.map M855.base64_encode [""; "a"; "ab"; "\x00\x01"; "1710"]));
+  p855 "make string url" (tryasset (fun () -> M855.make (M855.String_input "https://h/x855.jpg")));
+  p855 "make bytes png" (tryasset (fun () -> M855.make (M855.Bytes_input "GIF89a855")));
+  p855 "image data url" (tryasset (fun () -> M855.image (M855.String_input "https://h/x855.mp4")));
+  p855 "inline bytes2" (match M855.inline (M855.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p855 "inline url" (match M855.inline (M855.url ~media_type:"video/mp4" "https://h/i855.mp4") with Some _ -> "some" | None -> "none");
+  p855 "is_image forms2" (String.concat "," (List.map (fun mt -> b855 (M855.is_image_asset (M855.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p855 "source b64 json" (js855 (M855.source_to_json (M855.Base64 {data="QQ==";media_type="image/gif"})));
+  p855 "source ref json" (js855 (M855.source_to_json (M855.Ref {provider="openai";id="f855";media_type=Some "image/png"})));
+  p855 "source of json ref" (match M855.source_of_json (parse855 {|{"type":"url","url":"https://h/z855.png"}|}) with Some s -> js855 (M855.source_to_json s) | None -> "none");
+  p855 "asset json plain" (js855 (M855.asset_to_json (M855.bytes ~media_type:"image/gif" "GIF89a")));
+  p855 "local https ok" (match M855.local_file_rejection (M855.url "file:///tmp/x855.png") with Some m -> m | None -> "none");
+  p855 "expires set" (fo855 (M855.expires_at (M855.url ~expires_at:855. "https://h/x")));
+  p855 "from tool file https" (asset (M855.from_tool_file ~uri:"https://h/t855.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C855.No_explicit -> "none" | C855.Explicit_all -> "all" | C855.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p855 ("gateway4 "^s) (expl (C855.gateway_cache s)))
+    ["anthropic/claude-855"; "azure/gpt-855"; "vertex/gemini-855"; "cohere/x855"; "xai/x855"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C855.r_tools r.C855.r_system
+    (match r.C855.r_messages with None -> "none" | Some C855.Latest_user_message -> "user" | Some C855.Latest_assistant -> "asst" | Some (C855.Tail n) -> "tail"^string_of_int n) in
+  p855 "resolve object tail" (resolved (C855.resolve (Some (C855.Object {tools=Some true;system=Some true;messages=Some (Some (C855.Tail 0));ttl=Some "1h"}))));
+  p855 "resolve object none-msg" (resolved (C855.resolve (Some (C855.Object {tools=Some true;system=Some true;messages=Some (Some C855.Latest_assistant);ttl=Some "24h"}))));
+  p855 "resolve absent" (resolved (C855.resolve None));
+  p855 "select no-explicit auto" (resolved (C855.select_policy C855.No_explicit None));
+  p855 "select targets auto2" (resolved (C855.select_policy (C855.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C855.part = { kind; cache } in
+  let hint ttl : C855.hint = { ttl } in
+  let req tools system messages cache explicit : C855.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p855:C855.part) = p855.kind^(match p855.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C855.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C855.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C855.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C855.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C855.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C855.messages)^"]" in
+  let msgc role kinds : C855.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p855 "cache auto tools sys" (showreq (C855.apply (req [C855.Tool{name="b855";cache=None};C855.Namespace{name="ns855";tools=[C855.Tool{name="a855";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C855.Auto) C855.Explicit_all)));
+  p855 "cache manual tool hint2" (showreq (C855.with_manual (req [C855.Tool{name="t855";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C855.Explicit_all)
+    {C855.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p855 "cache manual mixed oob" (showreq (C855.with_manual (req [] [] [] None C855.Explicit_all)
+    {C855.tool_hints=[(-1,hint None)];system_hints=[(855,hint None)];message_hints=[((0,855),hint None)]}));
+  p855 "breakpoints cap0" (let bp = C855.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C855.max_breakpoints);
+  p855 "cache control hint5m" (let bp = C855.new_breakpoints () in
+    match C855.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs855 j | None -> "none");
+  p855 "cache control drain" (let bp = C855.new_breakpoints ~cap:2 () in
+    let first = C855.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C855.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p855 "places none policy" (b855 (C855.places_markers (req [] [] [] None C855.No_explicit)));
+  p855 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs855 v) (C855.openai_ttl_fields C855.Explicit_all (Some (C855.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p855 "manual of applied2" (let r = C855.apply (req [C855.Tool{name="t855";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C855.Auto) C855.Explicit_all) in
+    let m = C855.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p855 "partial to json2" (js855 (A855.partial_to_json {A855.text=""}));
+  p855 "partial of json text" (match A855.partial_of_json (parse855 {|{"text":"hi855"}|}) with Some x -> x.text | None -> "none");
+  p855 "partial of json scalar" (match A855.partial_of_json (parse855 {|{"text":855}|}) with Some x -> x.text | None -> "none");
+  p855 "with partial set" (let e = {A855.reason_tag="Y855";message="m855";partial=None} in
+    match (A855.with_partial e (Some {A855.text=""})).partial with Some x -> x.text | None -> "none");
+  p855 "with partial keep" (let e = {A855.reason_tag="Y855";message="m855";partial=Some {A855.text=""}} in
+    match (A855.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E855 = A855.Extraction in
+  p855 "ext consts2" (E855.provider ^ "|" ^ E855.route_name ^ "|" ^ string_of_int (List.length E855.answer_types));
+  p855 "ext endpoint plain" (E855.endpoint_path "/a/b855/" ^ "|" ^ E855.endpoint_path "");
+  p855 "ext body plain" (js855 (E855.body ~model_id:"m855" ~input:"" ~fields:[] ()));
+  p855 "ext validate bogus" (match E855.validate_fields [("f855", parse855 {|{"type":"bogus855"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p855 "ext is answer3" (String.concat "," (List.map (fun t -> b855 (E855.is_answer_type t)) ["boolean";"estimate";"bogus855";""]));
+  let dec t s = match E855.decode_answer t (parse855 s) with Ok j -> js855 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p855 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":855}|}); ("number",{|{"value":"855"}|});
+     ("date",{|{"value":855}|}); ("list",{|{"value":"x855"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E855.decode_response ~fields (parse855 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js855 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo855 u.inputTokens^"/"^fo855 u.outputTokens^"/"^fo855 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p855 "ext resp two fields" (resp [("f",parse855 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b855"}}}}|});
+  p855 "ext resp extra answer" (resp [("f",parse855 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":855}}}}|});
+  p855 "ext resp empty env" (resp [("f",parse855 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp855 = A855.Compaction in
+  p855 "comp part full" (match Cp855.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q855");("encrypted",Message.String "enc855")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p855 "comp part summary only2" (match Cp855.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p855")]) with
+    Some c -> c.provider | None -> "none");
+  p855 "comp part null" (match Cp855.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p855 "comp resp with usage" (match Cp855.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b855 (u <> None) | None -> "none");
+  p855 "comp resp scalar" (match Cp855.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p855 "comp can forms2" (String.concat "," (List.map (fun m -> b855 (Cp855.can_compact ?mechanism:m Cp855.no_compact_api))
+    [Some "endpoint"; Some "trigger855"; Some ""]));
+  p855 "comp unsupported trigger2" (match Cp855.unsupported_compaction ~provider:"p855" ~route:"r855" ~mechanism:"endpoint855" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p855 "comp unsupported endpoint2" (match Cp855.unsupported_compaction ~provider:"p855" ~route:"r855" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re855 = A855.Request_encoding in
+  p855 "enc of valid2" (String.concat "," (List.map (fun s -> match Re855.of_string s with Some e -> Re855.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p855 "enc threshold2" (string_of_int (Re855.fast_gzip_threshold / 855));
+  p855 "enc headers gzip" (let (hs, body) = Re855.headers ~encoding:Re855.Zstd "hi855" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p855 "enc compress small" (match Re855.compress "x855" (Some Re855.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p855 "enc compress none enc" (match Re855.compress "x855" (Some Re855.None_encoding) with Some _ -> "some" | None -> "none");
+  p855 "enc decompress plain" (match Re855.decompress Re855.Gzip "not-gzip855" with Some s -> s | None -> "none");
+  (* route *)
+  let module R855 = A855.Route_adapter in
+  let proto : (Json.t, string, int) R855.protocol = { id="p855";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R855.http ~name:"n855" ~kind:"k855" ~protocol:proto ~path:"v855" in
+  let model = { R855.id="m855"; provider="prov855"; api } in
+  let reqh = R855.request ~model:{model with api=R855.with_base_url api "http://h/base855/"} ~prompt:"hi855" in
+  p855 "route compile slash" (match R855.compile reqh with Ok pr -> pr.url ^ " " ^ js855 pr.body | Error e -> e.message);
+  p855 "route terminal ok" (match R855.require_terminal ~route:"r855"
+      [Turn.Text_delta{id="1";text="hi855";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p855 "route terminal no finish" (match R855.require_terminal ~route:"r855"
+      [Turn.Text_delta{id="1";text="hi855";native=None}; Turn.Text_delta{id="2";text="more855";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p855 "route stream empty" (match R855.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p855 "route generate finish2" (match R855.generate ~send:(fun ~url:_ ~body:_ -> "a855\nb855\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all855 = List.rev !collected855 in
+   let slice855 a855 b855 =
+     List.filteri (fun i855 _ -> i855 >= a855 && i855 < b855) all855
+   in
+   check "D855 1 token sub sum"
+     (slice855 0 8 =
+      [
+        "855.";
+        "0.";
+        "nan";
+        "854.5";
+        "0.";
+        "-inf";
+        "None";
+        "1711." ])
+   ;
+   check "D855 2 visible tool-result"
+     (slice855 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2565.";
+        "{\"type\":\"error\",\"value\":\"e855\"}";
+        "{\"type\":\"json\",\"value\":[855]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D855 3 is-value sanitize"
+     (slice855 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D855 4 sanitize json allow repair"
+     (slice855 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D855 5 repair parse-partial"
+     (slice855 32 40 =
+      [
+        "780d0a79383535";
+        "0b1b";
+        "e29da4";
+        "\"a855\239\191\189\"";
+        "{\"k855\239\191\189\":\"v855\"}";
+        "{\"a\":[{\"b855\":[{\"c855\":\"\239\191\189855\"}]}]}";
+        "511 496 0 -856 0 12 0 13";
+        "{\\\"i\\\":855,}" ])
+   ;
+   check "D855 6 parse-partial shapes"
+     (slice855 40 48 =
+      [
+        "{'j':1710}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u855\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[855]";
+        "{}" ])
+   ;
+   check "D855 7 parse-partial allow merge"
+     (slice855 48 56 =
+      [
+        "\"x855\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "855" ])
+   ;
+   check "D855 8 merge cost-matches"
+     (slice855 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t855\"";
+        "[855]";
+        "{}";
+        "[855e999]";
+        "[855]";
+        "true";
+        "null" ])
+   ;
+   check "D855 9 cost-matches ops"
+     (slice855 64 72 =
+      [
+        "{\"a\":855}";
+        "\"s855\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":855}";
+        "{\"a\":{\"b\":1710}}";
+        "{\"a\":855}" ])
+   ;
+   check "D855 10 override factor"
+     (slice855 72 80 =
+      [
+        "{\"a\":855}";
+        "{\"a\":855}";
+        "{\"a\":{\"b\":855,\"c\":2565}}";
+        "{\"when\":{\"x\":855},\"a\":1710}";
+        "{\"a\":855}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D855 11 factor estimate"
+     (slice855 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D855 12 estimate facts trim encode"
+     (slice855 88 96 =
+      [
+        "false";
+        "{\"price\":855,\"overrides\":null}";
+        "{\"price\":855,\"overrides\":[\"x855\"]}";
+        "{\"price\":855,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1710},{\"price\":2565}]}";
+        "{\"price\":855,\"overrides\":[{\"when\":{\"x\":{\"equals\":855}},\"price\":1710},{\"price\":2565}]}";
+        "1.";
+        "1710.";
+        "855." ])
+   ;
+   check "D855 13 encode valid-url"
+     (slice855 96 104 =
+      [
+        "1.";
+        "855.";
+        "1.";
+        "0.";
+        "0.";
+        "1710.";
+        "1.71";
+        "1710." ])
+   ;
+   check "D855 14 valid-url query endpoint"
+     (slice855 104 112 =
+      [
+        "1462050.";
+        "855.";
+        "inf";
+        "serviceTier=flex855,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1710.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h855/api";
+        "" ])
+   ;
+   check "D855 15 endpoint normalize"
+     (slice855 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!855*()";
+        "x%40y%3Az855";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D855 16 normalize fold"
+     (slice855 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=855";
+        "http://h/p?b=";
+        "http://h/p?a=855&a=1710";
+        "http://h/p?b=855";
+        "http://h/apiv855" ])
+   ;
+   check "D855 17 fold secret auth"
+     (slice855 128 136 =
+      [
+        "http://h/v855?";
+        "InvalidRequest: Invalid request URL: /v855";
+        "assistant:[text:first855] | assistant:[call:c855/f855] | tool:[res:c855/f855={\"type\":\"text\",\"value\":\"ok855\"}]";
+        "assistant:[call:855/h855] | tool:[res:855/h855={\"type\":\"text\",\"value\":\"ok855\"}]";
+        "assistant:[call:855/f,call:1710/g] | tool:[res:855/f={\"type\":\"text\",\"value\":\"a855\"},res:1710/g={\"type\":\"text\",\"value\":\"dup855\"}]";
+        "system:[text:dev855]";
+        "user:[file:{\"uri\":\"u855.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:855/f] | tool:[res:855/f={\"type\":\"text\",\"value\":\"x855\"}]" ])
+   ;
+   check "D855 18 auth headers api-key"
+     (slice855 136 144 =
+      [
+        "assistant:[text:mid855] | tool:[res:855/f={\"type\":\"text\",\"value\":\"x855\"}]";
+        "T:a855b855,R:r855";
+        "none";
+        "None";
+        "t855a,t855b";
+        "";
+        "T:ab855";
+        "R:r" ])
+   ;
+   check "D855 19 auth custom media kind"
+     (slice855 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "855";
+        "x-a=2565";
+        "X-A=855";
+        "Ok authorization=Bearer tok855";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v855";
+        "Ok authorization=Bearer env855" ])
+   ;
+   check "D855 20 media detect extension"
+     (slice855 152 160 =
+      [
+        "Ok authorization=Bearer tok855";
+        "Ok a855=b855";
+        "Ok a=1710";
+        "Ok c=1710";
+        "Authentication:Missing auth credential: K855";
+        "Ok authorization=Bearer env855";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D855 21 media data-url base64"
+     (slice855 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D855 22 base64 make inline"
+     (slice855 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D855 23 inline source asset"
+     (slice855 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D855 24 asset gateway resolve"
+     (slice855 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTcxMA==";
+        "application/octet-stream|url:https://h/x855.jpg";
+        "image/gif|bytes:474946383961383535";
+        "application/octet-stream|url:https://h/x855.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D855 25 resolve select cache"
+     (slice855 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f855\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z855.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "855.";
+        "audio/mpeg|url:https://h/t855.mp3";
+        "all" ])
+   ;
+   check "D855 26 cache manual breakpoints"
+     (slice855 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D855 27 breakpoints places partial"
+     (slice855 208 216 =
+      [
+        "false true none";
+        "tools[b855,ns855(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t855] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D855 28 partial extraction"
+     (slice855 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi855";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D855 29 extraction decode response"
+     (slice855 224 232 =
+      [
+        "//a/b855/|/";
+        "{\"model\":\"m855\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D855 30 compaction encoding"
+     (slice855 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b855\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q855/-";
+        "none";
+        "none" ])
+   ;
+   check "D855 31 encoding route"
+     (slice855 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint855";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2452";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D855 32 route terminal stream"
+     (slice855 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base855/v855 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
