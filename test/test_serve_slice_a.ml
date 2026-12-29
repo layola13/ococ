@@ -439845,5 +439845,814 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D859 Provider_openai hundred-sixteenth deep
+     boundary remainder: rotation D856 openai
+     hundred-fifteenth/D857 gemini hundred-fifteenth/
+     D858 ai_core hundred-sixteenth, next openai
+     hundred-sixteenth; self-take continuation,
+     D856-D858 delivered awaiting muse
+     booking, member msgs record-only,
+     no new muse task.
+     explore measured Provider_openai 2004
+     lines with a hundred-fifteenth prior faces still
+     has a full remainder (159/256 values
+     differ from D856 after rotation numeric
+     normalization, generic-numeric 136/256),
+     so Provider_openai hundred-sixteenth is taken.
+     Pins flipped spellings/shapes with
+     859/1718 values (255/255 gen573 shapes
+     flipped forward a->b, same as D853
+     direction, opposite D856, no exceptions;
+     pi/DBL_MAX invariant literals measured
+     clear of ren targets, see gen859.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body859.inc /
+     labels859.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P859 = Provider_openai in
+  let js859 = P859.json_to_string in
+  let obj859 f859 = Message.Object f859 in
+  let str859 s859 = Message.String s859 in
+  let so859 = function None -> "None" | Some s859 -> "Some " ^ s859 in
+  let fo859 = function
+    | None -> "None" | Some f859 -> "Some " ^ string_of_float f859 in
+  let io859 = function
+    | None -> "None" | Some i859 -> "Some " ^ string_of_int i859 in
+  let b859 = string_of_bool in
+  let req859 ?(provider859 = "openai") ?(base_url859 = "")
+      ?(model859 = "m859") msgs859 =
+    { (P859.default_request ~provider:provider859 ~model:model859 msgs859)
+      with P859.base_url = base_url859 } in
+  let err859 (e859 : P859.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e859.problem e859.message (io859 e859.status) (so859 e859.code)
+      (so859 e859.body)
+      (match e859.http with
+       | None -> "None"
+       | Some h859 ->
+           h859.Provider_error.url ^ "/" ^ string_of_int h859.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k859, v859) -> k859 ^ "=" ^ v859) h859.headers))
+      (io859 e859.retry_after_ms) (so859 e859.cause) in
+  let usage859 = function
+    | None -> "None"
+    | Some (u859 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo859 u859.inputTokens) (fo859 u859.outputTokens)
+          (fo859 u859.nonCachedInputTokens) (fo859 u859.cacheReadInputTokens)
+          (fo859 u859.cacheWriteInputTokens) (fo859 u859.reasoningTokens)
+          (fo859 u859.totalTokens) (fo859 u859.cost_usd)
+          (match u859.cost_source with None -> "-" | Some s859 -> s859) in
+  let ev859 = function
+    | Turn.Text_start t859 -> "Text_start " ^ t859.id
+    | Turn.Text_delta t859 -> "Text_delta " ^ t859.id ^ " " ^ t859.text
+    | Turn.Text_end t859 -> "Text_end " ^ t859.id
+    | Turn.Reasoning_start t859 -> "Reasoning_start " ^ t859.id
+    | Turn.Reasoning_delta t859 ->
+        "Reasoning_delta " ^ t859.id ^ " " ^ t859.text
+    | Turn.Reasoning_end t859 -> "Reasoning_end " ^ t859.id
+    | Turn.Tool_input_start t859 -> "Tool_input_start " ^ t859.id ^ " " ^ t859.name
+    | Turn.Tool_input_delta t859 ->
+        "Tool_input_delta " ^ t859.id ^ " " ^ t859.name ^ " " ^ t859.text
+    | Turn.Tool_input_end t859 -> "Tool_input_end " ^ t859.id ^ " " ^ t859.name
+    | Turn.Tool_input_error t859 ->
+        "Tool_input_error " ^ t859.id ^ " " ^ t859.name ^ " raw=" ^ t859.raw
+    | Turn.Tool_call t859 ->
+        "Tool_call " ^ t859.id ^ " " ^ t859.name ^ " " ^ js859 t859.input
+        ^ " pe=" ^ (match t859.providerExecuted with
+                    | None -> "-" | Some x859 -> b859 x859)
+        ^ " nat=" ^ (match t859.native with
+                     | None -> "-" | Some ns859 -> js859 (obj859 ns859))
+    | Turn.Finish t859 ->
+        "Finish " ^ Turn.finish_reason_to_string t859.finish.Turn.reason
+        ^ " raw=" ^ Option.value t859.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage859 t859.usage
+    | Turn.Raw r859 -> "Raw " ^ js859 r859
+    | _ -> "Other" in
+  let evs859 = function
+    | Ok es859 ->
+        "Ok[" ^ string_of_int (List.length es859) ^ "] "
+        ^ String.concat " | " (List.map ev859 es859)
+    | Error e859 -> "Error " ^ err859 e859 in
+  let seq859 ?(require859 = true) ?(raw859 = false) payloads859 =
+    let parser859 =
+      P859.create_parser ~require_finish_reason:require859
+        ~include_raw:raw859 () in
+    let steps859 =
+      List.map (fun p859 -> evs859 (P859.step parser859 p859)) payloads859 in
+    String.concat " ;; " steps859
+    ^ " ;; finish: " ^ evs859 (P859.finish_events parser859) in
+  let sse859 ?(require859 = true) ?(raw859 = false) body859 =
+    evs859
+      (P859.parse_sse ~require_finish_reason:require859 ~include_raw:raw859
+         body859) in
+  let expl859 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t859 ->
+        "targets[" ^ String.concat "," t859.targets ^ "]cap="
+        ^ io859 t859.max_breakpoints in
+  let asset859 source859 mt859 : Ai_core.Media.asset =
+    { source = source859; media_type = mt859 } in
+  let bytes859 mt859 data859 =
+    asset859 (Ai_core.Media.Bytes { data = data859; media_type = mt859 }) mt859 in
+  let b64_859 mt859 data859 =
+    asset859 (Ai_core.Media.Base64 { data = data859; media_type = mt859 }) mt859 in
+  let url859 mt859 u859 =
+    asset859
+      (Ai_core.Media.Url { url = u859; media_type = Some mt859; expires_at = None })
+      mt859 in
+  let ref859 mt859 =
+    asset859
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt859 })
+      mt859 in
+  let try859 f859 = try js859 (f859 ()) with Failure m859 -> "Failure:" ^ m859 in
+  let text859 t859 = Ai_core.Content_part.Text t859 in
+  let med859 ?filename859 a859 =
+    Ai_core.Content_part.Media { asset = a859; filename = filename859; native = None } in
+  let marker859 = Some (obj859 [ ("type", str859 "ephemeral") ]) in
+  let asst859 ?(text859 = "") ?reasoning859 ?(parts859 = []) ?(calls859 = []) () =
+    P859.Assistant
+      { text = text859; reasoning = reasoning859; reasoning_parts = parts859;
+        tool_calls = calls859 } in
+  let call859 id859 name859 input859 : P859.tool_call =
+    { id = id859; name = name859; input = input859; native = None } in
+  let tool859 name859 =
+    P859.make_tool ~name:name859 ~description:"d" ~input_schema:(obj859 []) () in
+  let body859 r859 = try859 (fun () -> P859.body r859) in
+  let schema859 =
+    obj859
+      [ ("type", str859 "object");
+        ("properties", obj859 [ ("input", obj859 [ ("type", str859 "string") ]) ]);
+        ("required", Message.Array [ str859 "input" ]) ] in
+  let ff859 name859 =
+    P859.make_tool ~name:name859 ~description:"d" ~input_schema:schema859
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl859 r859 = expl859 (P859.explicit_of_request r859) in
+  let fr859 r859 =
+    match P859.map_finish_reason r859 with
+    | Ok f859 -> Turn.finish_reason_to_string f859
+    | Error e859 -> "Error:" ^ e859.problem ^ ":" ^ e859.message in
+   let collected859 = ref [] in
+   let p859 _label859 value859 = collected859 := value859 :: !collected859 in
+  (
+  p859 "consts rev" (P859.path ^ "|" ^ P859.default_base_url ^ "|" ^ P859.adapter);
+  p859 "body empty model slash" (body859 (req859 ~model859:"859@Model:859;z=1718" []));
+  p859 "js float 0" (js859 (Message.Float (859.375)));
+  p859 "js float 1" (js859 (Message.Float (-0.859)));
+  p859 "js float 2" (js859 (Message.Float (8.59e11)));
+  p859 "js float 3" (js859 (Message.Float (-1.718e14)));
+  p859 "js float 4" (js859 (Message.Float (859.1718)));
+  p859 "js float 5" (js859 (Message.Float (2e-323)));
+  p859 "js float 6" (js859 (Message.Float (8.59e-308)));
+  p859 "js float 7" (js859 (Message.Float (2.2250738585072014e-308)));
+  p859 "mj '00'" (js859 (P859.message_of_json (Json.Number "85900")));
+  p859 "mj '-00'" (js859 (P859.message_of_json (Json.Number "+859.5")));
+  p859 "mj '+2'" (js859 (P859.message_of_json (Json.Number "859E3")));
+  p859 "mj '007'" (js859 (P859.message_of_json (Json.Number "859_000_859")));
+  p859 "mj '2.'" (js859 (P859.message_of_json (Json.Number "859.e2")));
+  p859 "mj '.25'" (js859 (P859.message_of_json (Json.Number "-.859")));
+  p859 "mj '2e'" (js859 (P859.message_of_json (Json.Number "859e")));
+  p859 "mj '2e-'" (js859 (P859.message_of_json (Json.Number "859e+")));
+  p859 "mj '0x1f'" (js859 (P859.message_of_json (Json.Number "0b101")));
+  p859 "mj '2_000'" (js859 (P859.message_of_json (Json.Number "859_")));
+  p859 "jom 0.2" (Json.to_string (P859.json_of_message (Message.Float (0.))));
+  p859 "jom 2e6" (Json.to_string (P859.json_of_message (Message.Float (-8.59e5))));
+  p859 "jom 2e7" (Json.to_string (P859.json_of_message (Message.Float (8.59e-7))));
+  p859 "jom -2e-7" (Json.to_string (P859.json_of_message (Message.Float (2.718281828459045))));
+  p859 "jom 5.491234859890123" (Json.to_string (P859.json_of_message (Message.Float (nan))));
+  p859 "jom nan" (Json.to_string (P859.json_of_message (Message.Float (neg_infinity))));
+  p859 "jom infinity" (Json.to_string (P859.json_of_message (Message.Float (859.859))));
+  p859 "jom neg_infinity" (Json.to_string (P859.json_of_message (Message.Float (-859859859859859859.))));
+  p859 "field shape" (js859 (obj859 (P859.opt_field "aa859" (Some Message.Null) [("bb859", Message.Int 859)])));
+  p859 "field shape" (io859 (P859.int_field "nn859" (obj859 [("nn859", Message.Bool false)])));
+  p859 "native header" ((match P859.native_header (Some [("a", obj859 [("header", Message.Array [])])]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "native header" ((match P859.native_header (Some [("a", str859 "header")]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "native header" ((match P859.native_header (Some [("a", obj859 [("header", Message.Int 1718)]); ("b", obj859 [("header", Message.Array [str859 "h859"])])]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "native header" ((match P859.native_header (Some [("a", obj859 [("Header", str859 "cap859")])]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "native header" ((match P859.native_header (Some [("a", obj859 [("header", obj859 [("z859", str859 "nested859")])])]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "native header" ((match P859.native_header (Some [("k859", obj859 [("header", obj859 [])])]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "native header" ((match P859.native_header (Some [("a", obj859 [("header", Message.Null); ("header", str859 "second859")])]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "native header" ((match P859.native_header (Some [("header", obj859 [("header", str859 "deep859")])]) with None -> "None" | Some j859 -> Json.to_string j859));
+  p859 "audio audio/aac859" (P859.audio_format "audio/opus859");
+  p859 "audio audio/x-aac859" (P859.audio_format "audio/x-opus859");
+  p859 "audio audio/xx-aac859" (P859.audio_format "audio/vnd.opus859");
+  p859 "audio audio/X-AAC859" (P859.audio_format "Audio/Opus859");
+  p859 "audio aac" (P859.audio_format "opus");
+  p859 "audio x-flac" (P859.audio_format "x-opus");
+  p859 "audio audio/vnd.wave;codecs=859" (P859.audio_format "audio/ogg; codecs=859");
+  p859 "audio audio/" (P859.audio_format "audio859");
+  p859 "audio /" (P859.audio_format "859/");
+  p859 "audio " (P859.audio_format " ");
+  p859 "media" (try859 (fun () -> P859.lower_media_part (bytes859 "image/jxl859" "zz859") None));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (b64_859 "image/bmp859" "Qk0=") (Some "x859.bmp")));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (url859 "video/webm859" "http://v859") None));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (bytes859 "video/mov859" "zz859") None));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (ref859 "audio/mpeg859") None));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (ref859 "image/gif859") (Some "n859.gif")));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (bytes859 "text/csv859" "a,859") None));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (url859 "audio/mpeg" "http://j859") None));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (bytes859 "audio/aac859" "zz859") (Some "a859.aac")));
+  p859 "media" (try859 (fun () -> P859.lower_media_part (b64_859 "audio/opus859" "T2dn") None));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content None [text859 "a859"; text859 "b859"]));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content marker859 [text859 "m859"; med859 (bytes859 "image/png" "zz")]));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content None [med859 (url859 "image/png" "http://i"); med859 (url859 "image/jpeg" "http://j")]));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content marker859 []));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content None [text859 ""]));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content None [med859 (url859 "image/png" "http://i"); text859 "after859"]));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content marker859 [text859 "x859"]));
+  p859 "luc" (try859 (fun () -> P859.lower_user_content (Some (obj859 [("type", str859 "ephemeral"); ("ttl", str859 "859")])) [text859 "b859"]));
+  p859 "wrap lower" (P859.wrap_system_update "&859;");
+  p859 "wrap lower" (P859.wrap_system_update "\"859\" & 'x'");
+  p859 "wrap lower" (P859.wrap_system_update "&quot;859&quot;");
+  p859 "wrap lower" (try859 (fun () -> P859.lower_message (P859.System "\r859")));
+  p859 "wrap lower" (try859 (fun () -> P859.lower_message (P859.User "\t u859 \n")));
+  p859 "wrap lower" (try859 (fun () -> P859.lower_message (P859.System_update "  ")));
+  p859 "wrap lower" (try859 (fun () -> P859.lower_message ~groq:true (P859.System_update "x859")));
+  p859 "wrap lower" (try859 (fun () -> P859.lower_message (P859.User_content [])));
+  p859 "wrap lower" (try859 (fun () -> P859.lower_message (P859.User_content [text859 "h859"; text859 "i859"])));
+  p859 "wrap lower" (try859 (fun () -> P859.lower_message ~custom:(P859.custom_tools [ff859 "f859"] ["grammar859"]) (P859.User "u859")));
+  p859 "assistant" (try859 (fun () -> P859.lower_message (asst859 ~text859:"a859" ~reasoning859:"r859" ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message (asst859 ~reasoning859:"" ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message ~groq:true (asst859 ~reasoning859:"r859" ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message (asst859 ~calls859:[call859 "859" "f859" (Message.Array [Message.Int 859])] ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message (asst859 ~text859:"t" ~calls859:[call859 "1" "f" (obj859 [("n859", str859 "v859")])] ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message (asst859 ~calls859:[call859 "1" "f" (Message.Float 8.59); call859 "22" "g" (Message.Bool false)] ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message ~custom:(P859.custom_tools [ff859 "f859"] ["text"]) (asst859 ~calls859:[call859 "1" "f" (obj859 [("input", str859 "hi859")])] ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message ~custom:(P859.custom_tools [ff859 "f859"] ["text"]) (asst859 ~calls859:[call859 "1" "f" (obj859 [("input", Message.Null)])] ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message ~custom:(P859.custom_tools [ff859 "f859"] ["text"]) (asst859 ~calls859:[call859 "1" "g" (obj859 [("input", obj859 [])])] ())));
+  p859 "assistant" (try859 (fun () -> P859.lower_message (asst859 ~parts859:[("p859", None); ("q859", Some [("openai", obj859 [("k859", str859 "v859")])])] ~text859:"t859" ())));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Tool_result {id="x859"; content="r859"})));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Tool_result {id=" "; content=" "})));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Tool_result_content {id="1"; content=[med859 (url859 "image/png" "http://i"); text859 "cap859 tail"]})));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Tool_result_content {id="1"; content=[text859 "only859"]})));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Assistant_content [])));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Assistant_content [text859 "a859"; med859 (url859 "image/png" "http://i")])));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Assistant_compaction {provider="r859"; id=None; encrypted=Some "e859"; text=None})));
+  p859 "toolcontent" (try859 (fun () -> P859.lower_message (P859.Effort_update (Some "low859"))));
+  p859 "cached" (try859 (fun () -> P859.lower_message_cached marker859 (P859.System "s859")));
+  p859 "cached" (try859 (fun () -> P859.lower_message_cached None (P859.User_content [text859 "c859"])));
+  p859 "cached" (try859 (fun () -> P859.lower_message_cached marker859 (P859.User "u859")));
+  p859 "cached" (try859 (fun () -> P859.lower_message_cached marker859 (P859.User_content [text859 "a859"; text859 "b859"])));
+  p859 "cached" (try859 (fun () -> P859.lower_message_cached marker859 (asst859 ~text859:"t859" ~reasoning859:"r859" ())));
+  p859 "cached" (try859 (fun () -> P859.lower_message_cached marker859 (P859.Tool_result {id="1"; content="r859"})));
+  p859 "cached" (js859 (Message.Array (P859.lower_messages_cached marker859 (P859.User "u859"))));
+  p859 "cached" (js859 (Message.Array (P859.lower_messages_cached None (P859.Tool_result_content {id="1"; content=[text859 "a859"; text859 "b859"]}))));
+  p859 "cached" (js859 (Message.Array (P859.lower_messages_cached None (P859.User_content [med859 (url859 "image/png" "http://i")]))));
+  p859 "cached" (try859 (fun () -> P859.lower_message_cached marker859 (P859.System_update "x859")));
+  p859 "has tool" (b859 (P859.has_tool_history [P859.Tool_result {id="1"; content="r859"}]));
+  p859 "has tool" (b859 (P859.has_tool_history [asst859 ~calls859:[call859 "1" "f859" (obj859 [])] ()]));
+  p859 "has tool" (b859 (P859.has_tool_history [P859.System_update "x859"]));
+  p859 "has tool" (b859 (P859.has_tool_history [P859.Assistant_content [med859 (url859 "image/png" "http://i")]]));
+  p859 "has tool" (b859 (P859.has_tool_history [asst859 ~parts859:[("p859", None)] ()]));
+  p859 "has tool" (b859 (P859.has_tool_history [P859.User "u859"; P859.Tool_result_content {id="1"; content=[text859 "r859"]}]));
+  p859 "contains" (b859 (P859.contains_sub "8595" "55"));
+  p859 "contains" (b859 (P859.contains_sub "abc" "c859"));
+  p859 "contains" (b859 (P859.contains_sub "" "859"));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"groq859" ~base_url859:"" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"groq859" ~base_url859:"" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"groq859" ~base_url859:"" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"openrouter859" ~base_url859:"" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"openrouter859" ~base_url859:"" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"openrouter859" ~base_url859:"" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"together859" ~base_url859:"" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"together859" ~base_url859:"" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"together859" ~base_url859:"" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"fireworks859" ~base_url859:"" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"fireworks859" ~base_url859:"" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"fireworks859" ~base_url859:"" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"cerebras859" ~base_url859:"" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"cerebras859" ~base_url859:"" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"cerebras859" ~base_url859:"" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"xai859" ~base_url859:"" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"xai859" ~base_url859:"" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"xai859" ~base_url859:"" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"perplexity859" ~base_url859:"" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"perplexity859" ~base_url859:"" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"perplexity859" ~base_url859:"" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"x" ~base_url859:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"x" ~base_url859:"https://api.deepseek.com/v1" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"x" ~base_url859:"https://api.deepseek.com/v1" [])));
+  p859 "detect" (P859.max_tokens_field (req859 ~provider859:"x" ~base_url859:"https://api.moonshot.cn/v1" []) ^ "/" ^ b859 (P859.supports_store (req859 ~provider859:"x" ~base_url859:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b859 (P859.supports_strict_mode (req859 ~provider859:"x" ~base_url859:"https://api.z.ai/api/paas/v4" [])));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"openai" ~base_url859:"" ~model859:"gpt-859" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"digitalocean" ~base_url859:"" ~model859:"m859" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"openrouter" ~base_url859:"" ~model859:"anthropic/claude-859" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"openrouter" ~base_url859:"" ~model859:"openai/gpt-859-mini" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"alibaba" ~base_url859:"" ~model859:"qwen3-859-max" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"alibaba" ~base_url859:"" ~model859:"qwq-859" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"alibaba" ~base_url859:"" ~model859:"glm-859" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"x" ~base_url859:"https://openrouter.ai/api/v1" ~model859:"google/gemini-859" []));
+  p859 "explicit" (show_expl859 (req859 ~provider859:"x" ~base_url859:"https://inference.do-ai.run/v1" ~model859:"claude859" []));
+  p859 "split" ((let (s859,o859,r859)=P859.split_system [P859.System "a859"] in String.concat "+" s859 ^ "@" ^ string_of_int o859 ^ "/" ^ string_of_int (List.length r859)));
+  p859 "split" ((let (s859,o859,r859)=P859.split_system [P859.System_update "x859"; P859.System "a859"; P859.User "u"] in String.concat "+" s859 ^ "@" ^ string_of_int o859 ^ "/" ^ string_of_int (List.length r859)));
+  p859 "split" ((let (s859,o859,r859)=P859.split_system [P859.User "u"; P859.System_update "x859"] in String.concat "+" s859 ^ "@" ^ string_of_int o859 ^ "/" ^ string_of_int (List.length r859)));
+  p859 "split" ((let (s859,o859,r859)=P859.split_system [P859.System ""; P859.User "u"; P859.System "d859"] in String.concat "+" s859 ^ "@" ^ string_of_int o859 ^ "/" ^ string_of_int (List.length r859)));
+  p859 "abstract" ((let a859=P859.abstract_message (P859.System "s859") in a859.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt859 -> pt859.Ai_core.Cache_policy.kind) a859.content)));
+  p859 "abstract" ((let a859=P859.abstract_message (P859.User "u859") in a859.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt859 -> pt859.Ai_core.Cache_policy.kind) a859.content)));
+  p859 "abstract" ((let a859=P859.abstract_message (P859.Tool_result {id="1"; content="r859"}) in a859.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt859 -> pt859.Ai_core.Cache_policy.kind) a859.content)));
+  p859 "abstract" ((let a859=P859.abstract_message (P859.Assistant_content [text859 "a859"]) in a859.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt859 -> pt859.Ai_core.Cache_policy.kind) a859.content)));
+  p859 "abstract" ((let a859=P859.abstract_message (P859.Effort_update None) in a859.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt859 -> pt859.Ai_core.Cache_policy.kind) a859.content)));
+  p859 "cache" ((let (mm859,tm859)=P859.cache_markers (req859 [P859.User "u859"]) in string_of_int (List.length mm859) ^ "/" ^ string_of_int (List.length tm859)));
+  p859 "cache" ((let (mm859,tm859)=P859.cache_markers { (req859 ~provider859:"openrouter" [P859.System "s"; P859.User "u"]) with P859.tools=[tool859 "f859"] } in String.concat "," (List.map (fun (i859,m859)->string_of_int i859 ^ "=" ^ (match m859 with None->"-"|Some v859->js859 v859)) mm859) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v859->js859 v859) tm859)));
+  p859 "cache" ((let p859=P859.cache_placement { (req859 ~provider859:"digitalocean" [P859.System "s"; P859.User "u"]) with P859.tools=[tool859 "f859"; tool859 "g859"] } in string_of_int (List.length p859.system_hints) ^ "/" ^ string_of_int (List.length p859.message_hints) ^ "/" ^ string_of_int (List.length p859.tool_hints)));
+  p859 "cache" (body859 { (req859 ~provider859:"openrouter" [P859.System "s"; P859.User "u"]) with P859.tools=[tool859 "f859"] });
+  p859 "cache" (body859 { (req859 [P859.System "s"; P859.User "u"]) with P859.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p859 "cache" (body859 { (req859 [P859.System "s"; P859.User "u"]) with P859.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.max_tokens=Some 859 });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.temperature=Some 0.859 });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.top_p=Some 0.859; frequency_penalty=Some 0.859; presence_penalty=Some (-0.859) });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.seed=Some 859; stop=Some ["b859"] });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.reasoning_effort=Some "low859" });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.store=Some true });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.parallel_tool_calls=Some false });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.metadata=Some [("k859","v859")]; safety_identifier=Some "s859"; prompt_cache_key=Some "k859"; service_tier=Some "default859"; verbosity=Some "low859" });
+  p859 "body opts" (body859 { (req859 [P859.User "u"]) with P859.stream_usage=true });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tools=[tool859 "f859"] });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tools=[tool859 "f859"; tool859 "g859"]; tool_choice=Some P859.Auto });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tools=[tool859 "f859"; tool859 "g859"]; tool_choice=Some P859.Required });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tools=[tool859 "f859"]; tool_choice=Some P859.None_choice });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tools=[tool859 "f859"]; tool_choice=Some (P859.Function "g859") });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tool_choice=Some P859.Auto });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tool_choice=Some P859.None_choice });
+  p859 "body tools" (body859 { (req859 [P859.User "u"]) with P859.tools=[P859.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p859 "body tools" (body859 { (req859 ~provider859:"groq" [P859.User "u"]) with P859.groq=true; tools=[tool859 "f859"] });
+  p859 "body msgs" (body859 (req859 [P859.System "s859"; P859.User "u859"; asst859 ~text859:"a859" (); P859.User "v859"]));
+  p859 "body msgs" (body859 (req859 [P859.User "u"; P859.System_update "x859"; P859.User "v859"]));
+  p859 "body msgs" (body859 (req859 [P859.System "s859"; P859.System_update "x859"; P859.User "u"]));
+  p859 "body msgs" (body859 (req859 [P859.System ""; P859.System "s859"; P859.User "u"]));
+  p859 "body msgs" (body859 { (req859 [P859.User "u"]) with P859.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u859" });
+  p859 "body msgs" (body859 { (req859 ~model859:"gpt-oss-859b" [P859.User "u"]) with P859.groq=true });
+  p859 "body msgs" (body859 { (req859 [asst859 ~text859:"t859" ~reasoning859:"r859" ()]) with P859.groq=true });
+  p859 "body msgs" (body859 (req859 [P859.Tool_result {id="1"; content="r859"}; P859.User "u859"]));
+  p859 "classify" (err859 (P859.classify ~message:"m859" ()));
+  p859 "classify" (err859 (P859.classify ~message:"" ~status:859 ()));
+  p859 "classify" (err859 (P859.classify ~message:"Rate limit exceeded859" ()));
+  p859 "classify" (err859 (P859.classify ~message:"insufficient quota859" ~status:402 ()));
+  p859 "classify" (err859 (P859.classify ~message:"m" ~status:859 ~code:"invalid api key859" ()));
+  p859 "classify" (err859 (P859.classify ~message:"m" ~status:859 ~code:"model not found859" ()));
+  p859 "classify" (err859 (P859.classify ~message:"m" ~status:859 ~retry_after_ms:859 ()));
+  p859 "classify" (err859 (P859.classify ~message:"m" ~status:859 ~headers:[("retry-after","859")] ~url:"https://api.openai.com/v859" ()));
+  p859 "classify" (err859 (P859.classify ~message:"Context length exceeded859" ~status:859 ()));
+  p859 "http ci" (err859 (P859.with_http (P859.classify ~message:"m859" ()) ~url:"https://c859" ~status:859 ~headers:[]));
+  p859 "http ci" (err859 (P859.with_http (P859.classify ~message:"m859b" ~status:859 ()) ~url:"https://d859" ~status:(-859) ~headers:[("Z859","w")]));
+  p859 "http ci" (b859 (P859.contains_ci "World859" "ORL"));
+  p859 "http ci" (b859 (P859.contains_ci "World859" "orld859 "));
+  p859 "http ci" (b859 (P859.contains_ci "" "a"));
+  p859 "http ci" (b859 (P859.contains_ci "xyz859" ""));
+  p859 "finish stop" (fr859 "STOP");
+  p859 "finish length" (fr859 "Length");
+  p859 "finish tool_calls" (fr859 "tool-calls");
+  p859 "finish content_filter" (fr859 "content-filter");
+  p859 "finish function_call" (fr859 "function-call");
+  p859 "finish eos" (fr859 "EOS");
+  p859 "finish end_turn" (fr859 "end-turn");
+  p859 "finish max_tokens" (fr859 "max-tokens");
+  p859 "finish refusal" (fr859 "Refusal");
+  p859 "usage" (fo859 (P859.sum_tokens [Some 859.; Some 8.59]));
+  p859 "usage" (fo859 (P859.sum_tokens [Some (-859.); Some 859.]));
+  p859 "usage" (usage859 (P859.map_usage None));
+  p859 "usage" (usage859 (P859.map_usage (Some (obj859 []))));
+  p859 "usage" (usage859 (P859.map_usage (Some (obj859 [("prompt_tokens",Message.Int 859);("completion_tokens",Message.Int 859);("total_tokens",Message.Int 1718)]))));
+  p859 "usage" (usage859 (P859.map_usage (Some (obj859 [("prompt_tokens",Message.Int 859);("prompt_tokens_details",obj859 [("cached_tokens",Message.Int 859)])]))));
+  p859 "usage" (usage859 (P859.map_usage (Some (obj859 [("completion_tokens",Message.Int 859);("completion_tokens_details",obj859 [("reasoning_tokens",Message.Int 859)])]))));
+  p859 "usage" (usage859 (P859.map_usage (Some (obj859 [("prompt_tokens",Message.Float 859.9);("completion_tokens",str859 "859")]))));
+  p859 "usage" (usage859 (P859.map_usage (Some (obj859 [("cost",Message.Float 0.859)]))));
+  p859 "reasoning" ((match P859.reasoning_delta (obj859 [("reasoning_content",str859 "r859")]) with None->"None"|Some (k859,t859)->k859^"="^t859));
+  p859 "reasoning" ((match P859.reasoning_delta (obj859 [("reasoning",str859 "r859")]) with None->"None"|Some (k859,t859)->k859^"="^t859));
+  p859 "reasoning" ((match P859.reasoning_delta (obj859 [("reasoning_text",str859 "r859b");("reasoning",str859 "r859")]) with None->"None"|Some (k859,t859)->k859^"="^t859));
+  p859 "reasoning" ((match P859.reasoning_delta (obj859 []) with None->"None"|Some (k859,t859)->k859^"="^t859));
+  p859 "reasoning" (so859 (P859.reasoning_detail_text (obj859 [("reasoning_details",Message.Array [obj859 [("type",str859 "reasoning.text");("text",str859 "T859")]])]) ~hide_summary:false));
+  p859 "reasoning" (so859 (P859.reasoning_detail_text (obj859 [("reasoning_details",Message.Array [obj859 [("type",str859 "summary");("summary",str859 "S859")]])]) ~hide_summary:true));
+  p859 "reasoning" (so859 (P859.reasoning_detail_text (obj859 [("reasoning_details",str859 "x859")]) ~hide_summary:false));
+  p859 "reasoning" (so859 (P859.reasoning_detail_text (obj859 [("reasoning_details",Message.Array [obj859 [("type",str859 "other859")]])]) ~hide_summary:false));
+  p859 "step" (seq859 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e859\",\"function\":{\"name\":\"g859\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p859 "step" (seq859 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p859 "step" (seq859 ["{\"choices\":[{\"delta\":{\"refusal\":\"no859\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p859 "step" (seq859 ["{\"error\":{\"message\":\"boom859\",\"code\":\"c859\"}}"]);
+  p859 "step" (seq859 ["garbage859"; "{\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p859 "step" (seq859 ["{\"choices\":[{\"delta\":{\"content\":859},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p859 "step" (seq859 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p859 "step" (seq859 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p859 "step" (seq859 ["{\"choices\":[{\"delta\":{\"content\":\"a859\",\"reasoning_content\":\"r859\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p859 "step usage" (seq859 ["{\"usage\":{\"prompt_tokens\":859,\"prompt_tokens_details\":{\"cached_tokens\":859}}}"; "[DONE]"]);
+  p859 "step usage" (seq859 ["{\"choices\":[{\"delta\":{\"content\":\"a859\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1718}}"; "[DONE]"]);
+  p859 "step usage" (seq859 ~raw859:true ["{\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p859 "step usage" (seq859 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r859\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p859 "step usage" (seq859 ["{\"choices\":[{\"delta\":{\"content\":\"x859\"},\"finish_reason\":\"eos859\"}]}"; "[DONE]"]);
+  p859 "step usage" (seq859 ["{\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":8.59}}"; "[DONE]"]);
+  p859 "step tools" (seq859 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d859\",\"function\":{\"name\":\"g859\",\"arguments\":\"{\\\"y\\\":859}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p859 "step tools" (seq859 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c859\",\"function\":{\"name\":\"f859\",\"arguments\":\"{\\\"x859\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"859\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p859 "step tools" (seq859 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c859\",\"function\":{\"name\":\"f859\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c859\",\"function\":{\"name\":\"f859\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p859 "step tools" (seq859 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c859\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p859 "step tools" (seq859 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":859,\"function\":{\"name\":\"f859\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p859 "step tools" (seq859 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c859\",\"function\":{\"name\":\"f859\",\"arguments\":\"not json859\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p859 "sse" (sse859 "id: 859\ndata: {\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p859 "sse" (sse859 "retry: 859\ndata: {\"choices\":[{\"delta\":{\"content\":\"b859\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p859 "sse" (sse859 "data: [DONE] \n\n");
+  p859 "sse" (sse859 "");
+  p859 "sse" (sse859 ~require859:false "data: {\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"length\"}]}\n\n");
+  p859 "sse" (sse859 "event: error859\ndata: {\"error\":{\"message\":\"boom859\"}}\n\n");
+  p859 "sse" (sse859 "data: {\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p859 "sse" (sse859 "data: {\"choices\":[{\"delta\":{\"content\":\"a859\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p859 "custom" (String.concat "," (List.map fst (P859.custom_tools [ff859 "f859"] ["text"; "grammar859"])));
+  p859 "custom" (String.concat "," (List.map fst (P859.custom_tools [ff859 "f859"; ff859 "g859"] ["text"])));
+  p859 "custom" (String.concat "," (List.map fst (P859.custom_tools [ff859 "f859"] [])));
+  p859 "custom" (body859 { (req859 [P859.User "u"]) with P859.tools=[ff859 "f859"]; freeform_formats=["grammar859"; "text"] });
+  p859 "custom" (body859 { (req859 [P859.User "u"]) with P859.tools=[tool859 "g859"; ff859 "f859"]; freeform_formats=["text"] });
+  p859 "custom" (body859 { (req859 [P859.User "u"; asst859 ~calls859:[call859 "c1" "f859" (obj859 [("input",str859 "hi859")])] ()]) with P859.tools=[ff859 "f859"]; freeform_formats=["text"] });
+  p859 "tail" (body859 (req859 ~provider859:"openrouter" ~base_url859:"https://example.org/v859" ~model859:"org859/m859" [P859.User "u"]));
+  p859 "tail" (js859 (Message.Array [Message.Array [Message.Int 859]; Message.Null; str859 "y859"]));
+  p859 "tail" (seq859 ["{\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late859\"}}"]);
+  p859 "tail" (usage859 (P859.map_usage (Some (obj859 [("cost",Message.Float 0.859);("prompt_tokens",Message.Int 1718)]))));
+  p859 "tail" (fr859 "length859");
+  p859 "tail" (P859.audio_format "audio/ogg; codecs=opus859");
+  p859 "tail" (try859 (fun () -> P859.lower_message (P859.User_content [med859 (url859 "image/png" "http://i"); text859 "cap859"])));
+  p859 "tail" (body859 { (req859 [P859.User "u"]) with P859.tools=[tool859 "f859"]; parallel_tool_calls=Some false; tool_choice=Some P859.None_choice })
+   );
+   let all859 = List.rev !collected859 in
+   let slice859 a859 b859 =
+     List.filteri (fun i859 _ -> i859 >= a859 && i859 < b859) all859
+   in
+   check "D859 1 consts rev"
+     (slice859 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"859@Model:859;z=1718\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "859.375";
+        "-0.859";
+        "859000000000.0";
+        "-171800000000000.0";
+        "859.172";
+        "1.97626e-323" ])
+   ;
+   check "D859 2 js float 6"
+     (slice859 8 16 =
+      [
+        "8.59e-308";
+        "2.22507e-308";
+        "85900";
+        "859.5";
+        "859000.0";
+        "859000859";
+        "85900.0";
+        "-0.859" ])
+   ;
+   check "D859 3 mj '2e'"
+     (slice859 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "859";
+        "0";
+        "-859000";
+        "8.59e-07";
+        "2.71828" ])
+   ;
+   check "D859 4 jom 5.491234859890123"
+     (slice859 24 32 =
+      [
+        "nan";
+        "-inf";
+        "859.859";
+        "-8.5986e+17";
+        "{\"bb859\":859,\"aa859\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D859 5 native header"
+     (slice859 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep859\"";
+        "opus859";
+        "opus859" ])
+   ;
+   check "D859 6 audio audio/xx-aac859"
+     (slice859 40 48 =
+      [
+        "vnd.opus859";
+        "Opus859";
+        "opus";
+        "opus";
+        "ogg; codecs=859";
+        "audio859";
+        "";
+        " " ])
+   ;
+   check "D859 7 media"
+     (slice859 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl859;base64,eno4NTk=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp859;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v859\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov859;base64,eno4NTk=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv859";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D859 8 media"
+     (slice859 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4NTk=\",\"format\":\"aac859\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus859\"}}";
+        "\"a859b859\"";
+        "[{\"type\":\"text\",\"text\":\"m859\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after859\"}]" ])
+   ;
+   check "D859 9 luc"
+     (slice859 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x859\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b859\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"859\"}}]";
+        "<system-update>\010&amp;859;\010</system-update>";
+        "<system-update>\010\"859\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;859&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r859\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u859 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D859 10 wrap lower"
+     (slice859 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx859\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h859i859\"}";
+        "{\"role\":\"user\",\"content\":\"u859\"}";
+        "{\"role\":\"assistant\",\"content\":\"a859\",\"reasoning_content\":\"r859\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r859\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"859\",\"type\":\"function\",\"function\":{\"name\":\"f859\",\"arguments\":\"[859]\"}}]}" ])
+   ;
+   check "D859 11 assistant"
+     (slice859 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n859\\\":\\\"v859\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"8.59\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi859\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t859\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x859\",\"content\":\"r859\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D859 12 toolcontent"
+     (slice859 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap859 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only859\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s859\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c859\"}" ])
+   ;
+   check "D859 13 cached"
+     (slice859 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u859\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a859\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b859\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t859\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r859\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r859\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u859\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a859\\nb859\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx859\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D859 14 has tool"
+     (slice859 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D859 15 contains"
+     (slice859 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D859 16 detect"
+     (slice859 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D859 17 explicit"
+     (slice859 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a859@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D859 18 abstract"
+     (slice859 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D859 19 cache"
+     (slice859 144 152 =
+      [
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":859,\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.859,\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.859,\"frequency_penalty\":0.859,\"presence_penalty\":-0.859,\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":859,\"stop\":[\"b859\"],\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low859\",\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D859 20 body opts"
+     (slice859 152 160 =
+      [
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k859\",\"verbosity\":\"low859\",\"service_tier\":\"default859\",\"metadata\":{\"k859\":\"v859\"},\"safety_identifier\":\"s859\"}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g859\", which is not one of the request's tools" ])
+   ;
+   check "D859 21 body tools"
+     (slice859 160 168 =
+      [
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f859\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"system\",\"content\":\"s859\"},{\"role\":\"user\",\"content\":\"u859\"},{\"role\":\"assistant\",\"content\":\"a859\"},{\"role\":\"user\",\"content\":\"v859\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx859\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v859\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"system\",\"content\":\"s859\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx859\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s859\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D859 22 body msgs"
+     (slice859 168 176 =
+      [
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u859\"}";
+        "{\"model\":\"gpt-oss-859b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t859\",\"reasoning\":\"r859\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r859\"},{\"role\":\"user\",\"content\":\"u859\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m859 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 859 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded859 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota859 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D859 23 classify"
+     (slice859 176 184 =
+      [
+        "problem=internal msg=m status=Some 859 code=Some invalid api key859 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 859 code=Some model not found859 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 859 code=None body=None http=None retry=Some 859 cause=None";
+        "problem=internal msg=m status=Some 859 code=None body=None http=https://api.openai.com/v859/859/retry-after=859 retry=None cause=None";
+        "problem=internal msg=Context length exceeded859 status=Some 859 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m859 status=Some 859 code=None body=None http=https://c859/859/ retry=None cause=None";
+        "problem=internal msg=m859b status=Some 859 code=None body=None http=https://d859/-859/z859=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D859 24 http ci"
+     (slice859 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D859 25 finish eos"
+     (slice859 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 867.59";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D859 26 usage"
+     (slice859 200 208 =
+      [
+        "in=Some 859. out=Some 859. nonc=Some 859. cr=None cw=None rs=None tot=Some 1718. cost=None src=-";
+        "in=Some 859. out=None nonc=Some 0. cr=Some 859. cw=None rs=None tot=Some 859. cost=None src=-";
+        "in=None out=Some 859. nonc=None cr=None cw=None rs=Some 859. tot=Some 859. cost=None src=-";
+        "in=Some 859.9 out=None nonc=Some 859.9 cr=None cw=None rs=None tot=Some 859.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.859 src=provider";
+        "reasoning_content=r859";
+        "reasoning=r859";
+        "reasoning=r859" ])
+   ;
+   check "D859 27 reasoning"
+     (slice859 208 216 =
+      [
+        "None";
+        "Some T859";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e859 g859 | Tool_input_delta e859 g859 {} ;; Ok[3] Tool_input_end e859 g859 | Tool_call e859 g859 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no859 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D859 28 step"
+     (slice859 216 224 =
+      [
+        "Error problem=unknown msg=boom859 status=None code=Some c859 body=Some {\"error\":{\"message\":\"boom859\",\"code\":\"c859\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a859 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r859 | Text_start text-0 | Text_delta text-0 a859 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a859 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1718. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1718. cost=None src=-" ])
+   ;
+   check "D859 29 step usage"
+     (slice859 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a859\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a859 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r859 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x859 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos859 usage=None ;; finish: Ok[1] Finish unknown raw=eos859 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a859 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.59 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.59 src=provider";
+        "Ok[2] Tool_input_start d859 g859 | Tool_input_delta d859 g859 {\"y\":859} ;; Ok[3] Tool_input_end d859 g859 | Tool_call d859 g859 {\"y\":859} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c859 f859 | Tool_input_delta c859 f859 {} | Tool_input_delta c859 f859 {} ;; Ok[3] Tool_input_end c859 f859 | Tool_input_error c859 f859 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D859 30 step tools"
+     (slice859 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c859 f859 | Tool_input_delta c859 f859 not json859 ;; Ok[3] Tool_input_end c859 f859 | Tool_input_error c859 f859 raw=not json859 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a859 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b859 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a859 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom859 status=None code=None body=Some {\"error\":{\"message\":\"boom859\"}} http=None retry=None cause=None" ])
+   ;
+   check "D859 31 sse"
+     (slice859 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a859 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a859 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f859";
+        "f859,g859";
+        "";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f859\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f859\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f859\",\"input\":\"hi859\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f859\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D859 32 tail"
+     (slice859 248 256 =
+      [
+        "{\"model\":\"org859/m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[859],null,\"y859\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a859 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late859 status=None code=None body=Some {\"error\":{\"message\":\"late859\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1718. out=None nonc=Some 1718. cr=None cw=None rs=None tot=Some 1718. cost=Some 0.859 src=provider";
+        "unknown";
+        "ogg; codecs=opus859";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap859\"}]}";
+        "{\"model\":\"m859\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f859\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
