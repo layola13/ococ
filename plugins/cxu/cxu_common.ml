@@ -24856,7 +24856,7 @@ let relay_clients =
       rc_note = "env MINI_BASE_URL/MINI_API_KEY" };
     { rc_id = "cline"; rc_label = "Cline"; rc_icon = "🧩";
       rc_kind = `Cline;
-      rc_note = "writes ~/.cline/settings/providers.json openai-compatible entry" };
+      rc_note = "isolated dataDir cxu-export/cline-data/settings/providers.json openai-compatible entry (CLINE_DATA_DIR; real ~/.cline untouched)" };
     { rc_id = "command-code"; rc_label = "Command Code"; rc_icon = "⌨";
       rc_kind = `Command_code;
       rc_note = "writes ~/.commandcode/providers.json cxu-relay (apiKey is env ref, raw secrets rejected by CLI)" };
@@ -24907,7 +24907,19 @@ let relay_client_path client =
       | None -> home_join [ ".codex"; "config.toml" ])
   | "claude" -> home_join [ ".claude"; "settings.json" ]
   | "pi" -> home_join [ ".pi"; "agent"; "models.json" ]
-  | "cline" -> home_join [ ".cline"; "settings"; "providers.json" ]
+  | "cline" ->
+      (* isolated dataDir (original cxu): the generated
+         providers.json lives in the cxu-owned export dir
+         and the launcher points CLINE_DATA_DIR there, so
+         the user's real ~/.cline (data/settings/
+         providers.json, login token included) is never
+         written, backed up, or restored over. Bare cline
+         in a shell without the launcher keeps its own
+         config and login. *)
+      Ok
+        (List.fold_left Filename.concat (config_dir ())
+           [ "cxu-export"; "cline-data"; "settings";
+             "providers.json" ])
   | "command-code" -> home_join [ ".commandcode"; "providers.json" ]
   | "kilo" -> (
       let dir =
@@ -25241,6 +25253,9 @@ let relay_launch_env ?context client ~path ~base ~token ~model
         @ (if launch = "" then []
            else [ ("MINI_MODEL", launch) ]) )
   | "cline" ->
+      (* path is <isolated dataDir>/settings/providers.json,
+         so CLINE_DATA_DIR is the cxu-owned cline-data dir,
+         never the user's real ~/.cline *)
       ( [],
         [ ( "CLINE_DATA_DIR",
             Filename.dirname (Filename.dirname path) ) ] )
@@ -26672,6 +26687,119 @@ let relay_client_preview store client provider_group =
             @ [ "--- preview (token masked) ---" ]
             @ snippet))
 
+let relay_client_off_config client =
+  match relay_client_state client.rc_id with
+  | None | Some (Json.Object []) ->
+      Ok [ client.rc_icon ^ " " ^ client.rc_label ^ " already off" ]
+  | Some state -> (
+      match get_string "path" state with
+      | None ->
+          save_relay_client_state client.rc_id None;
+          Ok [ client.rc_label ^ " off (stale state cleared)" ]
+      | Some path ->
+          let had_original =
+            get_bool "hadOriginal" state = Some true
+          in
+          if had_original then
+            if Sys.file_exists (path ^ ".bak") then begin
+              write_file ~perm:0o600 path (read_file (path ^ ".bak"));
+              (try Sys.remove (path ^ ".bak")
+               with Sys_error _ -> ());
+              save_relay_client_state client.rc_id None;
+              Ok
+                [ client.rc_icon ^ " " ^ client.rc_label
+                  ^ " off: restored " ^ path ^ " from "
+                  ^ path ^ ".bak" ]
+            end
+            else
+              Error
+                ("cxu: backup missing: " ^ path
+               ^ ".bak; refusing to guess, config left as-is")
+          else if not (Sys.file_exists path) then begin
+            save_relay_client_state client.rc_id None;
+            Ok [ client.rc_label ^ " off (file already gone)" ]
+          end
+          else
+            let digest =
+              Digest.to_hex (Digest.string (read_file path))
+            in
+            if Some digest = get_string "digest" state then begin
+              Sys.remove path;
+              save_relay_client_state client.rc_id None;
+              Ok
+                [ client.rc_icon ^ " " ^ client.rc_label
+                  ^ " off: removed generated " ^ path ]
+            end
+            else
+              Error
+                ("cxu: " ^ path
+               ^ " changed since on and there was no original backup; refusing to delete your edits -- remove the cxu entry manually, then run off again after deleting state file "
+               ^ relay_clients_state_path ()))
+
+(* remove/restore the codex catalog written by on; only
+   called after the config restore succeeded, so a config
+   still pointing at the catalog never loses it *)
+let relay_remove_codex_catalog ~state =
+  match state with
+  | Some state -> (
+      match get_string "catalogPath" state with
+      | None -> []
+      | Some catalog_path ->
+          if get_bool "catalogHadOriginal" state = Some true
+          then
+            if Sys.file_exists (catalog_path ^ ".bak") then begin
+              write_file ~perm:0o600 catalog_path
+                (read_file (catalog_path ^ ".bak"));
+              (try Sys.remove (catalog_path ^ ".bak")
+               with Sys_error _ -> ());
+              [ "restored " ^ catalog_path ^ " from "
+                ^ catalog_path ^ ".bak" ]
+            end
+            else
+              [ "WARNING: catalog backup missing: "
+                ^ catalog_path ^ ".bak; catalog left as-is" ]
+          else if not (Sys.file_exists catalog_path) then []
+          else
+            let digest =
+              Digest.to_hex
+                (Digest.string (read_file catalog_path))
+            in
+            if Some digest = get_string "catalogDigest" state
+            then begin
+              Sys.remove catalog_path;
+              [ "removed generated " ^ catalog_path ]
+            end
+            else
+              [ "WARNING: " ^ catalog_path
+                ^ " changed since on; left as-is" ])
+  | None -> []
+
+(* cline's isolated dataDir goes away on off only while
+   still empty: cline itself writes session data under
+   CLINE_DATA_DIR, and that user data must survive off
+   (and be there again on the next on) *)
+let relay_remove_cline_isolated_dirs ~state =
+  match state with
+  | Some state -> (
+      match get_string "path" state with
+      | Some path
+        when Filename.basename path = "providers.json"
+             && Filename.basename (Filename.dirname path)
+                = "settings"
+             && Filename.basename
+                  (Filename.dirname (Filename.dirname path))
+                = "cline-data" ->
+          let settings = Filename.dirname path in
+          let data_dir = Filename.dirname settings in
+          (try
+             Unix.rmdir settings;
+             Unix.rmdir data_dir;
+             [ "removed empty isolated cline dataDir "
+               ^ data_dir ]
+           with Unix.Unix_error _ -> [])
+      | _ -> [])
+  | None -> []
+
 let relay_client_on store client provider_group =
   match relay_export_resolve store client provider_group with
   | Error _ as error -> error
@@ -26684,8 +26812,39 @@ let relay_client_on store client provider_group =
           ~group_id:(group_id group) ~group
       with
       | Error _ as error -> error
-      | Ok (content, _snippet) ->
+      | Ok (content, _snippet) -> (
           let previous = relay_client_state client.rc_id in
+          (* a recorded binding at a different path (cline's
+             pre-isolation ~/.cline/settings, a moved
+             CODEX_HOME, ...) must be restored before the
+             new binding overwrites the state record, or
+             the old generated config and its .bak are
+             orphaned forever. A restore that needs manual
+             work aborts this on instead. *)
+          let migration =
+            match previous with
+            | Some state -> (
+                match get_string "path" state with
+                | Some old_path when old_path <> path -> (
+                    match relay_client_off_config client with
+                    | Error _ as error -> error
+                    | Ok lines ->
+                        Ok
+                          (lines
+                          @ relay_remove_codex_catalog
+                              ~state:previous
+                          @ relay_remove_cline_isolated_dirs
+                              ~state:previous))
+                | _ -> Ok [])
+            | None -> Ok []
+          in
+          match migration with
+          | Error message ->
+              Error
+                ("cxu: previous " ^ client.rc_id
+               ^ " binding could not be restored, on aborted: "
+               ^ message)
+          | Ok migration_lines ->
           let already_on =
             match previous with
             | Some state ->
@@ -26811,99 +26970,14 @@ let relay_client_on store client provider_group =
                     " (original backed up: " ^ path ^ ".bak)"
                   else " (new file)");
                client.rc_note;
-               "off restores the original config";
+               (if client.rc_id = "cline" then
+                  "off removes the generated isolated config; your real ~/.cline is untouched"
+                else "off restores the original config");
              ]
-            @ catalog_lines @ launch_lines
+            @ migration_lines @ catalog_lines @ launch_lines
             @ (match protocol_warning client protocol with
                | Some warning -> [ warning ]
-               | None -> [])))
-
-let relay_client_off_config client =
-  match relay_client_state client.rc_id with
-  | None | Some (Json.Object []) ->
-      Ok [ client.rc_icon ^ " " ^ client.rc_label ^ " already off" ]
-  | Some state -> (
-      match get_string "path" state with
-      | None ->
-          save_relay_client_state client.rc_id None;
-          Ok [ client.rc_label ^ " off (stale state cleared)" ]
-      | Some path ->
-          let had_original =
-            get_bool "hadOriginal" state = Some true
-          in
-          if had_original then
-            if Sys.file_exists (path ^ ".bak") then begin
-              write_file ~perm:0o600 path (read_file (path ^ ".bak"));
-              (try Sys.remove (path ^ ".bak")
-               with Sys_error _ -> ());
-              save_relay_client_state client.rc_id None;
-              Ok
-                [ client.rc_icon ^ " " ^ client.rc_label
-                  ^ " off: restored " ^ path ^ " from "
-                  ^ path ^ ".bak" ]
-            end
-            else
-              Error
-                ("cxu: backup missing: " ^ path
-               ^ ".bak; refusing to guess, config left as-is")
-          else if not (Sys.file_exists path) then begin
-            save_relay_client_state client.rc_id None;
-            Ok [ client.rc_label ^ " off (file already gone)" ]
-          end
-          else
-            let digest =
-              Digest.to_hex (Digest.string (read_file path))
-            in
-            if Some digest = get_string "digest" state then begin
-              Sys.remove path;
-              save_relay_client_state client.rc_id None;
-              Ok
-                [ client.rc_icon ^ " " ^ client.rc_label
-                  ^ " off: removed generated " ^ path ]
-            end
-            else
-              Error
-                ("cxu: " ^ path
-               ^ " changed since on and there was no original backup; refusing to delete your edits -- remove the cxu entry manually, then run off again after deleting state file "
-               ^ relay_clients_state_path ()))
-
-(* remove/restore the codex catalog written by on; only
-   called after the config restore succeeded, so a config
-   still pointing at the catalog never loses it *)
-let relay_remove_codex_catalog ~state =
-  match state with
-  | Some state -> (
-      match get_string "catalogPath" state with
-      | None -> []
-      | Some catalog_path ->
-          if get_bool "catalogHadOriginal" state = Some true
-          then
-            if Sys.file_exists (catalog_path ^ ".bak") then begin
-              write_file ~perm:0o600 catalog_path
-                (read_file (catalog_path ^ ".bak"));
-              (try Sys.remove (catalog_path ^ ".bak")
-               with Sys_error _ -> ());
-              [ "restored " ^ catalog_path ^ " from "
-                ^ catalog_path ^ ".bak" ]
-            end
-            else
-              [ "WARNING: catalog backup missing: "
-                ^ catalog_path ^ ".bak; catalog left as-is" ]
-          else if not (Sys.file_exists catalog_path) then []
-          else
-            let digest =
-              Digest.to_hex
-                (Digest.string (read_file catalog_path))
-            in
-            if Some digest = get_string "catalogDigest" state
-            then begin
-              Sys.remove catalog_path;
-              [ "removed generated " ^ catalog_path ]
-            end
-            else
-              [ "WARNING: " ^ catalog_path
-                ^ " changed since on; left as-is" ])
-  | None -> []
+               | None -> []))))
 
 (* off also retires a stale (pre-upgrade) gateway: it
    would keep serving the old catalog to any shell still
@@ -26944,6 +27018,7 @@ let relay_client_off client =
   | Ok lines ->
       Ok
         (lines @ relay_remove_codex_catalog ~state
+       @ relay_remove_cline_isolated_dirs ~state
        @ relay_remove_launch client ~state
        @ relay_off_gateway_cleanup ())
 

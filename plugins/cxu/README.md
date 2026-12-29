@@ -311,7 +311,10 @@ There are no per-action commands:
                supports; opencode itself is /cxu-replay).
                on writes that CLI's own config (backup .bak,
                unrelated fields kept), off restores the
-               original, status explains; an info-bar icon
+               original, status explains; cline instead uses
+               an isolated dataDir (cxu-export/cline-data,
+               CLINE_DATA_DIR in the launcher) so the real
+               ~/.cline is never touched; an info-bar icon
                shows while on. Also in the group panel as
                Export to client… with snippet preview.
                on also installs a launcher

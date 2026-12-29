@@ -701,6 +701,148 @@ let () =
   check "user catalog restored"
     (read_file (caps_home ^ "/.codex/cxu-relay-catalog.json")
      = "{\"models\":[]} user catalog\n");
+  (* cline isolated dataDir: on must not touch the real
+     ~/.cline (neither data/settings nor settings), the
+     generated providers.json lives in the cxu-owned
+     cxu-export/cline-data dir and the launcher exports
+     CLINE_DATA_DIR pointing there; off removes the
+     generated file and the empty isolated dirs. A stale
+     pre-isolation on-state (path under ~/.cline) is
+     restored byte-for-byte on the next on instead of
+     being orphaned. *)
+  let cline_real =
+    "{\"providers\":{\"cline\":{\"settings\":{\"apiKey\":\"user-keep\"}}}}\n"
+  in
+  ignore
+    (run_capture
+       ("mkdir -p "
+       ^ Filename.quote (caps_home ^ "/.cline/data/settings")));
+  write_file
+    (caps_home ^ "/.cline/data/settings/providers.json")
+    cline_real;
+  let cline_isolated =
+    caps_home
+    ^ "/.config/opencode/cxu-export/cline-data/settings/providers.json"
+  in
+  let out, ok =
+    run_in caps_home "relay-client cline preview caps default"
+  in
+  check ("cline preview: " ^ out) ok;
+  check "cline preview isolated path"
+    (contains out "cxu-export/cline-data/settings/providers.json"
+    && not (contains out "/.cline/settings/providers.json"));
+  let out, ok =
+    run_in caps_home "relay-client cline on caps default"
+  in
+  check ("cline on: " ^ out) ok;
+  check "cline real config untouched on on"
+    (read_file
+       (caps_home ^ "/.cline/data/settings/providers.json")
+     = cline_real
+    && not
+         (Sys.file_exists
+            (caps_home ^ "/.cline/settings/providers.json"))
+    && not
+         (Sys.file_exists
+            (caps_home
+           ^ "/.cline/data/settings/providers.json.bak")));
+  let cline_generated = read_file cline_isolated in
+  check "cline isolated providers entry"
+    (contains cline_generated "\"openai-compatible\""
+    && contains cline_generated "/api/relay-gateway/caps/default/v1"
+    && contains cline_generated "\"model\": \"m1\""
+    && contains cline_generated "\"lastUsedProvider\""
+    && contains cline_generated "\"modes\"");
+  let cline_wrapper =
+    read_file
+      (caps_home ^ "/.config/opencode/cxu-export/cline-launch")
+  in
+  check "cline launcher isolated CLINE_DATA_DIR"
+    (contains cline_wrapper "CLINE_DATA_DIR="
+    && contains cline_wrapper "cxu-export/cline-data"
+    && not
+         (contains cline_wrapper
+            ("CLINE_DATA_DIR='" ^ caps_home ^ "/.cline'")));
+  let out, ok = run_in caps_home "relay-client cline status" in
+  check ("cline status: " ^ out) ok;
+  check "cline status isolated path"
+    (contains out "cxu-export/cline-data/settings/providers.json");
+  let _, ok = run_in caps_home "relay-client cline off" in
+  check "cline off" ok;
+  check "cline off removes generated + empty isolated dirs"
+    (not (Sys.file_exists cline_isolated)
+    && not
+         (Sys.file_exists
+            (caps_home ^ "/.config/opencode/cxu-export/cline-data")));
+  check "cline real config untouched on off"
+    (read_file
+       (caps_home ^ "/.cline/data/settings/providers.json")
+     = cline_real);
+  (* stale pre-isolation state: old on wrote
+     ~/.cline/settings/providers.json over a user file
+     (backup beside it); the next on must restore that
+     user file byte-for-byte before binding isolated *)
+  let cline_old_user = "{\"user\":\"old-cline\"}\n" in
+  ignore
+    (run_capture
+       ("mkdir -p " ^ Filename.quote (caps_home ^ "/.cline/settings")));
+  write_file
+    (caps_home ^ "/.cline/settings/providers.json")
+    "{\"generated\":\"stale\"}\n";
+  write_file
+    (caps_home ^ "/.cline/settings/providers.json.bak")
+    cline_old_user;
+  write_file
+    (caps_home ^ "/.config/opencode/cxu-relay-clients.json")
+    ("{\"cline\":{\"on\":true,\"path\":\"" ^ caps_home
+   ^ "/.cline/settings/providers.json\",\"hadOriginal\":true}}\n");
+  let out, ok =
+    run_in caps_home "relay-client cline on caps default"
+  in
+  check ("cline migration on: " ^ out) ok;
+  check "cline migration restores old user file"
+    (read_file (caps_home ^ "/.cline/settings/providers.json")
+     = cline_old_user
+    && not
+         (Sys.file_exists
+            (caps_home ^ "/.cline/settings/providers.json.bak")));
+  check "cline migration binds isolated"
+    (Sys.file_exists cline_isolated);
+  let _, ok = run_in caps_home "relay-client cline off" in
+  check "cline migration off" ok;
+  check "cline migration off leaves user files"
+    (read_file (caps_home ^ "/.cline/settings/providers.json")
+     = cline_old_user
+    && read_file
+         (caps_home ^ "/.cline/data/settings/providers.json")
+       = cline_real
+    && not (Sys.file_exists cline_isolated));
+  (* follow mode: bare on binds @current in the isolated
+     file, the launcher resolves the model at launch time,
+     and cline's own runtime data under the isolated
+     dataDir survives off (only empty dirs are removed) *)
+  let out, ok = run_in caps_home "relay-client cline on" in
+  check ("cline follow on: " ^ out) ok;
+  check "cline follow isolated @current"
+    (contains (read_file cline_isolated)
+       "/api/relay-gateway/@current/@current/v1");
+  check "cline follow launcher resolves model"
+    (contains
+       (read_file
+          (caps_home ^ "/.config/opencode/cxu-export/cline-launch"))
+       "relay-current-env cline");
+  write_file
+    (caps_home
+   ^ "/.config/opencode/cxu-export/cline-data/session-keep")
+    "cline runtime data\n";
+  let _, ok = run_in caps_home "relay-client cline off" in
+  check "cline follow off" ok;
+  check "cline runtime data survives off"
+    (read_file
+       (caps_home
+      ^ "/.config/opencode/cxu-export/cline-data/session-keep")
+     = "cline runtime data\n"
+    && not (Sys.file_exists cline_isolated));
   let _, ok = run_in caps_home "gateway stop" in
   check "caps gateway stop" ok;
   let _, ok = run "gateway stop" in
