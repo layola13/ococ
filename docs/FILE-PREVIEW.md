@@ -9,15 +9,28 @@ terminal lives in a web container.
 
 - Bare relative paths (`ocb1/deliverables/x/REPORT.md`), bare
   filenames (`speech.mp4`), absolute paths, `~/...` paths,
-  markdown link/image targets (`[clip](speech.mp4)`), and code
-  spans holding exactly one path.
+  markdown link/image targets (`[clip](speech.mp4)`), code
+  spans holding exactly one path, and reference-style link
+  usages (`[the report][r]`, `[r][]`, `[r]`, images included)
+  whose definition (`[r]: path/to/file.md`, optional title,
+  destination or title on the next line) names an existing
+  file. Definitions are collected over the whole answer
+  (first definition wins, labels match case-insensitively
+  with whitespace collapsed), so a usage may precede its
+  definition and may sit in a heading, list, quote or table
+  cell. Table cells link inline, reference, bare and
+  code-span paths exactly like prose, with the grid layout
+  unchanged.
 - Relative paths resolve against the session directory.
 - **Only existing regular files paint.** A path-shaped mention
   of a missing file stays plain text (no misleading links);
   `/files <path>` on a missing file shows a visible
   "File not found" toast instead.
-- URLs, versions (`1.2.3`) and fenced code never link. Table
-  cells and reference-style link destinations do not link yet.
+- URLs, versions (`1.2.3`) and fenced code never link. An
+  undefined reference never links (it conceals as before);
+  a definition inside fenced code, an HTML block, a table
+  row or a footnote body does not count, and the definition
+  line itself stays verbatim and is not clickable.
 
 ## Opening a preview
 
@@ -82,8 +95,9 @@ answers on the serve port (`/file-preview/...` beside
 
 ## Residuals
 
-- Reference-style markdown link destinations and table cells
-  do not link.
+- Reference label matching case-folds ASCII only (CommonMark
+  folds Unicode); a definition whose label needs non-ASCII
+  case folding to match its usage does not link.
 - No OSC8 bytes in the panel: the cell renderer strips them
   (notty cells carry no hyperlink); the plain URL is
   terminal-linkified and app-clickable, matching the existing

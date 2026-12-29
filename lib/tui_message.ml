@@ -1475,8 +1475,121 @@ type session_label = string -> string option
    that pass a resolver link paths. *)
 type file_link = string -> string option
 
+let dest_is_punct c =
+  String.contains "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~" c
+
+(* CommonMark link destination: backslash escapes of
+   punctuation and entity references decode in the destination
+   itself ([/url\\)x] and [/url?x=1&amp;y=2] show the decoded
+   url); an unknown entity or a backslash before a
+   non-punctuation stays literal.  Source mode keeps the raw
+   inside text, so this only affects the rendered url. *)
+let decode_link_dest dest =
+  let len = String.length dest in
+  let buf = Buffer.create len in
+  let entity i =
+    let alnum c =
+      (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+      || (c >= '0' && c <= '9')
+    in
+    if i + 2 < len && dest.[i + 1] = '#' then
+      let hex =
+        i + 3 < len && (dest.[i + 2] = 'x' || dest.[i + 2] = 'X')
+      in
+      let start = if hex then i + 3 else i + 2 in
+      let digit c =
+        if c >= '0' && c <= '9' then Some (Char.code c - 48)
+        else if hex && c >= 'a' && c <= 'f' then
+          Some (Char.code c - 87)
+        else if hex && c >= 'A' && c <= 'F' then
+          Some (Char.code c - 55)
+        else None
+      in
+      let rec go j acc count =
+        if j < len then
+          match digit dest.[j] with
+          | Some d when count < (if hex then 6 else 7) ->
+              go (j + 1) ((acc * if hex then 16 else 10) + d)
+                (count + 1)
+          | _ -> (j, acc, count)
+        else (j, acc, count)
+      in
+      let j, cp, count = go start 0 0 in
+      if count > 0 && j < len && dest.[j] = ';' then
+        let cp =
+          if cp = 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)
+          then 0xFFFD
+          else cp
+        in
+        let b = Buffer.create 4 in
+        Buffer.add_utf_8_uchar b (Uchar.of_int cp);
+        Some
+          ( (if cp = 9 || cp = 10 || cp = 13 then " "
+             else Buffer.contents b),
+            j + 1 )
+      else None
+    else
+      let rec scan j =
+        if j < len && alnum dest.[j] then scan (j + 1) else j
+      in
+      let j = scan (i + 1) in
+      if j > i + 1 && j < len && dest.[j] = ';' then
+        Option.map
+          (fun rep ->
+            ( String.map
+                (fun c ->
+                  if c = '\t' || c = '\n' || c = '\r' then ' '
+                  else c)
+                rep,
+              j + 1 ))
+          (Html_entities.lookup (String.sub dest (i + 1) (j - i - 1)))
+      else None
+  in
+  let rec go i =
+    if i < len then
+      if dest.[i] = '\\' && i + 1 < len && dest_is_punct dest.[i + 1] then (
+        Buffer.add_char buf dest.[i + 1];
+        go (i + 2))
+      else if dest.[i] = '&' then
+        match entity i with
+        | Some (rep, after) ->
+            Buffer.add_string buf rep;
+            go after
+        | None ->
+            Buffer.add_char buf dest.[i];
+            go (i + 1)
+      else (
+        Buffer.add_char buf dest.[i];
+        go (i + 1))
+  in
+  go 0;
+  Buffer.contents buf
+
+(* Link reference definitions collected for one markdown
+   document: normalized label -> decoded destination, first
+   definition wins (CommonMark).  Normalization collapses
+   internal whitespace (soft/hard break sentinels included) to
+   one space, trims, and ASCII case-folds, so [The  Report],
+   [the report] and a label spanning lines all match. *)
+type link_refs = (string * string) list
+
+let normalize_ref_label label =
+  let buf = Buffer.create (String.length label) in
+  let pending_space = ref false in
+  String.iter
+    (fun c ->
+      if c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\001' then
+        pending_space := Buffer.length buf > 0
+      else begin
+        if !pending_space then Buffer.add_char buf ' ';
+        pending_space := false;
+        Buffer.add_char buf c
+      end)
+    label;
+  String.lowercase_ascii (Buffer.contents buf)
+
 let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
-    ?(italic_base = false) ?(strike_base = false) ?(_refs = [])
+    ?(italic_base = false) ?(strike_base = false) ?(refs = [])
     ?(in_link = false) ?(alt_link = false) ?session_label
     ?(session_link_targets = false) ?file_link
     ?(file_link_targets = false) ~color ~theme ~mode ~base_fg text =
@@ -1889,93 +2002,7 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
     | Some j -> Some (String.sub text (i + 1) (j - i - 1), j + 1)
     | None -> None
   in
-  (* CommonMark link destination: backslash escapes of
-     punctuation and entity references decode in the destination
-     itself ([/url\\)x] and [/url?x=1&amp;y=2] show the decoded
-     url); an unknown entity or a backslash before a
-     non-punctuation stays literal.  Source mode keeps the raw
-     inside text, so this only affects the rendered url. *)
-  let decode_dest dest =
-    let len = String.length dest in
-    let buf = Buffer.create len in
-    let entity i =
-      let alnum c =
-        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-        || (c >= '0' && c <= '9')
-      in
-      if i + 2 < len && dest.[i + 1] = '#' then
-        let hex =
-          i + 3 < len && (dest.[i + 2] = 'x' || dest.[i + 2] = 'X')
-        in
-        let start = if hex then i + 3 else i + 2 in
-        let digit c =
-          if c >= '0' && c <= '9' then Some (Char.code c - 48)
-          else if hex && c >= 'a' && c <= 'f' then
-            Some (Char.code c - 87)
-          else if hex && c >= 'A' && c <= 'F' then
-            Some (Char.code c - 55)
-          else None
-        in
-        let rec go j acc count =
-          if j < len then
-            match digit dest.[j] with
-            | Some d when count < (if hex then 6 else 7) ->
-                go (j + 1) ((acc * if hex then 16 else 10) + d)
-                  (count + 1)
-            | _ -> (j, acc, count)
-          else (j, acc, count)
-        in
-        let j, cp, count = go start 0 0 in
-        if count > 0 && j < len && dest.[j] = ';' then
-          let cp =
-            if cp = 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)
-            then 0xFFFD
-            else cp
-          in
-          let b = Buffer.create 4 in
-          Buffer.add_utf_8_uchar b (Uchar.of_int cp);
-          Some
-            ( (if cp = 9 || cp = 10 || cp = 13 then " "
-               else Buffer.contents b),
-              j + 1 )
-        else None
-      else
-        let rec scan j =
-          if j < len && alnum dest.[j] then scan (j + 1) else j
-        in
-        let j = scan (i + 1) in
-        if j > i + 1 && j < len && dest.[j] = ';' then
-          Option.map
-            (fun rep ->
-              ( String.map
-                  (fun c ->
-                    if c = '\t' || c = '\n' || c = '\r' then ' '
-                    else c)
-                  rep,
-                j + 1 ))
-            (Html_entities.lookup (String.sub dest (i + 1) (j - i - 1)))
-        else None
-    in
-    let rec go i =
-      if i < len then
-        if dest.[i] = '\\' && i + 1 < len && is_punct dest.[i + 1] then (
-          Buffer.add_char buf dest.[i + 1];
-          go (i + 2))
-        else if dest.[i] = '&' then
-          match entity i with
-          | Some (rep, after) ->
-              Buffer.add_string buf rep;
-              go after
-          | None ->
-              Buffer.add_char buf dest.[i];
-              go (i + 1)
-        else (
-          Buffer.add_char buf dest.[i];
-          go (i + 1))
-    in
-    go 0;
-    Buffer.contents buf
-  in
+  let decode_dest = decode_link_dest in
   (* [label](url "title") starting at the '[' index [i]; returns
      (label, url, index past ')', raw destination+title text).
      CommonMark: after the destination only an optional title
@@ -2398,7 +2425,7 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
   in
   let label_render label (fg, bold, italic, underline, strike) =
     inline_markdown ~bold_base:bold ~italic_base:italic
-      ~underline_base:underline ~strike_base:strike ~in_link:true
+      ~underline_base:underline ~strike_base:strike ~refs ~in_link:true
       ~color ~theme ~mode ~base_fg:fg label
   in
   (* a footnote reference [^label] is its own inline element,
@@ -2423,7 +2450,7 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
        alt text conceal, a bare [bracket] stays literal, as
        in a link label (par332) *)
     inline_markdown ~bold_base:bold ~italic_base:italic
-      ~underline_base:underline ~strike_base:strike ~in_link:true
+      ~underline_base:underline ~strike_base:strike ~refs ~in_link:true
       ~alt_link:true ~color ~theme ~mode ~base_fg:fg label
   in
   let rec tokenize i acc =
@@ -2698,16 +2725,38 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                   plain_run i acc
               | Some (lab2, after2) ->
                   let raw = String.sub text i (after2 - i) in
+                  (* a reference whose definition destination is
+                     an existing file opens the preview on click,
+                     through the same resolver (existence,
+                     sensitive-file refusal on open) as an inline
+                     link target; an undefined reference, a
+                     footnote and the definition line itself
+                     never link, and the shown text is unchanged *)
+                  let file_target =
+                    if lab2 = "\000def" then None
+                    else
+                      let ref_label =
+                        if lab2 = "" then label else lab2
+                      in
+                      match
+                        List.assoc_opt
+                          (normalize_ref_label ref_label)
+                          refs
+                      with
+                      | Some dest -> file_resolve dest
+                      | None -> None
+                  in
                   let render ctx =
                     let _, bold, italic, _, strike = ctx in
                     let link_ctx =
                       (md.link_text, bold, italic, true, strike)
                     in
-                    match mode with
-                    | Rendered ->
-                        if lab2 = "\000def" then
-                          span_ctx link_ctx ("[" ^ label ^ "]")
-                        else if img then
+                    let shown =
+                      match mode with
+                      | Rendered ->
+                          if lab2 = "\000def" then
+                            span_ctx link_ctx ("[" ^ label ^ "]")
+                          else if img then
                           (* a full-reference image conceals its
                              label like the link form and the
                              collapsed/shortcut image forms:
@@ -2716,10 +2765,14 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                              fallback above ends the token before
                              the second bracket, so "![a][ ]"
                              still shows "a[ ]") *)
-                          span_ctx link_ctx (alt_render label ctx)
-                        else
-                          span_ctx link_ctx (label_render label ctx)
-                    | Source -> span_ctx link_ctx raw
+                            span_ctx link_ctx (alt_render label ctx)
+                          else
+                            span_ctx link_ctx (label_render label ctx)
+                      | Source -> span_ctx link_ctx raw
+                    in
+                    match file_target with
+                    | Some target -> file_link_shown target shown
+                    | None -> shown
                   in
                   tokenize after2 (INAtom (raw, render) :: acc)
               | None -> plain_run i acc)
@@ -2849,7 +2902,7 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
               match mode with
               | Rendered ->
                   inline_markdown ~bold_base:bold ~italic_base:italic
-                    ~underline_base:underline ~strike_base:true
+                    ~underline_base:underline ~strike_base:true ~refs
                     ~in_link ~alt_link ?session_label
                     ~session_link_targets ?file_link ~file_link_targets
                     ~color ~theme ~mode
@@ -2859,7 +2912,7 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                      inside still paints as a link *)
                   span_ctx strike_ctx "~~"
                   ^ inline_markdown ~bold_base:bold ~italic_base:italic
-                      ~underline_base:underline ~strike_base:true
+                      ~underline_base:underline ~strike_base:true ~refs
                       ~in_link ~alt_link ?session_label
                       ~session_link_targets ?file_link ~file_link_targets
                       ~color ~theme ~mode
@@ -2886,7 +2939,7 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
               match mode with
               | Rendered ->
                   inline_markdown ~bold_base:bold ~italic_base:italic
-                    ~underline_base:underline ~strike_base:true
+                    ~underline_base:underline ~strike_base:true ~refs
                     ~in_link ~alt_link ?session_label
                     ~session_link_targets ?file_link ~file_link_targets
                     ~color ~theme ~mode
@@ -2896,7 +2949,7 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                      inside still paints as a link *)
                   span_ctx strike_ctx "~"
                   ^ inline_markdown ~bold_base:bold ~italic_base:italic
-                      ~underline_base:underline ~strike_base:true
+                      ~underline_base:underline ~strike_base:true ~refs
                       ~in_link ~alt_link ?session_label
                       ~session_link_targets ?file_link ~file_link_targets
                       ~color ~theme ~mode
@@ -4292,7 +4345,43 @@ let table_delimiter line =
     in
     match cells with [] -> None | _ -> go [] cells
 
-let render_table ~color ~theme ~mode ~base_fg ~width header aligns rows =
+(* A link marker opened in one wrapped cell line and closed in
+   a later one would otherwise stay open across the other
+   cells sharing the visual row, so clicks there would resolve
+   to this cell's file: close it at each line end and reopen
+   it on the next line of the same cell. *)
+let balance_link_markers lines =
+  let open_marker = ref None in
+  map_tail
+    (fun line ->
+      let prefix =
+        match !open_marker with Some marker -> marker | None -> ""
+      in
+      let n = String.length line in
+      let rec scan i =
+        if i < n then
+          if line.[i] = '\002' || line.[i] = '\005' then
+            match
+              String.index_from_opt line (i + 1)
+                (if line.[i] = '\002' then '\003' else '\006')
+            with
+            | Some stop ->
+                open_marker := Some (String.sub line i (stop + 1 - i));
+                scan (stop + 1)
+            | None -> scan (i + 1)
+          else if line.[i] = '\004' then begin
+            open_marker := None;
+            scan (i + 1)
+          end
+          else scan (i + 1)
+      in
+      scan 0;
+      prefix ^ line
+      ^ (match !open_marker with Some _ -> "\004" | None -> ""))
+    lines
+
+let render_table ?file_link ?(file_link_targets = false) ?(refs = [])
+    ~color ~theme ~mode ~base_fg ~width header aligns rows =
   let md = theme.Tui_theme.markdown in
   let cols = List.length aligns in
   let normalize cells =
@@ -4386,11 +4475,14 @@ let render_table ~color ~theme ~mode ~base_fg ~width header aligns rows =
           let content_w = max 1 (inner.(i) - 2) in
           let rendered =
             if header_row then
-              inline_markdown ~bold_base:true ~color ~theme ~mode
+              inline_markdown ~bold_base:true ~refs ?file_link
+                ~file_link_targets ~color ~theme ~mode
                 ~base_fg:md.heading cell
-            else inline_markdown ~color ~theme ~mode ~base_fg cell
+            else
+              inline_markdown ~refs ?file_link ~file_link_targets
+                ~color ~theme ~mode ~base_fg cell
           in
-          wrap_styled content_w rendered)
+          balance_link_markers (wrap_styled content_w rendered))
         cells
     in
     let height =
@@ -4584,7 +4676,7 @@ let markdown_line_cache =
 let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(mode = Rendered) ?fg ?(italic = false) ?(at_eof = true)
     ?session_label ?(session_link_targets = false) ?file_link
-    ?(file_link_targets = false) ~width text =
+    ?(file_link_targets = false) ?(refs : link_refs option) ~width text =
   let md = theme.Tui_theme.markdown in
   let base_fg = Option.value fg ~default:md.text in
   let width = max 1 width in
@@ -4728,12 +4820,12 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
     leading_spaces line <= 3 && n >= count
     && String.for_all (fun c -> c = marker) t
   in
-  let heading_lines ?source_line level heading =
+  let heading_lines ?source_line ~refs level heading =
     let shown =
       match mode with
       | Rendered ->
           inline_markdown ~bold_base:true ~italic_base:italic
-            ~underline_base:(level = 1) ?session_label
+            ~underline_base:(level = 1) ~refs ?session_label
             ~session_link_targets ?file_link ~file_link_targets ~color
             ~theme ~mode
             ~base_fg:md.heading heading
@@ -5285,6 +5377,361 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
         | None -> false)
     | _ -> false
   in
+  (* Link reference definitions for this document: normalized
+     label -> destination, first definition wins (CommonMark).
+     Collected once over the whole text -- a usage may precede
+     its definition, and a usage inside a quote, list, heading
+     or table cell resolves against a definition anywhere in
+     the document -- skipping fenced code, HTML blocks,
+     indented code, table rows and footnote bodies, where a
+     definition-looking line is not a definition.  Container
+     markers are stripped first, so a definition inside a quote
+     or list item counts.  Recursive container renders receive
+     the collected set unchanged instead of rescanning their
+     chunk. *)
+  let refs =
+    match refs with
+    | Some refs -> refs
+    | None ->
+        let quote_strip_local line =
+          let indent = leading_spaces line in
+          if
+            indent > 3 || indent >= String.length line
+            || line.[indent] <> '>'
+          then None
+          else
+            let rest =
+              String.sub line (indent + 1)
+                (String.length line - indent - 1)
+            in
+            Some
+              (if
+                 String.length rest > 0
+                 && (rest.[0] = ' ' || rest.[0] = '\t')
+               then String.sub rest 1 (String.length rest - 1)
+               else rest)
+        in
+        let strip_containers line =
+          let rec go l =
+            match quote_strip_local l with
+            | Some inner -> go inner
+            | None -> (
+                match list_item_full l with
+                | Some (_, _, _, _, inner) -> go inner
+                | None -> l)
+          in
+          go line
+        in
+        (* label of a definition line, index just past ':' *)
+        let def_label line =
+          let indent = leading_spaces line in
+          let len = String.length line in
+          if indent > 3 || indent >= len || line.[indent] <> '['
+          then None
+          else
+            let rec label_end q =
+              if q >= len then None
+              else if line.[q] = '\\' && q + 1 < len then
+                label_end (q + 2)
+              else if line.[q] = '[' then None
+              else if line.[q] = ']' then Some q
+              else label_end (q + 1)
+            in
+            match label_end (indent + 1) with
+            | Some close
+              when close + 1 < len && line.[close + 1] = ':' ->
+                Some
+                  ( String.sub line (indent + 1) (close - indent - 1),
+                    close + 2 )
+            | _ -> None
+        in
+        (* destination at [pos] in [s], angle brackets stripped
+           and escapes/entities decoded like an inline target *)
+        let dest_at s pos =
+          match ref_dest_end s pos with
+          | None -> None
+          | Some after ->
+              let raw = String.sub s pos (after - pos) in
+              let raw =
+                if String.length raw >= 2 && raw.[0] = '<' then
+                  String.sub raw 1 (String.length raw - 2)
+                else raw
+              in
+              Some (decode_link_dest raw)
+        in
+        (* a definition whose label or title spans lines: parse
+           label and destination out of the joined chunk
+           [ref_def_span] already validated *)
+        let parse_span lines count =
+          let rec take k acc = function
+            | l :: tl when k > 0 -> take (k - 1) (l :: acc) tl
+            | _ -> List.rev acc
+          in
+          let s = String.concat "\n" (take count [] lines) in
+          let len = String.length s in
+          let indent = leading_spaces s in
+          let rec label_end q =
+            if q >= len then None
+            else if s.[q] = '\\' && q + 1 < len then label_end (q + 2)
+            else if s.[q] = '[' then None
+            else if s.[q] = ']' then Some q
+            else label_end (q + 1)
+          in
+          match label_end (indent + 1) with
+          | Some close when close + 1 < len && s.[close + 1] = ':' ->
+              let label =
+                String.sub s (indent + 1) (close - indent - 1)
+              in
+              let pos = ref_skip_ws s (close + 2) in
+              let pos =
+                if pos < len && s.[pos] = '\n' then
+                  ref_skip_ws s (pos + 1)
+                else pos
+              in
+              (* bare destination may end at the line ending,
+                 which [ref_dest_end] rejects *)
+              let dest_end =
+                if pos >= len then None
+                else if s.[pos] = '<' then ref_dest_end s pos
+                else
+                  let rec go q depth =
+                    if
+                      q >= len || s.[q] = ' ' || s.[q] = '\t'
+                      || s.[q] = '\n'
+                    then if q > pos && depth = 0 then Some q else None
+                    else if s.[q] = '\\' && q + 1 < len then
+                      go (q + 2) depth
+                    else if s.[q] = '(' then go (q + 1) (depth + 1)
+                    else if s.[q] = ')' then
+                      if depth = 0 then None else go (q + 1) (depth - 1)
+                    else if
+                      Char.code s.[q] < 0x20 || s.[q] = '<'
+                      || s.[q] = '>'
+                    then None
+                    else go (q + 1) depth
+                  in
+                  go pos 0
+              in
+              Option.map
+                (fun after ->
+                  let raw = String.sub s pos (after - pos) in
+                  let raw =
+                    if String.length raw >= 2 && raw.[0] = '<' then
+                      String.sub raw 1 (String.length raw - 2)
+                    else raw
+                  in
+                  (label, decode_link_dest raw))
+                dest_end
+          | _ -> None
+        in
+        (* (label, destination, lines consumed) for a
+           well-formed definition at [line]; [rest] is the
+           following container-stripped lines *)
+        let parse_def line rest =
+          match ref_def_span (line :: rest) with
+          | Some count ->
+              Option.map
+                (fun (label, dest) -> (label, dest, count))
+                (parse_span (line :: rest) count)
+          | None -> (
+              match (ref_def_state line, def_label line) with
+              | (`Complete | `Title_next), Some (label, after_colon) ->
+                  let state = ref_def_state line in
+                  let pos = ref_skip_ws line after_colon in
+                  Option.map
+                    (fun dest ->
+                      let consumed =
+                        match rest with
+                        | next :: _
+                          when state = `Title_next
+                               && ref_def_continuation `Title_next
+                                    next ->
+                            2
+                        | _ -> 1
+                      in
+                      (label, dest, consumed))
+                    (dest_at line pos)
+              | `Dest_next, Some (label, _) -> (
+                  match rest with
+                  | next :: tl
+                    when ref_def_continuation `Dest_next next ->
+                      let pos = ref_skip_ws next 0 in
+                      Option.map
+                        (fun dest ->
+                          let consumed =
+                            match tl with
+                            | title :: _
+                              when ref_dest_title next pos
+                                   = `Title_next
+                                   && ref_def_continuation
+                                        `Title_next title ->
+                                3
+                            | _ -> 2
+                          in
+                          (label, dest, consumed))
+                        (dest_at next pos)
+                  | _ -> None)
+              | _ -> None)
+        in
+        let collected = ref [] in
+        let add label dest =
+          let key = normalize_ref_label label in
+          if key <> "" && not (List.mem_assoc key !collected) then
+            collected := (key, dest) :: !collected
+        in
+        let rec drop k = function
+          | _ :: tl when k > 0 -> drop (k - 1) tl
+          | l -> l
+        in
+        (* (raw, container-stripped) per line, computed once;
+           fence/HTML state opened at the top level reads raw
+           lines, state opened inside a container reads
+           stripped lines, mirroring the recursive render *)
+        let pairs =
+          map_tail (fun line -> (line, strip_containers line)) lines
+        in
+        let rec scan fence html prev_blank = function
+          | [] -> ()
+          | (raw, stripped) :: rest ->
+              let in_container = stripped <> raw in
+              (match fence with
+               | Some (f, fence_in_container) ->
+                   let line =
+                     if fence_in_container then stripped else raw
+                   in
+                   scan
+                     (if fence_close f line then None else fence)
+                     html false rest
+               | None -> (
+                   match html with
+                   | Some (terminator, html_in_container) ->
+                       let line =
+                         if html_in_container then stripped else raw
+                       in
+                       if
+                         (terminator = "" && trim line = "")
+                         || html_block_ends terminator line
+                       then scan None None (trim line = "") rest
+                       else scan None html false rest
+                   | None ->
+                       if trim stripped = "" then
+                         scan None None true rest
+                       else if fence_open stripped <> None then
+                         scan
+                           (Option.map
+                              (fun f -> (f, in_container))
+                              (fence_open stripped))
+                           None false rest
+                       else if
+                         html_block_start stripped <> None
+                         || html_block_type7 stripped
+                       then
+                         let html =
+                           match html_block_start stripped with
+                           | Some terminator ->
+                               if html_block_ends terminator stripped
+                               then None
+                               else Some (terminator, in_container)
+                           | None -> Some ("", in_container)
+                         in
+                         scan None html false rest
+                       else if
+                         prev_blank && leading_spaces stripped >= 4
+                       then
+                         (* indented code block; [prev_blank]
+                            stays set so consecutive indented
+                            lines stay code *)
+                         scan None None true rest
+                       else if ref_def_state stripped = `Footnote
+                       then
+                         (* footnote body: indented lines (and
+                            blank lines an indented line follows)
+                            are verbatim, not definitions *)
+                         let indented (_, s) =
+                           trim s <> "" && leading_spaces s >= 4
+                         in
+                         let rec consume = function
+                           | pair :: tl when indented pair ->
+                               consume tl
+                           | ((_, s) :: tl) as remaining
+                             when trim s = "" ->
+                               let rec peek = function
+                                 | [] -> false
+                                 | pair :: _ when indented pair -> true
+                                 | (_, s) :: rest when trim s = "" ->
+                                     peek rest
+                                 | _ -> false
+                               in
+                               if peek tl then consume tl
+                               else remaining
+                           | remaining -> remaining
+                         in
+                         scan None None false (consume rest)
+                       else
+                         let stripped_rest =
+                           lazy (map_tail snd rest)
+                         in
+                         if
+                           contains stripped "|"
+                           && is_table_start stripped
+                                (Lazy.force stripped_rest)
+                         then
+                           (* table rows are cells, never
+                              definitions *)
+                           let rec consume_rows = function
+                             | (row_raw, row) :: tl
+                               when trim row <> ""
+                                    && fence_open row = None
+                                    && heading_level row = None
+                                    && not (is_hr row)
+                                    && list_item row = None
+                                    && html_block_start row = None
+                                    && (not in_container
+                                       || row_raw <> row) ->
+                                 consume_rows tl
+                             | remaining -> remaining
+                           in
+                           scan None None false
+                             (consume_rows (drop 1 rest))
+                         else
+                           match
+                             if
+                               let indent = leading_spaces stripped in
+                               indent <= 3
+                               && indent < String.length stripped
+                               && stripped.[indent] = '['
+                             then
+                               parse_def stripped
+                                 (Lazy.force stripped_rest)
+                             else None
+                           with
+                           | Some (label, dest, consumed) ->
+                               add label dest;
+                               scan None None false
+                                 (drop (consumed - 1) rest)
+                           | None -> scan None None false rest))
+        in
+        scan None None true pairs;
+        List.rev !collected
+  in
+  (* cache fingerprint for the definition set: a definition
+     arriving/changing, or its file appearing/disappearing,
+     re-renders exactly the units holding a '[' *)
+  let refs_key =
+    match file_link with
+    | None -> ""
+    | Some resolve ->
+        if refs = [] then ""
+        else
+          "|refs:"
+          ^ String.concat "\000"
+              (map_tail
+                 (fun (label, dest) ->
+                   label ^ "=" ^ dest ^ "="
+                   ^ Option.value (resolve dest) ~default:"-")
+                 refs)
+  in
+  let refs_key_for s = if contains s "[" then refs_key else "" in
   (* a trailing backslash run is a hard break only when odd:
      the last backslash is unescaped, the pairs before it stay
      literal; an even run is escaped backslashes and soft-wraps *)
@@ -5397,14 +5844,14 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
     else
       let cache_key =
         key_prefix ^ "para|" ^ session_label_key text ^ file_link_key text
-        ^ "|" ^ text
+        ^ refs_key_for text ^ "|" ^ text
       in
       match cache_find markdown_line_cache cache_key with
       | Some entry when entry.ml_theme == theme ->
           (entry.ml_lines, source)
       | _ ->
           let rendered =
-            inline_markdown ~italic_base:italic ?session_label
+            inline_markdown ~italic_base:italic ~refs ?session_label
               ~session_link_targets ?file_link ~file_link_targets ~color
               ~theme ~mode ~base_fg text
             |> String.split_on_char '\n'
@@ -5636,7 +6083,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
         (* a '\n' in the item is a hard break joining
            continuation lines: inline spans may cross it, the
            rendered lines may not *)
-        inline_markdown ~italic_base:italic ?session_label
+        inline_markdown ~italic_base:italic ~refs ?session_label
           ~session_link_targets ?file_link ~file_link_targets ~color ~theme
           ~mode ~base_fg item
         |> String.split_on_char '\n'
@@ -5942,14 +6389,14 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
     in
     (* taking from the reversed accumulator and consing
        restores the definitions' original order *)
-    let refs, rest = take refs_after [] acc in
+    let def_lines, rest = take refs_after [] acc in
     let rec drop k = function
       | _ :: tl when k > 0 -> drop (k - 1) tl
       | l -> l
     in
     let acc = drop para_count rest in
     List.rev_append
-      (heading_lines level para_source @ refs)
+      (heading_lines ~refs level para_source @ def_lines)
       acc
   in
   let rec go_html terminator acc = function
@@ -6145,7 +6592,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                 |> concat_map_tail (fun chunk ->
                        markdown_lines ~color ~theme ~mode
                          ?session_label ~session_link_targets ?file_link
-                         ~file_link_targets
+                         ~file_link_targets ~refs
                          ~fg:md.block_quote ~italic:true
                          ~at_eof:
                            (at_eof && remaining = []
@@ -6188,6 +6635,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
               |> concat_map_tail (fun chunk ->
                      markdown_lines ~color ~theme ~mode ?session_label
                        ~session_link_targets ?file_link ~file_link_targets
+                       ~refs
                        ~fg:base_fg ~italic
                        ~at_eof:
                          (at_eof && remaining = []
@@ -6353,7 +6801,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                   | [] -> ([], [])
                 in
                 let rendered =
-                  render_table ~color ~theme ~mode ~base_fg ~width
+                  render_table ?file_link ~file_link_targets ~refs
+                    ~color ~theme ~mode ~base_fg ~width
                     (split_table_row line) aligns rows
                 in
                 go None false None (List.rev_append rendered acc) remaining
@@ -6381,7 +6830,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
       key_prefix
       ^ (if prev_blank then "b|" else "0|")
       ^ (if at_eof && rest = [] then "e|" else "m|")
-      ^ session_label_key line ^ file_link_key line ^ "|" ^ line
+      ^ session_label_key line ^ file_link_key line ^ refs_key_for line
+      ^ "|" ^ line
     in
     match cache_find markdown_line_cache cache_key with
     | Some entry when entry.ml_theme == theme ->
@@ -6418,7 +6868,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
               match heading_level line with
               | Some (level, heading) ->
                   finish None false None
-                    (heading_lines ~source_line:line level heading)
+                    (heading_lines ~source_line:line ~refs level heading)
               | None ->
                   if is_hr line then
                     (* thematic break spans the full width in the
@@ -6447,15 +6897,15 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                     let shown =
                       match mode with
                       | Rendered ->
-                          inline_markdown ~italic_base:true ?session_label
-                            ~session_link_targets ?file_link
-                            ~file_link_targets ~color ~theme ~mode
-                            ~base_fg:md.block_quote inner
+                          inline_markdown ~italic_base:true ~refs
+                            ?session_label ~session_link_targets
+                            ?file_link ~file_link_targets ~color ~theme
+                            ~mode ~base_fg:md.block_quote inner
                       | Source ->
-                          inline_markdown ~italic_base:true ?session_label
-                            ~session_link_targets ?file_link
-                            ~file_link_targets ~color ~theme ~mode
-                            ~base_fg:md.block_quote t
+                          inline_markdown ~italic_base:true ~refs
+                            ?session_label ~session_link_targets
+                            ?file_link ~file_link_targets ~color ~theme
+                            ~mode ~base_fg:md.block_quote t
                     in
                     let avail = max 1 (width - Tui.text_width prefix) in
                     let wrapped = wrap_styled avail shown in
@@ -6496,7 +6946,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                           in
                           let rendered =
                             wrap_styled width
-                              (inline_markdown ~italic_base:italic
+                              (inline_markdown ~italic_base:italic ~refs
                                  ?session_label ~session_link_targets
                                  ?file_link ~file_link_targets ~color ~theme
                                  ~mode ~base_fg line)

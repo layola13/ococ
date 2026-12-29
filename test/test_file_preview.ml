@@ -185,6 +185,174 @@ let () =
     (Tui_message.markdown_file_link_at ~file_link:resolver ~width:200 ~row:0
        ~col:0 text
      = None);
+  (* --- reference-style links + table cells ---
+     A usage resolves through its definition (anywhere in the
+     document, first definition wins) into the same resolver
+     as an inline target; the shown text is unchanged, an
+     undefined reference never links, and a definition inside
+     fenced code does not count.  Table cells link inline,
+     reference, bare and code-span paths like prose, with the
+     grid layout byte-identical to the no-resolver render. *)
+  let click_needle ?(width = 80) text needle =
+    let lines =
+      Tui_message.markdown_lines ~color:false ~width ~file_link:resolver
+        text
+    in
+    let rec find row = function
+      | [] -> None
+      | line :: rest ->
+          let n = String.length line and m = String.length needle in
+          let rec go i =
+            if i + m > n then None
+            else if String.sub line i m = needle then
+              Tui_message.markdown_file_link_at ~file_link:resolver ~width
+                ~row ~col:(Tui.text_width (String.sub line 0 i)) text
+            else go (i + 1)
+          in
+          (match go 0 with
+           | Some _ as hit -> hit
+           | None -> find (row + 1) rest)
+    in
+    find 0 lines
+  in
+  let report_rel = "ocb1/deliverables/x/REPORT.md" in
+  check "ref full"
+    (click_needle
+       ("see [the report][r] end\n\n[r]: " ^ report_rel)
+       "the report"
+     = Some report);
+  check "ref collapsed"
+    (click_needle
+       ("see [REPORT.md][] end\n\n[REPORT.md]: " ^ report_rel)
+       "REPORT.md"
+     = Some report);
+  check "ref shortcut"
+    (click_needle ("see [r] end\n\n[r]: " ^ report_rel) "r"
+     = Some report);
+  check "ref title"
+    (click_needle
+       ("see [the report][r] end\n\n[r]: " ^ report_rel
+        ^ " \"the title\"")
+       "the report"
+     = Some report);
+  check "ref dest next line"
+    (click_needle ("see [x][r]\n\n[r]:\n  " ^ report_rel) "x"
+     = Some report);
+  check "ref angle dest"
+    (click_needle ("see [x][r]\n\n[r]: <" ^ report_rel ^ "> 't'") "x"
+     = Some report);
+  check "ref duplicate first wins"
+    (click_needle
+       ("see [x][r]\n\n[r]: " ^ report_rel ^ "\n[r]: speech.mp4")
+       "x"
+     = Some report);
+  check "ref label normalized"
+    (click_needle
+       ("see [x][The  Report]\n\n[the report]: " ^ report_rel)
+       "x"
+     = Some report);
+  check "ref undefined full none"
+    (click_needle "see [x][nope] end" "x" = None);
+  check "ref undefined shortcut none"
+    (click_needle "see [nope] end" "nope" = None);
+  check "ref undefined rendering unchanged"
+    (Tui_message.markdown_lines ~color:false ~width:80
+       ~file_link:resolver "see [nope] end"
+     = [ "see nope end" ]);
+  check "ref https none"
+    (click_needle
+       "see [web][w] end\n\n[w]: https://example.com/a.md" "web"
+     = None);
+  check "ref missing file none"
+    (click_needle "see [x][r]\n\n[r]: gone.md" "x" = None);
+  check "ref definition in fence ignored"
+    (click_needle
+       ("see [x][r]\n\n```\n[r]: " ^ report_rel ^ "\n```")
+       "x"
+     = None);
+  (* sensitive destination: exactly the inline-link gating --
+     it paints and resolves, the preview refuses on open *)
+  check "ref sensitive parity with inline"
+    (click_needle "see [cfg][e]\n\n[e]: .env" "cfg"
+     = click_needle "see [cfg](.env) end" "cfg");
+  check "ref sensitive resolves to refusal"
+    (match click_needle "see [cfg][e]\n\n[e]: .env" "cfg" with
+     | Some path -> (
+         match File_preview.load path with
+         | File_preview.Refused _ -> true
+         | _ -> false)
+     | None -> false);
+  check "ref image"
+    (click_needle "see ![alt][r]\n\n[r]: speech.mp4" "alt"
+     = Some mp4);
+  check "ref in heading"
+    (click_needle ("# see [r]\n\n[r]: " ^ report_rel) "r"
+     = Some report);
+  check "ref in list"
+    (click_needle ("- see [r]\n\n[r]: " ^ report_rel) "r"
+     = Some report);
+  check "ref in quote"
+    (click_needle ("> see [r]\n\n[r]: " ^ report_rel) "r"
+     = Some report);
+  check "ref definition line itself not a link"
+    (click_needle ("[r]: " ^ report_rel) "REPORT.md" = None);
+  (* a definition arriving later re-renders the usage *)
+  check "ref cache before definition"
+    (click_needle "see [x][late] end" "x" = None);
+  check "ref cache after definition"
+    (click_needle
+       ("see [x][late] end\n\n[late]: " ^ report_rel)
+       "x"
+     = Some report);
+  check "table inline link"
+    (click_needle
+       "| name | file |\n| --- | --- |\n| vid | [clip](speech.mp4) |"
+       "clip"
+     = Some mp4);
+  check "table bare path"
+    (click_needle
+       "| name | file |\n| --- | --- |\n| clip | speech.mp4 |"
+       "speech.mp4"
+     = Some mp4);
+  check "table reference link"
+    (click_needle
+       ("| name | file |\n| --- | --- |\n| rep | [the report][r] |\n\n[r]: "
+        ^ report_rel)
+       "the report"
+     = Some report);
+  check "table header bare path"
+    (click_needle "| speech.mp4 | x |\n| --- | --- |\n| a | b |"
+       "speech.mp4"
+     = Some mp4);
+  check "table code span path"
+    (click_needle "| f |\n| --- |\n| `speech.mp4` |" "speech.mp4"
+     = Some mp4);
+  let plain_table =
+    "| a | b | c |\n| :--- | :---: | ---: |\n| 1 | 22 | 333 |"
+  in
+  check "table alignment unchanged plain"
+    (Tui_message.markdown_lines ~color:false ~width:60
+       ~file_link:resolver plain_table
+     = Tui_message.markdown_lines ~color:false ~width:60 plain_table);
+  let link_table =
+    "| name | file |\n| :--- | ---: |\n| clip | [clip](speech.mp4) |\n| rep | [the report][r] |\n\n[r]: "
+    ^ report_rel
+  in
+  check "table alignment unchanged with links"
+    (Tui_message.markdown_lines ~color:false ~width:60
+       ~file_link:resolver link_table
+     = Tui_message.markdown_lines ~color:false ~width:60 link_table);
+  (* a wrapped link label inside a cell still resolves on its
+     continuation row, and the neighbouring cell on the shared
+     visual row does not resolve to this cell's file *)
+  let wrapped_table =
+    "| first cell here | second |\n| --- | --- |\n| [the very long report label][r] | plaincell |\n\n[r]: "
+    ^ report_rel
+  in
+  check "table wrapped label resolves"
+    (click_needle ~width:40 wrapped_table "long" = Some report);
+  check "table neighbouring cell clean"
+    (click_needle ~width:40 wrapped_table "plaincel" = None);
   (* --- TUI flow: click path -> panel -> scroll -> Esc back --- *)
   let long = Filename.concat dir "long.txt" in
   write_file long
