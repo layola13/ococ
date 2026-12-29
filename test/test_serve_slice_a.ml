@@ -462997,5 +462997,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r887 native=google={\"thoughtSignature\":\"rs887\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs887\"} | Tool_call c887 f {} native=google={\"thoughtSignature\":\"cs887\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D888 Ai_core hundred-twenty-sixth deep
+     boundary remainder: rotation D885 Ai_core
+     hundred-twenty-fifth/D886 Provider_openai
+     hundred-twenty-fifth/D887 Provider_gemini
+     hundred-twenty-fifth, next Ai_core
+     hundred-twenty-sixth; self-take
+     continuation, D885-D887 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred twenty-five prior faces still has a
+     full remainder (167/256 values differ from
+     D885 after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D885 with
+     888/1776 values (gen888 flips 190/190
+     gen572 pairs reverse b->a, same as D882,
+     opposite D885 direction; pair142 forward
+     per D885 state, see gen888.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A888 = Ai_core in
+   let module M888 = Ai_core.Media in
+   let module C888 = Ai_core.Cache_policy in
+   let js888 = Json.to_string in
+   let parse888 s888 =
+     match Json.parse s888 with Ok j888 -> j888 | Error _ -> failwith s888
+   in
+   let b888 = string_of_bool in
+   let mjs888 =
+     let rec go888 = function
+       | Message.Null -> "null"
+       | Message.Bool x888 -> string_of_bool x888
+       | Message.Int i888 -> string_of_int i888
+       | Message.Float f888 -> string_of_float f888
+       | Message.String s888 -> "\"" ^ s888 ^ "\""
+       | Message.Array xs888 ->
+           "[" ^ String.concat "," (List.map go888 xs888) ^ "]"
+       | Message.Object fs888 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k888, v888) -> "\"" ^ k888 ^ "\":" ^ go888 v888) fs888)
+           ^ "}"
+     in
+     go888
+   in
+   let fo888 = function None -> "None" | Some f888 -> string_of_float f888 in
+   let hex888 s888 =
+     String.concat ""
+       (List.init (String.length s888)
+          (fun i888 -> Printf.sprintf "%02x" (Char.code s888.[i888])))
+   in
+   let collected888 = ref [] in
+   let p888 _label888 v888 = collected888 := v888 :: !collected888 in
+  (
+  (* token *)
+  p888 "sub zero neg" (fo888 (A888.subtract_tokens (Some (-888.)) (Some 888.)));
+  p888 "sub inf neginf" (fo888 (A888.subtract_tokens (Some infinity) (Some infinity)));
+  p888 "sub nan" (fo888 (A888.subtract_tokens (Some 888.) (Some nan)));
+  p888 "sub tiny" (fo888 (A888.subtract_tokens (Some 888.5) (Some 1776.)));
+  p888 "sum frac pair" (fo888 (A888.sum_tokens [Some 0.888; Some 0.431; Some (-1.)]));
+  p888 "sum big" (fo888 (A888.sum_tokens [Some 1e308; Some (-1e308)]));
+  p888 "sum two none" (fo888 (A888.sum_tokens [None; Some 888.; None]));
+  p888 "sum cancel" (fo888 (A888.sum_tokens [Some (-888.); Some 888.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p888 "visible neg o" (string_of_float (A888.visible_output_tokens (usage (Some 2664.) (Some 888.))));
+  p888 "visible r half" (string_of_float (A888.visible_output_tokens (usage (Some 0.) (Some (-888.)))));
+  p888 "visible neg pos r" (string_of_float (A888.visible_output_tokens (usage None (Some 888.))));
+  p888 "visible none r" (string_of_float (A888.visible_output_tokens (usage (Some (-1776.)) (Some (-888.)))));
+  (* tool result *)
+  p888 "trv text type" (js888 (A888.tool_result_value ~result_type:"json" (Json.Array [])));
+  p888 "trv default type" (js888 (A888.tool_result_value (Json.Object [("a888", Json.Bool true)])));
+  p888 "trv empty type" (js888 (A888.tool_result_value ~result_type:"content" (Json.String "x888")));
+  p888 "trv caps error" (js888 (A888.tool_result_value ~result_type:"Error" (Json.Number "888")));
+  List.iter (fun s -> p888 ("is_trv2 "^s) (b888 (A888.is_tool_result_value (parse888 s))))
+    [{|{"type":"error","value":888}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"888"}|}; {|{"type":"content","value":[{"type":"file","id":"f888"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":888}]}|};
+     {|{"type":888,"value":"x"}|};
+     {|[]|}; {|"x888"|}; {|{"value":888}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p888 ("san2 "^l) (hex888 (A888.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y888\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p888 "sanjson str top" (js888 (A888.sanitize_json (Json.String "\xed\xa0\x80b888")));
+  p888 "sanjson key surrogate" (js888 (A888.sanitize_json (Json.Object [("\xed\xb0\x80k888",Json.Number "1776")])));
+  p888 "sanjson nested arr" (js888 (A888.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b888",Json.Array [Json.Object [("c888",Json.String "888\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p888 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A888.Allow.all land lnot A888.Allow.atom) (A888.Allow.atom land A888.Allow.collection) (A888.Allow.special lor A888.Allow.bool) 888 (A888.Allow.neg_infinity lor A888.Allow.infinity) (A888.Allow.obj land A888.Allow.arr) (A888.Allow.str land A888.Allow.bool) (A888.Allow.num lor A888.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p888 ("repair2 "^String.escaped s) (String.escaped (A888.repair_json s)))
+    [{|{"j":[888,],}|}; "{'k':1776}"; {|"\ud800\udc00"|}; {|"\u888x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js888 (match allow with None -> A888.parse_partial s | Some a -> A888.parse_partial ~allow:a s)
+    with A888.Partial_json m -> "Partial:"^m | A888.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p888 ("pp2 "^String.escaped s) (pp s))
+    ["0b888"; "[888,1776}"; {|{"a":888]|}; "\"x888\"y"; "[888;1776]"; "nul888"; "tru888"; "fals888";
+     "[888.]"; "-.888"; "888e-"; "888."; "\"s888"; "[888,1776,]"; {|{a:888}|};
+     "[888e-999]"; "\n [ 888 ] \n"];
+  p888 "pp allow num str2" (pp ~allow:A888.Allow.num "\"s888\"");
+  p888 "pp allow str num2" (pp ~allow:A888.Allow.str "888");
+  p888 "pp allow arr obj2" (pp ~allow:A888.Allow.arr "true");
+  p888 "pp allow obj arr2" (pp ~allow:A888.Allow.obj "[888]");
+  p888 "pp allow inf neg2" (pp ~allow:A888.Allow.infinity "Infinity");
+  p888 "pp allow neginf pos2" (pp ~allow:A888.Allow.neg_infinity "-Infinity");
+  p888 "pp allow zero arr2" (pp ~allow:0 "888");
+  p888 "pp allow atom arr2" (pp ~allow:A888.Allow.atom "[888]");
+  (* merge *)
+  p888 "merge patch scalar over obj" (js888 (A888.merge_json (parse888 {|{"a":{"b":888,"c":1776}}|}) (parse888 {|{"a":1776}|})));
+  p888 "merge arr over arr" (js888 (A888.merge_json (parse888 {|{"a":[888,1776]}|}) (parse888 {|{"a":[1776]}|})));
+  p888 "merge empty obj patch" (js888 (A888.merge_json (parse888 {|{"a":888,"b":1776}|}) (parse888 {|{"c":2664}|})));
+  p888 "merge null base" (js888 (A888.merge_json (Json.Array [Json.Number "888"]) (parse888 {|{"a":888}|})));
+  p888 "merge deep keep sibling" (js888 (A888.merge_json (parse888 {|{"a":{"b":{"d":888},"c":1776}}|}) (parse888 {|{"a":{"b":{"d":1776}}}|})));
+  p888 "merge when in patch only" (js888 (A888.merge_json (parse888 {|{"a":888}|}) (parse888 {|{"when":{"x":888},"a":1776}|})));
+  p888 "merge num base obj patch" (js888 (A888.merge_json (Json.Number "888") (parse888 {|{"a":888}|})));
+  (* cost_matches *)
+  let cm w facts = match A888.cost_matches (parse888 w) facts with None -> "None" | Some v -> b888 v in
+  p888 "cm any empty2" (cm {|{"all":[]}|} []);
+  p888 "cm all both true" (cm {|{"all":[{"x":{"equals":888}},{"y":{"equals":1776}}]}|} [("x",A888.Fact_number 888.);("y",A888.Fact_number 1776.)]);
+  p888 "cm any missing fact" (cm {|{"any":[{"x":{"equals":888}},{"y":{"equals":1776}}]}|} [("x",A888.Fact_number 888.)]);
+  p888 "cm not missing" (cm {|{"not":{"x":{"equals":888}}}|} []);
+  p888 "cm not scalar" (cm {|{"not":888}|} []);
+  p888 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A888.Fact_number 888.)]);
+  p888 "cm equals num vs str" (cm {|{"x":{"equals":"s888"}}|} [("x",A888.Fact_number 888.)]);
+  p888 "cm in nums" (cm {|{"x":{"in":["a888","b888"]}}|} [("x",A888.Fact_string "c888")]);
+  p888 "cm lt str bound" (cm {|{"x":{"lt":"1776"}}|} [("x",A888.Fact_number 888.)]);
+  p888 "cm gte eq bound" (cm {|{"x":{"gte":1776}}|} [("x",A888.Fact_number 1776.)]);
+  p888 "cm lte over" (cm {|{"x":{"lte":888}}|} [("x",A888.Fact_number 1776.)]);
+  p888 "cm unknown key cond" (cm {|{"x":{"between":888}}|} [("x",A888.Fact_number 1776.)]);
+  (* override/factor *)
+  p888 "override overrides null" (js888 (A888.cost_override (parse888 {|{"price":888,"overrides":"x888"}|}) []));
+  p888 "override string item" (js888 (A888.cost_override (parse888 {|{"price":888,"overrides":[888]}|}) []));
+  p888 "override no when match" (js888 (A888.cost_override (parse888 {|{"price":888,"overrides":[{"price":1776},{"when":{},"price":2664}]}|}) []));
+  p888 "override when missing fact" (js888 (A888.cost_override (parse888 {|{"price":888,"overrides":[{"when":{"x":{"equals":888}},"price":1776},{"price":2664}]}|}) [("x",A888.Fact_number 888.)]));
+  let cf f path = string_of_float (A888.cost_factor_at (parse888 f) path) in
+  p888 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p888 "cf deep num" (cf {|{"a":{"b":1776}}|} ["a";"b";"c"]);
+  p888 "cf scalar mid path" (cf {|{"a":[888]}|} ["a";"b"]);
+  p888 "cf numeric string" (cf {|{"a":"888.5x"}|} ["a"]);
+  p888 "cf empty path obj" (cf {|{"a":888}|} []);
+  p888 "cf arr leaf" (cf {|{"a":[888,1776]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A888.estimate_cost (parse888 cost) u facts) in
+  let u = A888.empty_cost_usage in
+  p888 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1776.; cache_read_input_tokens=Some 888.} []);
+  p888 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-888.)} []);
+  p888 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1776.; reasoning_tokens=Some 888.} []);
+  p888 "est websearch zero" (est {|{"webSearch":{"price":888}}|} {u with web_searches=Some 0.} []);
+  p888 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":888}]}|}
+    {u with input_tokens=Some 888.} [("x",A888.Fact_number 2.)]);
+  p888 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":888}}}|} {u with media=[("audio","input",[("minutes",1776.)])]} []);
+  p888 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1776000.; input_tokens=Some 1776.} []);
+  p888 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A888.Fact_string s->s|A888.Fact_number n->string_of_float n|A888.Fact_bool x->b888 x))
+    (A888.cost_facts ~usage:usg ~body:(parse888 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p888 "facts tier string" (facts {|{"service_tier":"priority888","speed":"slow888"}|} Turn.empty_usage None);
+  p888 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "888h"));
+  p888 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1776.; cacheReadInputTokens=Some 888.} None);
+  p888 "trim no slash" (String.escaped (A888.trim_base_url "http://h888/api"));
+  p888 "trim empty" (String.escaped (A888.trim_base_url ""));
+  p888 "encode reserved" (A888.encode_uri_component "a/b?c#d");
+  p888 "encode tilde bang" (A888.encode_uri_component "~888._-");
+  p888 "encode space pct" (A888.encode_uri_component "x y%z888");
+  List.iter (fun s -> p888 ("valid2 "^s) (b888 (A888.valid_url s)))
+    ["https://h888:443/x"; "ws://h/x888"; "http://h/%zz"; "http://-h888";
+     "https://h/p?888"; "http://[::1]:888"; "http://h:888x"; "http://h..888"];
+  p888 "query append second" (A888.apply_query "http://h/p?x=888#frag" [("z",[""])]);
+  p888 "query empty val" (A888.apply_query "http://h/p" [("b",["v888"])]);
+  p888 "query dup keys list" (A888.apply_query "http://h/p?a=0&a=1" [("a",["888"]);("b",["1776"])]);
+  p888 "query multi vals2" (A888.apply_query "http://h/p" [("a",["888";"1776"]);("b",[])]);
+  p888 "render slash path" (match A888.endpoint_render ~base_url:"http://h/api" ~path:"/v888" () with Ok s->s|Error e->e);
+  p888 "render query list" (match A888.endpoint_render ~base_url:"http://h" ~path:"/v888/" ~query:[("a",["888";"1776"])] () with Ok s->s|Error e->e);
+  p888 "render no base path" (match A888.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A888.history_message = { role; content } in
+  let call id name ns pe = A888.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A888.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A888.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A888.History_text t -> "text:"^t | A888.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A888.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js888 r.result | A888.History_file j -> "file:"^js888 j) m.content)^"]") msgs) in
+  let txt v = parse888 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p888 "norm call result same msg" (show (A888.normalize_tool_history [msg "user" [A888.History_text "first888"]; msg "assistant" [call "c888" "f888" None false];
+    msg "tool" [res "c888" "f888" None false (txt "ok888")]]));
+  p888 "norm pe call only" (show (A888.normalize_tool_history [msg "assistant" [call "888" "h888" None true]; msg "tool" [res "888" "h888" None true (txt "ok888")]]));
+  p888 "norm dup result" (show (A888.normalize_tool_history [msg "assistant" [call "888" "f" None false; call "1776" "g" None false];
+    msg "tool" [res "888" "f" None false (txt "a888"); res "1776" "g" None false (txt "dup888")]]));
+  p888 "norm system only" (show (A888.normalize_tool_history [msg "developer" [A888.History_text "dev888"]]));
+  p888 "norm file part" (show (A888.normalize_tool_history [msg "user" [A888.History_file (parse888 {|{"uri":"u888.pdf","mime":"application/pdf"}|})]]));
+  p888 "norm ns mismatch" (show (A888.normalize_tool_history [msg "assistant" [call "888" "f" (Some "a888") false];
+    msg "tool" [res "888" "f" (Some "b888") false (txt "x888")]]));
+  p888 "norm assistant mid" (show (A888.normalize_tool_history [msg "user" [A888.History_text "mid888"]; msg "tool" [res "888" "f" None false (txt "x888")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A888.Fold_text t -> "T:"^t.text | A888.Fold_reasoning r -> "R:"^r.text
+    | A888.Fold_tool_call c -> "C:"^c.id^":"^c.name | A888.Fold_tool_result r -> "Res:"^r.id
+    | A888.Fold_compaction c -> "Comp:"^c.provider) (A888.fold_content st)) in
+  let fold evs = let st = A888.fold_empty () in List.iter (fun e -> ignore (A888.fold_reduce st e)) evs; st in
+  p888 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="888";text="a888";native=None};
+    Turn.Reasoning_delta{id="888";text="r888";native=None}; Turn.Text_delta{id="888";text="b888";native=None}]));
+  p888 "fold complete stop" (match A888.fold_complete (fold [Turn.Text_delta{id="1";text="yo888";native=None};
+    Turn.Text_delta{id="2";text="more888";native=None}]) with Some _ -> "some" | None -> "none");
+  p888 "fold partial reasoning" (match A888.partial_of_fold (fold [Turn.Text_delta{id="888";text="part888";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p888 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t888a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t888a";name="g888";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A888.fold_tool_call) -> c.id) (A888.fold_tool_calls st)));
+  p888 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost888";native=None}]));
+  p888 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin888";native=None}; Turn.Text_delta{id="1";text="b888";native=None}]));
+  p888 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r888";native=None}]));
+  (* secret/auth *)
+  let module Au888 = A888.Auth in
+  p888 "secret placeholder2" (b888 (A888.Secret.is_placeholder (A888.Secret.make "changeme888")) ^ b888 (A888.Secret.is_placeholder (A888.Secret.make "888"))
+    ^ A888.Secret.to_string (A888.Secret.make "sk-real") ^ js888 (A888.Secret.to_json (A888.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au888.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p888 "auth get header exact" (match Au888.get_header [("X-A","888");("x-a","1776")] "X-A" with Some v -> v | None -> "none");
+  p888 "auth set replace dup" (hdrs (Au888.set_header [("X-A","888");("x-a","1776")] "X-C" "2664"));
+  p888 "auth remove exact" (hdrs (Au888.remove_header [("X-A","888");("X-B","1776")] "X-A"));
+  p888 "auth bearer value" (apply (Au888.bearer " ") []);
+  p888 "auth header empty name" (apply (Au888.header "" "v888") []);
+  p888 "auth api_key env first" (apply (Au888.from_authentication ~env:(fun n -> if n="K1" then Some "v888" else None) (Au888.api_key ["K1";"K2"]) None) []);
+  p888 "auth api_key env none" (apply (Au888.from_authentication ~env:(fun _ -> Some "env888") (Au888.api_key ["K888"]) (Some None)) []);
+  p888 "auth api_key explicit none" (apply (Au888.from_authentication ~env:(fun _ -> Some "env888") (Au888.api_key ["K"]) (Some (Some ""))) []);
+  p888 "auth custom error" (apply (Au888.custom (fun _ -> Error (Au888.missing ""))) [("a888","b888")]);
+  p888 "auth and_then both ok" (apply (Au888.and_then (Au888.header "a" "888") (Au888.header "b" "1776")) []);
+  p888 "auth or_else second" (apply (Au888.or_else (Au888.header "b" "888") (Au888.header "c" "1776")) []);
+  p888 "auth to_ai_error named" (let (t,m) = Au888.to_ai_error (Au888.missing "") in t^":"^m);
+  p888 "auth config env set" (apply (Au888.credential_bearer (Au888.config ~env:(fun _ -> None) "K888")) []);
+  (* media *)
+  p888 "kind forms4" (String.concat "," (List.map M888.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p888 ("detect2 "^l) (match M888.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf888","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p888 ("ext2 "^s) (match M888.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p888 "filetype upper ext" (match M888.file_media_type "junk888" "photo888.JPG" with Some t -> t | None -> "none");
+  p888 "filetype dotfile" (match M888.file_media_type "junk888" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M888.media_type ^ "|" ^ (match a.M888.source with M888.Bytes r -> "bytes:"^hex888 r.data | M888.Base64 r -> "b64:"^r.data | M888.Url r -> "url:"^r.url | M888.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M888.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p888 ("dataurl4 "^s) (tryasset (fun () -> M888.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/888"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi888"];
+  p888 "parse data url b64" (match M888.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p888 ("isb64d "^String.escaped s) (b888 (M888.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p888 ("decodeheadd "^String.escaped s) (hex888 (M888.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p888 "b64 encode3" (String.concat "," (List.map M888.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "888"]));
+  p888 "make string url" (tryasset (fun () -> M888.make (M888.String_input "https://h/x888.png")));
+  p888 "make bytes png" (tryasset (fun () -> M888.make (M888.Bytes_input "\x89PNG888")));
+  p888 "image data url" (tryasset (fun () -> M888.image (M888.String_input "https://h/x888.gif")));
+  p888 "inline bytes2" (match M888.inline (M888.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p888 "inline url" (match M888.inline (M888.url ~media_type:"image/png" "https://h/i888.png") with Some _ -> "some" | None -> "none");
+  p888 "is_image forms2" (String.concat "," (List.map (fun mt -> b888 (M888.is_image_asset (M888.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p888 "source b64 json" (js888 (M888.source_to_json (M888.Bytes {data="";media_type="image/png"})));
+  p888 "source ref json" (js888 (M888.source_to_json (M888.Url {url="https://h/y888.png";media_type=None;expires_at=None})));
+  p888 "source of json ref" (match M888.source_of_json (parse888 {|{"type":"ref","provider":"google","id":"f888"}|}) with Some s -> js888 (M888.source_to_json s) | None -> "none");
+  p888 "asset json plain" (js888 (M888.asset_to_json (M888.url ~media_type:"image/png" "https://h/a888.png")));
+  p888 "local https ok" (match M888.local_file_rejection (M888.url "https://h/x888.png") with Some m -> m | None -> "none");
+  p888 "expires set" (fo888 (M888.expires_at (M888.url "https://h/x")));
+  p888 "from tool file https" (asset (M888.from_tool_file ~uri:"https://h/t888.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C888.No_explicit -> "none" | C888.Explicit_all -> "all" | C888.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p888 ("gateway4 "^s) (expl (C888.gateway_cache s)))
+    ["anthropic/claude-888"; "openai/gpt-888"; "google/gemini-888"; "mistral/x888"; "groq/x888"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C888.r_tools r.C888.r_system
+    (match r.C888.r_messages with None -> "none" | Some C888.Latest_user_message -> "user" | Some C888.Latest_assistant -> "asst" | Some (C888.Tail n) -> "tail"^string_of_int n) in
+  p888 "resolve object tail" (resolved (C888.resolve (Some (C888.Object {tools=Some true;system=Some true;messages=Some (Some (C888.Tail 3));ttl=Some "5m"}))));
+  p888 "resolve object none-msg" (resolved (C888.resolve (Some (C888.Object {tools=Some true;system=Some true;messages=Some (Some C888.Latest_user_message);ttl=Some "1h"}))));
+  p888 "resolve absent" (resolved (C888.resolve (Some (C888.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p888 "select no-explicit auto" (resolved (C888.select_policy C888.Explicit_all None));
+  p888 "select targets auto2" (resolved (C888.select_policy (C888.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C888.part = { kind; cache } in
+  let hint ttl : C888.hint = { ttl } in
+  let req tools system messages cache explicit : C888.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p888:C888.part) = p888.kind^(match p888.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C888.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C888.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C888.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C888.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C888.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C888.messages)^"]" in
+  let msgc role kinds : C888.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p888 "cache auto tools sys" (showreq (C888.apply (req [C888.Namespace{name="ns888";tools=[C888.Tool{name="a888";cache=None}]};C888.Tool{name="b888";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C888.Auto) C888.Explicit_all)));
+  p888 "cache manual tool hint2" (showreq (C888.with_manual (req [C888.Tool{name="t888";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C888.Explicit_all)
+    {C888.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p888 "cache manual mixed oob" (showreq (C888.with_manual (req [] [] [] None C888.Explicit_all)
+    {C888.tool_hints=[(888,hint None)];system_hints=[(-1,hint None)];message_hints=[((888,0),hint None)]}));
+  p888 "breakpoints cap0" (let bp = C888.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C888.max_breakpoints);
+  p888 "cache control hint5m" (let bp = C888.new_breakpoints () in
+    match C888.cache_control bp (Some (hint None)) with Some j -> mjs888 j | None -> "none");
+  p888 "cache control drain" (let bp = C888.new_breakpoints ~cap:1 () in
+    let first = C888.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C888.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p888 "places none policy" (b888 (C888.places_markers (req [] [] [] (Some C888.Auto) C888.Explicit_all)));
+  p888 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs888 v) (C888.openai_ttl_fields C888.Explicit_all (Some (C888.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p888 "manual of applied2" (let r = C888.apply (req [C888.Tool{name="t888";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C888.Auto) C888.Explicit_all) in
+    let m = C888.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p888 "partial to json2" (js888 (A888.partial_to_json {A888.text="hi888"}));
+  p888 "partial of json text" (match A888.partial_of_json (parse888 {|{"text":"","extra":888}|}) with Some x -> x.text | None -> "none");
+  p888 "partial of json scalar" (match A888.partial_of_json (parse888 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p888 "with partial set" (let e = {A888.reason_tag="Y888";message="m888";partial=None} in
+    match (A888.with_partial e (Some {A888.text="new888"})).partial with Some x -> x.text | None -> "none");
+  p888 "with partial keep" (let e = {A888.reason_tag="Y888";message="m888";partial=Some {A888.text="old888"}} in
+    match (A888.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E888 = A888.Extraction in
+  p888 "ext consts2" (E888.provider ^ "|" ^ E888.route_name ^ "|" ^ string_of_int (List.length E888.answer_types));
+  p888 "ext endpoint plain" (E888.endpoint_path "a/b/c888" ^ "|" ^ E888.endpoint_path "/");
+  p888 "ext body plain" (js888 (E888.body ~model_id:"m888" ~input:"input888" ~fields:[("h888", parse888 {|{"type":"text"}|});("i888", parse888 {|{"type":"list"}|})] ()));
+  p888 "ext validate bogus" (match E888.validate_fields [("f888", parse888 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p888 "ext is answer3" (String.concat "," (List.map (fun t -> b888 (E888.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E888.decode_answer t (parse888 s) with Ok j -> js888 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p888 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x888"}|}); ("number",{|{"value":888.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[888]}|});
+     ("estimate",{|{"value":888}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E888.decode_response ~fields (parse888 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js888 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo888 u.inputTokens^"/"^fo888 u.outputTokens^"/"^fo888 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p888 "ext resp two fields" (resp [("f",parse888 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b888"}},"usage":{"inputTokens":888,"outputTokens":1776,"totalTokens":2664}}}|});
+  p888 "ext resp extra answer" (resp [("f",parse888 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x888"}}}}|});
+  p888 "ext resp empty env" (resp [("f",parse888 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp888 = A888.Compaction in
+  p888 "comp part full" (match Cp888.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q888");("id",Message.String "i888");("encrypted",Message.String "enc888")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p888 "comp part summary only2" (match Cp888.part_of_json (Message.Object [("provider",Message.String "p888")]) with
+    Some c -> c.provider | None -> "none");
+  p888 "comp part null" (match Cp888.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p888 "comp resp with usage" (match Cp888.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1776)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b888 (u <> None) | None -> "none");
+  p888 "comp resp scalar" (match Cp888.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p888 "comp can forms2" (String.concat "," (List.map (fun m -> b888 (Cp888.can_compact ?mechanism:m Cp888.no_compact_api))
+    [Some "trigger"; Some "auto888"; None]));
+  p888 "comp unsupported trigger2" (match Cp888.unsupported_compaction ~provider:"p888" ~route:"r888" ~mechanism:"trigger888" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p888 "comp unsupported endpoint2" (match Cp888.unsupported_compaction ~provider:"p888" ~route:"r888" ~mechanism:"auto888" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re888 = A888.Request_encoding in
+  p888 "enc of valid2" (String.concat "," (List.map (fun s -> match Re888.of_string s with Some e -> Re888.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none888"]));
+  p888 "enc threshold2" (string_of_int (Re888.fast_gzip_threshold mod 888));
+  p888 "enc headers gzip" (let (hs, body) = Re888.headers ~encoding:Re888.Gzip "hi888" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p888 "enc compress small" (match Re888.compress "x888" (Some Re888.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p888 "enc compress none enc" (match Re888.compress "" (Some Re888.None_encoding) with Some _ -> "some" | None -> "none");
+  p888 "enc decompress plain" (match Re888.decompress Re888.Zstd "not-zstd888" with Some s -> s | None -> "none");
+  (* route *)
+  let module R888 = A888.Route_adapter in
+  let proto : (Json.t, string, int) R888.protocol = { id="p1776";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R888.http ~name:"n888" ~kind:"k888" ~protocol:proto ~path:"/v888/" in
+  let model = { R888.id="m888"; provider="prov888"; api } in
+  let reqh = R888.request ~model:{model with api=R888.with_base_url api "http://h"} ~prompt:"yo888" in
+  p888 "route compile slash" (match R888.compile reqh with Ok pr -> pr.url ^ " " ^ js888 pr.body | Error e -> e.message);
+  p888 "route terminal ok" (match R888.require_terminal ~route:"r888"
+      [Turn.Text_delta{id="1";text="only888";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p888 "route terminal no finish" (match R888.require_terminal ~route:"r888"
+      [Turn.Text_delta{id="1";text="hi888";native=None}; Turn.Text_delta{id="2";text="more888";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p888 "route stream empty" (match R888.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p888 "route generate finish2" (match R888.generate ~send:(fun ~url:_ ~body:_ -> "x888\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all888 = List.rev !collected888 in
+   let slice888 a885 b885 =
+     List.filteri (fun i888 _ -> i888 >= a885 && i888 < b885) all888
+   in
+   check "D888 1 token sub sum"
+     (slice888 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.319";
+        "0.";
+        "888.";
+        "0.5" ])
+   ;
+   check "D888 2 visible tool-result"
+     (slice888 8 16 =
+      [
+        "1776.";
+        "888.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a888\":true}}";
+        "{\"type\":\"content\",\"value\":\"x888\"}";
+        "{\"type\":\"Error\",\"value\":888}" ])
+   ;
+   check "D888 3 is-value sanitize"
+     (slice888 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D888 4 sanitize json allow repair"
+     (slice888 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D888 5 repair parse-partial"
+     (slice888 32 40 =
+      [
+        "79383838090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b888\"";
+        "{\"\239\191\189k888\":1776}";
+        "{\"a\":[{\"b888\":[{\"c888\":\"888\239\191\189\"}]}]}";
+        "12 0 496 888 384 0 0 10";
+        "{\\\"j\\\":[888,],}" ])
+   ;
+   check "D888 6 parse-partial shapes"
+     (slice888 40 48 =
+      [
+        "{'k':1776}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u888x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[888,1776]";
+        "{\"a\":888}" ])
+   ;
+   check "D888 7 parse-partial allow merge"
+     (slice888 48 56 =
+      [
+        "\"x888\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "888" ])
+   ;
+   check "D888 8 merge cost-matches"
+     (slice888 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s888\"";
+        "[888,1776]";
+        "{}";
+        "[888e-999]";
+        "[888]";
+        "\"s888\"";
+        "888" ])
+   ;
+   check "D888 9 cost-matches ops"
+     (slice888 64 72 =
+      [
+        "true";
+        "[888]";
+        "Infinity";
+        "-Infinity";
+        "888";
+        "[888]";
+        "{\"a\":1776}";
+        "{\"a\":[1776]}" ])
+   ;
+   check "D888 10 override factor"
+     (slice888 72 80 =
+      [
+        "{\"a\":888,\"b\":1776,\"c\":2664}";
+        "{\"a\":888}";
+        "{\"a\":{\"b\":{\"d\":1776},\"c\":1776}}";
+        "{\"a\":1776,\"when\":{\"x\":888}}";
+        "{\"a\":888}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D888 11 factor estimate"
+     (slice888 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D888 12 estimate facts trim encode"
+     (slice888 88 96 =
+      [
+        "false";
+        "{\"price\":888,\"overrides\":\"x888\"}";
+        "{\"price\":888,\"overrides\":[888]}";
+        "{\"price\":2664,\"overrides\":[{\"price\":1776},{\"when\":{},\"price\":2664}],\"when\":{}}";
+        "{\"price\":1776,\"overrides\":[{\"when\":{\"x\":{\"equals\":888}},\"price\":1776},{\"price\":2664}],\"when\":{\"x\":{\"equals\":888}}}";
+        "1.";
+        "1776.";
+        "1." ])
+   ;
+   check "D888 13 encode valid-url"
+     (slice888 96 104 =
+      [
+        "1.";
+        "888.";
+        "1.";
+        "888.";
+        "0.";
+        "1776.";
+        "0.";
+        "888." ])
+   ;
+   check "D888 14 valid-url query endpoint"
+     (slice888 104 112 =
+      [
+        "0.";
+        "1776.";
+        "nan";
+        "serviceTier=priority888,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=888h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1776.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h888/api";
+        "" ])
+   ;
+   check "D888 15 endpoint normalize"
+     (slice888 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~888._-";
+        "x%20y%25z888";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D888 16 normalize fold"
+     (slice888 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=888#frag&z=";
+        "http://h/p?b=v888";
+        "http://h/p?a=888&b=1776";
+        "http://h/p?a=888&a=1776";
+        "http://h/api/v888" ])
+   ;
+   check "D888 17 fold secret auth"
+     (slice888 128 136 =
+      [
+        "http://h/v888/?a=888&a=1776";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first888] | assistant:[call:c888/f888] | tool:[res:c888/f888={\"type\":\"text\",\"value\":\"ok888\"}]";
+        "assistant:[call:888/h888] | tool:[res:888/h888={\"type\":\"text\",\"value\":\"ok888\"}]";
+        "assistant:[call:888/f,call:1776/g] | tool:[res:888/f={\"type\":\"text\",\"value\":\"a888\"},res:1776/g={\"type\":\"text\",\"value\":\"dup888\"}]";
+        "developer:[text:dev888]";
+        "user:[file:{\"uri\":\"u888.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:888/f] | tool:[res:888/f={\"type\":\"text\",\"value\":\"x888\"}]" ])
+   ;
+   check "D888 18 auth headers api-key"
+     (slice888 136 144 =
+      [
+        "user:[text:mid888] | tool:[res:888/f={\"type\":\"text\",\"value\":\"x888\"}]";
+        "T:a888b888,R:r888";
+        "none";
+        "Some:part888";
+        "t888a,t888a";
+        "T:ghost888";
+        "T:fin888b888";
+        "R:r888" ])
+   ;
+   check "D888 19 auth custom media kind"
+     (slice888 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "888";
+        "X-A=888,x-a=1776,x-c=2664";
+        "X-B=1776";
+        "Ok authorization=Bearer  ";
+        "Ok =v888";
+        "Ok authorization=Bearer v888";
+        "Ok " ])
+   ;
+   check "D888 20 media detect extension"
+     (slice888 152 160 =
+      [
+        "Ok authorization=Bearer env888";
+        "Err :Missing auth credential: ";
+        "Ok a=888,b=1776";
+        "Ok b=888";
+        "Authentication:Missing auth credential: ";
+        "Err K888:K888 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D888 21 media data-url base64"
+     (slice888 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D888 22 base64 make inline"
+     (slice888 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/888";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D888 23 inline source asset"
+     (slice888 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D888 24 asset gateway resolve"
+     (slice888 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODg4";
+        "application/octet-stream|url:https://h/x888.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x888.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D888 25 resolve select cache"
+     (slice888 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y888.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f888\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a888.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t888.png";
+        "all" ])
+   ;
+   check "D888 26 cache manual breakpoints"
+     (slice888 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D888 27 breakpoints places partial"
+     (slice888 208 216 =
+      [
+        "true false none";
+        "tools[ns888(1),b888*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t888*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D888 28 partial extraction"
+     (slice888 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi888\"}";
+        "";
+        "none";
+        "new888";
+        "old888";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D888 29 extraction decode response"
+     (slice888 224 232 =
+      [
+        "/a/b/c888|//";
+        "{\"model\":\"m888\",\"state\":\"input888\",\"fields\":{\"h888\":{\"type\":\"text\"},\"i888\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x888\"}";
+        "{\"value\":888.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[888]}" ])
+   ;
+   check "D888 30 compaction encoding"
+     (slice888 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b888\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q888/i888";
+        "none";
+        "none" ])
+   ;
+   check "D888 31 encoding route"
+     (slice888 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger888";
+        "Unknown compaction mechanism: auto888";
+        "gzip,zstd,none,none";
+        "584";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D888 32 route terminal stream"
+     (slice888 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v888/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
