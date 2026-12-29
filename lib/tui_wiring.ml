@@ -6054,7 +6054,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     if not (Hashtbl.mem pty_attachments info.Pty.id) then
                       (match
                          Pty.attach pty_registry info.Pty.id ~cursor:(Some 0)
-                           ~on_data:(fun data ->
+                           ~on_data:(fun data _cursor ->
                              Buffer.add_string pty_output data)
                            ~on_end:(fun exit_code ->
                              if !pty_current = Some info.Pty.id then

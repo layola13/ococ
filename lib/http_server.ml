@@ -1193,7 +1193,7 @@ let web_pathname raw =
   in
   "/" ^ String.concat "/" (resolve [] segments)
 
-let web_ui_response request =
+let web_ui_response ?password request =
   let raw_path =
     match header request "x-raw-path" with
     | Some raw -> raw
@@ -1209,6 +1209,46 @@ let web_ui_response request =
     || normalized = "/api" || starts "/api/" || starts "/auth/"
     || normalized = "/openapi.json"
   then None
+  else if normalized = "/cxu-web" || starts "/cxu-web/" then
+    (* cxu-web plugin surface on the serve port (user
+       2026-12-28): shell before auth like the original web
+       UI, /cxu-web/api/* behind the serve auth, everything
+       404 while the plugin is off (Cxu_web.enabled gate). *)
+    if Cxu_web.is_api_path normalized
+       && not (authorized ?password request)
+    then Some (unauthorized request)
+    else
+      match
+        Cxu_web.handle ~method_:request.method_ ~path:normalized
+          ~query:request.query ~body:request.body
+      with
+      | Some (status, content_type, body) ->
+          Some
+            { status;
+              headers =
+                [ ("content-type", content_type);
+                  ("cache-control", "no-store") ];
+              body }
+      | None -> Some { status = 404; headers = []; body = "" }
+  else if starts "/image-preview/" then
+    (* Web-container image gallery on the same serve port
+       (Image_web_preview); token-gated, registered files only. *)
+    let query =
+      request.query
+      |> List.map (fun (k, v) -> k ^ "=" ^ v)
+      |> String.concat "&"
+    in
+    match Image_web_preview.handle ~path:normalized ~query with
+    | Some (status, content_type, body) ->
+        Some
+          {
+            status;
+            headers =
+              [ ("content-type", content_type);
+                ("cache-control", "no-store") ];
+            body;
+          }
+    | None -> Some { status = 404; headers = []; body = "" }
   else
     let key =
       String.sub normalized 1 (String.length normalized - 1)
@@ -1690,7 +1730,7 @@ and handle_inner_dispatch ?password ~(handler : handler) request =
       allowed_methods request.path )
   with
   | None, [] -> (
-      match web_ui_response request with
+      match web_ui_response ?password request with
       | Some response -> response
       | None ->
           if not (authorized ?password request) then

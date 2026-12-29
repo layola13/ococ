@@ -452,7 +452,9 @@ let replay_from proc cursor =
   let from =
     match cursor with
     | Some (-1) -> end_
-    | Some value when value >= 0 -> value
+    (* A client cursor past the tail (stale/foreign) clamps to
+       the tail instead of slicing past the retained buffer. *)
+    | Some value when value >= 0 -> min value end_
     | Some _ -> 0
     | None -> 0
   in
@@ -591,11 +593,15 @@ let info_json info =
     | None -> [])
 
 type subscriber = {
-  on_data : string -> unit;
+  (* Live chunk plus the byte cursor just past it, so a socket
+     client can track exactly what it has displayed and resume
+     from there after a disconnect (cxu-web same-session
+     reconnect). *)
+  on_data : string -> int -> unit;
   on_end : int option -> unit;
   mutable active : bool;
   mutable detached : bool;
-  mutable pending : string list;
+  mutable pending : (string * int) list;
   mutable ended : int option option;
 }
 
@@ -608,6 +614,10 @@ type session = {
 
 type attachment = {
   replay : string;
+  (* Byte offset [replay] starts at: the requested cursor, or
+     the oldest retained byte when the buffer already trimmed
+     past it. [cursor] is the offset just past [replay]. *)
+  replay_start : int;
   cursor : int;
   write : string -> unit;
   activate : unit -> unit;
@@ -654,14 +664,14 @@ let remove_session registry id =
 
 let poll_session registry session =
   poll_proc session.proc
-    ~on_data:(fun ~start:_ ~end_:_ chunk ->
+    ~on_data:(fun ~start:_ ~end_ chunk ->
       let dead = ref [] in
       Hashtbl.iter
         (fun token subscriber ->
           if not subscriber.active then
-            subscriber.pending <- subscriber.pending @ [ chunk ]
+            subscriber.pending <- subscriber.pending @ [ (chunk, end_) ]
           else
-            try subscriber.on_data chunk
+            try subscriber.on_data chunk end_
             with _ -> dead := token :: !dead)
         session.subscribers;
       List.iter (Hashtbl.remove session.subscribers) !dead)
@@ -908,10 +918,11 @@ let attach registry id ~cursor ~on_data ~on_end =
           }
         in
         Hashtbl.replace session.subscribers token subscriber;
-        let replay, end_cursor, _available = replay_from session.proc cursor in
+        let replay, end_cursor, available = replay_from session.proc cursor in
         Ok
           {
             replay;
+            replay_start = available;
             cursor = end_cursor;
             write =
               (fun data ->
@@ -922,7 +933,9 @@ let attach registry id ~cursor ~on_data ~on_end =
                 if not subscriber.active && not subscriber.detached then begin
                   subscriber.active <- true;
                   try
-                    List.iter subscriber.on_data subscriber.pending;
+                    List.iter
+                      (fun (chunk, end_) -> subscriber.on_data chunk end_)
+                      subscriber.pending;
                     subscriber.pending <- [];
                     match subscriber.ended with
                     | Some event -> subscriber.on_end event

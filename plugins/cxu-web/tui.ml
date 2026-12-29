@@ -1,0 +1,87 @@
+(* /cxu-web on|off|status|url [port] (user 2026-12-28). *)
+open Plugin_sdk
+
+let show_status () =
+  dialog_alert ~title:"cxu-web status"
+    ~message:(String.concat "\n" (Cxu_web_common.status_lines ()))
+    ();
+  Ok []
+
+let turn_on port =
+  let state = { Cxu_web_common.enabled = true; port } in
+  match Cxu_web_common.save state with
+  | Error message -> Error message
+  | Ok () -> (
+      match Cxu_web_common.ensure_serve port with
+      | Error message ->
+          dialog_alert ~title:"cxu-web"
+            ~message:
+              ("enabled, but serve not started: " ^ message
+             ^ "\nurl: " ^ Cxu_web_common.url port)
+            ();
+          Ok []
+      | Ok note ->
+          let url = Cxu_web_common.url port in
+          let opened = Cxu_web_common.open_browser url in
+          dialog_alert ~title:"cxu-web"
+            ~message:
+              (note ^ "\n" ^ url
+              ^ if opened then "\n(browser open attempted)" else "")
+            ();
+          Ok [])
+
+let command args =
+  let args = String.trim args in
+  let lower = String.lowercase_ascii args in
+  let state = Cxu_web_common.load () in
+  if lower = "" || lower = "status" then show_status ()
+  else if lower = "url" then Ok [ Cxu_web_common.url state.port ]
+  else if lower = "off" then
+    match
+      Cxu_web_common.save { state with enabled = false }
+    with
+    | Ok () -> Ok [ "cxu-web: off (route 404, zero presence)" ]
+    | Error message -> Error message
+  else if lower = "on" then turn_on state.port
+  else if
+    String.length lower > 3 && String.sub lower 0 3 = "on "
+  then
+    match
+      int_of_string_opt
+        (String.trim (String.sub args 3 (String.length args - 3)))
+    with
+    | Some port when port > 0 && port < 65536 -> turn_on port
+    | _ -> Error "usage: /cxu-web on [port]"
+  else Error "usage: /cxu-web on [port]|off|status|url"
+
+let () =
+  set_indicator_meta_provider (fun () ->
+      [ { icon = "🌐";
+          name = "cxu-web";
+          meaning = "cxu web front-end on ococ serve (/cxu-web)";
+          command = "/cxu-web on|off|status|url";
+          state =
+            (if (Cxu_web_common.load ()).enabled then "on"
+             else "off") } ]);
+  serve_tui
+    { id = "cxu-web";
+      commands =
+        [ { (default_tui_command ~key:"cxu-web") with
+            id = Some "cxu-web";
+            title = Some "cxu-web";
+            description =
+              Some
+                "cxu web UI on ococ serve: on [port]|off|status|url";
+            slash_name = Some "cxu-web";
+            slash_arguments = true;
+            run =
+              (fun input ->
+                try
+                  match input with
+                  | None | Some "" -> show_status ()
+                  | Some args -> command args
+                with exn -> Error (Printexc.to_string exn)) } ];
+      toasts = [];
+      slots = [];
+      slot_texts = [];
+      on_cleanup = (fun () -> ()) }
