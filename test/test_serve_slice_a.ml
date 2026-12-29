@@ -508494,5 +508494,795 @@ finish") reqh with
         "Ok[1] Tool_call c944 f {} native=google={\"thoughtSignature\":\"cs944\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r944 native=google={\"thoughtSignature\":\"rs944\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs944\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D945 Ai_core hundred-forty-fifth deep
+     boundary remainder: rotation D942 Ai_core
+     hundred-forty-fourth/D943 Provider_openai
+     hundred-forty-fourth/D944 Provider_gemini
+     hundred-forty-fourth, next Ai_core
+     hundred-forty-fifth; self-take
+     continuation, D942-D944 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred forty-four prior faces still has
+     a full remainder (167/256 values differ
+     from D942 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D942 with
+     945/1890 values (gen945 flips 190/190
+     gen572 pairs forward a->b, same as D939,
+     opposite D942 direction; pair142 reverse
+     per D942 state, see gen945.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A945 = Ai_core in
+   let module M945 = Ai_core.Media in
+   let module C945 = Ai_core.Cache_policy in
+   let js945 = Json.to_string in
+   let parse945 s945 =
+     match Json.parse s945 with Ok j945 -> j945 | Error _ -> failwith s945
+   in
+   let b945 = string_of_bool in
+   let mjs945 =
+     let rec go945 = function
+       | Message.Null -> "null"
+       | Message.Bool x945 -> string_of_bool x945
+       | Message.Int i945 -> string_of_int i945
+       | Message.Float f945 -> string_of_float f945
+       | Message.String s945 -> "\"" ^ s945 ^ "\""
+       | Message.Array xs945 ->
+           "[" ^ String.concat "," (List.map go945 xs945) ^ "]"
+       | Message.Object fs945 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k945, v945) -> "\"" ^ k945 ^ "\":" ^ go945 v945) fs945)
+           ^ "}"
+     in
+     go945
+   in
+   let fo945 = function None -> "None" | Some f945 -> string_of_float f945 in
+   let hex945 s945 =
+     String.concat ""
+       (List.init (String.length s945)
+          (fun i945 -> Printf.sprintf "%02x" (Char.code s945.[i945])))
+   in
+   let collected945 = ref [] in
+   let p945 _label945 v945 = collected945 := v945 :: !collected945 in
+  (
+  (* token *)
+  p945 "sub zero neg" (fo945 (A945.subtract_tokens (Some 0.) (Some (-945.))));
+  p945 "sub inf neginf" (fo945 (A945.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p945 "sub nan" (fo945 (A945.subtract_tokens (Some nan) (Some nan)));
+  p945 "sub tiny" (fo945 (A945.subtract_tokens (Some 1890.) (Some 945.5)));
+  p945 "sum frac pair" (fo945 (A945.sum_tokens [Some 945.5; Some (-945.5); None]));
+  p945 "sum big" (fo945 (A945.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p945 "sum two none" (fo945 (A945.sum_tokens [None; None]));
+  p945 "sum cancel" (fo945 (A945.sum_tokens [Some 1.945; Some (-0.945); Some 1890.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p945 "visible neg o" (string_of_float (A945.visible_output_tokens (usage (Some 1890.) (Some 1890.))));
+  p945 "visible r half" (string_of_float (A945.visible_output_tokens (usage (Some (-945.)) (Some 0.))));
+  p945 "visible neg pos r" (string_of_float (A945.visible_output_tokens (usage None None)));
+  p945 "visible none r" (string_of_float (A945.visible_output_tokens (usage (Some 945.) (Some (-1890.)))));
+  (* tool result *)
+  p945 "trv text type" (js945 (A945.tool_result_value ~result_type:"error" (Json.String "e945")));
+  p945 "trv default type" (js945 (A945.tool_result_value (Json.Array [Json.Number "945"])));
+  p945 "trv empty type" (js945 (A945.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p945 "trv caps error" (js945 (A945.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p945 ("is_trv2 "^s) (b945 (A945.is_tool_result_value (parse945 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"945"}|};
+     {|{"type":"content","value":945}|}; {|{"type":"content","value":[{"type":"file","uri":"u945"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|945|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p945 ("san2 "^l) (hex945 (A945.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny945");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p945 "sanjson str top" (js945 (A945.sanitize_json (Json.String "a945\xed\xb0\x80")));
+  p945 "sanjson key surrogate" (js945 (A945.sanitize_json (Json.Object [("k945\xed\xa0\x80",Json.String "v945")])));
+  p945 "sanjson nested arr" (js945 (A945.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b945",Json.Array [Json.Object [("c945",Json.String "\xed\xb0\x80945")]])]])])));
+  (* allow *)
+  p945 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A945.Allow.atom lor A945.Allow.collection) (A945.Allow.all land A945.Allow.special) (A945.Allow.bool land A945.Allow.str) (lnot 945) (A945.Allow.infinity land A945.Allow.neg_infinity) (A945.Allow.arr lor A945.Allow.obj) (A945.Allow.num land A945.Allow.bool) (A945.Allow.str lor A945.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p945 ("repair2 "^String.escaped s) (String.escaped (A945.repair_json s)))
+    [{|{"i":945,}|}; "{'j':1890}"; {|"\udc00\ud800"|}; {|"\u945"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js945 (match allow with None -> A945.parse_partial s | Some a -> A945.parse_partial ~allow:a s)
+    with A945.Partial_json m -> "Partial:"^m | A945.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p945 ("pp2 "^String.escaped s) (pp s))
+    ["0x945"; "[945,1890)"; {|{"a":945)}|}; "\"x945\"z"; "[945:1890]"; "null945"; "true945"; "false945";
+     "[.945]"; "+945"; "945e+"; ".945"; "\"t945"; "[945,1890;]"; {|{'a':945}|};
+     "[945e999]"; "\t[945]\r"];
+  p945 "pp allow num str2" (pp ~allow:A945.Allow.num "true");
+  p945 "pp allow str num2" (pp ~allow:A945.Allow.str "null");
+  p945 "pp allow arr obj2" (pp ~allow:A945.Allow.arr "{\"a\":945}");
+  p945 "pp allow obj arr2" (pp ~allow:A945.Allow.obj "\"s945\"");
+  p945 "pp allow inf neg2" (pp ~allow:A945.Allow.infinity "-Infinity");
+  p945 "pp allow neginf pos2" (pp ~allow:A945.Allow.neg_infinity "Infinity");
+  p945 "pp allow zero arr2" (pp ~allow:0 "true");
+  p945 "pp allow atom arr2" (pp ~allow:A945.Allow.atom "{\"a\":945}");
+  (* merge *)
+  p945 "merge patch scalar over obj" (js945 (A945.merge_json (parse945 {|{"a":945}|}) (parse945 {|{"a":{"b":1890}}|})));
+  p945 "merge arr over arr" (js945 (A945.merge_json (parse945 {|{"a":[945]}|}) (parse945 {|{"a":945}|})));
+  p945 "merge empty obj patch" (js945 (A945.merge_json (parse945 {|{"a":945}|}) (parse945 {|{}|})));
+  p945 "merge null base" (js945 (A945.merge_json Json.Null (parse945 {|{"a":945}|})));
+  p945 "merge deep keep sibling" (js945 (A945.merge_json (parse945 {|{"a":{"b":945,"c":1890}}|}) (parse945 {|{"a":{"c":2835}}|})));
+  p945 "merge when in patch only" (js945 (A945.merge_json (parse945 {|{"when":{"x":945},"a":945}|}) (parse945 {|{"a":1890}|})));
+  p945 "merge num base obj patch" (js945 (A945.merge_json (Json.String "s945") (parse945 {|{"a":945}|})));
+  (* cost_matches *)
+  let cm w facts = match A945.cost_matches (parse945 w) facts with None -> "None" | Some v -> b945 v in
+  p945 "cm any empty2" (cm {|{"any":[]}|} []);
+  p945 "cm all both true" (cm {|{"all":[{"x":{"equals":945}},{"y":{"equals":1890}}]}|} [("x",A945.Fact_number 945.);("y",A945.Fact_number 945.)]);
+  p945 "cm any missing fact" (cm {|{"any":[{"x":{"equals":945}},{"y":{"equals":1890}}]}|} [("y",A945.Fact_number 1890.)]);
+  p945 "cm not missing" (cm {|{"not":{"x":{"equals":945}}}|} [("x",A945.Fact_number 945.)]);
+  p945 "cm not scalar" (cm {|{"not":"x945"}|} []);
+  p945 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A945.Fact_number 945.)]);
+  p945 "cm equals num vs str" (cm {|{"x":{"equals":945}}|} [("x",A945.Fact_string "945")]);
+  p945 "cm in nums" (cm {|{"x":{"in":[945,1890]}}|} [("x",A945.Fact_number 1890.)]);
+  p945 "cm lt str bound" (cm {|{"x":{"lt":945}}|} [("x",A945.Fact_number 945.)]);
+  p945 "cm gte eq bound" (cm {|{"x":{"gte":1890}}|} [("x",A945.Fact_number 945.)]);
+  p945 "cm lte over" (cm {|{"x":{"lte":1890}}|} [("x",A945.Fact_number 1890.)]);
+  p945 "cm unknown key cond" (cm {|{"x":{"neq":945}}|} [("x",A945.Fact_number 1890.)]);
+  (* override/factor *)
+  p945 "override overrides null" (js945 (A945.cost_override (parse945 {|{"price":945,"overrides":null}|}) []));
+  p945 "override string item" (js945 (A945.cost_override (parse945 {|{"price":945,"overrides":["x945"]}|}) []));
+  p945 "override no when match" (js945 (A945.cost_override (parse945 {|{"price":945,"overrides":[{"when":{"x":{"equals":1}},"price":1890},{"price":2835}]}|}) []));
+  p945 "override when missing fact" (js945 (A945.cost_override (parse945 {|{"price":945,"overrides":[{"when":{"x":{"equals":945}},"price":1890},{"price":2835}]}|}) []));
+  let cf f path = string_of_float (A945.cost_factor_at (parse945 f) path) in
+  p945 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p945 "cf deep num" (cf {|{"a":{"b":1890}}|} ["a";"b"]);
+  p945 "cf scalar mid path" (cf {|{"a":945}|} ["a";"b"]);
+  p945 "cf numeric string" (cf {|{"a":"x945"}|} ["a"]);
+  p945 "cf empty path obj" (cf {|945|} []);
+  p945 "cf arr leaf" (cf {|{"a":[945,1890]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A945.estimate_cost (parse945 cost) u facts) in
+  let u = A945.empty_cost_usage in
+  p945 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1890.; cache_read_input_tokens=Some 1890.} []);
+  p945 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p945 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 945.; reasoning_tokens=Some 1890.} []);
+  p945 "est websearch zero" (est {|{"webSearch":{"price":945}}|} {u with web_searches=Some 2.} []);
+  p945 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":945}]}|}
+    {u with input_tokens=Some 945.} [("x",A945.Fact_number 1.)]);
+  p945 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":945}}}|} {u with media=[("audio","input",[("seconds",1890.)])]} []);
+  p945 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 945000.; input_tokens=Some 1890.} []);
+  p945 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A945.Fact_string s->s|A945.Fact_number n->string_of_float n|A945.Fact_bool x->b945 x))
+    (A945.cost_facts ~usage:usg ~body:(parse945 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p945 "facts tier string" (facts {|{"service_tier":"flex945","speed":"fast945"}|} Turn.empty_usage None);
+  p945 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p945 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1890.; cacheReadInputTokens=Some 1890.} None);
+  p945 "trim no slash" (String.escaped (A945.trim_base_url "http://h945/api/"));
+  p945 "trim empty" (String.escaped (A945.trim_base_url "/"));
+  p945 "encode reserved" (A945.encode_uri_component "a+b=c&d");
+  p945 "encode tilde bang" (A945.encode_uri_component "!945*()");
+  p945 "encode space pct" (A945.encode_uri_component "x@y:z945");
+  List.iter (fun s -> p945 ("valid2 "^s) (b945 (A945.valid_url s)))
+    ["http://h945:80/x"; "wss://h/x945"; "https://h/%2"; "http://h945-";
+     "https://h/p#945"; "http://[::1]"; "http://h:0"; "http://.h945"];
+  p945 "query append second" (A945.apply_query "http://h/p#frag" [("z",["945"])]);
+  p945 "query empty val" (A945.apply_query "http://h/p?b=0" [("b",[""])]);
+  p945 "query dup keys list" (A945.apply_query "http://h/p?a=0" [("a",["945";"1890"])]);
+  p945 "query multi vals2" (A945.apply_query "http://h/p" [("a",[]);("b",["945"])]);
+  p945 "render slash path" (match A945.endpoint_render ~base_url:"http://h/api/" ~path:"v945" () with Ok s->s|Error e->e);
+  p945 "render query list" (match A945.endpoint_render ~base_url:"http://h/" ~path:"/v945" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p945 "render no base path" (match A945.endpoint_render ~base_url:"" ~path:"/v945" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A945.history_message = { role; content } in
+  let call id name ns pe = A945.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A945.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A945.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A945.History_text t -> "text:"^t | A945.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A945.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js945 r.result | A945.History_file j -> "file:"^js945 j) m.content)^"]") msgs) in
+  let txt v = parse945 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p945 "norm call result same msg" (show (A945.normalize_tool_history [msg "assistant" [A945.History_text "first945"]; msg "assistant" [call "c945" "f945" None false];
+    msg "tool" [res "c945" "f945" None false (txt "ok945")]]));
+  p945 "norm pe call only" (show (A945.normalize_tool_history [msg "assistant" [call "945" "h945" (Some "ns945") true]; msg "tool" [res "945" "h945" (Some "ns945") true (txt "ok945")]]));
+  p945 "norm dup result" (show (A945.normalize_tool_history [msg "assistant" [call "945" "f" None false; call "1890" "g" None true];
+    msg "tool" [res "945" "f" None false (txt "a945"); res "1890" "g" None true (txt "dup945")]]));
+  p945 "norm system only" (show (A945.normalize_tool_history [msg "system" [A945.History_text "dev945"]]));
+  p945 "norm file part" (show (A945.normalize_tool_history [msg "user" [A945.History_file (parse945 {|{"uri":"u945.png","mime":"image/png"}|})]]));
+  p945 "norm ns mismatch" (show (A945.normalize_tool_history [msg "assistant" [call "945" "f" (Some "a945") false];
+    msg "tool" [res "945" "f" None false (txt "x945")]]));
+  p945 "norm assistant mid" (show (A945.normalize_tool_history [msg "assistant" [A945.History_text "mid945"]; msg "tool" [res "945" "f" None false (txt "x945")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A945.Fold_text t -> "T:"^t.text | A945.Fold_reasoning r -> "R:"^r.text
+    | A945.Fold_tool_call c -> "C:"^c.id^":"^c.name | A945.Fold_tool_result r -> "Res:"^r.id
+    | A945.Fold_compaction c -> "Comp:"^c.provider) (A945.fold_content st)) in
+  let fold evs = let st = A945.fold_empty () in List.iter (fun e -> ignore (A945.fold_reduce st e)) evs; st in
+  p945 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="945";text="a945";native=None};
+    Turn.Reasoning_delta{id="1890";text="r945";native=None}; Turn.Text_delta{id="945";text="b945";native=None}]));
+  p945 "fold complete stop" (match A945.fold_complete (fold [Turn.Text_delta{id="1";text="yo945";native=None};
+    Turn.Text_delta{id="1";text="more945";native=None}]) with Some _ -> "some" | None -> "none");
+  p945 "fold partial reasoning" (match A945.partial_of_fold (fold [Turn.Reasoning_delta{id="945";text="part945";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p945 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t945a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t945b";name="g945";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A945.fold_tool_call) -> c.id) (A945.fold_tool_calls st)));
+  p945 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p945 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b945";native=None}]));
+  p945 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au945 = A945.Auth in
+  p945 "secret placeholder2" (b945 (A945.Secret.is_placeholder (A945.Secret.make "placeholder945")) ^ b945 (A945.Secret.is_placeholder (A945.Secret.make ""))
+    ^ A945.Secret.to_string (A945.Secret.make "sk-945") ^ js945 (A945.Secret.to_json (A945.Secret.make "sk-945")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au945.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p945 "auth get header exact" (match Au945.get_header [("X-A","945");("x-a","1890")] "x-a" with Some v -> v | None -> "none");
+  p945 "auth set replace dup" (hdrs (Au945.set_header [("X-A","945");("x-a","1890")] "X-A" "2835"));
+  p945 "auth remove exact" (hdrs (Au945.remove_header [("X-A","945");("X-B","1890")] "x-b"));
+  p945 "auth bearer value" (apply (Au945.bearer "tok945") []);
+  p945 "auth header empty name" (apply (Au945.header "X-945" "") []);
+  p945 "auth api_key env first" (apply (Au945.from_authentication ~env:(fun n -> if n="K2" then Some "v945" else None) (Au945.api_key ["K1";"K2"]) None) []);
+  p945 "auth api_key env none" (apply (Au945.from_authentication ~env:(fun _ -> Some "env945") (Au945.api_key ["K945"]) None) []);
+  p945 "auth api_key explicit none" (apply (Au945.from_authentication ~env:(fun _ -> Some "env945") (Au945.api_key ["K"]) (Some (Some "tok945"))) []);
+  p945 "auth custom error" (apply (Au945.custom (fun hs -> Ok hs)) [("a945","b945")]);
+  p945 "auth and_then both ok" (apply (Au945.and_then (Au945.header "a" "945") (Au945.header "a" "1890")) []);
+  p945 "auth or_else second" (apply (Au945.or_else (Au945.custom (fun _ -> Error (Au945.missing "x945"))) (Au945.header "c" "1890")) []);
+  p945 "auth to_ai_error named" (let (t,m) = Au945.to_ai_error (Au945.missing "K945") in t^":"^m);
+  p945 "auth config env set" (apply (Au945.credential_bearer (Au945.config ~env:(fun _ -> Some "env945") "K945")) []);
+  (* media *)
+  p945 "kind forms4" (String.concat "," (List.map M945.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p945 ("detect2 "^l) (match M945.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf945","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p945 ("ext2 "^s) (match M945.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p945 "filetype upper ext" (match M945.file_media_type "junk945" "photo945.PNG" with Some t -> t | None -> "none");
+  p945 "filetype dotfile" (match M945.file_media_type "junk945" "noext945" with Some t -> t | None -> "none");
+  let asset a = a.M945.media_type ^ "|" ^ (match a.M945.source with M945.Bytes r -> "bytes:"^hex945 r.data | M945.Base64 r -> "b64:"^r.data | M945.Url r -> "url:"^r.url | M945.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M945.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p945 ("dataurl4 "^s) (tryasset (fun () -> M945.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p945 "parse data url b64" (match M945.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p945 ("isb64d "^String.escaped s) (b945 (M945.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p945 ("decodeheadd "^String.escaped s) (hex945 (M945.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p945 "b64 encode3" (String.concat "," (List.map M945.base64_encode [""; "a"; "ab"; "\x00\x01"; "1890"]));
+  p945 "make string url" (tryasset (fun () -> M945.make (M945.String_input "https://h/x945.jpg")));
+  p945 "make bytes png" (tryasset (fun () -> M945.make (M945.Bytes_input "GIF89a945")));
+  p945 "image data url" (tryasset (fun () -> M945.image (M945.String_input "https://h/x945.mp4")));
+  p945 "inline bytes2" (match M945.inline (M945.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p945 "inline url" (match M945.inline (M945.url ~media_type:"video/mp4" "https://h/i945.mp4") with Some _ -> "some" | None -> "none");
+  p945 "is_image forms2" (String.concat "," (List.map (fun mt -> b945 (M945.is_image_asset (M945.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p945 "source b64 json" (js945 (M945.source_to_json (M945.Base64 {data="QQ==";media_type="image/gif"})));
+  p945 "source ref json" (js945 (M945.source_to_json (M945.Ref {provider="openai";id="f945";media_type=Some "image/png"})));
+  p945 "source of json ref" (match M945.source_of_json (parse945 {|{"type":"url","url":"https://h/z945.png"}|}) with Some s -> js945 (M945.source_to_json s) | None -> "none");
+  p945 "asset json plain" (js945 (M945.asset_to_json (M945.bytes ~media_type:"image/gif" "GIF89a")));
+  p945 "local https ok" (match M945.local_file_rejection (M945.url "file:///tmp/x945.png") with Some m -> m | None -> "none");
+  p945 "expires set" (fo945 (M945.expires_at (M945.url ~expires_at:945. "https://h/x")));
+  p945 "from tool file https" (asset (M945.from_tool_file ~uri:"https://h/t945.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C945.No_explicit -> "none" | C945.Explicit_all -> "all" | C945.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p945 ("gateway4 "^s) (expl (C945.gateway_cache s)))
+    ["anthropic/claude-945"; "azure/gpt-945"; "vertex/gemini-945"; "cohere/x945"; "xai/x945"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C945.r_tools r.C945.r_system
+    (match r.C945.r_messages with None -> "none" | Some C945.Latest_user_message -> "user" | Some C945.Latest_assistant -> "asst" | Some (C945.Tail n) -> "tail"^string_of_int n) in
+  p945 "resolve object tail" (resolved (C945.resolve (Some (C945.Object {tools=Some true;system=Some true;messages=Some (Some (C945.Tail 0));ttl=Some "1h"}))));
+  p945 "resolve object none-msg" (resolved (C945.resolve (Some (C945.Object {tools=Some true;system=Some true;messages=Some (Some C945.Latest_assistant);ttl=Some "24h"}))));
+  p945 "resolve absent" (resolved (C945.resolve None));
+  p945 "select no-explicit auto" (resolved (C945.select_policy C945.No_explicit None));
+  p945 "select targets auto2" (resolved (C945.select_policy (C945.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C945.part = { kind; cache } in
+  let hint ttl : C945.hint = { ttl } in
+  let req tools system messages cache explicit : C945.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p945:C945.part) = p945.kind^(match p945.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C945.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C945.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C945.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C945.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C945.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C945.messages)^"]" in
+  let msgc role kinds : C945.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p945 "cache auto tools sys" (showreq (C945.apply (req [C945.Tool{name="b945";cache=None};C945.Namespace{name="ns945";tools=[C945.Tool{name="a945";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C945.Auto) C945.Explicit_all)));
+  p945 "cache manual tool hint2" (showreq (C945.with_manual (req [C945.Tool{name="t945";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C945.Explicit_all)
+    {C945.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p945 "cache manual mixed oob" (showreq (C945.with_manual (req [] [] [] None C945.Explicit_all)
+    {C945.tool_hints=[(-1,hint None)];system_hints=[(945,hint None)];message_hints=[((0,945),hint None)]}));
+  p945 "breakpoints cap0" (let bp = C945.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C945.max_breakpoints);
+  p945 "cache control hint5m" (let bp = C945.new_breakpoints () in
+    match C945.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs945 j | None -> "none");
+  p945 "cache control drain" (let bp = C945.new_breakpoints ~cap:2 () in
+    let first = C945.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C945.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p945 "places none policy" (b945 (C945.places_markers (req [] [] [] None C945.No_explicit)));
+  p945 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs945 v) (C945.openai_ttl_fields C945.Explicit_all (Some (C945.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p945 "manual of applied2" (let r = C945.apply (req [C945.Tool{name="t945";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C945.Auto) C945.Explicit_all) in
+    let m = C945.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p945 "partial to json2" (js945 (A945.partial_to_json {A945.text=""}));
+  p945 "partial of json text" (match A945.partial_of_json (parse945 {|{"text":"hi945"}|}) with Some x -> x.text | None -> "none");
+  p945 "partial of json scalar" (match A945.partial_of_json (parse945 {|{"text":945}|}) with Some x -> x.text | None -> "none");
+  p945 "with partial set" (let e = {A945.reason_tag="Y945";message="m945";partial=None} in
+    match (A945.with_partial e (Some {A945.text=""})).partial with Some x -> x.text | None -> "none");
+  p945 "with partial keep" (let e = {A945.reason_tag="Y945";message="m945";partial=Some {A945.text=""}} in
+    match (A945.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E945 = A945.Extraction in
+  p945 "ext consts2" (E945.provider ^ "|" ^ E945.route_name ^ "|" ^ string_of_int (List.length E945.answer_types));
+  p945 "ext endpoint plain" (E945.endpoint_path "/a/b945/" ^ "|" ^ E945.endpoint_path "");
+  p945 "ext body plain" (js945 (E945.body ~model_id:"m945" ~input:"" ~fields:[] ()));
+  p945 "ext validate bogus" (match E945.validate_fields [("f945", parse945 {|{"type":"bogus945"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p945 "ext is answer3" (String.concat "," (List.map (fun t -> b945 (E945.is_answer_type t)) ["boolean";"estimate";"bogus945";""]));
+  let dec t s = match E945.decode_answer t (parse945 s) with Ok j -> js945 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p945 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":945}|}); ("number",{|{"value":"945"}|});
+     ("date",{|{"value":945}|}); ("list",{|{"value":"x945"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E945.decode_response ~fields (parse945 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js945 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo945 u.inputTokens^"/"^fo945 u.outputTokens^"/"^fo945 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p945 "ext resp two fields" (resp [("f",parse945 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b945"}}}}|});
+  p945 "ext resp extra answer" (resp [("f",parse945 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":945}}}}|});
+  p945 "ext resp empty env" (resp [("f",parse945 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp945 = A945.Compaction in
+  p945 "comp part full" (match Cp945.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q945");("encrypted",Message.String "enc945")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p945 "comp part summary only2" (match Cp945.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p945")]) with
+    Some c -> c.provider | None -> "none");
+  p945 "comp part null" (match Cp945.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p945 "comp resp with usage" (match Cp945.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b945 (u <> None) | None -> "none");
+  p945 "comp resp scalar" (match Cp945.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p945 "comp can forms2" (String.concat "," (List.map (fun m -> b945 (Cp945.can_compact ?mechanism:m Cp945.no_compact_api))
+    [Some "endpoint"; Some "trigger945"; Some ""]));
+  p945 "comp unsupported trigger2" (match Cp945.unsupported_compaction ~provider:"p945" ~route:"r945" ~mechanism:"endpoint945" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p945 "comp unsupported endpoint2" (match Cp945.unsupported_compaction ~provider:"p945" ~route:"r945" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re945 = A945.Request_encoding in
+  p945 "enc of valid2" (String.concat "," (List.map (fun s -> match Re945.of_string s with Some e -> Re945.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p945 "enc threshold2" (string_of_int (Re945.fast_gzip_threshold / 945));
+  p945 "enc headers gzip" (let (hs, body) = Re945.headers ~encoding:Re945.Zstd "hi945" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p945 "enc compress small" (match Re945.compress "x945" (Some Re945.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p945 "enc compress none enc" (match Re945.compress "x945" (Some Re945.None_encoding) with Some _ -> "some" | None -> "none");
+  p945 "enc decompress plain" (match Re945.decompress Re945.Gzip "not-gzip945" with Some s -> s | None -> "none");
+  (* route *)
+  let module R945 = A945.Route_adapter in
+  let proto : (Json.t, string, int) R945.protocol = { id="p945";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R945.http ~name:"n945" ~kind:"k945" ~protocol:proto ~path:"v945" in
+  let model = { R945.id="m945"; provider="prov945"; api } in
+  let reqh = R945.request ~model:{model with api=R945.with_base_url api "http://h/base945/"} ~prompt:"hi945" in
+  p945 "route compile slash" (match R945.compile reqh with Ok pr -> pr.url ^ " " ^ js945 pr.body | Error e -> e.message);
+  p945 "route terminal ok" (match R945.require_terminal ~route:"r945"
+      [Turn.Text_delta{id="1";text="hi945";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p945 "route terminal no finish" (match R945.require_terminal ~route:"r945"
+      [Turn.Text_delta{id="1";text="hi945";native=None}; Turn.Text_delta{id="2";text="more945";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p945 "route stream empty" (match R945.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p945 "route generate finish2" (match R945.generate ~send:(fun ~url:_ ~body:_ -> "a945\nb945\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all945 = List.rev !collected945 in
+   let slice945 a945 b945 =
+     List.filteri (fun i945 _ -> i945 >= a945 && i945 < b945) all945
+   in
+   check "D945 1 token sub sum"
+     (slice945 0 8 =
+      [
+        "945.";
+        "0.";
+        "nan";
+        "944.5";
+        "0.";
+        "-inf";
+        "None";
+        "1891." ])
+   ;
+   check "D945 2 visible tool-result"
+     (slice945 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2835.";
+        "{\"type\":\"error\",\"value\":\"e945\"}";
+        "{\"type\":\"json\",\"value\":[945]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D945 3 is-value sanitize"
+     (slice945 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D945 4 sanitize json allow repair"
+     (slice945 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D945 5 repair parse-partial"
+     (slice945 32 40 =
+      [
+        "780d0a79393435";
+        "0b1b";
+        "e29da4";
+        "\"a945\239\191\189\"";
+        "{\"k945\239\191\189\":\"v945\"}";
+        "{\"a\":[{\"b945\":[{\"c945\":\"\239\191\189945\"}]}]}";
+        "511 496 0 -946 0 12 0 13";
+        "{\\\"i\\\":945,}" ])
+   ;
+   check "D945 6 parse-partial shapes"
+     (slice945 40 48 =
+      [
+        "{'j':1890}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u945\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[945]";
+        "{}" ])
+   ;
+   check "D945 7 parse-partial allow merge"
+     (slice945 48 56 =
+      [
+        "\"x945\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "945" ])
+   ;
+   check "D945 8 merge cost-matches"
+     (slice945 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t945\"";
+        "[945]";
+        "{}";
+        "[945e999]";
+        "[945]";
+        "true";
+        "null" ])
+   ;
+   check "D945 9 cost-matches ops"
+     (slice945 64 72 =
+      [
+        "{\"a\":945}";
+        "\"s945\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":945}";
+        "{\"a\":{\"b\":1890}}";
+        "{\"a\":945}" ])
+   ;
+   check "D945 10 override factor"
+     (slice945 72 80 =
+      [
+        "{\"a\":945}";
+        "{\"a\":945}";
+        "{\"a\":{\"b\":945,\"c\":2835}}";
+        "{\"when\":{\"x\":945},\"a\":1890}";
+        "{\"a\":945}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D945 11 factor estimate"
+     (slice945 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D945 12 estimate facts trim encode"
+     (slice945 88 96 =
+      [
+        "false";
+        "{\"price\":945,\"overrides\":null}";
+        "{\"price\":945,\"overrides\":[\"x945\"]}";
+        "{\"price\":945,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1890},{\"price\":2835}]}";
+        "{\"price\":945,\"overrides\":[{\"when\":{\"x\":{\"equals\":945}},\"price\":1890},{\"price\":2835}]}";
+        "1.";
+        "1890.";
+        "945." ])
+   ;
+   check "D945 13 encode valid-url"
+     (slice945 96 104 =
+      [
+        "1.";
+        "945.";
+        "1.";
+        "0.";
+        "0.";
+        "1890.";
+        "1.89";
+        "1890." ])
+   ;
+   check "D945 14 valid-url query endpoint"
+     (slice945 104 112 =
+      [
+        "1786050.";
+        "945.";
+        "inf";
+        "serviceTier=flex945,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1890.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h945/api";
+        "" ])
+   ;
+   check "D945 15 endpoint normalize"
+     (slice945 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!945*()";
+        "x%40y%3Az945";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D945 16 normalize fold"
+     (slice945 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=945";
+        "http://h/p?b=";
+        "http://h/p?a=945&a=1890";
+        "http://h/p?b=945";
+        "http://h/apiv945" ])
+   ;
+   check "D945 17 fold secret auth"
+     (slice945 128 136 =
+      [
+        "http://h/v945?";
+        "InvalidRequest: Invalid request URL: /v945";
+        "assistant:[text:first945] | assistant:[call:c945/f945] | tool:[res:c945/f945={\"type\":\"text\",\"value\":\"ok945\"}]";
+        "assistant:[call:945/h945] | tool:[res:945/h945={\"type\":\"text\",\"value\":\"ok945\"}]";
+        "assistant:[call:945/f,call:1890/g] | tool:[res:945/f={\"type\":\"text\",\"value\":\"a945\"},res:1890/g={\"type\":\"text\",\"value\":\"dup945\"}]";
+        "system:[text:dev945]";
+        "user:[file:{\"uri\":\"u945.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:945/f] | tool:[res:945/f={\"type\":\"text\",\"value\":\"x945\"}]" ])
+   ;
+   check "D945 18 auth headers api-key"
+     (slice945 136 144 =
+      [
+        "assistant:[text:mid945] | tool:[res:945/f={\"type\":\"text\",\"value\":\"x945\"}]";
+        "T:a945b945,R:r945";
+        "none";
+        "None";
+        "t945a,t945b";
+        "";
+        "T:ab945";
+        "R:r" ])
+   ;
+   check "D945 19 auth custom media kind"
+     (slice945 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "945";
+        "x-a=2835";
+        "X-A=945";
+        "Ok authorization=Bearer tok945";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v945";
+        "Ok authorization=Bearer env945" ])
+   ;
+   check "D945 20 media detect extension"
+     (slice945 152 160 =
+      [
+        "Ok authorization=Bearer tok945";
+        "Ok a945=b945";
+        "Ok a=1890";
+        "Ok c=1890";
+        "Authentication:Missing auth credential: K945";
+        "Ok authorization=Bearer env945";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D945 21 media data-url base64"
+     (slice945 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D945 22 base64 make inline"
+     (slice945 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D945 23 inline source asset"
+     (slice945 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D945 24 asset gateway resolve"
+     (slice945 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTg5MA==";
+        "application/octet-stream|url:https://h/x945.jpg";
+        "image/gif|bytes:474946383961393435";
+        "application/octet-stream|url:https://h/x945.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D945 25 resolve select cache"
+     (slice945 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f945\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z945.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "945.";
+        "audio/mpeg|url:https://h/t945.mp3";
+        "all" ])
+   ;
+   check "D945 26 cache manual breakpoints"
+     (slice945 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D945 27 breakpoints places partial"
+     (slice945 208 216 =
+      [
+        "false true none";
+        "tools[b945,ns945(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t945] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D945 28 partial extraction"
+     (slice945 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi945";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D945 29 extraction decode response"
+     (slice945 224 232 =
+      [
+        "//a/b945/|/";
+        "{\"model\":\"m945\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D945 30 compaction encoding"
+     (slice945 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b945\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q945/-";
+        "none";
+        "none" ])
+   ;
+   check "D945 31 encoding route"
+     (slice945 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint945";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2219";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D945 32 route terminal stream"
+     (slice945 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base945/v945 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
