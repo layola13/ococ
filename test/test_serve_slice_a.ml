@@ -443835,5 +443835,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r863 native=google={\"thoughtSignature\":\"rs863\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs863\"} | Tool_call c863 f {} native=google={\"thoughtSignature\":\"cs863\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D864 Ai_core hundred-eighteenth deep
+     boundary remainder: rotation D861 Ai_core
+     hundred-seventeenth/D862 Provider_openai
+     hundred-seventeenth/D863 Provider_gemini
+     hundred-seventeenth, next Ai_core
+     hundred-eighteenth; self-take continuation,
+     D861-D863 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred seventeen
+     prior faces still has a full remainder
+     (167/256 values differ from D861 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D861 with
+     864/1728 values (gen864 flips 190/190
+     gen572 pairs reverse b->a, same as D858,
+     opposite D861 direction; pair142 forward
+     per D861 state, see gen864.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A864 = Ai_core in
+   let module M864 = Ai_core.Media in
+   let module C864 = Ai_core.Cache_policy in
+   let js864 = Json.to_string in
+   let parse864 s864 =
+     match Json.parse s864 with Ok j864 -> j864 | Error _ -> failwith s864
+   in
+   let b864 = string_of_bool in
+   let mjs864 =
+     let rec go864 = function
+       | Message.Null -> "null"
+       | Message.Bool x864 -> string_of_bool x864
+       | Message.Int i864 -> string_of_int i864
+       | Message.Float f864 -> string_of_float f864
+       | Message.String s864 -> "\"" ^ s864 ^ "\""
+       | Message.Array xs864 ->
+           "[" ^ String.concat "," (List.map go864 xs864) ^ "]"
+       | Message.Object fs864 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k864, v864) -> "\"" ^ k864 ^ "\":" ^ go864 v864) fs864)
+           ^ "}"
+     in
+     go864
+   in
+   let fo864 = function None -> "None" | Some f864 -> string_of_float f864 in
+   let hex864 s864 =
+     String.concat ""
+       (List.init (String.length s864)
+          (fun i864 -> Printf.sprintf "%02x" (Char.code s864.[i864])))
+   in
+   let collected864 = ref [] in
+   let p864 _label864 v864 = collected864 := v864 :: !collected864 in
+  (
+  (* token *)
+  p864 "sub zero neg" (fo864 (A864.subtract_tokens (Some (-864.)) (Some 864.)));
+  p864 "sub inf neginf" (fo864 (A864.subtract_tokens (Some infinity) (Some infinity)));
+  p864 "sub nan" (fo864 (A864.subtract_tokens (Some 864.) (Some nan)));
+  p864 "sub tiny" (fo864 (A864.subtract_tokens (Some 864.5) (Some 1728.)));
+  p864 "sum frac pair" (fo864 (A864.sum_tokens [Some 0.864; Some 0.431; Some (-1.)]));
+  p864 "sum big" (fo864 (A864.sum_tokens [Some 1e308; Some (-1e308)]));
+  p864 "sum two none" (fo864 (A864.sum_tokens [None; Some 864.; None]));
+  p864 "sum cancel" (fo864 (A864.sum_tokens [Some (-864.); Some 864.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p864 "visible neg o" (string_of_float (A864.visible_output_tokens (usage (Some 2592.) (Some 864.))));
+  p864 "visible r half" (string_of_float (A864.visible_output_tokens (usage (Some 0.) (Some (-864.)))));
+  p864 "visible neg pos r" (string_of_float (A864.visible_output_tokens (usage None (Some 864.))));
+  p864 "visible none r" (string_of_float (A864.visible_output_tokens (usage (Some (-1728.)) (Some (-864.)))));
+  (* tool result *)
+  p864 "trv text type" (js864 (A864.tool_result_value ~result_type:"json" (Json.Array [])));
+  p864 "trv default type" (js864 (A864.tool_result_value (Json.Object [("a864", Json.Bool true)])));
+  p864 "trv empty type" (js864 (A864.tool_result_value ~result_type:"content" (Json.String "x864")));
+  p864 "trv caps error" (js864 (A864.tool_result_value ~result_type:"Error" (Json.Number "864")));
+  List.iter (fun s -> p864 ("is_trv2 "^s) (b864 (A864.is_tool_result_value (parse864 s))))
+    [{|{"type":"error","value":864}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"864"}|}; {|{"type":"content","value":[{"type":"file","id":"f864"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":864}]}|};
+     {|{"type":864,"value":"x"}|};
+     {|[]|}; {|"x864"|}; {|{"value":864}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p864 ("san2 "^l) (hex864 (A864.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y864\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p864 "sanjson str top" (js864 (A864.sanitize_json (Json.String "\xed\xa0\x80b864")));
+  p864 "sanjson key surrogate" (js864 (A864.sanitize_json (Json.Object [("\xed\xb0\x80k864",Json.Number "1728")])));
+  p864 "sanjson nested arr" (js864 (A864.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b864",Json.Array [Json.Object [("c864",Json.String "864\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p864 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A864.Allow.all land lnot A864.Allow.atom) (A864.Allow.atom land A864.Allow.collection) (A864.Allow.special lor A864.Allow.bool) 864 (A864.Allow.neg_infinity lor A864.Allow.infinity) (A864.Allow.obj land A864.Allow.arr) (A864.Allow.str land A864.Allow.bool) (A864.Allow.num lor A864.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p864 ("repair2 "^String.escaped s) (String.escaped (A864.repair_json s)))
+    [{|{"j":[864,],}|}; "{'k':1728}"; {|"\ud800\udc00"|}; {|"\u864x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js864 (match allow with None -> A864.parse_partial s | Some a -> A864.parse_partial ~allow:a s)
+    with A864.Partial_json m -> "Partial:"^m | A864.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p864 ("pp2 "^String.escaped s) (pp s))
+    ["0b864"; "[864,1728}"; {|{"a":864]|}; "\"x864\"y"; "[864;1728]"; "nul864"; "tru864"; "fals864";
+     "[864.]"; "-.864"; "864e-"; "864."; "\"s864"; "[864,1728,]"; {|{a:864}|};
+     "[864e-999]"; "\n [ 864 ] \n"];
+  p864 "pp allow num str2" (pp ~allow:A864.Allow.num "\"s864\"");
+  p864 "pp allow str num2" (pp ~allow:A864.Allow.str "864");
+  p864 "pp allow arr obj2" (pp ~allow:A864.Allow.arr "true");
+  p864 "pp allow obj arr2" (pp ~allow:A864.Allow.obj "[864]");
+  p864 "pp allow inf neg2" (pp ~allow:A864.Allow.infinity "Infinity");
+  p864 "pp allow neginf pos2" (pp ~allow:A864.Allow.neg_infinity "-Infinity");
+  p864 "pp allow zero arr2" (pp ~allow:0 "864");
+  p864 "pp allow atom arr2" (pp ~allow:A864.Allow.atom "[864]");
+  (* merge *)
+  p864 "merge patch scalar over obj" (js864 (A864.merge_json (parse864 {|{"a":{"b":864,"c":1728}}|}) (parse864 {|{"a":1728}|})));
+  p864 "merge arr over arr" (js864 (A864.merge_json (parse864 {|{"a":[864,1728]}|}) (parse864 {|{"a":[1728]}|})));
+  p864 "merge empty obj patch" (js864 (A864.merge_json (parse864 {|{"a":864,"b":1728}|}) (parse864 {|{"c":2592}|})));
+  p864 "merge null base" (js864 (A864.merge_json (Json.Array [Json.Number "864"]) (parse864 {|{"a":864}|})));
+  p864 "merge deep keep sibling" (js864 (A864.merge_json (parse864 {|{"a":{"b":{"d":864},"c":1728}}|}) (parse864 {|{"a":{"b":{"d":1728}}}|})));
+  p864 "merge when in patch only" (js864 (A864.merge_json (parse864 {|{"a":864}|}) (parse864 {|{"when":{"x":864},"a":1728}|})));
+  p864 "merge num base obj patch" (js864 (A864.merge_json (Json.Number "864") (parse864 {|{"a":864}|})));
+  (* cost_matches *)
+  let cm w facts = match A864.cost_matches (parse864 w) facts with None -> "None" | Some v -> b864 v in
+  p864 "cm any empty2" (cm {|{"all":[]}|} []);
+  p864 "cm all both true" (cm {|{"all":[{"x":{"equals":864}},{"y":{"equals":1728}}]}|} [("x",A864.Fact_number 864.);("y",A864.Fact_number 1728.)]);
+  p864 "cm any missing fact" (cm {|{"any":[{"x":{"equals":864}},{"y":{"equals":1728}}]}|} [("x",A864.Fact_number 864.)]);
+  p864 "cm not missing" (cm {|{"not":{"x":{"equals":864}}}|} []);
+  p864 "cm not scalar" (cm {|{"not":864}|} []);
+  p864 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A864.Fact_number 864.)]);
+  p864 "cm equals num vs str" (cm {|{"x":{"equals":"s864"}}|} [("x",A864.Fact_number 864.)]);
+  p864 "cm in nums" (cm {|{"x":{"in":["a864","b864"]}}|} [("x",A864.Fact_string "c864")]);
+  p864 "cm lt str bound" (cm {|{"x":{"lt":"1728"}}|} [("x",A864.Fact_number 864.)]);
+  p864 "cm gte eq bound" (cm {|{"x":{"gte":1728}}|} [("x",A864.Fact_number 1728.)]);
+  p864 "cm lte over" (cm {|{"x":{"lte":864}}|} [("x",A864.Fact_number 1728.)]);
+  p864 "cm unknown key cond" (cm {|{"x":{"between":864}}|} [("x",A864.Fact_number 1728.)]);
+  (* override/factor *)
+  p864 "override overrides null" (js864 (A864.cost_override (parse864 {|{"price":864,"overrides":"x864"}|}) []));
+  p864 "override string item" (js864 (A864.cost_override (parse864 {|{"price":864,"overrides":[864]}|}) []));
+  p864 "override no when match" (js864 (A864.cost_override (parse864 {|{"price":864,"overrides":[{"price":1728},{"when":{},"price":2592}]}|}) []));
+  p864 "override when missing fact" (js864 (A864.cost_override (parse864 {|{"price":864,"overrides":[{"when":{"x":{"equals":864}},"price":1728},{"price":2592}]}|}) [("x",A864.Fact_number 864.)]));
+  let cf f path = string_of_float (A864.cost_factor_at (parse864 f) path) in
+  p864 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p864 "cf deep num" (cf {|{"a":{"b":1728}}|} ["a";"b";"c"]);
+  p864 "cf scalar mid path" (cf {|{"a":[864]}|} ["a";"b"]);
+  p864 "cf numeric string" (cf {|{"a":"864.5x"}|} ["a"]);
+  p864 "cf empty path obj" (cf {|{"a":864}|} []);
+  p864 "cf arr leaf" (cf {|{"a":[864,1728]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A864.estimate_cost (parse864 cost) u facts) in
+  let u = A864.empty_cost_usage in
+  p864 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1728.; cache_read_input_tokens=Some 864.} []);
+  p864 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-864.)} []);
+  p864 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1728.; reasoning_tokens=Some 864.} []);
+  p864 "est websearch zero" (est {|{"webSearch":{"price":864}}|} {u with web_searches=Some 0.} []);
+  p864 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":864}]}|}
+    {u with input_tokens=Some 864.} [("x",A864.Fact_number 2.)]);
+  p864 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":864}}}|} {u with media=[("audio","input",[("minutes",1728.)])]} []);
+  p864 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1728000.; input_tokens=Some 1728.} []);
+  p864 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A864.Fact_string s->s|A864.Fact_number n->string_of_float n|A864.Fact_bool x->b864 x))
+    (A864.cost_facts ~usage:usg ~body:(parse864 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p864 "facts tier string" (facts {|{"service_tier":"priority864","speed":"slow864"}|} Turn.empty_usage None);
+  p864 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "864h"));
+  p864 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1728.; cacheReadInputTokens=Some 864.} None);
+  p864 "trim no slash" (String.escaped (A864.trim_base_url "http://h864/api"));
+  p864 "trim empty" (String.escaped (A864.trim_base_url ""));
+  p864 "encode reserved" (A864.encode_uri_component "a/b?c#d");
+  p864 "encode tilde bang" (A864.encode_uri_component "~864._-");
+  p864 "encode space pct" (A864.encode_uri_component "x y%z864");
+  List.iter (fun s -> p864 ("valid2 "^s) (b864 (A864.valid_url s)))
+    ["https://h864:443/x"; "ws://h/x864"; "http://h/%zz"; "http://-h864";
+     "https://h/p?864"; "http://[::1]:864"; "http://h:864x"; "http://h..864"];
+  p864 "query append second" (A864.apply_query "http://h/p?x=864#frag" [("z",[""])]);
+  p864 "query empty val" (A864.apply_query "http://h/p" [("b",["v864"])]);
+  p864 "query dup keys list" (A864.apply_query "http://h/p?a=0&a=1" [("a",["864"]);("b",["1728"])]);
+  p864 "query multi vals2" (A864.apply_query "http://h/p" [("a",["864";"1728"]);("b",[])]);
+  p864 "render slash path" (match A864.endpoint_render ~base_url:"http://h/api" ~path:"/v864" () with Ok s->s|Error e->e);
+  p864 "render query list" (match A864.endpoint_render ~base_url:"http://h" ~path:"/v864/" ~query:[("a",["864";"1728"])] () with Ok s->s|Error e->e);
+  p864 "render no base path" (match A864.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A864.history_message = { role; content } in
+  let call id name ns pe = A864.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A864.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A864.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A864.History_text t -> "text:"^t | A864.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A864.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js864 r.result | A864.History_file j -> "file:"^js864 j) m.content)^"]") msgs) in
+  let txt v = parse864 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p864 "norm call result same msg" (show (A864.normalize_tool_history [msg "user" [A864.History_text "first864"]; msg "assistant" [call "c864" "f864" None false];
+    msg "tool" [res "c864" "f864" None false (txt "ok864")]]));
+  p864 "norm pe call only" (show (A864.normalize_tool_history [msg "assistant" [call "864" "h864" None true]; msg "tool" [res "864" "h864" None true (txt "ok864")]]));
+  p864 "norm dup result" (show (A864.normalize_tool_history [msg "assistant" [call "864" "f" None false; call "1728" "g" None false];
+    msg "tool" [res "864" "f" None false (txt "a864"); res "1728" "g" None false (txt "dup864")]]));
+  p864 "norm system only" (show (A864.normalize_tool_history [msg "developer" [A864.History_text "dev864"]]));
+  p864 "norm file part" (show (A864.normalize_tool_history [msg "user" [A864.History_file (parse864 {|{"uri":"u864.pdf","mime":"application/pdf"}|})]]));
+  p864 "norm ns mismatch" (show (A864.normalize_tool_history [msg "assistant" [call "864" "f" (Some "a864") false];
+    msg "tool" [res "864" "f" (Some "b864") false (txt "x864")]]));
+  p864 "norm assistant mid" (show (A864.normalize_tool_history [msg "user" [A864.History_text "mid864"]; msg "tool" [res "864" "f" None false (txt "x864")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A864.Fold_text t -> "T:"^t.text | A864.Fold_reasoning r -> "R:"^r.text
+    | A864.Fold_tool_call c -> "C:"^c.id^":"^c.name | A864.Fold_tool_result r -> "Res:"^r.id
+    | A864.Fold_compaction c -> "Comp:"^c.provider) (A864.fold_content st)) in
+  let fold evs = let st = A864.fold_empty () in List.iter (fun e -> ignore (A864.fold_reduce st e)) evs; st in
+  p864 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="864";text="a864";native=None};
+    Turn.Reasoning_delta{id="864";text="r864";native=None}; Turn.Text_delta{id="864";text="b864";native=None}]));
+  p864 "fold complete stop" (match A864.fold_complete (fold [Turn.Text_delta{id="1";text="yo864";native=None};
+    Turn.Text_delta{id="2";text="more864";native=None}]) with Some _ -> "some" | None -> "none");
+  p864 "fold partial reasoning" (match A864.partial_of_fold (fold [Turn.Text_delta{id="864";text="part864";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p864 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t864a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t864a";name="g864";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A864.fold_tool_call) -> c.id) (A864.fold_tool_calls st)));
+  p864 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost864";native=None}]));
+  p864 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin864";native=None}; Turn.Text_delta{id="1";text="b864";native=None}]));
+  p864 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r864";native=None}]));
+  (* secret/auth *)
+  let module Au864 = A864.Auth in
+  p864 "secret placeholder2" (b864 (A864.Secret.is_placeholder (A864.Secret.make "changeme864")) ^ b864 (A864.Secret.is_placeholder (A864.Secret.make "864"))
+    ^ A864.Secret.to_string (A864.Secret.make "sk-real") ^ js864 (A864.Secret.to_json (A864.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au864.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p864 "auth get header exact" (match Au864.get_header [("X-A","864");("x-a","1728")] "X-A" with Some v -> v | None -> "none");
+  p864 "auth set replace dup" (hdrs (Au864.set_header [("X-A","864");("x-a","1728")] "X-C" "2592"));
+  p864 "auth remove exact" (hdrs (Au864.remove_header [("X-A","864");("X-B","1728")] "X-A"));
+  p864 "auth bearer value" (apply (Au864.bearer " ") []);
+  p864 "auth header empty name" (apply (Au864.header "" "v864") []);
+  p864 "auth api_key env first" (apply (Au864.from_authentication ~env:(fun n -> if n="K1" then Some "v864" else None) (Au864.api_key ["K1";"K2"]) None) []);
+  p864 "auth api_key env none" (apply (Au864.from_authentication ~env:(fun _ -> Some "env864") (Au864.api_key ["K864"]) (Some None)) []);
+  p864 "auth api_key explicit none" (apply (Au864.from_authentication ~env:(fun _ -> Some "env864") (Au864.api_key ["K"]) (Some (Some ""))) []);
+  p864 "auth custom error" (apply (Au864.custom (fun _ -> Error (Au864.missing ""))) [("a864","b864")]);
+  p864 "auth and_then both ok" (apply (Au864.and_then (Au864.header "a" "864") (Au864.header "b" "1728")) []);
+  p864 "auth or_else second" (apply (Au864.or_else (Au864.header "b" "864") (Au864.header "c" "1728")) []);
+  p864 "auth to_ai_error named" (let (t,m) = Au864.to_ai_error (Au864.missing "") in t^":"^m);
+  p864 "auth config env set" (apply (Au864.credential_bearer (Au864.config ~env:(fun _ -> None) "K864")) []);
+  (* media *)
+  p864 "kind forms4" (String.concat "," (List.map M864.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p864 ("detect2 "^l) (match M864.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf864","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p864 ("ext2 "^s) (match M864.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p864 "filetype upper ext" (match M864.file_media_type "junk864" "photo864.JPG" with Some t -> t | None -> "none");
+  p864 "filetype dotfile" (match M864.file_media_type "junk864" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M864.media_type ^ "|" ^ (match a.M864.source with M864.Bytes r -> "bytes:"^hex864 r.data | M864.Base64 r -> "b64:"^r.data | M864.Url r -> "url:"^r.url | M864.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M864.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p864 ("dataurl4 "^s) (tryasset (fun () -> M864.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/864"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi864"];
+  p864 "parse data url b64" (match M864.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p864 ("isb64d "^String.escaped s) (b864 (M864.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p864 ("decodeheadd "^String.escaped s) (hex864 (M864.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p864 "b64 encode3" (String.concat "," (List.map M864.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "864"]));
+  p864 "make string url" (tryasset (fun () -> M864.make (M864.String_input "https://h/x864.png")));
+  p864 "make bytes png" (tryasset (fun () -> M864.make (M864.Bytes_input "\x89PNG864")));
+  p864 "image data url" (tryasset (fun () -> M864.image (M864.String_input "https://h/x864.gif")));
+  p864 "inline bytes2" (match M864.inline (M864.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p864 "inline url" (match M864.inline (M864.url ~media_type:"image/png" "https://h/i864.png") with Some _ -> "some" | None -> "none");
+  p864 "is_image forms2" (String.concat "," (List.map (fun mt -> b864 (M864.is_image_asset (M864.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p864 "source b64 json" (js864 (M864.source_to_json (M864.Bytes {data="";media_type="image/png"})));
+  p864 "source ref json" (js864 (M864.source_to_json (M864.Url {url="https://h/y864.png";media_type=None;expires_at=None})));
+  p864 "source of json ref" (match M864.source_of_json (parse864 {|{"type":"ref","provider":"google","id":"f864"}|}) with Some s -> js864 (M864.source_to_json s) | None -> "none");
+  p864 "asset json plain" (js864 (M864.asset_to_json (M864.url ~media_type:"image/png" "https://h/a864.png")));
+  p864 "local https ok" (match M864.local_file_rejection (M864.url "https://h/x864.png") with Some m -> m | None -> "none");
+  p864 "expires set" (fo864 (M864.expires_at (M864.url "https://h/x")));
+  p864 "from tool file https" (asset (M864.from_tool_file ~uri:"https://h/t864.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C864.No_explicit -> "none" | C864.Explicit_all -> "all" | C864.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p864 ("gateway4 "^s) (expl (C864.gateway_cache s)))
+    ["anthropic/claude-864"; "openai/gpt-864"; "google/gemini-864"; "mistral/x864"; "groq/x864"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C864.r_tools r.C864.r_system
+    (match r.C864.r_messages with None -> "none" | Some C864.Latest_user_message -> "user" | Some C864.Latest_assistant -> "asst" | Some (C864.Tail n) -> "tail"^string_of_int n) in
+  p864 "resolve object tail" (resolved (C864.resolve (Some (C864.Object {tools=Some true;system=Some true;messages=Some (Some (C864.Tail 3));ttl=Some "5m"}))));
+  p864 "resolve object none-msg" (resolved (C864.resolve (Some (C864.Object {tools=Some true;system=Some true;messages=Some (Some C864.Latest_user_message);ttl=Some "1h"}))));
+  p864 "resolve absent" (resolved (C864.resolve (Some (C864.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p864 "select no-explicit auto" (resolved (C864.select_policy C864.Explicit_all None));
+  p864 "select targets auto2" (resolved (C864.select_policy (C864.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C864.part = { kind; cache } in
+  let hint ttl : C864.hint = { ttl } in
+  let req tools system messages cache explicit : C864.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p864:C864.part) = p864.kind^(match p864.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C864.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C864.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C864.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C864.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C864.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C864.messages)^"]" in
+  let msgc role kinds : C864.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p864 "cache auto tools sys" (showreq (C864.apply (req [C864.Namespace{name="ns864";tools=[C864.Tool{name="a864";cache=None}]};C864.Tool{name="b864";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C864.Auto) C864.Explicit_all)));
+  p864 "cache manual tool hint2" (showreq (C864.with_manual (req [C864.Tool{name="t864";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C864.Explicit_all)
+    {C864.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p864 "cache manual mixed oob" (showreq (C864.with_manual (req [] [] [] None C864.Explicit_all)
+    {C864.tool_hints=[(864,hint None)];system_hints=[(-1,hint None)];message_hints=[((864,0),hint None)]}));
+  p864 "breakpoints cap0" (let bp = C864.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C864.max_breakpoints);
+  p864 "cache control hint5m" (let bp = C864.new_breakpoints () in
+    match C864.cache_control bp (Some (hint None)) with Some j -> mjs864 j | None -> "none");
+  p864 "cache control drain" (let bp = C864.new_breakpoints ~cap:1 () in
+    let first = C864.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C864.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p864 "places none policy" (b864 (C864.places_markers (req [] [] [] (Some C864.Auto) C864.Explicit_all)));
+  p864 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs864 v) (C864.openai_ttl_fields C864.Explicit_all (Some (C864.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p864 "manual of applied2" (let r = C864.apply (req [C864.Tool{name="t864";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C864.Auto) C864.Explicit_all) in
+    let m = C864.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p864 "partial to json2" (js864 (A864.partial_to_json {A864.text="hi864"}));
+  p864 "partial of json text" (match A864.partial_of_json (parse864 {|{"text":"","extra":864}|}) with Some x -> x.text | None -> "none");
+  p864 "partial of json scalar" (match A864.partial_of_json (parse864 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p864 "with partial set" (let e = {A864.reason_tag="Y864";message="m864";partial=None} in
+    match (A864.with_partial e (Some {A864.text="new864"})).partial with Some x -> x.text | None -> "none");
+  p864 "with partial keep" (let e = {A864.reason_tag="Y864";message="m864";partial=Some {A864.text="old864"}} in
+    match (A864.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E864 = A864.Extraction in
+  p864 "ext consts2" (E864.provider ^ "|" ^ E864.route_name ^ "|" ^ string_of_int (List.length E864.answer_types));
+  p864 "ext endpoint plain" (E864.endpoint_path "a/b/c864" ^ "|" ^ E864.endpoint_path "/");
+  p864 "ext body plain" (js864 (E864.body ~model_id:"m864" ~input:"input864" ~fields:[("h864", parse864 {|{"type":"text"}|});("i864", parse864 {|{"type":"list"}|})] ()));
+  p864 "ext validate bogus" (match E864.validate_fields [("f864", parse864 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p864 "ext is answer3" (String.concat "," (List.map (fun t -> b864 (E864.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E864.decode_answer t (parse864 s) with Ok j -> js864 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p864 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x864"}|}); ("number",{|{"value":864.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[864]}|});
+     ("estimate",{|{"value":864}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E864.decode_response ~fields (parse864 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js864 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo864 u.inputTokens^"/"^fo864 u.outputTokens^"/"^fo864 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p864 "ext resp two fields" (resp [("f",parse864 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b864"}},"usage":{"inputTokens":864,"outputTokens":1728,"totalTokens":2592}}}|});
+  p864 "ext resp extra answer" (resp [("f",parse864 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x864"}}}}|});
+  p864 "ext resp empty env" (resp [("f",parse864 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp864 = A864.Compaction in
+  p864 "comp part full" (match Cp864.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q864");("id",Message.String "i864");("encrypted",Message.String "enc864")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p864 "comp part summary only2" (match Cp864.part_of_json (Message.Object [("provider",Message.String "p864")]) with
+    Some c -> c.provider | None -> "none");
+  p864 "comp part null" (match Cp864.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p864 "comp resp with usage" (match Cp864.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1728)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b864 (u <> None) | None -> "none");
+  p864 "comp resp scalar" (match Cp864.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p864 "comp can forms2" (String.concat "," (List.map (fun m -> b864 (Cp864.can_compact ?mechanism:m Cp864.no_compact_api))
+    [Some "trigger"; Some "auto864"; None]));
+  p864 "comp unsupported trigger2" (match Cp864.unsupported_compaction ~provider:"p864" ~route:"r864" ~mechanism:"trigger864" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p864 "comp unsupported endpoint2" (match Cp864.unsupported_compaction ~provider:"p864" ~route:"r864" ~mechanism:"auto864" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re864 = A864.Request_encoding in
+  p864 "enc of valid2" (String.concat "," (List.map (fun s -> match Re864.of_string s with Some e -> Re864.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none864"]));
+  p864 "enc threshold2" (string_of_int (Re864.fast_gzip_threshold mod 864));
+  p864 "enc headers gzip" (let (hs, body) = Re864.headers ~encoding:Re864.Gzip "hi864" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p864 "enc compress small" (match Re864.compress "x864" (Some Re864.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p864 "enc compress none enc" (match Re864.compress "" (Some Re864.None_encoding) with Some _ -> "some" | None -> "none");
+  p864 "enc decompress plain" (match Re864.decompress Re864.Zstd "not-zstd864" with Some s -> s | None -> "none");
+  (* route *)
+  let module R864 = A864.Route_adapter in
+  let proto : (Json.t, string, int) R864.protocol = { id="p1728";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R864.http ~name:"n864" ~kind:"k864" ~protocol:proto ~path:"/v864/" in
+  let model = { R864.id="m864"; provider="prov864"; api } in
+  let reqh = R864.request ~model:{model with api=R864.with_base_url api "http://h"} ~prompt:"yo864" in
+  p864 "route compile slash" (match R864.compile reqh with Ok pr -> pr.url ^ " " ^ js864 pr.body | Error e -> e.message);
+  p864 "route terminal ok" (match R864.require_terminal ~route:"r864"
+      [Turn.Text_delta{id="1";text="only864";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p864 "route terminal no finish" (match R864.require_terminal ~route:"r864"
+      [Turn.Text_delta{id="1";text="hi864";native=None}; Turn.Text_delta{id="2";text="more864";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p864 "route stream empty" (match R864.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p864 "route generate finish2" (match R864.generate ~send:(fun ~url:_ ~body:_ -> "x864\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all864 = List.rev !collected864 in
+   let slice864 a864 b864 =
+     List.filteri (fun i864 _ -> i864 >= a864 && i864 < b864) all864
+   in
+   check "D864 1 token sub sum"
+     (slice864 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.295";
+        "0.";
+        "864.";
+        "0.5" ])
+   ;
+   check "D864 2 visible tool-result"
+     (slice864 8 16 =
+      [
+        "1728.";
+        "864.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a864\":true}}";
+        "{\"type\":\"content\",\"value\":\"x864\"}";
+        "{\"type\":\"Error\",\"value\":864}" ])
+   ;
+   check "D864 3 is-value sanitize"
+     (slice864 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D864 4 sanitize json allow repair"
+     (slice864 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D864 5 repair parse-partial"
+     (slice864 32 40 =
+      [
+        "79383634090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b864\"";
+        "{\"\239\191\189k864\":1728}";
+        "{\"a\":[{\"b864\":[{\"c864\":\"864\239\191\189\"}]}]}";
+        "12 0 496 864 384 0 0 10";
+        "{\\\"j\\\":[864,],}" ])
+   ;
+   check "D864 6 parse-partial shapes"
+     (slice864 40 48 =
+      [
+        "{'k':1728}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u864x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[864,1728]";
+        "{\"a\":864}" ])
+   ;
+   check "D864 7 parse-partial allow merge"
+     (slice864 48 56 =
+      [
+        "\"x864\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "864" ])
+   ;
+   check "D864 8 merge cost-matches"
+     (slice864 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s864\"";
+        "[864,1728]";
+        "{}";
+        "[864e-999]";
+        "[864]";
+        "\"s864\"";
+        "864" ])
+   ;
+   check "D864 9 cost-matches ops"
+     (slice864 64 72 =
+      [
+        "true";
+        "[864]";
+        "Infinity";
+        "-Infinity";
+        "864";
+        "[864]";
+        "{\"a\":1728}";
+        "{\"a\":[1728]}" ])
+   ;
+   check "D864 10 override factor"
+     (slice864 72 80 =
+      [
+        "{\"a\":864,\"b\":1728,\"c\":2592}";
+        "{\"a\":864}";
+        "{\"a\":{\"b\":{\"d\":1728},\"c\":1728}}";
+        "{\"a\":1728,\"when\":{\"x\":864}}";
+        "{\"a\":864}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D864 11 factor estimate"
+     (slice864 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D864 12 estimate facts trim encode"
+     (slice864 88 96 =
+      [
+        "false";
+        "{\"price\":864,\"overrides\":\"x864\"}";
+        "{\"price\":864,\"overrides\":[864]}";
+        "{\"price\":2592,\"overrides\":[{\"price\":1728},{\"when\":{},\"price\":2592}],\"when\":{}}";
+        "{\"price\":1728,\"overrides\":[{\"when\":{\"x\":{\"equals\":864}},\"price\":1728},{\"price\":2592}],\"when\":{\"x\":{\"equals\":864}}}";
+        "1.";
+        "1728.";
+        "1." ])
+   ;
+   check "D864 13 encode valid-url"
+     (slice864 96 104 =
+      [
+        "1.";
+        "864.";
+        "1.";
+        "864.";
+        "0.";
+        "1728.";
+        "0.";
+        "864." ])
+   ;
+   check "D864 14 valid-url query endpoint"
+     (slice864 104 112 =
+      [
+        "0.";
+        "1728.";
+        "nan";
+        "serviceTier=priority864,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=864h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1728.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h864/api";
+        "" ])
+   ;
+   check "D864 15 endpoint normalize"
+     (slice864 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~864._-";
+        "x%20y%25z864";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D864 16 normalize fold"
+     (slice864 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=864#frag&z=";
+        "http://h/p?b=v864";
+        "http://h/p?a=864&b=1728";
+        "http://h/p?a=864&a=1728";
+        "http://h/api/v864" ])
+   ;
+   check "D864 17 fold secret auth"
+     (slice864 128 136 =
+      [
+        "http://h/v864/?a=864&a=1728";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first864] | assistant:[call:c864/f864] | tool:[res:c864/f864={\"type\":\"text\",\"value\":\"ok864\"}]";
+        "assistant:[call:864/h864] | tool:[res:864/h864={\"type\":\"text\",\"value\":\"ok864\"}]";
+        "assistant:[call:864/f,call:1728/g] | tool:[res:864/f={\"type\":\"text\",\"value\":\"a864\"},res:1728/g={\"type\":\"text\",\"value\":\"dup864\"}]";
+        "developer:[text:dev864]";
+        "user:[file:{\"uri\":\"u864.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:864/f] | tool:[res:864/f={\"type\":\"text\",\"value\":\"x864\"}]" ])
+   ;
+   check "D864 18 auth headers api-key"
+     (slice864 136 144 =
+      [
+        "user:[text:mid864] | tool:[res:864/f={\"type\":\"text\",\"value\":\"x864\"}]";
+        "T:a864b864,R:r864";
+        "none";
+        "Some:part864";
+        "t864a,t864a";
+        "T:ghost864";
+        "T:fin864b864";
+        "R:r864" ])
+   ;
+   check "D864 19 auth custom media kind"
+     (slice864 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "864";
+        "X-A=864,x-a=1728,x-c=2592";
+        "X-B=1728";
+        "Ok authorization=Bearer  ";
+        "Ok =v864";
+        "Ok authorization=Bearer v864";
+        "Ok " ])
+   ;
+   check "D864 20 media detect extension"
+     (slice864 152 160 =
+      [
+        "Ok authorization=Bearer env864";
+        "Err :Missing auth credential: ";
+        "Ok a=864,b=1728";
+        "Ok b=864";
+        "Authentication:Missing auth credential: ";
+        "Err K864:K864 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D864 21 media data-url base64"
+     (slice864 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D864 22 base64 make inline"
+     (slice864 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/864";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D864 23 inline source asset"
+     (slice864 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D864 24 asset gateway resolve"
+     (slice864 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODY0";
+        "application/octet-stream|url:https://h/x864.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x864.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D864 25 resolve select cache"
+     (slice864 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y864.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f864\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a864.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t864.png";
+        "all" ])
+   ;
+   check "D864 26 cache manual breakpoints"
+     (slice864 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D864 27 breakpoints places partial"
+     (slice864 208 216 =
+      [
+        "true false none";
+        "tools[ns864(1),b864*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t864*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D864 28 partial extraction"
+     (slice864 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi864\"}";
+        "";
+        "none";
+        "new864";
+        "old864";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D864 29 extraction decode response"
+     (slice864 224 232 =
+      [
+        "/a/b/c864|//";
+        "{\"model\":\"m864\",\"state\":\"input864\",\"fields\":{\"h864\":{\"type\":\"text\"},\"i864\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x864\"}";
+        "{\"value\":864.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[864]}" ])
+   ;
+   check "D864 30 compaction encoding"
+     (slice864 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b864\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q864/i864";
+        "none";
+        "none" ])
+   ;
+   check "D864 31 encoding route"
+     (slice864 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger864";
+        "Unknown compaction mechanism: auto864";
+        "gzip,zstd,none,none";
+        "224";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D864 32 route terminal stream"
+     (slice864 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v864/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
