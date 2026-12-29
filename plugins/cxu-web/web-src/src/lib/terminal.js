@@ -758,7 +758,9 @@ function clearPairAt(line, c) {
 // --- Rectangular area ops (DECERA CSI Pt;Pl;Pb;Pr $ z,
 // DECSERA CSI Pt;Pl;Pb;Pr $ {, DECFRA CSI Pc;Pt;Pl;Pb;Pr
 // $ x, DECCARA CSI Pt;Pl;Pb;Pr;Ps... $ r, DECRARA
-// CSI Pt;Pl;Pb;Pr;Ps... $ t; VT400/VT420, xterm ctlseqs) ---
+// CSI Pt;Pl;Pb;Pr;Ps... $ t, DECCRA
+// CSI Pts;Pls;Pbs;Prs;Pps;Ptd;Pld;Ppd $ v;
+// VT400/VT420, xterm ctlseqs) ---
 // Coordinates are 1-based inclusive on the visible screen
 // (in the main buffer the last screenRows scrollback rows,
 // so scrollback above the screen is never touched; in alt
@@ -773,8 +775,10 @@ function clearPairAt(line, c) {
 // (VT510: not affected by the page margins). Extra
 // parameters past the rectangle are ignored (xterm
 // Param() caliber) except DECCARA/DECRARA, whose
-// parameters past Pr are the attribute list; a private
-// prefix, a doubled
+// parameters past Pr are the attribute list, and
+// DECCRA's parameters past Prs are its source page,
+// target top/left and target page (eight in all); a
+// private prefix, a doubled
 // intermediate or colon sub-parameters are a different
 // control and never reach here. The cursor and any
 // wrap-pending are untouched, as in xterm. DECERA erases
@@ -826,13 +830,49 @@ function clearPairAt(line, c) {
 // predecessor (DECSEL caliber); a partial edit keeps
 // the wrapped flag, like ECH/ICH/DCH here, and an
 // attribute-only change never detaches it.
-function rectArea(term, params, at) {
+// DECCRA copies the source rectangle cell for cell --
+// character, rendition and DECSCA protection together,
+// deep-copied so later edits to either side never alias
+// -- to the target top/left on the target page. This is
+// a single-page terminal: Pps/Ppd omitted or 0 default
+// to page 1 (VT510), and a page other than 1 does not
+// exist, so the whole sequence is ignored. The target
+// top/left default to 1;1, count from the same origin
+// as the source rectangle (scroll-region top + left
+// margin under DECOM, screen top-left otherwise) and
+// clamp into those bounds like every other rectangle
+// coordinate here; the copied extent then clips at the
+// bottom/right bound, never wrapping or scrolling.
+// The source is snapshotted before any write, so an
+// overlapping copy has memmove semantics. A protected
+// destination cell is overwritten like any other (copy
+// is not selective erase) and the copied protection is
+// the source cell's, never the current DECSCA setting;
+// the current pen, cursor and wrap-pending are
+// untouched. Empty source cells copy as plain blanks
+// (the dense-grid caliber) and destination rows
+// materialise down to the clipped bottom, as DECFRA
+// does. Wide chars are never split: a source edge
+// cutting one copies that cell as a plain blank (the
+// far half outside the source is untouched, the
+// rectangle does not expand), overwriting one half at
+// the destination blanks the far half outside the
+// destination rectangle, and a copied head whose
+// continuation clips off the right bound becomes a
+// plain blank instead of an orphan.
+function rectBounds(term) {
   const base = screenTop(term), region = regionOf(term);
   const m = marginsOf(term), org = term.originMode;
-  const topBound = base + (org ? region.top : 0);
-  const bottomBound = base + (org ? region.bottom : term.screenRows - 1);
-  const leftBound = org ? m.left : 0;
-  const rightBound = org ? m.right : term.cols - 1;
+  return {
+    topBound: base + (org ? region.top : 0),
+    bottomBound: base + (org ? region.bottom : term.screenRows - 1),
+    leftBound: org ? m.left : 0,
+    rightBound: org ? m.right : term.cols - 1,
+  };
+}
+function rectArea(term, params, at) {
+  const { topBound, bottomBound, leftBound, rightBound } =
+    rectBounds(term);
   const coord = (v, dflt, origin, lo, hi) => Math.max(lo,
     Math.min(hi, origin + (v == null || v === 0 ? dflt : v) - 1));
   const top = coord(params[at], 1, topBound, topBound, bottomBound);
@@ -880,7 +920,7 @@ function rectAttr(st, attrs, reverse) {
   }
 }
 function applyRect(term, params, final) {
-  let r;
+  let r, detach = null; // DECCRA detaches at the target
   if (final === "x") { // DECFRA
     const pc = params[0];
     if (pc == null || !((pc >= 32 && pc <= 126)
@@ -925,6 +965,62 @@ function applyRect(term, params, final) {
       }
     }
     return; // content unchanged: no wrapped detach below
+  } else if (final === "v") { // DECCRA copy
+    const page = (v) => (v == null || v === 0 ? 1 : v);
+    if (page(params[4]) !== 1 || page(params[7]) !== 1) return;
+    r = rectArea(term, params, 0);
+    if (!r) return;
+    const b = rectBounds(term);
+    const coord = (v, origin, lo, hi) => Math.max(lo,
+      Math.min(hi, origin + (v == null || v === 0 ? 1 : v) - 1));
+    const dTop = coord(params[5], b.topBound, b.topBound, b.bottomBound);
+    const dLeft = coord(params[6], b.leftBound, b.leftBound, b.rightBound);
+    const height = Math.min(r.bottom - r.top, b.bottomBound - dTop);
+    const width = Math.min(r.right - r.left, b.rightBound - dLeft);
+    const dBottom = dTop + height, dRight = dLeft + width;
+    // Snapshot the source first (memmove overlap), with
+    // wide chars cut by the source edge blanked whole.
+    const snap = [];
+    for (let i = 0; i <= height; i++) {
+      const line = term.rows[r.top + i] || [];
+      const rowCells = [];
+      for (let j = 0; j <= width; j++) {
+        const c = r.left + j, cell = line[c];
+        const cut = (isCont(line, c) && c === r.left)
+          || (isWideHead(line, c) && c === r.right
+            && isCont(line, c + 1));
+        if (!cell || cut) rowCells.push({ ch: " ", st: null });
+        else {
+          const copy = { ch: cell.ch,
+            st: cell.st ? { ...cell.st } : null };
+          if (cell.prot) copy.prot = true;
+          rowCells.push(copy);
+        }
+      }
+      snap.push(rowCells);
+    }
+    ensureRow(term, dBottom);
+    // Blank far halves of wide chars the destination
+    // overwrites, all before writing: clearing pair by
+    // pair while writing would blank a just-copied head
+    // when its continuation cell is reached.
+    for (let row = dTop; row <= dBottom; row++) {
+      const line = term.rows[row];
+      while (line.length <= dRight) line.push({ ch: " ", st: null });
+      for (let c = dLeft; c <= dRight; c++) clearPairAt(line, c);
+    }
+    for (let i = 0; i <= height; i++) {
+      const line = term.rows[dTop + i];
+      for (let j = 0; j <= width; j++) {
+        let cell = snap[i][j];
+        // A copied wide head at the clipped right edge
+        // has no room for its continuation: plain blank.
+        if (j === width && cell.ch !== "" && charWidth(cell.ch) === 2)
+          cell = { ch: " ", st: null };
+        line[dLeft + j] = cell;
+      }
+    }
+    detach = { top: dTop, bottom: dBottom };
   } else { // DECERA ($ z) / DECSERA ($ {)
     r = rectArea(term, params, 0);
     if (!r) return;
@@ -935,7 +1031,8 @@ function applyRect(term, params, final) {
       for (let c = r.left; c <= r.right; c++) blank(line, c);
     }
   }
-  for (let row = r.top; row <= r.bottom; row++) {
+  const det = detach || r;
+  for (let row = det.top; row <= det.bottom; row++) {
     const line = term.rows[row];
     if (line && rowAllBlank(line)) {
       clearWrapped(line); clearWrapped(term.rows[row + 1]);
@@ -2150,8 +2247,9 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       // per-screen stacks). RIS clears both stacks.
     } else if (inter === "$" && !priv
         && (final === "z" || final === "{" || final === "x"
-          || final === "r" || final === "t")) {
-      // DECERA / DECSERA / DECFRA / DECCARA / DECRARA
+          || final === "r" || final === "t" || final === "v")) {
+      // DECERA / DECSERA / DECFRA / DECCARA / DECRARA /
+      // DECCRA
       // (see applyRect). Colon
       // sub-parameters are a different form, ignored whole;
       // like DECSCA this never disturbs cursor/wrap-pending.

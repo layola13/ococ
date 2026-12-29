@@ -1220,6 +1220,44 @@ DECRARA 帧呈现未亲验）；DECCRA 复制、DECSACE
 即 DECSACE 2 口径）、SPA/EPA guarded area 仍未
 做，保护位仍只由 DECSCA 产生。
 
+终端矩形复制 DECCRA 真实现已做（2026-12-29，划掉上段
+残留 DECCRA 复制，红探针先行 3/3 红：$ v 全被吞、
+矩形纹丝不动，后转绿）：xterm ctlseqs/VT510 语义
+——CSI Pts;Pls;Pbs;Prs;Pps;Ptd;Pld;Ppd $ v 八参，
+源矩形+源页+目标行列+目标页（ctlseqs 核实：第五参
+是源页、第八参目标页，非目标页在前）；源矩形坐标
+1 基含端点、缺省/0/越界钳制/倒置忽略/origin 自滚
+动区顶+左边距起算钳区内/无 origin 边距不限/可见
+屏口径与 DECERA 族完全一致（复用 rectArea，main
+只碰最后 screenRows 行、alt 只作用 alt）；目标行列
+缺省/0=1;1，同 origin 起算并钳入同界，复制范围在
+底/右界裁剪不回绕不滚动。单页终端：Pps/Ppd 缺省
+或 0=第 1 页，非 1 页不存在、整序忽略。逐格复制
+字符+rendition+DECSCA 保护位一并，深拷贝不别名
+（源后改不影响副本）；源先快照，重叠复制 memmove
+语义；受保护目标格照常覆盖（复制非选择性擦除），
+复制的保护位是源格的、非当前 DECSCA 设定，当前
+pen、DECSCA 设定、光标与 wrap-pending 不动。空源
+格复制为素空格覆盖目标（密网格口径），目标行物化
+到裁剪后底行、源空区不物化；全空复制脱 wrapped
+续行、部分复制保留（DECFRA 口径）。宽字不劈半：
+源边切宽字该格复制为素空格、源外半格不动且矩形
+不扩张，目标覆盖宽字一半时界外半格素空格，复制
+宽字头被右界裁掉续格时整格素空格不留孤头；
+private 前缀/双中间字节/冒号子参整序忽略，第九参
+起忽略。web-src 测试 1365 项（+40，基线 1325），
+bundle 345,946B 重建两次字节一致（sha256
+42843bb5…），serve 真起（127.0.0.1:4341、隔离
+HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204 后列表
+空，验完停进程。残留：浏览器真机未验（真程序
+DECCRA 帧呈现未亲验）；DECSACE 属性变更范围
+（stream extent 未做，DECCARA/DECRARA 恒矩形即
+DECSACE 2 口径）、SPA/EPA guarded area 仍未做，
+保护位仍只由 DECSCA 产生；多页 page memory 不存
+在，页号非 1 整序忽略（单页口径明示）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -1398,8 +1436,8 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   ?1007 alternate scroll 已做（见 §7：
   alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
   delta 累积），浏览器真机滚轮未验；
-  终端矩形区域操作 DECERA/DECSERA/DECFRA 与
-  DECCARA/DECRARA 已做（见 §7），残留 DECCRA/
+  终端矩形区域操作 DECERA/DECSERA/DECFRA、
+  DECCARA/DECRARA 与 DECCRA 已做（见 §7），残留
   DECSACE/SPA/EPA 未做、浏览器真机未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCL/DECSLPP/DECSCPP/DECSASD/

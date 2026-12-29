@@ -2221,6 +2221,216 @@ ok(spanOf(caraA.term, "ab")?.style?.bold
   && styleCss(spanOf(caraB.term, "wxyz").style) === undefined,
   "DECCARA: per-tab isolated");
 
+// --- DECCRA copy rectangular area (red probe first 3/3
+// red: $ v was swallowed whole, nothing ever copied;
+// xterm ctlseqs / VT510 caliber, see terminal.js) ---
+// basic multi-row copy, source intact, cursor unmoved
+const cra = rect();
+feedTerm(cra, 'abcd\r\nefgh\r\nijkl\x1b[1;2;2;3;1;3;5;1$v');
+ok(termText(cra) === "abcd\nefgh\nijklbc\n    fg"
+  && cra.row === 2 && cra.col === 4,
+  "DECCRA: rectangle copied to target, cursor stays");
+// rendition + DECSCA protection copy with the cell, and
+// the copy is deep: later source edits never alias it
+const craAttr = rect();
+feedTerm(craAttr, '\x1b[41m\x1b[1"qP\x1b[0"q\x1b[1;1;1;1;1;2;1;1$v'
+  + '\x1b[1;1;1;1;1$r');
+ok(termLines(craAttr)[1][0].text === "P"
+  && termLines(craAttr)[1][0].style?.bg
+  && !termLines(craAttr)[1][0].style?.bold
+  && termLines(craAttr)[0][0].style?.bold,
+  "DECCRA: rendition copied deep, no aliasing");
+feedTerm(craAttr, '\x1b[2;1;2;1${');
+ok(termText(craAttr) === "P\nP",
+  "DECCRA: DECSCA protection copied with cell");
+// a protected destination is overwritten (copy is not
+// selective erase) and copied protection is the source
+// cell's, never the current DECSCA setting
+const craProt = rect();
+feedTerm(craProt, 'a\r\n\x1b[1"qQ\x1b[1;1;1;1;1;2;1;1$v\x1b[0"q');
+ok(termText(craProt) === "a\na",
+  "DECCRA: protected destination overwritten");
+feedTerm(craProt, '\x1b[2;1;2;1${');
+ok(termText(craProt) === "a\n",
+  "DECCRA: copied protection is source cell's");
+// defaults: omitted target/page = 1;1 page 1, omitted
+// source rectangle = whole screen, 0 = default too
+const craDef = rect();
+feedTerm(craDef, 'ab\r\ncd\x1b[2;1;2;2$v');
+ok(termText(craDef) === "cd\ncd", "DECCRA: omitted page/target default 1");
+const craDef2 = rect();
+feedTerm(craDef2, 'ab\r\ncd\x1b[$v');
+ok(termText(craDef2) === "ab\ncd\n\n",
+  "DECCRA: omitted params whole screen to 1;1, rows made");
+const craZero = createTerm(5, 2);
+feedTerm(craZero, 'ab\x1b[0;0;0;0;0;0;0;0$v');
+ok(termText(craZero) === "ab\n", "DECCRA: zero params are defaults");
+// single page: a source or target page other than 1
+// does not exist, the whole sequence is ignored
+const craPage = rect();
+feedTerm(craPage, 'ab\x1b[1;1;1;2;2;2;1;1$v\x1b[1;1;1;2;1;2;1;2$v'
+  + '\x1b[1;1;1;2;99;2;1;99$v');
+ok(termText(craPage) === "ab" && craPage.rows.length === 1,
+  "DECCRA: page other than 1 ignored whole");
+// target coordinates clamp into the bounds like every
+// rectangle coordinate; the extent then clips
+const craClamp = createTerm(5, 2);
+feedTerm(craClamp, 'abcde\r\nfghij\x1b[1;1;1;2;1;99;99;1$v');
+ok(termText(craClamp) === "abcde\nfghia",
+  "DECCRA: huge target clamps to last cell, extent clips");
+const craClip = createTerm(5, 3);
+feedTerm(craClip, 'abc\r\ndef\r\nghi\x1b[1;1;3;3;1;3;4;1$v');
+ok(termText(craClip) === "abc\ndef\nghiab",
+  "DECCRA: extent clips at bottom/right, no wrap");
+// source rectangle clamping / inversion, DECERA caliber
+const craSrc = createTerm(5, 2);
+feedTerm(craSrc, 'abcde\r\nfghij\x1b[99;99;99;99;1;1;1;1$v');
+ok(termText(craSrc) === "jbcde\nfghij",
+  "DECCRA: huge source clamps to last cell");
+const craInv = rect();
+feedTerm(craInv, 'abcd\r\nefgh\x1b[2;1;1;3;1;3;1;1$v\x1b[1;4;2;2;1;3;1;1$v');
+ok(termText(craInv) === "abcd\nefgh" && craInv.rows.length === 2,
+  "DECCRA: inverted source ignored whole");
+// overlapping copies snapshot first (memmove semantics)
+const craOv = rect();
+feedTerm(craOv, 'a\r\nb\r\nc\x1b[1;1;2;1;1;2;1;1$v');
+ok(termText(craOv) === "a\na\nb", "DECCRA: overlap down is memmove");
+const craOv2 = rect();
+feedTerm(craOv2, 'abcd\x1b[1;1;1;3;1;1;2;1$v');
+ok(termText(craOv2) === "aabc", "DECCRA: overlap right is memmove");
+const craOv3 = rect();
+feedTerm(craOv3, 'abcd\x1b[1;2;1;4;1;1;1;1$v');
+ok(termText(craOv3) === "bcdd", "DECCRA: overlap left is memmove");
+// empty source cells copy as plain blanks and overwrite;
+// the source area itself is not materialised
+const craEmpty = rect();
+feedTerm(craEmpty, 'ab\r\ncd\x1b[4;1;4;2;1;1;1;1$v');
+ok(termText(craEmpty) === "\ncd" && craEmpty.rows.length === 2,
+  "DECCRA: empty source blanks destination, no source rows");
+// a styled space copies its rendition; destination rows
+// materialise down to the target
+const craSpace = rect();
+feedTerm(craSpace, '\x1b[41m \x1b[0ma\x1b[1;1;1;1;1;2;1;1$v');
+ok(termLines(craSpace)[1][0].style?.bg,
+  "DECCRA: styled space copies rendition");
+const craRows = rect();
+feedTerm(craRows, 'ab\x1b[1;1;1;2;1;4;1;1$v');
+ok(termText(craRows) === "ab\n\n\nab" && craRows.rows.length === 4,
+  "DECCRA: destination rows materialise");
+// wide chars copy whole and are never split at either
+// edge: source edge cuts copy as a plain blank with the
+// source far half untouched
+const craW = rect();
+feedTerm(craW, 'a\u4e2db\x1b[1;2;1;3;1;2;2;1$v');
+ok(termText(craW) === "a\u4e2db\n \u4e2d"
+  && craW.rows[1][2].ch === "",
+  "DECCRA: wide char copied whole");
+const craW2 = rect();
+feedTerm(craW2, 'a\u4e2db\x1b[1;3;1;4;1;2;1;1$v');
+ok(termText(craW2) === "a\u4e2db\n b",
+  "DECCRA: cont half at source edge copies blank");
+const craW3 = rect();
+feedTerm(craW3, 'a\u4e2db\x1b[1;1;1;2;1;2;1;1$v');
+ok(termText(craW3) === "a\u4e2db\na" && craW3.rows[1][1].ch === " ",
+  "DECCRA: head half at source edge copies blank");
+// overwriting one half at the destination blanks the
+// far half outside the destination rectangle
+const craW4 = rect();
+feedTerm(craW4, 'ab\r\nx\u4e2dy\x1b[1;1;1;2;1;2;3;1$v');
+ok(termText(craW4) === "ab\nx ab",
+  "DECCRA: copy over cont half blanks head");
+const craW5 = rect();
+feedTerm(craW5, 'a\r\n\u4e2dy\x1b[1;1;1;1;1;2;1;1$v');
+ok(termText(craW5) === "a\na y",
+  "DECCRA: copy over head half blanks cont");
+// a copied wide head clipped at the right bound becomes
+// a plain blank, never an orphan head
+const craW6 = createTerm(5, 2);
+feedTerm(craW6, '\u4e2d\x1b[1;1;1;2;1;1;5;1$v');
+ok(termText(craW6) === "\u4e2d" && craW6.rows[0][4].ch === " ",
+  "DECCRA: wide head at clipped edge blanks");
+// origin mode: source and target both count from the
+// scroll-region top (+ left margin) and clamp inside;
+// margins alone do not limit either end
+const craOrg = createTerm(10, 4);
+feedTerm(craOrg, 'r1\r\nr2\r\nr3\r\nr4\x1b[2;3r\x1b[?6h'
+  + '\x1b[1;1;1;2;1;2;3;1$v');
+ok(termText(craOrg) === "r1\nr2\nr3r2\nr4",
+  "DECCRA: origin counts source and target from region");
+const craOrg2 = createTerm(10, 4);
+feedTerm(craOrg2, 'r1\r\nr2\r\nr3\r\nr4\x1b[2;3r\x1b[?6h'
+  + '\x1b[1;1;1;2;1;99;99;1$v');
+ok(termText(craOrg2) === "r1\nr2\nr3       r\nr4",
+  "DECCRA: origin target clamps inside region");
+const craMar = createTerm(10, 4);
+feedTerm(craMar, 'abcdefgh\x1b[?69h\x1b[3;6s\x1b[1;1;1;2;1;2;1;1$v');
+ok(termText(craMar) === "abcdefgh\nab",
+  "DECCRA: margins without origin do not limit");
+const craMar2 = createTerm(10, 4);
+feedTerm(craMar2, 'abcdefgh\x1b[?69h\x1b[3;6s\x1b[?6h'
+  + '\x1b[1;1;1;1;1;2;1;1$v');
+ok(termText(craMar2) === "abcdefgh\n  c",
+  "DECCRA: origin counts columns from left margin");
+// alt buffer acts on alt only; main coordinates are the
+// visible screen, scrollback untouched at both ends
+const craAlt = rect();
+feedTerm(craAlt, 'MAIN\x1b[?1049h\ralt!\x1b[1;1;1;4;1;2;1;1$v');
+ok(termText(craAlt) === "alt!\nalt!\n\n",
+  "DECCRA: acts in alt buffer");
+feedTerm(craAlt, '\x1b[?1049l');
+ok(termText(craAlt).includes("MAIN"),
+  "DECCRA: main buffer untouched by alt copy");
+const craSb = createTerm(10, 3);
+feedTerm(craSb, 'l1\r\nl2\r\nl3\r\nl4\x1b[1;1;1;2;1;3;1;1$v');
+ok(termText(craSb) === "l1\nl2\nl3\nl2",
+  "DECCRA: main copy is visible-screen relative");
+// cursor, wrap-pending and current pen survive the copy
+const craPend = createTerm(10, 4);
+feedTerm(craPend, '\x1b[1;31m0123456789\x1b[1;1;1;2;1;3;1;1$vX');
+ok(termText(craPend) === "0123456789\nX\n01"
+  && spanOf(craPend, "X")?.style?.bold
+  && spanOf(craPend, "X")?.style?.fg,
+  "DECCRA: wrap-pending and pen kept");
+// the DECSCA setting itself is untouched by a copy
+const craSet = rect();
+feedTerm(craSet, 'a\x1b[1"q\x1b[1;1;1;1;1;2;1;1$vP\x1b[0"q'
+  + '\x1b[1;1;1;2${');
+ok(termText(craSet) === " P\na",
+  "DECCRA: DECSCA setting untouched");
+// malformed forms are other controls, ignored whole;
+// extra parameters past the target page are ignored
+const craBad = rect();
+feedTerm(craBad, 'abcd\x1b[?1;1;1;2;1;2;1;1$v\x1b[1;1;1;2;1;2;1;1$$v'
+  + '\x1b[1:2;1;1;2;1;2;1;1$v');
+ok(termText(craBad) === "abcd" && craBad.rows.length === 1,
+  "DECCRA: private / $$ / colon forms ignored");
+const craExtra = rect();
+feedTerm(craExtra, 'abcd\x1b[1;1;1;2;1;2;1;1;99$v');
+ok(termText(craExtra) === "abcd\nab",
+  "DECCRA: ninth parameter ignored");
+// split chunks parse; wrapped destination rows detach
+// only when the copy leaves them all blank
+const craSplit = rect();
+feedTerm(craSplit, 'abcd\x1b[1;1;1;2;1;2;');
+feedTerm(craSplit, '1;1$v');
+ok(termText(craSplit) === "abcd\nab", "DECCRA: split across chunks");
+const craWrap = createTerm(5, 4);
+feedTerm(craWrap, 'abcdefgh\x1b[4;1;4;5;1;2;1;1$v');
+ok(termText(craWrap) === "abcde\n" && !craWrap.rows[1].wrapped,
+  "DECCRA: all-blank copy detaches wrapped");
+const craWrap2 = createTerm(5, 4);
+feedTerm(craWrap2, 'abcdefgh\x1b[1;1;1;1;1;2;1;1$v');
+ok(termText(craWrap2) === "abcde\nagh" && craWrap2.rows[1].wrapped,
+  "DECCRA: partial copy keeps wrapped");
+// per-tab isolation
+const craTabs = createTermTabs();
+const craA = addTermTab(craTabs, { cols: 20, rows: 4 });
+const craB = addTermTab(craTabs, { cols: 20, rows: 4 });
+feedTab(craTabs, craA.key, 'abcd\x1b[1;1;1;2;1;2;1;1$v');
+feedTab(craTabs, craB.key, 'wxyz');
+ok(termText(craA.term) === "abcd\nab" && termText(craB.term) === "wxyz",
+  "DECCRA: per-tab isolated");
+
 // --- OSC 52 clipboard write (red probe first: the write
 // was swallowed, no queue/callback existed; the query
 // form stays unanswered by design) ---
