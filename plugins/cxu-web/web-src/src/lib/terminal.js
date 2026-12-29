@@ -308,6 +308,20 @@ export function createTerm(cols, screenRows) {
     // clears both (fresh createTerm); DECSTR preserves
     // them (ghostty semantics, see the DECSTR handler).
     kitty: { main: [], alt: [] },
+    // Synchronized output (?2026 BSU/ESU): null when the
+    // mode is reset; while set, the live grid keeps
+    // parsing (queries, OSC 52 and input modes stay live)
+    // but presentation is the snapshot taken at BSU --
+    // { deadline, chars, lines, alt, scrollTop,
+    // reverseVideo, fg, bg, cursorStyle, cursorColor,
+    // title, iconLabel } -- so termLines/termPresentation
+    // keep showing the last whole frame until ESU, the
+    // timeout, the volume cap, a geometry resize, DECSTR
+    // or RIS ends the hold and the live frame presents
+    // at once. Per term, so per tab; terminal-global
+    // across main/alt (an alt switch inside the hold is
+    // itself held). See beginSync below.
+    sync: null,
   };
 }
 // Append a query reply; capped so a program spamming
@@ -321,6 +335,120 @@ export function takeTermReplies(term) {
   const r = term.replies || "";
   term.replies = "";
   return r;
+}
+// --- Synchronized output (DEC private mode 2026) ---
+// Contour vt-extensions semantics: CSI ?2026h (BSU) begins
+// a synchronized update -- render calls keep showing the
+// last rendered state -- and CSI ?2026l (ESU) ends it,
+// presenting the latest grid as one frame. DECRQM ?2026
+// answers 1 set / 2 reset (never 4: the mode is really
+// implemented). The grid itself is NOT buffered raw: it
+// keeps parsing live, so query replies (DSR/DA/DECRQM/
+// DECRQSS/XTGETTCAP/OSC color), OSC 52 clipboard writes
+// and input modes (mouse/focus/bracketed paste/kitty)
+// take effect immediately during the hold -- a program
+// waiting on a reply inside a frame must not deadlock --
+// only presentation (termLines spans incl. the cursor,
+// alt-ness/scroll, reverse video, fg/bg, cursor
+// style/color, title) is frozen at the BSU snapshot.
+// Anti-freeze bounds, both force-ending the hold and
+// resetting the mode (ghostty caliber: the renderer
+// resets the mode when its limit expires, so DECRQM and
+// the presented state stay consistent and a late ESU is
+// a no-op): a time limit and a volume limit. The contour
+// spec sets no timeout consensus; ghostty's common limit
+// is 1 s, contour's current implementation resumes after
+// 150 ms. This web terminal picks 1 s: frames arrive over
+// a websocket and a slow link can split one frame across
+// more than 150 ms, where expiring early would tear
+// exactly what BSU exists to prevent, while 1 s still
+// bounds a crashed/hung program's freeze. The deadline
+// is taken at the first BSU; a nested/repeated BSU is a
+// no-op and never extends it (ghostty: setting the mode
+// again during a hold does nothing), and one ESU ends
+// the hold (a boolean mode, no nesting count). The
+// component arms a timer for the deadline and calls
+// expireSyncOutput; feedTerm also expires at entry, so a
+// missed timer cannot freeze the tab. [now] is injectable
+// (feedTerm's third argument) so tests never really wait.
+// Volume: input characters received while the mode is set
+// are counted at chunk granularity (a chunk that begins
+// the hold counts whole, conservatively); past
+// SYNC_MAX_CHARS the hold force-ends at that chunk's end
+// and the frame presents -- tearing, never data loss,
+// and no unbounded hold. A geometry-changing resize also
+// breaks the hold (the snapshot is the old geometry; the
+// spec allows breaking sync on resize and ghostty/
+// wintty do), as do DECSTR and RIS; a same-size resize
+// keeps it. XTSAVE/XTRESTORE ?2026 ride the generic
+// savedModes path: saving during a hold saves 1, and
+// restoring a saved set begins a fresh hold (snapshot of
+// the then-current frame, fresh deadline), restoring a
+// saved reset ends the hold like ESU.
+export const SYNC_TIMEOUT_MS = 1000;
+export const SYNC_MAX_CHARS = 2 * 1024 * 1024;
+export const syncOutputActive = (term) => !!(term && term.sync);
+export const syncDeadline = (term) =>
+  (term && term.sync ? term.sync.deadline : null);
+function beginSync(term, now) {
+  if (term.sync) return; // nested BSU: hold + deadline kept
+  term.sync = {
+    deadline: (typeof now === "number" && Number.isFinite(now)
+      ? now : Date.now()) + SYNC_TIMEOUT_MS,
+    chars: 0,
+    lines: computeTermLines(term),
+    alt: term.alt, scrollTop: term.scrollTop,
+    reverseVideo: term.reverseVideo, fg: term.fg, bg: term.bg,
+    cursorStyle: term.cursorStyle, cursorColor: term.cursorColor,
+    title: term.title, iconLabel: term.iconLabel,
+  };
+}
+function endSync(term) {
+  // The user may have scrolled the presented snapshot
+  // during the hold; if the live buffer is still the one
+  // that was presented, that position becomes the live
+  // scroll position. If the buffer switched under the
+  // hold, the snapshot scroll belongs to the old buffer
+  // and is discarded (the new buffer keeps its own).
+  if (term.sync && term.sync.alt === term.alt
+      && term.sync.scrollTop !== undefined)
+    term.scrollTop = term.sync.scrollTop;
+  term.sync = null;
+}
+// Force-end an expired hold; returns true when it flushed
+// (the caller re-renders). Before the deadline, or with
+// no hold, it is a no-op -- a stale timer for an earlier
+// frame never ends a later frame's hold early.
+export function expireSyncOutput(term, now) {
+  if (!term || !term.sync) return false;
+  const at = typeof now === "number" && Number.isFinite(now)
+    ? now : Date.now();
+  if (at < term.sync.deadline) return false;
+  endSync(term);
+  return true;
+}
+// What the component may paint right now: the BSU snapshot
+// while a hold is active, the live fields otherwise. Input
+// paths (mouse/keyboard/focus/paste) deliberately keep
+// reading the live term, not this.
+export function termPresentation(term) {
+  if (term && term.sync) return term.sync;
+  return {
+    alt: term.alt, scrollTop: term.scrollTop,
+    reverseVideo: term.reverseVideo, fg: term.fg, bg: term.bg,
+    cursorStyle: term.cursorStyle, cursorColor: term.cursorColor,
+    title: term.title, iconLabel: term.iconLabel,
+  };
+}
+// Scroll position of the presented frame: while held, the
+// user scrolls the snapshot, so their position is kept on
+// the snapshot (writing the live term's scrollTop would
+// corrupt the held buffer's own saved scroll).
+export const presentedScrollTop = (term) =>
+  (term && term.sync ? term.sync.scrollTop : term.scrollTop);
+export function setPresentedScrollTop(term, value) {
+  if (term && term.sync) term.sync.scrollTop = value;
+  else if (term) term.scrollTop = value;
 }
 // --- Kitty keyboard protocol state ---
 // Progressive-enhancement flags: 1 disambiguate escape
@@ -1208,6 +1336,11 @@ export function resizeTerm(term, cols, screenRows) {
   const colsChanged = newCols !== term.cols;
   const newRows = clampInt(screenRows, term.screenRows, 1, 500);
   const rowsChanged = newRows !== term.screenRows;
+  // A geometry change breaks a synchronized-output hold:
+  // the BSU snapshot is the old geometry, so the live
+  // (resized) frame presents at once and the mode resets;
+  // a same-size resize keeps the hold untouched.
+  if (colsChanged || rowsChanged) endSync(term);
   // A wrap pending on the right margin survives resize
   // (margins clamp below, the pending column follows).
   const pendingMargin = term.wrapPending && term.marginMode
@@ -1378,7 +1511,7 @@ function applySgr(term, body) {
     }
   }
 }
-function applyDecMode(term, params, set) {
+function applyDecMode(term, params, set, now) {
   for (const p of params) {
     if (p === 47 || p === 1047 || p === 1049) {
       if (set) enterAlt(term, p); else exitAlt(term, p);
@@ -1418,6 +1551,9 @@ function applyDecMode(term, params, set) {
     else if (p === 1015) term.modes.mouseUrxvt = set; // urxvt mouse encoding
     else if (p === 1016) term.modes.mouseSgrPixel = set; // SGR pixel encoding
     else if (p === 2004) term.modes.bracketedPaste = set;
+    else if (p === 2026) { // synchronized output BSU/ESU
+      if (set) beginSync(term, now); else endSync(term);
+    }
     // 132-column, Tektronix etc. are not implemented:
     // setting them is a no-op and DECRQM reports them
     // permanently reset (see below).
@@ -1441,7 +1577,7 @@ const DEC_PERM_RESET = new Set([
   3, 4, 9, 12, 13, 14, 18, 19, 38, 40, 41, 42, 43, 44, 45, 46,
   80, 95, 1001, 1010, 1011,
   1034, 1035, 1036, 1037, 1040, 1041, 1042, 1043, 1044,
-  1045, 1050, 1051, 1052, 1053, 1060, 1061, 2026, 2027, 2031, 2048,
+  1045, 1050, 1051, 1052, 1053, 1060, 1061, 2027, 2031, 2048,
 ]);
 const ANSI_PERM_RESET = new Set([
   1, 3, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 21, 22,
@@ -1480,6 +1616,7 @@ function modeValue(term, priv, ps) {
     case 1046: return 3; // alt-screen switching allowed
     case 1048: return on(term.modes.savedCursor);
     case 2004: return on(term.modes.bracketedPaste);
+    case 2026: return on(term.sync); // synchronized output, real state
     default: return DEC_PERM_RESET.has(ps) ? 4 : 0;
   }
 }
@@ -1513,7 +1650,7 @@ function saveDecModes(term, params) {
     if (p === 69) term.savedMargins = { ...marginsOf(term) };
   }
 }
-function restoreDecModes(term, params) {
+function restoreDecModes(term, params, now) {
   for (const p of params) {
     if (p == null || !(p in term.savedModes)) continue;
     const v = term.savedModes[p];
@@ -1525,7 +1662,7 @@ function restoreDecModes(term, params) {
         ? clampMargins(term, term.savedMargins) : fullMargins(term);
       term.wrapPending = false; term.joinNext = false;
       homeCursor(term); // same home caliber as ?69 / DECSLRM
-    } else applyDecMode(term, [p], v === 1);
+    } else applyDecMode(term, [p], v === 1, now);
   }
 }
 // Query sequences: queue a reply, never touch the screen,
@@ -1642,7 +1779,7 @@ function applyQuery(term, params, prefix, inter, final, body) {
   }
   return false;
 }
-function applyCsi(term, params, prefix, inter, final, body) {
+function applyCsi(term, params, prefix, inter, final, body, now) {
   const n = (i, d) => (params[i] == null || params[i] === 0 ? d : params[i]);
   const priv = prefix === "?";
   // Queries first: they must not clear wrap-pending or
@@ -1662,6 +1799,7 @@ function applyCsi(term, params, prefix, inter, final, body) {
       const v = params[0] || 0;
       if (v >= 0 && v <= 6) term.cursorStyle = v;
     } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
+      endSync(term); // soft reset ends a ?2026 hold, frame presents
       term.style = blankStyle();
       term.sgrFg = null; term.sgrBg = null; term.sgrUl = null;
       term.region = null; term.originMode = false;
@@ -1684,12 +1822,12 @@ function applyCsi(term, params, prefix, inter, final, body) {
   }
   if (final === "m") { if (!priv) applySgr(term, body || ""); return; }
   if (final === "h" || final === "l") {
-    if (priv) applyDecMode(term, params, final === "h");
+    if (priv) applyDecMode(term, params, final === "h", now);
     else applyAnsiMode(term, params, final === "h");
     return;
   }
   if (priv && final === "s") { saveDecModes(term, params); return; }
-  if (priv && final === "r") { restoreDecModes(term, params); return; }
+  if (priv && final === "r") { restoreDecModes(term, params, now); return; }
   if (priv && final !== "J" && final !== "K") return; // DECSED/DECSEL share erase
   const wasPending = term.wrapPending;
   term.wrapPending = false; term.joinNext = false;
@@ -2101,12 +2239,15 @@ function sgrReport(term) {
 // doubles every colon because colon separates override
 // entries there; the stored terminfo value -- and the
 // SGR this terminal parses -- is the single-colon form
-// below, empty color-space slot included). Nothing else
+// below, empty color-space slot included), and
+// synchronized output is really held/presented, so Sync
+// carries its terminfo value (the tmux tty-features
+// form: one parameter, 1 emits CSI ?2026h BSU, any other
+// value -- 2 or 0 -- emits CSI ?2026l ESU). Nothing else
 // is claimed: no Ms (OSC 52 writes are best-effort
 // through the permission/focus-gated async browser
 // clipboard and the query form is never answered, so the
-// capability cannot be promised consistently), no Sync
-// (2026 permanently reset in DECRQM), no pairs (fg/bg
+// capability cannot be promised consistently), no pairs (fg/bg
 // combos are not pair-limited here), no key or size
 // capabilities (outside the ctlseqs XTGETTCAP scope;
 // size is XTWINOPS 18t). Names are case-sensitive: co is
@@ -2117,6 +2258,7 @@ const XTGETTCAP = {
   RGB: "8/8/8", Tc: "",
   Smulx: "\x1b[4:%p1%dm",
   Setulc: "\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m",
+  Sync: "\x1b[?2026%?%p1%{1}%-%tl%eh%;",
 };
 const hexEncode = (s) => [...s]
   .map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
@@ -2182,13 +2324,30 @@ function scanStringDiscard(term, s) {
 }
 // Feed one output chunk; incomplete escape sequences (and a
 // split surrogate pair) at the chunk tail are held in
-// term.pending for the next chunk.
-export function feedTerm(term, chunk) {
-  let s = term.pending + String(chunk ?? "");
+// term.pending for the next chunk. [now] (ms epoch) is the
+// injectable clock for the ?2026 hold deadline; it defaults
+// to Date.now() and tests pass explicit values.
+export function feedTerm(term, chunk, now) {
+  const at = typeof now === "number" && Number.isFinite(now)
+    ? now : Date.now();
+  // An expired ?2026 hold force-ends before this chunk is
+  // parsed, even if the component timer has not fired yet:
+  // the chunk (including a late ESU, then a no-op) is live.
+  expireSyncOutput(term, at);
+  const text = String(chunk ?? "");
+  // Volume bound for the hold, counted at chunk granularity
+  // (see beginSync): checked after the chunk is parsed, so
+  // an over-volume frame presents whole at the chunk's end.
+  const countSyncChunk = () => {
+    if (!term.sync) return;
+    term.sync.chars += text.length;
+    if (term.sync.chars > SYNC_MAX_CHARS) endSync(term);
+  };
+  let s = term.pending + text;
   term.pending = "";
   if (term.stringDiscard) {
     const past = scanStringDiscard(term, s);
-    if (past === -1) return term;
+    if (past === -1) { countSyncChunk(); return term; }
     term.stringDiscard = null;
     s = s.slice(past);
   }
@@ -2209,7 +2368,7 @@ export function feedTerm(term, chunk) {
         if (/^[?><=]/.test(body)) { prefix = body[0]; body = body.slice(1); }
         if (/[?><=]/.test(body)) prefix = "!";
         const params = body.split(";").map((x) => (x === "" ? null : parseInt(x, 10)));
-        applyCsi(term, params.length === 1 && params[0] === null ? [] : params, prefix, m[2], m[3], body);
+        applyCsi(term, params.length === 1 && params[0] === null ? [] : params, prefix, m[2], m[3], body, at);
         i += m[0].length; continue;
       }
       if (kind === "]" || kind === "P" || kind === "X" || kind === "^" || kind === "_") {
@@ -2293,14 +2452,23 @@ export function feedTerm(term, chunk) {
     clearWrapped(term.rows[0]); // its predecessor was dropped
     if (term.saved && !term.saved.alt) term.saved.row = Math.max(0, term.saved.row - drop);
   }
+  countSyncChunk();
   return term;
 }
 
 // Render model: lines of {text, style} spans, trailing blanks
 // trimmed, adjacent same-style cells merged. Wide chars are
 // one cell + a continuation cell (skipped here); combining /
-// ZWJ-joined sequences live in the head cell's text.
+// ZWJ-joined sequences live in the head cell's text. While a
+// ?2026 hold is active this returns the BSU snapshot spans
+// (the last whole frame), never the live grid, so no render
+// path can paint a half-drawn frame; computeTermLines is
+// the live-grid computation the snapshot is taken with.
 export function termLines(term) {
+  if (term && term.sync) return term.sync.lines;
+  return computeTermLines(term);
+}
+function computeTermLines(term) {
   // Cursor cell (mode 25 visible): marked on its span so
   // the component can paint it; padded with blanks when it
   // sits past the written text. Wide-char continuation
@@ -2928,18 +3096,18 @@ export function restartTermTab(state, key, size) {
 }
 // Output routes strictly by tab key; frames for a closed
 // (removed) tab are dropped, never resurrect it.
-export function feedTab(state, key, text) {
+export function feedTab(state, key, text, now) {
   const tab = findTermTab(state, key);
   if (!tab) return null;
-  feedTerm(tab.term, text);
+  feedTerm(tab.term, text, now);
   return tab;
 }
-export function tabFrame(state, key, frame) {
+export function tabFrame(state, key, frame, now) {
   const tab = findTermTab(state, key);
   if (!tab || !frame) return null;
   if (frame.kind === "meta") { if (frame.cursor != null) tab.cursor = frame.cursor; }
   else {
-    feedTerm(tab.term, frame.text);
+    feedTerm(tab.term, frame.text, now);
     // Advance by displayed bytes so a drop between this frame
     // and its trailing meta cannot replay it as a duplicate;
     // the meta (when it arrives) is authoritative.

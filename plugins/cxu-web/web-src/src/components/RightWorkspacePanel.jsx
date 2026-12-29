@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, keyReleaseToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, setTermWindowGeometry, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, keyReleaseToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -226,7 +226,8 @@ function SettingsTab({ t, theme, themes, setTheme, lang, setLang, split, setSpli
 // retry, so shells never leak. Closing a tab cancels its
 // timer, closes only its socket and DELETEs only its session.
 const termHolder = { state: createTermTabs(), sockets: new Map(),
-  timers: new Map(), gens: new Map(), listeners: new Set(), raf: 0,
+  timers: new Map(), syncTimers: new Map(), gens: new Map(),
+  listeners: new Set(), raf: 0,
   upload: null }; // {key, busy, error} paste/drop upload status
 function termNotify() {
   if (termHolder.raf) return;
@@ -242,6 +243,32 @@ function termBumpGen(key) {
 function termClearTimer(key) {
   const timer = termHolder.timers.get(key);
   if (timer) { clearTimeout(timer); termHolder.timers.delete(key); }
+}
+// Synchronized output (?2026): while a tab's program holds
+// a frame, presentation is the BSU snapshot (lib/terminal
+// termLines/termPresentation); this timer force-ends the
+// hold at its deadline (expireSyncOutput) and re-renders,
+// so a crashed/hung program cannot freeze the tab. Armed
+// after every frame for that tab only (background tabs
+// expire too, so switching to one never shows a stale
+// hold); a stale firing for an earlier frame re-arms for
+// the current hold instead of ending it early, and ESU /
+// resize / close simply leave nothing to expire.
+function termClearSyncTimer(key) {
+  const timer = termHolder.syncTimers.get(key);
+  if (timer) { clearTimeout(timer); termHolder.syncTimers.delete(key); }
+}
+function termSyncTimer(key) {
+  termClearSyncTimer(key);
+  const tab = findTermTab(termHolder.state, key);
+  const deadline = tab ? syncDeadline(tab.term) : null;
+  if (deadline == null) return;
+  termHolder.syncTimers.set(key, setTimeout(() => {
+    termHolder.syncTimers.delete(key);
+    const tabNow = findTermTab(termHolder.state, key);
+    if (tabNow && expireSyncOutput(tabNow.term)) termNotify();
+    termSyncTimer(key); // a newer hold may need its own timer
+  }, Math.max(0, deadline - Date.now())));
 }
 const termDelete = (id) => {
   if (id) api(`/api/pty/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
@@ -315,6 +342,7 @@ async function termAttach(t, key, gen) {
       const clips = takeTermClipboard(tabNow.term);
       if (clips.length) writeClipboardTexts(clips,
         typeof navigator !== "undefined" ? navigator.clipboard : null);
+      termSyncTimer(key); // ?2026 hold deadline for this tab
       termNotify();
     }
   };
@@ -361,6 +389,7 @@ function termRetry(t, key, size) {
   if (plan.action === "gone" || plan.action === "live") return;
   const gen = termBumpGen(key);
   termClearTimer(key);
+  termClearSyncTimer(key);
   const ws = h.sockets.get(key);
   h.sockets.delete(key);
   try { ws && ws.close(); } catch { /* already closed */ }
@@ -386,6 +415,7 @@ function termClose(key) {
   if (!removed) return;
   termBumpGen(key); // pending attach/reconnect for this tab dies
   termClearTimer(key);
+  termClearSyncTimer(key);
   const ws = h.sockets.get(key);
   h.sockets.delete(key);
   try { ws && ws.close(); } catch { /* already closed */ }
@@ -473,7 +503,8 @@ function syncTermSize(el) {
   } catch { /* geometry stays unmeasured: reports unanswered */ }
   if (tab.size && size.cols === tab.size.cols && size.rows === tab.size.rows) return;
   tab.size = size;
-  resizeTerm(tab.term, size.cols, size.rows);
+  resizeTerm(tab.term, size.cols, size.rows); // breaks any ?2026 hold
+  termSyncTimer(tab.key);
   api(`/api/pty/${encodeURIComponent(tab.id)}`,
     { method: "PUT", body: JSON.stringify({ size }) }).catch(() => {});
   termNotify();
@@ -496,10 +527,13 @@ function TerminalTab({ t }) {
   useEffect(() => {
     const el = preRef.current;
     if (!el || !activeKey || !active) return;
-    const saved = active.term.scrollTop;
-    stickRef.current = saved == null && !active.term.alt;
-    altRef.current = active.term.alt;
-    el.scrollTop = saved == null ? (active.term.alt ? 0 : el.scrollHeight) : saved;
+    // Presented frame, not the live grid: during a ?2026
+    // hold the snapshot's alt/scroll are what is on screen.
+    const saved = presentedScrollTop(active.term);
+    stickRef.current = saved == null && !termPresentation(active.term).alt;
+    altRef.current = termPresentation(active.term).alt;
+    el.scrollTop = saved == null
+      ? (termPresentation(active.term).alt ? 0 : el.scrollHeight) : saved;
     el.focus();
     syncTermSize(el);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -507,14 +541,16 @@ function TerminalTab({ t }) {
   useEffect(() => {
     const el = preRef.current;
     if (!el || !active) return;
-    if (altRef.current !== active.term.alt) {
-      // Alt-screen switch: main scroll position was stashed
-      // on enter and restored on exit (lib/terminal.js).
-      altRef.current = active.term.alt;
-      const saved = active.term.scrollTop;
-      stickRef.current = saved == null && !active.term.alt;
-      el.scrollTop = saved == null ? (active.term.alt ? 0 : el.scrollHeight) : saved;
-    } else if (stickRef.current && !active.term.alt) el.scrollTop = el.scrollHeight;
+    const presentedAlt = termPresentation(active.term).alt;
+    if (altRef.current !== presentedAlt) {
+      // Alt-screen switch (presented: a ?2026 hold defers
+      // this until ESU/timeout): main scroll position was
+      // stashed on enter and restored on exit (terminal.js).
+      altRef.current = presentedAlt;
+      const saved = presentedScrollTop(active.term);
+      stickRef.current = saved == null && !presentedAlt;
+      el.scrollTop = saved == null ? (presentedAlt ? 0 : el.scrollHeight) : saved;
+    } else if (stickRef.current && !presentedAlt) el.scrollTop = el.scrollHeight;
   });
   // A tab created from the empty state starts at the default
   // size; fit its PTY to the container once it connects.
@@ -679,6 +715,10 @@ function TerminalTab({ t }) {
     return () => el.removeEventListener("wheel", onWheel);
   }, [activeKey]);
   const lines = active ? termLines(active.term) : [];
+  // Painted colors/cursor come from the presented frame
+  // (BSU snapshot during a ?2026 hold); input paths below
+  // keep reading the live term modes.
+  const presented = active ? termPresentation(active.term) : null;
   return (
     <TabShell t={t} title={t("terminal")}>
       <div className="term-tabs" role="tablist" aria-label={t("termTabs")}>
@@ -724,7 +764,8 @@ function TerminalTab({ t }) {
             onScroll={(e) => {
               const el = e.currentTarget;
               stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-              active.term.scrollTop = stickRef.current && !active.term.alt ? null : el.scrollTop;
+              setPresentedScrollTop(active.term,
+                stickRef.current && !presented.alt ? null : el.scrollTop);
             }}
             onClick={() => preRef.current && preRef.current.focus()}
             onFocus={() => { const d = focusEvent(active.term, true); if (d) sendActive(d); }}
@@ -771,9 +812,9 @@ function TerminalTab({ t }) {
               // tracking; Shift+right-click keeps the menu.
               if (mouseTracking(active.term) && !e.shiftKey) e.preventDefault();
             }}
-            style={{ ...(active.term.reverseVideo
-              ? { background: active.term.fg, color: active.term.bg }
-              : { background: active.term.bg, color: active.term.fg }),
+            style={{ ...(presented.reverseVideo
+              ? { background: presented.fg, color: presented.bg }
+              : { background: presented.bg, color: presented.fg }),
               ...(mouseTracking(active.term) ? { cursor: "default" } : {}) }}
             onPaste={(e) => {
               const files = termPasteFiles(e.clipboardData);
@@ -801,11 +842,11 @@ function TerminalTab({ t }) {
             }}>{lines.map((spans, li) => (
               <span key={li}>{spans.map((s, si) => <span key={si} style={s.cursor
                 ? { ...styleCss(s.style),
-                    ...(active.term.cursorStyle === 3 || active.term.cursorStyle === 4
-                      ? { boxShadow: `inset 0 -2px 0 ${active.term.cursorColor || active.term.fg}` }
-                      : active.term.cursorStyle === 5 || active.term.cursorStyle === 6
-                        ? { boxShadow: `inset 2px 0 0 ${active.term.cursorColor || active.term.fg}` }
-                        : { background: active.term.cursorColor || active.term.fg, color: active.term.bg }) }
+                    ...(presented.cursorStyle === 3 || presented.cursorStyle === 4
+                      ? { boxShadow: `inset 0 -2px 0 ${presented.cursorColor || presented.fg}` }
+                      : presented.cursorStyle === 5 || presented.cursorStyle === 6
+                        ? { boxShadow: `inset 2px 0 0 ${presented.cursorColor || presented.fg}` }
+                        : { background: presented.cursorColor || presented.fg, color: presented.bg }) }
                 : styleCss(s.style)}>{s.text}</span>)}{"\n"}</span>
             ))}</pre>
         </>}

@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -329,7 +329,7 @@ ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;2$y\x1b
 feedTerm(qm, "\x1b[?2004h\x1b[?1h\x1b[?1004h\x1b[?7l");
 ok(ask(qm, "\x1b[?2004$p\x1b[?1$p\x1b[?1004$p\x1b[?7$p") === "\x1b[?2004;1$y\x1b[?1;1$y\x1b[?1004;1$y\x1b[?7;2$y", "DECRQM after DECSET");
 ok(ask(qm, "\x1b[?9999$p") === "\x1b[?9999;0$y", "DECRQM unknown mode not recognized");
-ok(ask(qm, "\x1b[?1005$p\x1b[?2026$p") === "\x1b[?1005;2$y\x1b[?2026;4$y", "DECRQM 1005 tracked reset, unimplemented 2026 permanently reset");
+ok(ask(qm, "\x1b[?1005$p\x1b[?2026$p") === "\x1b[?1005;2$y\x1b[?2026;2$y", "DECRQM 1005/2026 tracked reset");
 ok(ask(qm, "\x1b[?2$p\x1b[?8$p") === "\x1b[?2;3$y\x1b[?8;3$y", "DECRQM permanently set modes");
 ok(ask(qm, "\x1b[4$p\x1b[20$p\x1b[2$p\x1b[12$p\x1b[999$p") === "\x1b[4;2$y\x1b[20;2$y\x1b[2;4$y\x1b[12;3$y\x1b[999;0$y", "DECRQM ANSI modes");
 ok(ask(qm, "\x1b[$p\x1b[>25$p") === "", "DECRQM malformed not answered");
@@ -1594,13 +1594,13 @@ ok(xq(dx, ["TN", "Co", "RGB"])
   === `\x1bP1+r${hx("TN")}=${hx("xterm-256color")};${hx("Co")}=${hx("256")};${hx("RGB")}=${hx("8/8/8")}\x1b\\`,
   "XTGETTCAP multi: one reply, request order");
 // unclaimed capabilities: invalid, never invented
-for (const cap of ["Ms", "Sync", "pairs", "cols",
+for (const cap of ["Ms", "pairs", "cols",
     "lines", "co", "li", "tn", "rgb", "tc", "kcuu1", "ku", "Ss",
     "Se", "bce", "xenl", "setrgbf", "constructor", "__proto__"]) {
   ok(xq(dx, [cap]) === "\x1bP0+r\x1b\\", `XTGETTCAP ${cap}: not claimed`);
 }
 // mixed valid + invalid: only the valid pairs come back
-ok(xq(dx, ["Ms", "Co", "Sync"])
+ok(xq(dx, ["Ms", "Co", "pairs"])
   === `\x1bP1+r${hx("Co")}=${hx("256")}\x1b\\`, "XTGETTCAP mixed: invalid omitted");
 // uppercase hex accepted, reply name canonical lowercase hex
 ok(ask(dx, `\x1bP+q${hx("TN").toUpperCase()}\x1b\\`)
@@ -2853,7 +2853,7 @@ ok(dq(ulDq, "m") === "\x1bP1$r0;4:5;58;2;1;2;3m\x1b\\",
 feedTerm(ulDq, "\x1b[!p");
 ok(dq(ulDq, "m") === "\x1bP1$r0m\x1b\\", "DECRQSS m: DECSTR clears underline");
 // XTGETTCAP now claims Smulx/Setulc with terminfo values;
-// Ms/Sync/pairs still unclaimed (list above)
+// Ms/pairs still unclaimed (list above), Sync claimed below
 ok(xq(dx, ["Smulx"])
     === `\x1bP1+r${hx("Smulx")}=${hx("\x1b[4:%p1%dm")}\x1b\\`,
   "XTGETTCAP Smulx terminfo value");
@@ -2861,8 +2861,8 @@ ok(xq(dx, ["Setulc"]) === `\x1bP1+r${hx("Setulc")}=${hx(
     "\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m")}\x1b\\`,
   "XTGETTCAP Setulc packed-RGB terminfo value");
 ok(xq(dx, ["Ms", "Smulx", "Sync"])
-    === `\x1bP1+r${hx("Smulx")}=${hx("\x1b[4:%p1%dm")}\x1b\\`,
-  "XTGETTCAP mixed: Smulx claimed, Ms/Sync still omitted");
+    === `\x1bP1+r${hx("Smulx")}=${hx("\x1b[4:%p1%dm")};${hx("Sync")}=${hx("\x1b[?2026%?%p1%{1}%-%tl%eh%;")}\x1b\\`,
+  "XTGETTCAP mixed: Smulx+Sync claimed in order, Ms omitted");
 // split across chunks, incl. inside the colon form
 const ulSplit = createTerm(80, 24);
 feedTerm(ulSplit, "\x1b[4:");
@@ -3029,5 +3029,273 @@ feedTab(xmTabs, xmTB.key, "\x1b[?69r");
 feedTab(xmTabs, xmTA.key, "\x1b[?69r");
 ok(xmEq(xmTA.term, [true, 2, 5]) && xmEq(xmTB.term, [false, 0, 9]),
   "XTRESTORE ?69: saved margins per tab isolated");
+
+// --- synchronized output ?2026 BSU/ESU (red probe first:
+// BSU held nothing, DECRQM ?2026 answered 4, XTGETTCAP
+// Sync unclaimed, no timeout API, DECSTR/RIS/XTSAVE did
+// not interact -- 11 red; DSR-immediate and nested-BSU
+// single-ESU already green and pinned below). Contour
+// vt-extensions semantics: presentation freezes at the
+// BSU snapshot, the live grid keeps parsing (queries,
+// OSC 52, input modes immediate), ESU presents one frame.
+// Timeout 1000 ms (ghostty common limit; contour spec has
+// no consensus, contour itself resumes at 150 ms -- this
+// web terminal picks 1 s for websocket-split frames) and
+// a 2 Mi-char volume cap both force-end + reset the mode.
+// [now] is injected everywhere below: no real waiting.
+const askAt = (t, s, now) => { feedTerm(t, s, now); return takeTermReplies(t); };
+ok(SYNC_TIMEOUT_MS === 1000 && SYNC_MAX_CHARS === 2 * 1024 * 1024,
+  "sync: timeout 1000ms + volume cap 2Mi chars exported");
+// basic hold/present: text, SGR, cursor move + hide held
+const sy1 = createTerm(20, 6);
+feedTerm(sy1, "old", 1000);
+feedTerm(sy1, "\x1b[?2026h\x1b[H\x1b[31mNEW\x1b[3;5H\x1b[?25l", 1000);
+ok(termText(sy1).startsWith("old")
+  && !termLines(sy1).flat().some((x) => x.style && x.style.fg)
+  && termLines(sy1).flat().some((x) => x.cursor),
+  "sync: BSU holds text/SGR/cursor-move/cursor-hide");
+ok(syncOutputActive(sy1) && syncDeadline(sy1) === 2000,
+  "sync: active, deadline = BSU + 1000ms");
+feedTerm(sy1, "\x1b[?2026l", 1100);
+ok(termText(sy1).startsWith("NEW")
+  && termLines(sy1).flat().some((x) => x.style && x.style.fg)
+  && !termLines(sy1).flat().some((x) => x.cursor)
+  && !syncOutputActive(sy1) && syncDeadline(sy1) === null,
+  "sync: ESU presents text/SGR/hidden cursor at once");
+// DECRQM truthful in all three states
+const syQ = createTerm(20, 6);
+ok(askAt(syQ, "\x1b[?2026$p", 1000) === "\x1b[?2026;2$y",
+  "sync: DECRQM ?2026 reset=2 by default (not 4)");
+feedTerm(syQ, "\x1b[?2026h", 1000);
+ok(askAt(syQ, "\x1b[?2026$p", 1000) === "\x1b[?2026;1$y",
+  "sync: DECRQM ?2026 set=1 during hold");
+feedTerm(syQ, "\x1b[?2026l", 1000);
+ok(askAt(syQ, "\x1b[?2026$p", 1000) === "\x1b[?2026;2$y",
+  "sync: DECRQM ?2026 reset=2 after ESU");
+// text before BSU in the same chunk is in the snapshot,
+// text after ESU in the same chunk is live; second frame
+const sy2 = createTerm(20, 6);
+feedTerm(sy2, "pre\x1b[?2026hHELD\x1b[?2026lpost", 1000);
+ok(termText(sy2) === "preHELDpost", "sync: same-chunk pre/held/post order");
+feedTerm(sy2, "\r\x1b[?2026hSECOND", 1000);
+ok(termText(sy2) === "preHELDpost", "sync: second frame held");
+feedTerm(sy2, "\x1b[?2026l", 1000);
+ok(termText(sy2).startsWith("SECOND"), "sync: second frame presents");
+// alt-screen switch inside the hold is itself held
+const syA = createTerm(20, 6);
+feedTerm(syA, "main", 1000);
+feedTerm(syA, "\x1b[?2026;1049hALT", 1000);
+ok(syA.alt && !termPresentation(syA).alt
+  && termText(syA).includes("main") && !termText(syA).includes("ALT"),
+  "sync: batch ?2026;1049 alt enter held, presented main");
+feedTerm(syA, "\x1b[?2026l", 1000);
+ok(termPresentation(syA).alt && termText(syA).includes("ALT"),
+  "sync: ESU presents alt");
+feedTerm(syA, "\x1b[?2026h\x1b[?1049lBACK", 1000);
+ok(!syA.alt && termPresentation(syA).alt
+  && termText(syA).includes("ALT"),
+  "sync: alt exit inside hold held, presented alt");
+feedTerm(syA, "\x1b[?2026l", 1000);
+ok(termText(syA).includes("BACK") || termText(syA).includes("main"),
+  "sync: ESU presents main after alt exit");
+// batch order: ?1049;2026 snapshots the alt just entered
+const syB = createTerm(20, 6);
+feedTerm(syB, "main\x1b[?1049;2026hALT", 1000);
+ok(termPresentation(syB).alt && !termText(syB).includes("main")
+  && !termText(syB).includes("ALT"),
+  "sync: batch ?1049;2026 snapshot is entered alt, ALT held");
+feedTerm(syB, "\x1b[?2026l", 1000);
+ok(termText(syB).includes("ALT"), "sync: batch-order ESU presents ALT");
+// presented colors/cursor style/title frozen, live moves on
+const syC = createTerm(20, 6);
+feedTerm(syC, "\x1b]0;old-title\x07x", 1000);
+feedTerm(syC, "\x1b[?2026h\x1b[?5h\x1b]11;#112233\x07\x1b[5 q\x1b]0;new-title\x07", 1000);
+ok(termPresentation(syC).reverseVideo === false
+  && termPresentation(syC).bg === TERM_BG
+  && termPresentation(syC).cursorStyle === 0
+  && termPresentation(syC).title === "old-title"
+  && syC.reverseVideo && syC.bg === "#112233" && syC.title === "new-title",
+  "sync: reverse/bg/cursor-style/title presented frozen, live updated");
+feedTerm(syC, "\x1b[?2026l", 1000);
+ok(termPresentation(syC).reverseVideo && termPresentation(syC).bg === "#112233"
+  && termPresentation(syC).cursorStyle === 5
+  && termPresentation(syC).title === "new-title",
+  "sync: ESU presents colors/cursor-style/title");
+// queries answer immediately during the hold, from live state
+const syD = createTerm(20, 6);
+feedTerm(syD, "old\x1b[?2026h\x1b[2;3H\x1b[31m\x1b[?25l", 1000);
+ok(askAt(syD, "\x1b[6n", 1000) === "\x1b[2;3R",
+  "sync: DSR immediate during hold, live cursor");
+ok(askAt(syD, "\x1b[c\x1b[?2026$p\x1b[?25$p", 1000)
+  === "\x1b[?62;22c\x1b[?2026;1$y\x1b[?25;2$y",
+  "sync: DA + DECRQM immediate during hold, live modes");
+ok(askAt(syD, "\x1bP$qm\x1b\\", 1000) === "\x1bP1$r0;31m\x1b\\",
+  "sync: DECRQSS immediate during hold, live SGR");
+ok(askAt(syD, `\x1bP+q${hx("Sync")}\x1b\\`, 1000)
+  === `\x1bP1+r${hx("Sync")}=${hx("\x1b[?2026%?%p1%{1}%-%tl%eh%;")}\x1b\\`,
+  "sync: XTGETTCAP Sync tmux terminfo value during hold");
+feedTerm(syD, "\x1b[?2026l", 1000);
+ok(termText(syD).startsWith("old"), "sync: queries during hold print nothing");
+// OSC 52 side effect immediate; snapshot text is a copy
+// (combining char mutating the live cell cannot leak in)
+const syE = createTerm(20, 6);
+feedTerm(syE, "e", 1000);
+feedTerm(syE, "\x1b[?2026h\u0301\x1b]52;c;aGk=\x07", 1000);
+ok(termText(syE) === "e" && takeTermClipboard(syE).join() === "hi",
+  "sync: OSC52 queued immediately, combining char held");
+feedTerm(syE, "\x1b[?2026l", 1000);
+ok(termText(syE) === "e\u0301", "sync: ESU presents combined char");
+// input modes live during hold
+const syF = createTerm(20, 6);
+feedTerm(syF, "old\x1b[?2026h\x1b[?1000;1006;1004;2004h", 1000);
+ok(mouseTracking(syF) && focusEvent(syF, true) === "\x1b[I"
+  && pasteText(syF, "x") === "\x1b[200~x\x1b[201~"
+  && termText(syF) === "old",
+  "sync: mouse/focus/bracketed-paste live during hold");
+feedTerm(syF, "\x1b[?2026l", 1000);
+// nested BSU: no count, deadline not extended, one ESU ends
+const syG = createTerm(20, 6);
+feedTerm(syG, "a\x1b[?2026h", 1000);
+feedTerm(syG, "\x1b[?2026hB", 1500);
+ok(syncDeadline(syG) === 2000, "sync: nested BSU does not extend deadline");
+feedTerm(syG, "\x1b[?2026lC", 1600);
+ok(!syncOutputActive(syG) && termText(syG) === "aBC",
+  "sync: nested BSU, single ESU ends (boolean mode)");
+// ESU without BSU / duplicate ESU: no-op
+const syH = createTerm(20, 6);
+feedTerm(syH, "\x1b[?2026l\x1b[?2026lx", 1000);
+ok(termText(syH) === "x" && !syncOutputActive(syH),
+  "sync: ESU without BSU no-op");
+// split at every chunk boundary: held until ESU completes
+const sySrc = "\x1b[?2026h\rNEW\x1b[?2026l";
+let sySplitOk = true;
+for (let cut = 1; cut < sySrc.length; cut++) {
+  const t = createTerm(20, 6);
+  feedTerm(t, "old", 1000);
+  feedTerm(t, sySrc.slice(0, cut), 1000);
+  if (!termText(t).startsWith("old")) sySplitOk = false;
+  feedTerm(t, sySrc.slice(cut), 1000);
+  if (!termText(t).startsWith("NEW")) sySplitOk = false;
+}
+ok(sySplitOk, "sync: BSU/ESU split at every chunk boundary");
+// timeout: expire before/at deadline, mode reset, late ESU no-op
+const syT = createTerm(20, 6);
+feedTerm(syT, "old\x1b[?2026h\x1b[Hnew", 1000);
+ok(expireSyncOutput(syT, 1999) === false && termText(syT).startsWith("old"),
+  "sync: expire before deadline keeps hold");
+ok(expireSyncOutput(syT, 2000) === true && termText(syT).startsWith("new"),
+  "sync: expire at deadline flushes frame");
+ok(expireSyncOutput(syT, 3000) === false
+  && askAt(syT, "\x1b[?2026$p", 3000) === "\x1b[?2026;2$y",
+  "sync: after timeout mode reset, DECRQM consistent");
+feedTerm(syT, "\x1b[?2026lmore", 3000);
+ok(termText(syT).includes("more"), "sync: late ESU after timeout no-op, live");
+// feed past deadline auto-expires even without the timer
+const syT2 = createTerm(20, 6);
+feedTerm(syT2, "old\x1b[?2026h\x1b[Hnew", 1000);
+feedTerm(syT2, "!", 2500);
+ok(!syncOutputActive(syT2) && termText(syT2).startsWith("new!"),
+  "sync: feed past deadline auto-flushes, chunk live");
+// stale expire never ends a later frame early
+const syT3 = createTerm(20, 6);
+feedTerm(syT3, "a\x1b[?2026hB", 1000);
+expireSyncOutput(syT3, 2000);
+feedTerm(syT3, "\x1b[?2026hC", 5000);
+ok(expireSyncOutput(syT3, 2000) === false && syncOutputActive(syT3)
+  && termText(syT3) === "aB",
+  "sync: stale expire does not end later hold");
+// volume cap: at cap held, past cap force-end + present
+const syV = createTerm(20, 6);
+feedTerm(syV, "old\x1b[?2026h\x1b[Hnew", 1000);
+const syHead = "old\x1b[?2026h\x1b[Hnew".length;
+feedTerm(syV, "\x07".repeat(SYNC_MAX_CHARS - syHead), 1000);
+ok(syncOutputActive(syV) && termText(syV).startsWith("old"),
+  "sync: at volume cap still held");
+feedTerm(syV, "\x07", 1000);
+ok(!syncOutputActive(syV) && termText(syV).startsWith("new")
+  && askAt(syV, "\x1b[?2026$p", 1000) === "\x1b[?2026;2$y",
+  "sync: past volume cap force-ends, presents, mode reset");
+// resize: same-size keeps, geometry change breaks + presents
+const syR = createTerm(20, 6);
+feedTerm(syR, "old\x1b[?2026h\x1b[Hnew", 1000);
+resizeTerm(syR, 20, 6);
+ok(syncOutputActive(syR) && termText(syR).startsWith("old"),
+  "sync: same-size resize keeps hold");
+resizeTerm(syR, 30, 6);
+ok(!syncOutputActive(syR) && termText(syR).startsWith("new")
+  && askAt(syR, "\x1b[?2026$p", 1000) === "\x1b[?2026;2$y",
+  "sync: cols resize breaks hold, presents, mode reset");
+const syR2 = createTerm(20, 6);
+feedTerm(syR2, "old\x1b[?2026h\x1b[Hnew", 1000);
+resizeTerm(syR2, 20, 10);
+ok(!syncOutputActive(syR2) && termText(syR2).startsWith("new"),
+  "sync: rows-only resize breaks hold");
+// DECSTR ends hold; saved ?2026 slot survives it
+const syS = createTerm(20, 6);
+feedTerm(syS, "old\x1b[?2026h\x1b[?2026s\x1b[Hnew\x1b[!p", 1000);
+ok(!syncOutputActive(syS) && termText(syS).startsWith("new")
+  && askAt(syS, "\x1b[?2026$p", 1000) === "\x1b[?2026;2$y",
+  "sync: DECSTR ends hold, presents, mode reset");
+feedTerm(syS, "\x1b[?2026r\x1b[Hheld", 1000);
+ok(syncOutputActive(syS) && termText(syS).startsWith("new"),
+  "sync: DECSTR kept saved slot, XTRESTORE re-enters hold");
+feedTerm(syS, "\x1b[?2026l", 1000);
+ok(termText(syS).startsWith("held"), "sync: ESU after DECSTR-restore presents");
+// RIS ends hold, reset screen presents, saved slot cleared
+const syS2 = createTerm(20, 6);
+feedTerm(syS2, "old\x1b[?2026h\x1b[?2026s\x1b[Hnew\x1bc", 1000);
+ok(!syncOutputActive(syS2) && !termText(syS2).includes("old")
+  && askAt(syS2, "\x1b[?2026$p", 1000) === "\x1b[?2026;2$y",
+  "sync: RIS ends hold, reset screen shown, mode reset");
+feedTerm(syS2, "\x1b[?2026rX", 1000);
+ok(!syncOutputActive(syS2) && termText(syS2).includes("X"),
+  "sync: RIS cleared saved slot, restore no-op");
+// XTSAVE/XTRESTORE ?2026 both directions
+const syX = createTerm(20, 6);
+feedTerm(syX, "old\x1b[?2026s\x1b[?2026h\x1b[Hnew", 1000);
+feedTerm(syX, "\x1b[?2026r", 1000);
+ok(!syncOutputActive(syX) && termText(syX).startsWith("new"),
+  "sync: XTRESTORE saved-reset ends hold like ESU");
+feedTerm(syX, "\x1b[?2026h\x1b[?2026s\x1b[?2026l\x1b[Hnext", 1000);
+feedTerm(syX, "\x1b[?2026r\x1b[Hheld2", 1000);
+ok(syncOutputActive(syX) && termText(syX).startsWith("next"),
+  "sync: XTRESTORE saved-set begins fresh hold");
+feedTerm(syX, "\x1b[?2026l", 1000);
+ok(termText(syX).startsWith("held2"), "sync: ESU after XTRESTORE presents");
+// presented scroll: user scrolls snapshot, adopted on ESU
+// when the buffer never switched; discarded when it did
+const syP = createTerm(20, 6);
+syP.scrollTop = 123;
+feedTerm(syP, "old\x1b[?2026hnew", 1000);
+setPresentedScrollTop(syP, 456);
+ok(presentedScrollTop(syP) === 456 && syP.scrollTop === 123,
+  "sync: presented scroll kept on snapshot, live untouched");
+feedTerm(syP, "\x1b[?2026l", 1000);
+ok(presentedScrollTop(syP) === 456 && syP.scrollTop === 456,
+  "sync: ESU adopts presented scroll, same buffer");
+const syP2 = createTerm(20, 6);
+syP2.scrollTop = 123;
+feedTerm(syP2, "old\x1b[?2026h\x1b[?1049hALT", 1000);
+setPresentedScrollTop(syP2, 456);
+feedTerm(syP2, "\x1b[?2026l", 1000);
+ok(syP2.alt && syP2.scrollTop !== 456,
+  "sync: ESU after alt switch discards snapshot scroll");
+// per-tab isolation: one tab held, the other live; expire own only
+const syTabs = createTermTabs();
+const syTA = addTermTab(syTabs, { cols: 20, rows: 6 });
+const syTB = addTermTab(syTabs, { cols: 20, rows: 6 });
+feedTab(syTabs, syTA.key, "A-old\x1b[?2026h\x1b[H A-new", 1000);
+feedTab(syTabs, syTB.key, "B-live", 1000);
+ok(termText(syTA.term).startsWith("A-old")
+  && termText(syTB.term).includes("B-live")
+  && syncOutputActive(syTA.term) && !syncOutputActive(syTB.term),
+  "sync: per-tab isolation, other tab live");
+ok(expireSyncOutput(syTA.term, 2000) && termText(syTA.term).includes("A-new")
+  && termText(syTB.term).includes("B-live"),
+  "sync: per-tab expire flushes own tab only");
+// XTGETTCAP Sync claimed outside a hold too, exact value
+ok(xq(dx, ["Sync"])
+  === `\x1bP1+r${hx("Sync")}=${hx("\x1b[?2026%?%p1%{1}%-%tl%eh%;")}\x1b\\`,
+  "XTGETTCAP Sync terminfo value (tmux form)");
 
 console.log(`cxu-web web-src tests: ${n} passed`);

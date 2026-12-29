@@ -886,6 +886,56 @@ running、DELETE 204，验完停进程。残留：浏览器真机
 未验（程序 XTSAVE/XTRESTORE ?69 进出边距的真机
 手感未亲验）；reflow 仍按整行逻辑行（同前）。
 
+终端同步输出（?2026 BSU/ESU）真模拟已做（2026-12-29，
+划掉残留「Sync 未实现/DECRQM ?2026 答 4/XTGETTCAP
+不报 Sync」，红探针先行：BSU 不冻屏、DECRQM 答 4、
+Sync 不报、无超时、DECSTR/RIS/XTSAVE 不联动共 11 项
+红后转绿；DSR 立即答、嵌套 BSU 单 ESU 结束两项探针
+本就绿并钉住）：contour vt-extensions 语义——CSI
+?2026h（BSU）置位后呈现冻结在 BSU 时刻快照（lines
+含光标 span、alt/滚动、反色、fg/bg、光标样式/颜色、
+标题，组件 termLines/termPresentation 只读快照，无
+旁路画中间帧），CSI ?2026l（ESU）复位整帧一次呈现；
+活网格不攒原始字节、照常解析，查询应答（DSR/DA/
+DECRQM/DECRQSS/XTGETTCAP/OSC 颜色，回报活光标/活
+模式/活 SGR）、OSC 52 剪贴板写入、鼠标/focus/
+bracketed paste/kitty 等输入模式在同步期间立即生效
+（程序在帧内等应答不死等），alt 进出、SGR、光标移
+动/隐藏、反色、OSC 10/11/12、标题的呈现都等 ESU。
+DECRQM ?2026 如实答 1/2（不再答 4），XTGETTCAP 现
+如实报 Sync（tmux tty-features terminfo 形
+Sync=\E[?2026%?%p1%{1}%-%tl%eh%;，参数 1 发 BSU、
+其余值发 ESU）。防冻屏双界：超时 1000ms（contour
+规范无共识值、contour 现行 150ms、ghostty 常用上限
+1s；本 web 终端帧走 websocket、慢链可把一帧拆过
+150ms，故取 1s，组件每标签 timer 到期 flush、feed
+入口亦过期自检，时钟可注入测试不真等）与体积上限
+2Mi 字符（同步期间输入按 chunk 粒度计数，超限在该
+chunk 末强制结束整帧呈现，撕裂不丢数据）；两者都
+复位模式（ghostty 口径，DECRQM 与呈现一致，迟到
+ESU no-op）。嵌套/重复 BSU 不计数、不延长截止，一
+次 ESU 结束；无 BSU 的 ESU no-op；BSU/ESU 跨 chunk
+任意切分整序生效；同 chunk 内 BSU 前文本进快照、
+ESU 后文本即时活。几何 resize（cols 或 rows 变）打
+破同步整帧呈现+复位模式（规范允许、ghostty/wintty
+同），同尺寸 resize 保持；DECSTR 结束同步（saved
+槽保留）、RIS 结束同步并清槽。XTSAVE/XTRESTORE
+?2026 走通用 savedModes：同步中存 1、恢复存置位开
+新同步（新快照新截止）、恢复存复位如 ESU 结束。
+同步中用户滚快照的滚动位在 ESU 且 buffer 未切换时
+被活缓冲采纳、切换过则丢弃（不串 alt 滚动）。每标
+签隔离（后台标签 timer 照常到期）。web-src 测试
+1045 项（+54 净增），bundle 328,708B 重建两次字节
+一致（sha256 438d8e2f…），serve 真起（127.0.0.1:
+4263、隔离 HOME、密码鉴权）shell 与 bundle 字节一
+致、/cxu-web/api/status 与 /api/pty 无 token 401、
+basic status 200、PTY create running、DELETE 204，
+验完停进程。残留：浏览器真机未验（真程序 BSU/ESU
+帧的无撕裂手感、1s 超时口径、同步中滚动/切标签未
+亲验）；超时取 1s 而非 contour 现行 150ms 为明示取
+舍（慢链拆帧优先于快解冻）；体积计数 chunk 粒度
+（开同步的 chunk 整块计入，保守偏大）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -1064,8 +1114,11 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   DECRQSS 的 DECSCA/DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
   XTGETTCAP 的 Ms（OSC 52 写入尽力而为、查询不答，
-  无法一致兑现）/Sync/pairs 等未实现
-  能力不报（答无效）；下划线样式/颜色（4:0–4:5、
+  无法一致兑现）/pairs 等未实现
+  能力不报（答无效）；同步输出 ?2026 已做（见 §7：
+  BSU 快照冻结呈现、ESU 整帧、1s 超时+2Mi 体积双界
+  强制 flush 复位、DECRQM 1/2、XTGETTCAP Sync），
+  残留浏览器真机未验与 1s 超时口径取舍；下划线样式/颜色（4:0–4:5、
   58/59）与 XTGETTCAP Smulx/Setulc 已做（见 §7），
   残留浏览器真机下划线渲染未验；OSC 52 浏览器真机
   剪贴板权限未验。
