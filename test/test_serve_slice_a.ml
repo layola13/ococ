@@ -584378,5 +584378,799 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1039\"}]}";
         "{\"model\":\"m1039\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1039\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1040 Provider_gemini hundred-seventy-sixth
+     deep boundary remainder: rotation
+     D1037 gemini hundred-seventy-fifth/D1038 ai_core
+     hundred-seventy-sixth/D1039 openai
+     hundred-seventy-sixth; self-take continuation,
+     D1037-D1039 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred seventy-five prior
+     faces still has a full remainder (181/256
+     values differ from D1037 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-seventy-sixth is taken. Pins flipped
+     spellings/shapes (1040/2080 numerics, gen1040
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D1034 direction, opposite D1037;
+     numeric-derived ren, see gen1040.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1037 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1040 = struct
+   module G1040 = Provider_gemini let js1040 = Provider_openai.json_to_string let obj1040 f1040 = Message.Object f1040
+   let str1040 s1040 = Message.String s1040 let b1040 = string_of_bool
+   let asset1040 source1040 media_type1040 : Ai_core.Media.asset = { source = source1040; media_type = media_type1040 }
+   let url1040 url media_type1040 = asset1040 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1040 let ref1040 provider id media_type1040 =
+   asset1040 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1040 let b64_1040 data media_type1040 =
+   asset1040 (Ai_core.Media.Base64 { data; media_type = media_type1040 }) media_type1040
+   let bytes1040 data media_type1040 = asset1040 (Ai_core.Media.Bytes { data; media_type = media_type1040 })
+   media_type1040 let try1040 f1040 = try js1040 (f1040 ()) with Failure m1040 -> "Failure: " ^ m1040
+   let req1040 ?(model1040 = "gemini-3-pro") msgs1040 =
+   G1040.default_request ~provider:"google" ~model:model1040 msgs1040 let contents1040 ?model1040 msgs1040 =
+   js1040 (Message.Array (G1040.lower_contents (req1040 ?model1040 msgs1040))) let call1040 id1040 name1040 ?signature1040
+   ?(input1040 = obj1040 [ ("a", Message.Int 1) ]) () : G1040.tool_call =
+   { id = id1040; name = name1040; input = input1040; signature = signature1040 }
+   let asst1040 ?(text1040 = "") ?text_signature1040 ?reasoning1040 ?reasoning_signature1040 ?(tool_calls1040 = []) () =
+   G1040.Assistant { text = text1040; text_signature = text_signature1040;
+   reasoning = reasoning1040; reasoning_signature = reasoning_signature1040; tool_calls = tool_calls1040 }
+   let mcp1040 asset1040 = Ai_core.Content_part.Media { asset = asset1040; filename = None; native = None }
+   let tcp1040 t1040 = Ai_core.Content_part.Text t1040 let tool1040 name1040 : G1040.tool =
+   Provider_openai.make_tool ~name:name1040 ~description:("d-" ^ name1040)
+   ~input_schema:(obj1040 [ ("type", str1040 "object") ]) () let err1040 (e1040 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1040.problem e1040.message
+   (match e1040.status with None -> "-" | Some i1040 -> string_of_int i1040) (Option.value e1040.code ~default:"-")
+   (Option.value e1040.body ~default:"-") (Option.value e1040.cause ~default:"-") let native1040 = function
+   | None -> "None" | Some l1040 -> String.concat "," (List.map (fun (k1040, v1040) -> k1040 ^ "=" ^ js1040 v1040) l1040)
+   let usage1040 = function | None -> "None" | Some u1040 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1040.Turn.inputTokens with
+   | None -> "-" | Some f1040 -> string_of_float f1040) (match u1040.outputTokens with
+   | None -> "-" | Some f1040 -> string_of_float f1040) (match u1040.nonCachedInputTokens with
+   | None -> "-" | Some f1040 -> string_of_float f1040) (match u1040.cacheReadInputTokens with
+   | None -> "-" | Some f1040 -> string_of_float f1040) (match u1040.reasoningTokens with
+   | None -> "-" | Some f1040 -> string_of_float f1040) (match u1040.totalTokens with
+   | None -> "-" | Some f1040 -> string_of_float f1040) (match u1040.cost_usd with
+   | None -> "-" | Some f1040 -> string_of_float f1040) (Option.value u1040.cost_source ~default:"-")
+   let norm_id1040 id1040 = if String.length id1040 > 5 && String.sub id1040 0 5 = "tool_" then "tool_GEN" else id1040
+   let ev1040 = function | Turn.Text_start t1040 -> "Text_start " ^ t1040.id | Turn.Text_delta t1040 ->
+   "Text_delta " ^ t1040.id ^ " " ^ t1040.text ^ " native=" ^ native1040 t1040.native
+   | Turn.Text_end t1040 -> "Text_end " ^ t1040.id ^ " native=" ^ native1040 t1040.native
+   | Turn.Reasoning_start t1040 -> "Reasoning_start " ^ t1040.id | Turn.Reasoning_delta t1040 ->
+   "Reasoning_delta " ^ t1040.id ^ " " ^ t1040.text ^ " native=" ^ native1040 t1040.native | Turn.Reasoning_end t1040 ->
+   "Reasoning_end " ^ t1040.id ^ " native=" ^ native1040 t1040.native | Turn.Tool_call t1040 ->
+   "Tool_call " ^ norm_id1040 t1040.id ^ " " ^ t1040.name ^ " " ^ js1040 t1040.input
+   ^ " native=" ^ native1040 t1040.native | Turn.Finish t1040 ->
+   "Finish " ^ Turn.finish_reason_to_string t1040.finish.reason
+   ^ " raw=" ^ Option.value t1040.finish.raw ~default:"-" ^ " usage=" ^ usage1040 t1040.usage
+   ^ " native=" ^ native1040 t1040.native | Turn.Raw r1040 -> "Raw " ^ js1040 r1040 | _ -> "Other" let evs1040 = function
+   | Error e1040 -> "Error " ^ err1040 e1040 | Ok es1040 -> Printf.sprintf "Ok[%d] %s" (List.length es1040)
+   (String.concat " | " (List.map ev1040 es1040))
+   let step1_1040 payload1040 = evs1040 (G1040.step (G1040.create_parser ()) payload1040) let seq1040 payloads1040 =
+   let parser1040 = G1040.create_parser () in
+   let steps1040 = List.map (fun p1040 -> evs1040 (G1040.step parser1040 p1040)) payloads1040 in
+   String.concat " ;; " steps1040 ^ " ;; finish: " ^ evs1040 (Ok (G1040.finish_events parser1040))
+   let seqnr1040 items1040 = let parser1040 = G1040.create_parser () in let steps1040 = List.map (fun item1040 ->
+   match item1040 with | `S s1040 -> evs1040 (G1040.step parser1040 s1040)
+   | `N -> "next:" ^ evs1040 (Ok (G1040.next_request parser1040))) items1040 in String.concat " ;; " steps1040
+   ^ " ;; finish: " ^ evs1040 (Ok (G1040.finish_events parser1040)) let cand1040 parts1040 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1040 let gen1040 r1040 =
+   js1040 (Option.value (G1040.generation_config r1040) ~default:Message.Null)
+   let body1040 r1040 = js1040 (G1040.body r1040) let contains1040 needle1040 hay1040 =
+   let n1040 = String.length needle1040 and h1040 = String.length hay1040 in let rec go1040 i1040 = i1040 + n1040 <= h1040
+   && (String.sub hay1040 i1040 n1040 = needle1040 || go1040 (i1040 + 1)) in go1040 0 let collected1040 = ref []
+   let p1040 _label1040 value1040 = let buf1040 = Buffer.create (String.length value1040) in String.iter (function
+   | '\n' -> Buffer.add_string buf1040 "\\n" | '\t' -> Buffer.add_string buf1040 "\\t"
+   | '\r' -> Buffer.add_string buf1040 "\\r" | c1040 -> Buffer.add_char buf1040 c1040) value1040;
+   collected1040 := Buffer.contents buf1040 :: !collected1040
+   let () =
+   (* A path consts (8) *)
+   p1040 "path slash" (G1040.path "m1040:x"); p1040 "path paren" (G1040.path "m1040{y}");
+   p1040 "path star" (G1040.path "m1040@x"); p1040 "path dquote" (G1040.path "m1040~q");
+   p1040 "path models nested" (G1040.path "models/m1040/");
+   p1040 "consts base sentinel min" (G1040.default_base_url ^ "@" ^ string_of_int (G1040.min_thinking_budget - 1040)
+   ^ "@" ^ G1040.skip_thought_signature_validator);
+   p1040 "native keys order" (String.concat "|" G1040.native_keys);
+   p1040 "lower starts edges" (G1040.lower "1040GeMiNi" ^ " " ^ b1040 (G1040.starts_with "gemini" "gemini-1040")
+   ^ " " ^ b1040 (G1040.starts_with "g" "") ^ " " ^ b1040 (G1040.starts_with "g" "g1040"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1040 ("routes " ^ m) (b1040 (G1040.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1040x"; "gemini-2.5-pro1040x"; "gemini-2.5_flash-1040"; "gemini-2.5@1040";
+   "gemini-2.5#1040"; "gemini-2.5$1040"; "gemini-2.5*1040"; "gemini-2.5!1040";
+   "gemini-2.5.10400"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1040"; "gemini-1040-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1040" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1040 ("omits " ^ m) (b1040 (G1040.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1040-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1040-flash"; "gemma-5"; "gemini-2080-pro"; " gemini-1040";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1040"; "gemini-live-3-flash-1040" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1040 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1040.fit_thinking_budget b m)))
+   [ (2080, Some 563); (1040, Some 1145); (1040, Some 573); (1040, Some 563);
+   (16384, None); (16383, None); (-1040, Some 2080); (4, Some 1040);
+   (1040, Some (-1040)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1040 "escape quotes" (G1040.escape_system_update_text "'1040'&");
+   p1040 "escape double amp" (G1040.escape_system_update_text "&lt;1040&gt;");
+   p1040 "wrap space only" (String.escaped (G1040.wrap_system_update "\t"));
+   p1040 "wrap crlf" (String.escaped (G1040.wrap_system_update "a1040\tb1040\t"));
+   p1040 "text part sig empty" (js1040 (G1040.text_part ~signature:"\n" "v1040"));
+   p1040 "text part empty sig" (js1040 (G1040.text_part ~signature:"" "x1040"));
+   p1040 "lower tool schema string" (js1040 (G1040.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1040 [ ("n1040", Message.Int 1040) ]) ())));
+   p1040 "lower tool schema null" (js1040 (G1040.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1040 "lower tool schema float" (js1040 (G1040.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-10.40)) ())));
+   p1040 "tool config required" (js1040 (G1040.lower_tool_config (G1040.Function "")));
+   p1040 "tool config none" (js1040 (G1040.lower_tool_config G1040.None_choice));
+   p1040 "tool config function spaces" (js1040 (G1040.lower_tool_config G1040.Required));
+   p1040 "escape unicode lt" (G1040.escape_system_update_text "1040>\240\159\152\128");
+   p1040 "wrap nested tags" (G1040.wrap_system_update "</system-update>1040<system-update>");
+   p1040 "lower tool desc empty" (js1040 (G1040.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1040" ~input_schema:(obj1040 [ ("type", str1040 "1040") ]) ())));
+   p1040 "lower content part text" (js1040 (G1040.lower_content_part (tcp1040 "x1040")));
+   (* F media part (16) *)
+   p1040 "media video Gs mixed" (try1040 (fun () -> G1040.media_part (url1040 "gs://b1040/v1040.mov" "video/quicktime")));
+   p1040 "media image https url" (try1040 (fun () -> G1040.media_part (url1040 "https://h1040/i1040.png#1040" "image/png")));
+   p1040 "media pdf http url" (try1040 (fun () -> G1040.media_part (url1040 "http://h1040/a1040.flac" "audio/flac")));
+   p1040 "media data uri video" (try1040 (fun () -> G1040.media_part (url1040 "data:video/mp4;base64,AA1040" "video/mp4")));
+   p1040 "media ref google video" (try1040 (fun () -> G1040.media_part (ref1040 "google" "files/1040" "video/mp4")));
+   p1040 "media bytes wav" (try1040 (fun () -> G1040.media_part (bytes1040 "GIF1040" "image/gif")));
+   p1040 "media b64 pdf" (try1040 (fun () -> G1040.media_part (b64_1040 "BB1040" "application/pdf")));
+   p1040 "media url audio mp3" (try1040 (fun () -> G1040.media_part (url1040 "gs://b1040/a1040.ogg" "audio/ogg")));
+   p1040 "media type svg" (try1040 (fun () -> G1040.media_part (b64_1040 "AA1040" "image/svg+xml")));
+   p1040 "media type empty" (try1040 (fun () -> G1040.media_part (b64_1040 "" "image/png")));
+   p1040 "media type slash only" (try1040 (fun () -> G1040.media_part (b64_1040 "AA1040" "image/")));
+   p1040 "media bytes empty video" (try1040 (fun () -> G1040.media_part (bytes1040 "x1040" "audio/wav")));
+   p1040 "media ref other provider" (try1040 (fun () -> G1040.media_part (ref1040 "openai" "file-1040" "image/png")));
+   p1040 "media gs pdf url" (try1040 (fun () -> G1040.media_part (url1040 "gs://b1040/d1040.txt" "text/plain")));
+   p1040 "media b64 webp" (try1040 (fun () -> G1040.media_part (b64_1040 "AA1040" "image/webp")));
+   p1040 "media video gs query" (try1040 (fun () -> G1040.media_part (url1040 "gs://b1040/v1040.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1040 "contents system only" (contents1040 [ G1040.System "s1040"; G1040.User "u1040"; G1040.System "t1040" ]);
+   p1040 "contents user assistant" (contents1040 [ G1040.User "u1040"; asst1040 ~text1040:"a1040" () ]);
+   p1040 "contents reasoning sig" (contents1040 [ asst1040 ~reasoning1040:"r1040" ~reasoning_signature1040:"rs1040" () ]);
+   p1040 "contents text sig reasoning sig" (contents1040 [ asst1040 ~text1040:"t1040" ~text_signature1040:"ts1040" () ]);
+   p1040 "contents user content media only" (contents1040
+   [ G1040.User_content [ tcp1040 "x1040"; mcp1040 (b64_1040 "AA1040" "image/png") ] ]);
+   p1040 "contents assistant content text only" ((try contents1040 [ G1040.Assistant_content [ tcp1040 "a1040"; mcp1040 (b64_1040 "AA1040" "image/png") ] ] with Failure m1040 -> "Failure: " ^ m1040));
+   p1040 "contents result then assistant" (contents1040
+   [ G1040.User "u1040"; G1040.Tool_result { id = "c1040"; name = "f"; content = "r1040" } ]);
+   p1040 "contents system user system user" (contents1040
+   [ asst1040 ~text1040:"a1040" (); G1040.System "s1040"; G1040.User "u1040" ]);
+   p1040 "contents reasoning sig only empty" (contents1040 [ asst1040 ~text1040:"" ~reasoning1040:"" () ]);
+   p1040 "contents empty assistant" (contents1040 [ asst1040 () ]);
+   p1040 "contents user spaces" (contents1040 [ G1040.User "   " ]);
+   p1040 "contents system tab merge" (contents1040 [ G1040.System "\t1040\r" ]);
+   p1040 "contents two results diff" (contents1040
+   [ G1040.Tool_result { id = "c1"; name = "f"; content = "r1040" };
+   G1040.Tool_result { id = "c2"; name = "g1040"; content = "s1040" } ]);
+   p1040 "contents user content empty" (contents1040 [ G1040.User_content [ tcp1040 "" ] ]);
+   p1040 "contents assistant content empty" (contents1040 [ G1040.Assistant_content [ tcp1040 "" ] ]);
+   p1040 "contents live3 call keep" (contents1040 ~model1040:"gemini-3-flash"
+   [ asst1040 ~tool_calls1040:[ call1040 "id1040" "f" () ] () ]);
+   p1040 "contents gemini2 call omit" (contents1040 ~model1040:"gemini-2.5-flash"
+   [ asst1040 ~tool_calls1040:[ call1040 "id1040" "f" () ] () ]);
+   p1040 "contents user emoji" (contents1040 [ G1040.User "\240\159\152\1281040 <x>" ]);
+   p1040 "contents system tags" (contents1040 [ G1040.System " 1040 " ]);
+   p1040 "contents assistant text spaces" (contents1040 [ asst1040 ~text1040:"\t1040\n" () ]);
+   (* H calls results tool content (24) *)
+   p1040 "calls four unsigned" (contents1040 [ asst1040 ~tool_calls1040:
+   [ call1040 "c1" "a" (); call1040 "c2" "b" (); call1040 "c3" "c" (); call1040 "c4" "d" () ] () ]);
+   p1040 "calls signed first only" (contents1040 [ asst1040 ~tool_calls1040:
+   [ call1040 "c1" "a" ~signature1040:"s1040" (); call1040 "c2" "b" (); call1040 "c3" "c" () ] () ]);
+   p1040 "calls signed last only" (contents1040 [ asst1040 ~tool_calls1040:
+   [ call1040 "c1" "a" ~signature1040:"" (); call1040 "c2" "b" ~signature1040:"s1040" () ] () ]);
+   p1040 "call input string" (contents1040 [ asst1040 ~tool_calls1040:[ call1040 "c1040" "f" ~input1040:(str1040 "") () ] () ]);
+   p1040 "call input int" (contents1040 [ asst1040 ~tool_calls1040:[ call1040 "c1040" "f" ~input1040:(Message.Float 10.40) () ] () ]);
+   p1040 "call input bool" (contents1040 [ asst1040 ~tool_calls1040:[ call1040 "c1040" "f" ~input1040:(Message.Bool false) () ] () ]);
+   p1040 "call input nested array" (contents1040 [ asst1040 ~tool_calls1040:[ call1040 "c1040" "f"
+   ~input1040:(obj1040 [ ("x1040", Message.Array [ Message.Int 2080 ]) ]) () ] () ]);
+   p1040 "result spaces content" (contents1040 [ G1040.Tool_result { id = "c1040"; name = "f"; content = "" } ]);
+   p1040 "result json like" (contents1040 [ G1040.Tool_result { id = "c1040"; name = "f"; content = "[1040]" } ]);
+   p1040 "results same id diff name" (contents1040
+   [ G1040.Tool_result { id = "c1040"; name = "f"; content = "r1040" };
+   G1040.Tool_result { id = "c1040"; name = "f"; content = "s1040" } ]);
+   p1040 "tool content media only modern" (contents1040 [ G1040.Tool_result_content { id = "c1040"; name = "f";
+   content = [ tcp1040 ""; mcp1040 (b64_1040 "AA1040" "image/png") ] } ]);
+   p1040 "tool content legacy text only" (contents1040 ~model1040:"gemini-2.5-pro"
+   [ G1040.Tool_result_content { id = "c1040"; name = "f"; content = [ mcp1040 (b64_1040 "AA1040" "image/png"); tcp1040 "a1040" ] } ]);
+   p1040 "pending flush by user" ((try contents1040 [ G1040.Tool_result_content { id = "c1040"; name = "f";
+   content = [ mcp1040 (url1040 "gs://b1040/v1040.mov" "video/quicktime") ] }; G1040.User "next1040" ] with Failure m1040 -> "Failure: " ^ m1040));
+   p1040 "pending flush by result" (contents1040 [ G1040.Tool_result_content { id = "c1040"; name = "f";
+   content = [ mcp1040 (b64_1040 "AA1040" "image/png") ] };
+   G1040.Tool_result { id = "c2"; name = "g"; content = "r1040" } ]);
+   p1040 "result omit gemini2" (contents1040 ~model1040:"gemini-2-flash"
+   [ G1040.Tool_result { id = "c1040"; name = "f"; content = "r1040" } ]);
+   p1040 "result keep gemini3" (contents1040 ~model1040:"gemini-3-pro"
+   [ G1040.Tool_result { id = "c1040"; name = "f"; content = "r1040" } ]);
+   p1040 "call name unicode" (contents1040 [ asst1040 ~tool_calls1040:[ call1040 "c1040" "f1040.g" () ] () ]);
+   p1040 "call id spaces" (contents1040 [ asst1040 ~tool_calls1040:[ call1040 "" "f1040" () ] () ]);
+   p1040 "result name empty" (contents1040 [ G1040.Tool_result { id = ""; name = "f1040"; content = "r1040" } ]);
+   p1040 "tool content three texts" (contents1040 [ G1040.Tool_result_content { id = "c1040"; name = "f";
+   content = [ tcp1040 "a1040"; tcp1040 "b1040"; tcp1040 "c1040" ] } ]);
+   p1040 "tool content media text media" (contents1040 [ G1040.Tool_result_content { id = "c1040"; name = "f";
+   content = [ mcp1040 (b64_1040 "AA1040" "image/png"); tcp1040 "post1040"; mcp1040 (b64_1040 "BB1040" "image/jpeg") ] } ]);
+   p1040 "tool content legacy bytes text" ((try contents1040 ~model1040:"gemini-2.5-flash"
+   [ G1040.Tool_result_content { id = "c1040"; name = "f"; content =
+   [ mcp1040 (bytes1040 "x1040" "audio/wav"); tcp1040 "tail1040" ] } ] with Failure m1040 -> "Failure: " ^ m1040));
+   p1040 "tool content modern ref inline" ((try contents1040 [ G1040.Tool_result_content { id = "c1040"; name = "f";
+   content = [ tcp1040 "cap1040"; mcp1040 (ref1040 "google" "files/1040" "image/png") ] } ] with Failure m1040 -> "Failure: " ^ m1040));
+   p1040 "calls text reasoning calls" (contents1040 [ asst1040 ~text1040:"t1040" ~reasoning1040:"r1040"
+   ~tool_calls1040:[ call1040 "c1" "a" ~signature1040:"s1040" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1040 [ G1040.User "hi1040" ] in
+   p1040 "gen temp zero" (gen1040 { req0 with temperature = Some 3.040 });
+   p1040 "gen temp negative" (gen1040 { req0 with temperature = Some 0. });
+   p1040 "gen top p one" (gen1040 { req0 with top_p = Some 1.040 });
+   p1040 "gen top k zero" (gen1040 { req0 with top_k = Some 1040 });
+   p1040 "gen seed negative" (gen1040 { req0 with seed = Some 2080 });
+   p1040 "gen max zero" (gen1040 { req0 with max_tokens = Some (-1040) });
+   p1040 "gen penalties zero" (gen1040 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1040 "gen stop empty list" (gen1040 { req0 with stop = Some [] });
+   p1040 "gen stop one empty" (gen1040 { req0 with stop = Some [ "1040" ] });
+   p1040 "gen budget zero" (gen1040 { req0 with options = { G1040.default_options with thinking_config =
+   Some { G1040.thinking_budget = Some 1040; include_thoughts = Some true; thinking_level = None } } });
+   p1040 "gen budget negative" (gen1040 { req0 with options = { G1040.default_options with thinking_config =
+   Some { G1040.thinking_budget = Some 2080; include_thoughts = None; thinking_level = Some "high" } } });
+   p1040 "gen include false" (gen1040 { req0 with options = { G1040.default_options with thinking_config =
+   Some { G1040.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1040" } } });
+   p1040 "gen level high" (gen1040 { req0 with options = { G1040.default_options with thinking_config =
+   Some { G1040.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1040" } } });
+   p1040 "gen level High caps" (gen1040 { req0 with options = { G1040.default_options with thinking_config =
+   Some { G1040.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1040 "gen level empty" (gen1040 { req0 with options = { G1040.default_options with thinking_config =
+   Some { G1040.thinking_budget = None; include_thoughts = None; thinking_level = Some "1040" } } });
+   p1040 "body cached spaces" (body1040 { req0 with options = { G1040.default_options with cached_content = Some "" } });
+   p1040 "body tier flex" (body1040 { req0 with options = { G1040.default_options with service_tier = Some "standard1040" } });
+   p1040 "body tier unknown" (body1040 { req0 with options = { G1040.default_options with service_tier = Some "" } });
+   p1040 "body labels empty key val" (body1040 { req0 with options = { G1040.default_options with
+   labels = [ ("k1040", "v1040"); ("k1040", "w1040") ] } });
+   p1040 "body safety array" (body1040 { req0 with options = { G1040.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1040 ]) } });
+   p1040 "body safety null" (body1040 { req0 with options = { G1040.default_options with
+   safety_settings = Some (str1040 "1040") } });
+   p1040 "body safety int" (body1040 { req0 with options = { G1040.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1040 "body system one empty" (body1040 { req0 with system = [ "s1040" ] });
+   p1040 "body tools two" (body1040 { req0 with tools = [ tool1040 "f1040" ] });
+   p1040 "body choice required no tools" (body1040 { req0 with tool_choice = Some G1040.Required });
+   p1040 "body choice auto tools" (body1040 { req0 with tools = [ tool1040 "f1040"; tool1040 "g1040" ]; tool_choice = Some G1040.None_choice });
+   p1040 "body model legacy" (body1040 (req1040 ~model1040:"gemini-1040" [ G1040.User "hi1040" ]));
+   p1040 "gen all fields" (gen1040 { req0 with max_tokens = Some 1040; temperature = Some 10.40;
+   top_p = Some (-1.040); top_k = Some 2080; seed = Some (-2080); stop = Some [ ""; "x1040" ] });
+   (* J error of event (16) *)
+   let eoe s = err1040 (G1040.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1040 "err code 400 plain" (eoe {|{"error":{"message":"ia1040","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1040 "err code 401" (eoe {|{"error":{"message":"ua1040","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1040 "err code 403 plain" (eoe {|{"error":{"message":"pd1040","code":403,"status":"PERMISSION_DENIED1040"}}|});
+   p1040 "err code 429 plain" (eoe {|{"error":{"message":"rl1040","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1040 "err code 500 plain" (eoe {|{"error":{"message":"int1040","code":501}}|});
+   p1040 "err code 502" (eoe {|{"error":{"message":"bg1040","code":503}}|});
+   p1040 "err code 503 no status" (eoe {|{"error":{"message":"de1040","code":504,"status":"UNAVAILABLE"}}|});
+   p1040 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1040","code":404}}|});
+   p1040 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1040 "err code string numeric" (eoe {|{"error":{"message":"m1040","code":"400"}}|});
+   p1040 "err code float" (eoe {|{"error":{"message":"m1040","code":429.9}}|});
+   p1040 "err null fields" (eoe {|{"error":true}|});
+   p1040 "err empty object" (eoe {|{"error":null}|});
+   p1040 "err details message" (eoe {|{"error":{"message":"m1040","code":400,"details":{"x":1040}}}|});
+   p1040 "err status lowercase" (eoe {|{"error":{"message":"m1040","code":400,"status":""}}|});
+   p1040 "err top level string" (eoe {|1040|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1040.map_finish_reason r tc) in
+   p1040 "fin stop no tools" (fin (Some "STOP") true);
+   p1040 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1040 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1040 "fin recitation" (fin (Some "RECITATION1040") false);
+   p1040 "fin blocklist" (fin (Some "blocklist") true);
+   p1040 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1040 "fin spii" (fin (Some "SPII1040") true);
+   p1040 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1040 "fin image other" (fin (Some "IMAGE_OTHER1040") false);
+   p1040 "fin other" (fin (Some "") false);
+   p1040 "fin unspecified no tools" (fin None true);
+   p1040 "terminal stop" (match G1040.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1040 "terminal max tokens" (match G1040.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1040 "terminal other" (match G1040.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1040 "terminal none" (match G1040.terminal_finish_reason (Some "1040") with None -> "none" | Some s -> s);
+   p1040 "filtered recitation" (b1040 (G1040.content_filtered (Some "RECITATION")));
+   p1040 "filtered blocklist" (b1040 (G1040.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1040 "filtered spii" (b1040 (G1040.content_filtered (Some "STOP")));
+   p1040 "filtered none" (b1040 (G1040.content_filtered None));
+   p1040 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1040.error_finish_reasons)
+   (List.length G1040.recoverable_finish_reasons) (List.length G1040.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1040 (G1040.map_usage (Stream.Json.parse_opt s)) in
+   p1040 "usage prompt only" (mu {|{"promptTokenCount":1040}|});
+   p1040 "usage candidates only" (mu {|{"candidatesTokenCount":1040}|});
+   p1040 "usage total only" (mu {|{"totalTokenCount":1040}|});
+   p1040 "usage thoughts only" (mu {|{"thoughtsTokenCount":1040}|});
+   p1040 "usage cached only" (mu {|{"cachedContentTokenCount":1040}|});
+   p1040 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":2080}|});
+   p1040 "usage negative prompt" (mu {|{"promptTokenCount":-2080,"candidatesTokenCount":-1040}|});
+   p1040 "usage float counts" (mu {|{"promptTokenCount":1040.5,"candidatesTokenCount":2080.5}|});
+   p1040 "usage cost string" (mu {|{"cost":"1040","promptTokenCount":1040}|});
+   p1040 "usage empty object" (mu {|{}|});
+   p1040 "usage null json" (mu {|{"trafficType":"1040","promptTokenCount":2080}|});
+   p1040 "usage extra fields" (mu {|{"promptTokenCount":1040,"candidatesTokenCount":1040,"totalTokenCount":1040,"cachedContentTokenCount":2080,"thoughtsTokenCount":2080,"toolUsePromptTokenCount":1040,"cost":10.40}|});
+   let cont ss = usage1040 (G1040.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1040 "continued empty" (cont []);
+   p1040 "continued single" (cont [ {|{"candidatesTokenCount":1040,"cost":2.040}|} ]);
+   p1040 "continued three cost" (cont
+   [ {|{"promptTokenCount":1040,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2080,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1040,"candidatesTokenCount":7}|} ]);
+   p1040 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":2080,"cachedContentTokenCount":1040,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1040,"candidatesTokenCount":2}|} ]);
+   p1040 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":2080,"totalTokenCount":1040}|}; {|{"thoughtsTokenCount":1040,"totalTokenCount":2080}|} ]);
+   p1040 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1040,"cost":3.040}|}; {|{"promptTokenCount":2080,"cost":1.040}|} ]);
+   p1040 "sum tokens empty" (match G1040.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1040 "sum tokens single neg" (match G1040.sum_tokens [ Some (-1040.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1040 "step text finish same" (seq1040
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1040"}]}}]}|} ]);
+   p1040 "step call finish same" (seq1040
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1040","name":"f","args":{"x":1040}}},{"text":"post1040"}]}}]}|} ]);
+   p1040 "step reasoning only frame" (step1_1040 (cand1040 {|{"text":"t1040","thoughtSignature":"ts1040"}|}));
+   p1040 "step two calls same frame" (step1_1040 (cand1040
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1040}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1040 "step thought sig only part" (step1_1040 (cand1040 {|{"text":"t1040","thought":false,"thoughtSignature":"sig1040"}|}));
+   p1040 "step text empty no thought" (seq1040 [ cand1040 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1040 "step call args string" (step1_1040 (cand1040 {|{"functionCall":{"id":"c1040","name":"f","args":1040}}|}));
+   p1040 "step call args int" (step1_1040 (cand1040 {|{"functionCall":{"id":"c1040","name":"f","args":true}}|}));
+   p1040 "step call args null" (step1_1040 (cand1040 {|{"functionCall":{"id":"c1040","name":"f","args":"x1040"}}|}));
+   p1040 "step call args array" (step1_1040 (cand1040 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1040 "step call id numeric" (step1_1040 (cand1040 {|{"functionCall":{"id":"c1040","args":{}}}|}));
+   p1040 "step call name numeric" (step1_1040 (cand1040 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1040 "step executable code part" (step1_1040 (cand1040 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1040","output":"1040"}}|}));
+   p1040 "step inline missing mime" (step1_1040 (cand1040 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1040 "step inline missing data" (step1_1040 (cand1040 {|{"inlineData":{"mimeType":1040,"data":"AA1040"}}|}));
+   p1040 "step file data part" (step1_1040 (cand1040 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1040/v1040.mov"}}|}));
+   p1040 "step candidate index" (step1_1040
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1040 "step finish numeric" (seq1040 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1040 "step usage only frame" (seq1040 [ {|{"usageMetadata":{"promptTokenCount":1040}}|} ]);
+   p1040 "step feedback other" (seq1040 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1040 "step error code string" (step1_1040 {|{"error":{"message":"m1040","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1040 "step candidates empty" (seq1040 [ {|{"candidates":[]}|} ]);
+   p1040 "step candidates null" (seq1040 [ {|{"candidates":null}|} ]);
+   p1040 "step top array" (step1_1040 {|{}|});
+   p1040 "step top number" (step1_1040 {|"x1040"|});
+   p1040 "step role MODEL caps" (step1_1040 {|{"candidates":[{"content":{"role":"MODEL1040","parts":[{"text":"hi1040"}]}}]}|});
+   p1040 "step text thought false" (step1_1040 (cand1040 {|{"text":"hi1040","thought":false}|}));
+   p1040 "step text thought string" (step1_1040 (cand1040 {|{"functionCall":{"id":"c1040","name":"f","args":{}},"thoughtSignature":"cs1040"},{"text":"hi1040"}|}));
+   (* N seq finish next sse (16) *)
+   p1040 "seq text then error" (seq1040 [ cand1040 {|{"text":"hi1040"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1040 "seq call finish max" (seq1040 [ cand1040 {|{"functionCall":{"id":"c1040","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1040 "seq next before any" (seqnr1040 [ `S {|{"text":"hi1040"}|}; `N ]);
+   p1040 "seq next after finish" (seqnr1040 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1040 "sse crlf" (evs1040 (G1040.parse_sse ("data: " ^ cand1040 {|{"text":"hi1040"}|} ^ "\n")));
+   p1040 "sse multiline data" (evs1040 (G1040.parse_sse ("id: 1040\ndata: " ^ cand1040 {|{"text":"hi1040"}|} ^ "\n\n")));
+   p1040 "sse done marker" (evs1040 (G1040.parse_sse "data: [DONE]\n\n"));
+   p1040 "sse empty body" (evs1040 (G1040.parse_sse ""));
+   p1040 "sse include raw error" (evs1040 (G1040.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1040\",\"code\":500}}\n\n"));
+   p1040 "seq two finishes" (seq1040 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1040 "seq feedback then finish" (seq1040 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1040 "seq usage twice finish" (seq1040
+   [ {|{"usageMetadata":{"promptTokenCount":2080,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1040,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1040 "sse custom route valid" (evs1040 (G1040.parse_sse ~route:"google/generate1040"
+   ("data: " ^ cand1040 {|{"text":"hi1040"}|} ^ "\n\n")));
+   p1040 "sse custom metadata key" (evs1040 (G1040.parse_sse ~metadata_key:"google1040"
+   ("data: " ^ cand1040 {|{"text":"hi1040"}|} ^ "\n\n")));
+   p1040 "seq reasoning call sig" (seq1040 [ cand1040 {|{"functionCall":{"id":"c1040","name":"f","args":{}},"thoughtSignature":"cs1040"}|};
+   cand1040 {|{"text":"r1040","thought":true,"thoughtSignature":"rs1040"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1040 "finish events empty parser" (evs1040 (Ok (G1040.next_request (G1040.create_parser ()))))
+   end in
+   let all1040 = List.rev !M1040.collected1040 in
+   let slice1040 a1040 b1040 =
+     List.filteri (fun i1040 _ -> i1040 >= a1040 && i1040 < b1040) all1040
+   in
+   check "D1040 1 path consts"
+     (slice1040 0 8 =
+      [
+        "/models/m1040:x:streamGenerateContent?alt=sse";
+        "/models/m1040{y}:streamGenerateContent?alt=sse";
+        "/models/m1040@x:streamGenerateContent?alt=sse";
+        "/models/m1040~q:streamGenerateContent?alt=sse";
+        "/models/models/m1040/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-528@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1040gemini true false true" ])
+   ;
+   check "D1040 2 legacy suffix punct"
+     (slice1040 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1040 3 legacy version caps"
+     (slice1040 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1040 4 omits majors"
+     (slice1040 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1040 5 omits live gemma"
+     (slice1040 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1040 6 fit escape wrap"
+     (slice1040 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1040";
+        "4" ])
+   ;
+   check "D1040 7 escape tool schema"
+     (slice1040 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1040'&amp;";
+        "&amp;lt;1040&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1040\\tb1040\\t\\n</system-update>" ])
+   ;
+   check "D1040 8 tool config media"
+     (slice1040 56 64 =
+      [
+        "{\"text\":\"v1040\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1040\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1040\":1040}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-10.4}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1040 9 media ref bytes"
+     (slice1040 64 72 =
+      [
+        "1040&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1040&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1040\",\"parametersJsonSchema\":{\"type\":\"1040\"}}";
+        "{\"text\":\"x1040\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1040/v1040.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1040 10 media types gs"
+     (slice1040 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1040\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTA0MA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1040\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1040\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1040\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEwNDA=\"}}" ])
+   ;
+   check "D1040 11 contents system sig"
+     (slice1040 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1040\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1040/v1040.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1040\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1040\"},{\"text\":\"<system-update>\\nt1040\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1040\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1040\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1040\",\"thought\":true,\"thoughtSignature\":\"rs1040\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1040\",\"thoughtSignature\":\"ts1040\"}]}]" ])
+   ;
+   check "D1040 12 contents empty lists"
+     (slice1040 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1040\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1040\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1040\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1040\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1040\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1040\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1040\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1040\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1040\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1040\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1040 13 contents omit emoji"
+     (slice1040 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1040\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1040\",\"response\":{\"name\":\"g1040\",\"content\":\"s1040\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1040\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281040 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1040 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1040\\n\"}]}]" ])
+   ;
+   check "D1040 14 calls signed inputs"
+     (slice1040 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1040\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1040\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1040\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1040\",\"name\":\"f\",\"args\":10.4},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1040\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1040\",\"name\":\"f\",\"args\":{\"x1040\":[2080]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1040 15 call inputs results"
+     (slice1040 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1040]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1040\"}}},{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1040\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1040\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1040\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1040\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1040/v1040.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1040\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1040\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1040\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1040\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1040\"}}}]}]" ])
+   ;
+   check "D1040 16 tool content pending"
+     (slice1040 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1040\",\"name\":\"f1040.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1040\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1040\",\"response\":{\"name\":\"f1040\",\"content\":\"r1040\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1040\\nb1040\\nc1040\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1040\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1040\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1040\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1040\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEwNDA=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1040\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1040\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1040\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1040\",\"thought\":true},{\"text\":\"t1040\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1040\"}]}]" ])
+   ;
+   check "D1040 17 result omit keep"
+     (slice1040 128 136 =
+      [
+        "{\"temperature\":3.04}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.04}";
+        "{\"topK\":1040}";
+        "{\"seed\":2080}";
+        "{\"maxOutputTokens\":-1040}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1040 18 tool content order"
+     (slice1040 136 144 =
+      [
+        "{\"stopSequences\":[\"1040\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1040,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":2080,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1040\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1040\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1040\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}]}" ])
+   ;
+   check "D1040 19 gen temp top seed"
+     (slice1040 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"serviceTier\":\"standard1040\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"labels\":{\"k1040\":\"v1040\",\"k1040\":\"w1040\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"safetySettings\":[1040]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"safetySettings\":\"1040\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1040\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1040\",\"description\":\"d-f1040\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1040 20 gen budget level body"
+     (slice1040 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1040\",\"description\":\"d-f1040\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1040\",\"description\":\"d-g1040\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1040\"}]}]}";
+        "{\"maxOutputTokens\":1040,\"temperature\":10.4,\"topP\":-1.04,\"topK\":2080,\"seed\":-2080,\"stopSequences\":[\"\",\"x1040\"]}";
+        "problem=invalid-request message=ia1040 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1040\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1040 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1040\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1040 status=403 code=PERMISSION_DENIED1040 body={\"error\":{\"message\":\"pd1040\",\"code\":403,\"status\":\"PERMISSION_DENIED1040\"}} cause=-";
+        "problem=rate-limit message=rl1040 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1040\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1040 21 body tier labels safety"
+     (slice1040 160 168 =
+      [
+        "problem=internal message=int1040 status=501 code=- body={\"error\":{\"message\":\"int1040\",\"code\":501}} cause=-";
+        "problem=internal message=bg1040 status=503 code=- body={\"error\":{\"message\":\"bg1040\",\"code\":503}} cause=-";
+        "problem=internal message=de1040 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1040\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1040 status=404 code=- body={\"error\":{\"message\":\"cc1040\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1040 status=- code=400 body={\"error\":{\"message\":\"m1040\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1040 status=429 code=- body={\"error\":{\"message\":\"m1040\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1040 22 body system tools choice"
+     (slice1040 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1040 status=400 code=- body={\"error\":{\"message\":\"m1040\",\"code\":400,\"details\":{\"x\":1040}}} cause=-";
+        "problem=invalid-request message=m1040 status=400 code= body={\"error\":{\"message\":\"m1040\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1040 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1040 23 error codes status"
+     (slice1040 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1040 24 error fields top"
+     (slice1040 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1040";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1040 25 finish mapping terminal"
+     (slice1040 192 200 =
+      [
+        "in=1040. out=- noncached=1040. cached=- reasoning=- total=1040. cost=- src=-";
+        "in=- out=1040. noncached=- cached=- reasoning=- total=1040. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1040. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1040. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1040. reasoning=- total=- cost=- src=-";
+        "in=2080. out=- noncached=2080. cached=- reasoning=- total=2080. cost=- src=-";
+        "in=-2080. out=-1040. noncached=-2080. cached=- reasoning=- total=-3120. cost=- src=-";
+        "in=1040.5 out=2080.5 noncached=1040.5 cached=- reasoning=- total=3121. cost=- src=-" ])
+   ;
+   check "D1040 26 filtered usage single"
+     (slice1040 200 208 =
+      [
+        "in=1040. out=- noncached=1040. cached=- reasoning=- total=1040. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=2080. out=- noncached=2080. cached=- reasoning=- total=2080. cost=- src=-";
+        "in=2080. out=3120. noncached=0. cached=2080. reasoning=2080. total=1040. cost=10.4 src=provider";
+        "None";
+        "in=- out=1040. noncached=- cached=- reasoning=- total=1040. cost=2.04 src=provider";
+        "in=1040. out=18. noncached=1040. cached=- reasoning=- total=1058. cost=- src=-";
+        "in=2080. out=3. noncached=1040. cached=1040. reasoning=- total=2083. cost=- src=-" ])
+   ;
+   check "D1040 27 usage combos continued"
+     (slice1040 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=3120. total=- cost=- src=-";
+        "in=1040. out=- noncached=1040. cached=- reasoning=- total=1040. cost=4.08 src=provider";
+        "none";
+        "-1040.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1040 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1040 f {\"x\":1040} native=None | Text_start text-0 | Text_delta text-0 post1040 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1040 native=google={\"thoughtSignature\":\"ts1040\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1040} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1040 28 continued sum parser"
+     (slice1040 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1040 native=google={\"thoughtSignature\":\"sig1040\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1040 f 1040 native=None";
+        "Ok[1] Tool_call c1040 f true native=None";
+        "Ok[1] Tool_call c1040 f \"x1040\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1040 29 parser calls args"
+     (slice1040 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1040,\"data\":\"AA1040\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1040. out=- noncached=1040. cached=- reasoning=- total=1040. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1040 30 parser parts candidates"
+     (slice1040 232 240 =
+      [
+        "Error problem=rate-limit message=m1040 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1040\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1040 native=None";
+        "Ok[3] Tool_call c1040 f {} native=google={\"thoughtSignature\":\"cs1040\"} | Text_start text-0 | Text_delta text-0 hi1040 native=None" ])
+   ;
+   check "D1040 31 seq next sse"
+     (slice1040 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1040 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1040 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1040 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1040 32 sse seq text finish"
+     (slice1040 248 256 =
+      [
+        "Error problem=internal message=m1040 status=500 code=- body={\"error\":{\"message\":\"m1040\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1040. out=1. noncached=1040. cached=- reasoning=- total=1041. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1040 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1040 native=None";
+        "Ok[1] Tool_call c1040 f {} native=google={\"thoughtSignature\":\"cs1040\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1040 native=google={\"thoughtSignature\":\"rs1040\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1040\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
