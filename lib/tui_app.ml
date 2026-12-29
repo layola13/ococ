@@ -15960,7 +15960,8 @@ let tick ?now state =
       if
         (state.btw_pending > 0 || background_work_active state)
         && not (Tui_live.is_running state.live)
-      then { live with Tui_live.frame = live.Tui_live.frame + 1 }
+      then
+        { live with Tui_live.frame = Tui_live.animation_frame now }
       else live
     in
     let base = if live == state.live then state else { state with live } in

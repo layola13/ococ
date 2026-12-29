@@ -4443,10 +4443,21 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                (frame coalescing); the spinner animation still
                steps on its 40ms interval (ui/spinner.ts), gated
                by elapsed time so glyph speed is unchanged. *)
-            let last_tick_at = ref (Unix.gettimeofday ()) in
             let last_slot_poll_at = ref 0. in
+            let last_usage_at = ref 0. in
             while !animating do
-              Thread.delay 0.016;
+              (* Sleep to the next 40ms animation boundary (capped
+                 at the 16ms stream-paint cadence): a flat 16ms
+                 poll quantized the 40ms knight-rider step to
+                 48-50ms, so the YOYO visibly limped even idle.
+                 The frame itself is wall-clock derived
+                 (Tui_live.animation_frame), so a late wake
+                 catches up instead of slow-motioning. *)
+              let now = Unix.gettimeofday () in
+              let to_boundary =
+                0.04 -. mod_float now 0.04 +. 0.001
+              in
+              Thread.delay (min 0.016 to_boundary);
               if !animating then begin
                 (* tick+draw atomically under the draw mutex: an
                    unlocked tick could overwrite a fresher stream
@@ -4459,12 +4470,16 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       (fun () ->
                         state := Tui_app.apply_goal_changed !state;
                         state := Tui_app.apply_btw_results !state;
-                        state := refresh_sidebar_usage !state data;
+                        (* usage refresh walks the whole history;
+                           at 60fps under the draw lock it starved
+                           the spinner on long transcripts. The
+                           numbers only need 4Hz. *)
                         let now = Unix.gettimeofday () in
-                        if now -. !last_tick_at >= 0.04 then begin
-                          last_tick_at := now;
-                          state := Tui_app.tick !state
+                        if now -. !last_usage_at >= 0.25 then begin
+                          last_usage_at := now;
+                          state := refresh_sidebar_usage !state data
                         end;
+                        state := Tui_app.tick !state;
                         draw_locked ~force:true ()));
                 (try sync_tab_attention () with _ -> ());
                 (try sync_program_status () with _ -> ());

@@ -1784,10 +1784,22 @@ let step_term_event ?(now = Unix.gettimeofday ()) state
 
 (* Spinner tick (40ms cadence: knight-rider interval; braille
    frames render frame/2 for their 80ms cadence) and armed-hint
-   expiry. The run loop calls this on its select timeout. *)
+   expiry. The run loop calls this on its select timeout.
+   Like the original's shared animation clock (spinner-renderable
+   ticks on frames it shares with other animations, Solid
+   onAnimationTick accumulates deltaTime), the frame is derived
+   from the wall clock, not counted per tick: model streaming,
+   tool execution or a slow frame can delay a paint but never
+   slow the YOYO down or freeze it -- the next paint lands on
+   the frame the clock says. Footer knight-rider and transcript
+   running-part spinners read this same frame. *)
+let animation_frame now = int_of_float (now /. 0.04)
+
 let tick ?(now = Unix.gettimeofday ()) state =
   let state =
-    if state.phase = Running then { state with frame = state.frame + 1 }
+    if state.phase = Running then
+      let frame = animation_frame now in
+      if frame = state.frame then state else { state with frame }
     else state
   in
   apply_interrupt_timers state now
