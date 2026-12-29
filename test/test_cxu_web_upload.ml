@@ -293,4 +293,86 @@ let () =
   assert_true "planted subdir untouched" (Sys.file_exists up_subdir);
   assert_true "symlink target still intact"
     (Sys.file_exists outside);
+
+  (* count cap: many tiny fresh files never reach the byte
+     cap, so without a file-count cap they pile up for the
+     whole TTL (and every upload's cleanup scan is O(n)).
+     Default policy must bound the count too: 600 tiny fresh
+     files -> oldest evicted down to the cap. *)
+  let count_dir = Filename.concat dir "count-unit" in
+  Unix.mkdir count_dir 0o755;
+  for i = 0 to 599 do
+    let path =
+      Filename.concat count_dir (Printf.sprintf "f%03d.bin" i)
+    in
+    write_aged path "x" (float_of_int (600 - i))
+  done;
+  let removed = Cxu_web.cleanup_uploads ~dir:count_dir ~now () in
+  let remaining = Array.length (Sys.readdir count_dir) in
+  assert_true "count cap evicts down to 512 files"
+    (remaining = 512 && removed = 88);
+  assert_true "count cap evicts oldest first"
+    (not
+       (Sys.file_exists (Filename.concat count_dir "f000.bin")));
+  assert_true "count cap keeps newest"
+    (Sys.file_exists (Filename.concat count_dir "f599.bin"));
+  assert_true "file count cap default is 512"
+    (Cxu_web.upload_max_files = 512);
+
+  (* count cap, injected small limit: oldest evicted first,
+     and symlinks/subdirectories neither counted nor deleted
+     (unit still holds the planted link + subdir) *)
+  let g1 = aged "g1.bin" 1 30. in
+  let g2 = aged "g2.bin" 1 20. in
+  let g3 = aged "g3.bin" 1 10. in
+  let removed =
+    Cxu_web.cleanup_uploads ~dir:unit ~now
+      ~ttl_seconds:1_000_000. ~max_total_bytes:1_000_000
+      ~max_files:2 ()
+  in
+  assert_true "small count cap evicts exactly one" (removed = 1);
+  assert_true "small count cap evicts oldest" (not (Sys.file_exists g1));
+  assert_true "small count cap keeps newer"
+    (Sys.file_exists g2 && Sys.file_exists g3);
+  assert_true "link still not counted or deleted"
+    ((Unix.lstat link).Unix.st_kind = Unix.S_LNK);
+  assert_true "subdir still not counted or deleted"
+    (Sys.file_exists inner);
+
+  (* keep beats the count cap too: kept oldest survives,
+     everything else evicted even at max_files=0 *)
+  let removed =
+    Cxu_web.cleanup_uploads ~dir:unit ~now
+      ~ttl_seconds:1_000_000. ~max_total_bytes:1_000_000
+      ~max_files:0 ~keep:[ g2 ] ()
+  in
+  assert_true "keep over count cap evicts the rest" (removed = 1);
+  assert_true "kept file survives count cap" (Sys.file_exists g2);
+  assert_true "unkept evicted by count cap"
+    (not (Sys.file_exists g3));
+
+  (* integration: an upload under a 1-file count cap keeps
+     itself, evicts older regular uploads, and still leaves
+     the planted symlink/subdir and its target alone *)
+  (match
+     Cxu_web.store_upload ~max_files:1 ~name:"only.png"
+       ~body:"only" ()
+   with
+   | Ok path ->
+       assert_true "upload survives 1-file count cap"
+         (Sys.file_exists path);
+       assert_eq "upload bytes intact under count cap" "only"
+         (read_file path)
+   | Error (status, msg) ->
+       failwith
+         (Printf.sprintf "store under count cap failed %d %s"
+            status msg));
+  assert_true "older upload evicted by count cap"
+    (not (Sys.file_exists path1));
+  assert_true "planted symlink survives count cap"
+    ((Unix.lstat up_link).Unix.st_kind = Unix.S_LNK);
+  assert_true "planted subdir survives count cap"
+    (Sys.file_exists up_subdir);
+  assert_true "symlink target survives count cap"
+    (Sys.file_exists outside);
   print_endline "test_cxu_web_upload: ok"

@@ -411,8 +411,12 @@ let upload_counter = ref 0
    - TTL: regular files whose mtime is older than
      [upload_ttl_seconds] (7 days) are deleted;
    - capacity: while the directory's regular files total
-     more than [upload_max_total_bytes] (256MiB), the
-     oldest (mtime, then name) are evicted first.
+     more than [upload_max_total_bytes] (256MiB) or number
+     more than [upload_max_files] (512; tiny/empty uploads
+     never reach the byte cap, so without a count cap they
+     would pile up for the whole TTL and every cleanup
+     scan would grow with them), the oldest (mtime, then
+     name) are evicted first.
    Safety boundary: only regular files directly inside the
    upload directory are ever touched (lstat, never follow
    symlinks; subdirectories and other types are skipped
@@ -426,12 +430,13 @@ let upload_counter = ref 0
    small limits and forged mtimes instead of waiting. *)
 let upload_ttl_seconds = 7. *. 24. *. 3600.
 let upload_max_total_bytes = 256 * 1024 * 1024
+let upload_max_files = 512
 
 let cleanup_uploads ?(dir = upload_dir ())
     ?(now = Unix.gettimeofday ())
     ?(ttl_seconds = upload_ttl_seconds)
-    ?(max_total_bytes = upload_max_total_bytes) ?(keep = []) ()
-    =
+    ?(max_total_bytes = upload_max_total_bytes)
+    ?(max_files = upload_max_files) ?(keep = []) () =
   try
     let keep = List.map Filename.basename keep in
     let entries =
@@ -483,16 +488,20 @@ let cleanup_uploads ?(dir = upload_dir ())
     in
     ignore
       (List.fold_left
-         (fun total (name, path, _mtime, size) ->
-           if total <= max_total_bytes || List.mem name keep
-           then total
-           else if try_remove path then total - size
-           else total)
-         total oldest_first);
+         (fun (total, count) (name, path, _mtime, size) ->
+           if
+             (total <= max_total_bytes && count <= max_files)
+             || List.mem name keep
+           then (total, count)
+           else if try_remove path then (total - size, count - 1)
+           else (total, count))
+         (total, List.length survivors)
+         oldest_first);
     !removed
   with _ -> 0
 
-let store_upload ?ttl_seconds ?max_total_bytes ?now ~name ~body () =
+let store_upload ?ttl_seconds ?max_total_bytes ?max_files ?now
+    ~name ~body () =
   if String.length body > upload_max_bytes then
     Error
       ( 413,
@@ -538,7 +547,7 @@ let store_upload ?ttl_seconds ?max_total_bytes ?now ~name ~body () =
                file just written, never fails the upload *)
             ignore
               (cleanup_uploads ?ttl_seconds ?max_total_bytes
-                 ?now ~keep:[ path ] ());
+                 ?max_files ?now ~keep:[ path ] ());
             Ok path
         | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
             if tries > 0 then attempt (tries - 1)
