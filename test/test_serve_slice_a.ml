@@ -524466,5 +524466,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap964\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m964\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f964\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D965 Provider_gemini hundred-fifty-first
+     deep boundary remainder: rotation
+     D962 gemini hundred-fiftieth/D963 ai_core
+     hundred-fifty-first/D964 openai
+     hundred-fifty-first; self-take continuation,
+     D962-D964 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred fifty prior
+     faces still has a full remainder (180/256
+     values differ from D962 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-fifty-first is taken. Pins flipped
+     spellings/shapes (965/1930 numerics, gen965
+     flips 215/215 gen574 pairs forward a->b,
+     same as D959 direction, opposite D962):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D962 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M965 = struct
+   module G965 = Provider_gemini let js965 = Provider_openai.json_to_string let obj965 f965 = Message.Object f965
+   let str965 s965 = Message.String s965 let b965 = string_of_bool
+   let asset965 source965 media_type965 : Ai_core.Media.asset = { source = source965; media_type = media_type965 }
+   let url965 url media_type965 = asset965 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type965 let ref965 provider id media_type965 =
+   asset965 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type965 let b64_965 data media_type965 =
+   asset965 (Ai_core.Media.Base64 { data; media_type = media_type965 }) media_type965
+   let bytes965 data media_type965 = asset965 (Ai_core.Media.Bytes { data; media_type = media_type965 })
+   media_type965 let try965 f965 = try js965 (f965 ()) with Failure m965 -> "Failure: " ^ m965
+   let req965 ?(model965 = "gemini-3-pro") msgs965 =
+   G965.default_request ~provider:"google" ~model:model965 msgs965 let contents965 ?model965 msgs965 =
+   js965 (Message.Array (G965.lower_contents (req965 ?model965 msgs965))) let call965 id965 name965 ?signature965
+   ?(input965 = obj965 [ ("a", Message.Int 1) ]) () : G965.tool_call =
+   { id = id965; name = name965; input = input965; signature = signature965 }
+   let asst965 ?(text965 = "") ?text_signature965 ?reasoning965 ?reasoning_signature965 ?(tool_calls965 = []) () =
+   G965.Assistant { text = text965; text_signature = text_signature965;
+   reasoning = reasoning965; reasoning_signature = reasoning_signature965; tool_calls = tool_calls965 }
+   let mcp965 asset965 = Ai_core.Content_part.Media { asset = asset965; filename = None; native = None }
+   let tcp965 t965 = Ai_core.Content_part.Text t965 let tool965 name965 : G965.tool =
+   Provider_openai.make_tool ~name:name965 ~description:("d-" ^ name965)
+   ~input_schema:(obj965 [ ("type", str965 "object") ]) () let err965 (e965 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e965.problem e965.message
+   (match e965.status with None -> "-" | Some i965 -> string_of_int i965) (Option.value e965.code ~default:"-")
+   (Option.value e965.body ~default:"-") (Option.value e965.cause ~default:"-") let native965 = function
+   | None -> "None" | Some l965 -> String.concat "," (List.map (fun (k965, v965) -> k965 ^ "=" ^ js965 v965) l965)
+   let usage965 = function | None -> "None" | Some u965 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u965.Turn.inputTokens with
+   | None -> "-" | Some f965 -> string_of_float f965) (match u965.outputTokens with
+   | None -> "-" | Some f965 -> string_of_float f965) (match u965.nonCachedInputTokens with
+   | None -> "-" | Some f965 -> string_of_float f965) (match u965.cacheReadInputTokens with
+   | None -> "-" | Some f965 -> string_of_float f965) (match u965.reasoningTokens with
+   | None -> "-" | Some f965 -> string_of_float f965) (match u965.totalTokens with
+   | None -> "-" | Some f965 -> string_of_float f965) (match u965.cost_usd with
+   | None -> "-" | Some f965 -> string_of_float f965) (Option.value u965.cost_source ~default:"-")
+   let norm_id965 id965 = if String.length id965 > 5 && String.sub id965 0 5 = "tool_" then "tool_GEN" else id965
+   let ev965 = function | Turn.Text_start t965 -> "Text_start " ^ t965.id | Turn.Text_delta t965 ->
+   "Text_delta " ^ t965.id ^ " " ^ t965.text ^ " native=" ^ native965 t965.native
+   | Turn.Text_end t965 -> "Text_end " ^ t965.id ^ " native=" ^ native965 t965.native
+   | Turn.Reasoning_start t965 -> "Reasoning_start " ^ t965.id | Turn.Reasoning_delta t965 ->
+   "Reasoning_delta " ^ t965.id ^ " " ^ t965.text ^ " native=" ^ native965 t965.native | Turn.Reasoning_end t965 ->
+   "Reasoning_end " ^ t965.id ^ " native=" ^ native965 t965.native | Turn.Tool_call t965 ->
+   "Tool_call " ^ norm_id965 t965.id ^ " " ^ t965.name ^ " " ^ js965 t965.input
+   ^ " native=" ^ native965 t965.native | Turn.Finish t965 ->
+   "Finish " ^ Turn.finish_reason_to_string t965.finish.reason
+   ^ " raw=" ^ Option.value t965.finish.raw ~default:"-" ^ " usage=" ^ usage965 t965.usage
+   ^ " native=" ^ native965 t965.native | Turn.Raw r965 -> "Raw " ^ js965 r965 | _ -> "Other" let evs965 = function
+   | Error e965 -> "Error " ^ err965 e965 | Ok es965 -> Printf.sprintf "Ok[%d] %s" (List.length es965)
+   (String.concat " | " (List.map ev965 es965))
+   let step1_965 payload965 = evs965 (G965.step (G965.create_parser ()) payload965) let seq965 payloads965 =
+   let parser965 = G965.create_parser () in
+   let steps965 = List.map (fun p965 -> evs965 (G965.step parser965 p965)) payloads965 in
+   String.concat " ;; " steps965 ^ " ;; finish: " ^ evs965 (Ok (G965.finish_events parser965))
+   let seqnr965 items965 = let parser965 = G965.create_parser () in let steps965 = List.map (fun item965 ->
+   match item965 with | `S s965 -> evs965 (G965.step parser965 s965)
+   | `N -> "next:" ^ evs965 (Ok (G965.next_request parser965))) items965 in String.concat " ;; " steps965
+   ^ " ;; finish: " ^ evs965 (Ok (G965.finish_events parser965)) let cand965 parts965 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts965 let gen965 r965 =
+   js965 (Option.value (G965.generation_config r965) ~default:Message.Null)
+   let body965 r965 = js965 (G965.body r965) let contains965 needle965 hay965 =
+   let n965 = String.length needle965 and h965 = String.length hay965 in let rec go965 i965 = i965 + n965 <= h965
+   && (String.sub hay965 i965 n965 = needle965 || go965 (i965 + 1)) in go965 0 let collected965 = ref []
+   let p965 _label965 value965 = let buf965 = Buffer.create (String.length value965) in String.iter (function
+   | '\n' -> Buffer.add_string buf965 "\\n" | '\t' -> Buffer.add_string buf965 "\\t"
+   | '\r' -> Buffer.add_string buf965 "\\r" | c965 -> Buffer.add_char buf965 c965) value965;
+   collected965 := Buffer.contents buf965 :: !collected965
+   let () =
+   (* A path consts (8) *)
+   p965 "path slash" (G965.path "m965;x"); p965 "path paren" (G965.path "m965(y)");
+   p965 "path star" (G965.path "m965&x"); p965 "path dquote" (G965.path "m965%q");
+   p965 "path models nested" (G965.path "models//m965");
+   p965 "consts base sentinel min" (G965.skip_thought_signature_validator ^ "|" ^ string_of_int (G965.min_thinking_budget + 1930)
+   ^ "|" ^ G965.default_base_url);
+   p965 "native keys order" (String.concat ";" (List.rev G965.native_keys));
+   p965 "lower starts edges" (G965.lower "GeMiNi965" ^ " " ^ b965 (G965.starts_with "gemini-965" "gemini")
+   ^ " " ^ b965 (G965.starts_with "" "") ^ " " ^ b965 (G965.starts_with "g965" "g965x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p965 ("routes " ^ m) (b965 (G965.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.965"; "gemini-2.5-pro-965x"; "gemini-2.5-flash_965"; "gemini-2.5;965";
+   "gemini-2.5,965"; "gemini-2.5(965)"; "gemini-2.5[965]"; "gemini-2.5<965>";
+   "gemini-2.5.9651"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash965"; "gemini-live965-2.5"; "Gemini-2.5-Pro965"; "gemini-2.5\t965" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p965 ("omits " ^ m) (b965 (G965.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-965x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-965-pro"; "gemma-6"; "gemini-1930"; "gemini-965 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro965"; "gemini-live-3-pro-965" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p965 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G965.fit_thinking_budget b m)))
+   [ (1930, Some 965); (965, Some 1930); (965, Some 576); (965, Some 566);
+   (32768, None); (32767, None); (-965, Some 965); (5, Some 965);
+   (965, Some (-1930)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p965 "escape quotes" (G965.escape_system_update_text "\"965\"&<>");
+   p965 "escape double amp" (G965.escape_system_update_text "&quot;965&quot;");
+   p965 "wrap space only" (String.escaped (G965.wrap_system_update " \t "));
+   p965 "wrap crlf" (String.escaped (G965.wrap_system_update "\ra965\nb965"));
+   p965 "text part sig empty" (js965 (G965.text_part ~signature:" " "v965 "));
+   p965 "text part empty sig" (js965 (G965.text_part ~signature:"s965" ""));
+   p965 "lower tool schema string" (js965 (G965.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str965 "965" ]) ())));
+   p965 "lower tool schema null" (js965 (G965.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p965 "lower tool schema float" (js965 (G965.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str965 "965") ())));
+   p965 "tool config required" (js965 (G965.lower_tool_config (G965.Function "f965 ")));
+   p965 "tool config none" (js965 (G965.lower_tool_config G965.Auto));
+   p965 "tool config function spaces" (js965 (G965.lower_tool_config (G965.Function " f965")));
+   p965 "escape unicode lt" (G965.escape_system_update_text "\240\159\152\128&965");
+   p965 "wrap nested tags" (G965.wrap_system_update "<<965>>");
+   p965 "lower tool desc empty" (js965 (G965.lower_tool
+   (Provider_openai.make_tool ~name:"f965" ~description:"" ~input_schema:(obj965 [ ("type", str965 "string965") ]) ())));
+   p965 "lower content part text" (js965 (G965.lower_content_part (tcp965 " ")));
+   (* F media part (16) *)
+   p965 "media video Gs mixed" (try965 (fun () -> G965.media_part (url965 "gs://b965/v965.avi" "video/x-msvideo")));
+   p965 "media image https url" (try965 (fun () -> G965.media_part (url965 "https://h965/i965.gif?x=965" "image/gif")));
+   p965 "media pdf http url" (try965 (fun () -> G965.media_part (url965 "http://h965/a965.wav" "audio/wav")));
+   p965 "media data uri video" (try965 (fun () -> G965.media_part (url965 "data:audio/mpeg;base64,AA965" "audio/mpeg")));
+   p965 "media ref google video" (try965 (fun () -> G965.media_part (ref965 "google" "files/965" "image/png")));
+   p965 "media bytes wav" (try965 (fun () -> G965.media_part (bytes965 "\137PNG965" "image/png")));
+   p965 "media b64 pdf" (try965 (fun () -> G965.media_part (b64_965 "AA965" "application/json")));
+   p965 "media url audio mp3" (try965 (fun () -> G965.media_part (url965 "gs://b965/a965.mp3" "audio/mpeg")));
+   p965 "media type svg" (try965 (fun () -> G965.media_part (b64_965 "AA965" "image/bmp")));
+   p965 "media type empty" (try965 (fun () -> G965.media_part (b64_965 "====" "image/png")));
+   p965 "media type slash only" (try965 (fun () -> G965.media_part (b64_965 "AA965" "/png")));
+   p965 "media bytes empty video" (try965 (fun () -> G965.media_part (bytes965 "" "audio/ogg")));
+   p965 "media ref other provider" (try965 (fun () -> G965.media_part (ref965 "anthropic" "file-965" "application/pdf")));
+   p965 "media gs pdf url" (try965 (fun () -> G965.media_part (url965 "gs://b965/d965.csv" "text/csv")));
+   p965 "media b64 webp" (try965 (fun () -> G965.media_part (b64_965 "AA965" "image/x-icon")));
+   p965 "media video gs query" (try965 (fun () -> G965.media_part (url965 "gs://b965/v965.mp4?x=965#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p965 "contents system only" (contents965 [ G965.System "s965"; G965.System "t965"; G965.System "u965" ]);
+   p965 "contents user assistant" (contents965 [ G965.User "u965"; G965.User "v965" ]);
+   p965 "contents reasoning sig" (contents965 [ asst965 ~reasoning965:"r965" () ]);
+   p965 "contents text sig reasoning sig" (contents965 [ asst965 ~text965:"t965" ~reasoning965:"r965" () ]);
+   p965 "contents user content media only" (contents965
+   [ G965.User_content [ mcp965 (b64_965 "AA965" "image/png"); tcp965 "x965" ] ]);
+   p965 "contents assistant content text only" ((try contents965 [ G965.Assistant_content [ mcp965 (b64_965 "AA965" "image/png") ] ] with Failure m965 -> "Failure: " ^ m965));
+   p965 "contents result then assistant" (contents965
+   [ G965.Tool_result { id = "c965"; name = "f"; content = "r965" }; asst965 ~text965:"a965" () ]);
+   p965 "contents system user system user" (contents965
+   [ G965.System "s965"; asst965 ~text965:"a965" (); G965.System "t965" ]);
+   p965 "contents reasoning sig only empty" (contents965 [ asst965 ~text_signature965:"ts965" ~reasoning_signature965:"rs965" () ]);
+   p965 "contents empty assistant" (contents965 [ G965.User "" ]);
+   p965 "contents user spaces" (contents965 [ G965.System "" ]);
+   p965 "contents system tab merge" (contents965 [ G965.User "\r965\t" ]);
+   p965 "contents two results diff" (contents965
+   [ G965.Tool_result { id = "c1"; name = "f"; content = "r965" };
+   G965.Tool_result { id = "c2"; name = "f"; content = "s965" } ]);
+   p965 "contents user content empty" (contents965 [ G965.User_content [] ]);
+   p965 "contents assistant content empty" (contents965 [ G965.Assistant_content [] ]);
+   p965 "contents live3 call keep" (contents965 ~model965:"gemini-4-pro"
+   [ asst965 ~tool_calls965:[ call965 "id965" "f" () ] () ]);
+   p965 "contents gemini2 call omit" (contents965 ~model965:"gemini-2-flash"
+   [ asst965 ~tool_calls965:[ call965 "id965" "f" () ] () ]);
+   p965 "contents user emoji" (contents965 [ G965.System "\240\159\152\128965 & \"q\"" ]);
+   p965 "contents system tags" (contents965 [ G965.User " 965 " ]);
+   p965 "contents assistant text spaces" (contents965 [ asst965 ~reasoning965:"\n965\t" () ]);
+   (* H calls results tool content (24) *)
+   p965 "calls four unsigned" (contents965 [ asst965 ~tool_calls965:
+   [ call965 "c1" "a" ~signature965:"s1" (); call965 "c2" "b" ~signature965:"s2" () ] () ]);
+   p965 "calls signed first only" (contents965 [ asst965 ~tool_calls965:
+   [ call965 "c1" "a" (); call965 "c2" "b" (); call965 "c3" "c" ~signature965:"s965" () ] () ]);
+   p965 "calls signed last only" (contents965 [ asst965 ~tool_calls965:
+   [ call965 "c1" "a" ~signature965:" " (); call965 "c2" "b" ~signature965:"\t" () ] () ]);
+   p965 "call input string" (contents965 [ asst965 ~tool_calls965:[ call965 "c965" "f" ~input965:(str965 "965") () ] () ]);
+   p965 "call input int" (contents965 [ asst965 ~tool_calls965:[ call965 "c965" "f" ~input965:(Message.Int 965) () ] () ]);
+   p965 "call input bool" (contents965 [ asst965 ~tool_calls965:[ call965 "c965" "f" ~input965:(Message.Bool true) () ] () ]);
+   p965 "call input nested array" (contents965 [ asst965 ~tool_calls965:[ call965 "c965" "f"
+   ~input965:(Message.Array [ Message.Int 965; str965 "x965" ]) () ] () ]);
+   p965 "result spaces content" (contents965 [ G965.Tool_result { id = "c965"; name = "f"; content = " " } ]);
+   p965 "result json like" (contents965 [ G965.Tool_result { id = "c965"; name = "f"; content = "{\"x\":965}" } ]);
+   p965 "results same id diff name" (contents965
+   [ G965.Tool_result { id = "c965"; name = "f"; content = "r965" };
+   G965.Tool_result { id = "c965"; name = "g"; content = "r965" } ]);
+   p965 "tool content media only modern" (contents965 [ G965.Tool_result_content { id = "c965"; name = "f";
+   content = [ mcp965 (b64_965 "AA965" "image/png") ] } ]);
+   p965 "tool content legacy text only" (contents965 ~model965:"gemini-2.5-pro"
+   [ G965.Tool_result_content { id = "c965"; name = "f"; content = [ tcp965 "a965"; mcp965 (b64_965 "AA965" "image/png") ] } ]);
+   p965 "pending flush by user" ((try contents965 [ G965.Tool_result_content { id = "c965"; name = "f";
+   content = [ mcp965 (url965 "gs://b965/v965.mp4" "video/mp4") ] }; asst965 ~text965:"next965" () ] with Failure m965 -> "Failure: " ^ m965));
+   p965 "pending flush by result" (contents965 [ G965.Tool_result_content { id = "c965"; name = "f";
+   content = [ mcp965 (b64_965 "AA965" "image/png") ] };
+   G965.User "u965" ]);
+   p965 "result omit gemini2" (contents965 ~model965:"gemini-2.5-flash"
+   [ G965.Tool_result { id = "c965"; name = "f"; content = "r965" } ]);
+   p965 "result keep gemini3" (contents965 ~model965:"gemini-4-pro"
+   [ G965.Tool_result { id = "c965"; name = "f"; content = "r965" } ]);
+   p965 "call name unicode" (contents965 [ asst965 ~tool_calls965:[ call965 "c965" "f965/g" () ] () ]);
+   p965 "call id spaces" (contents965 [ asst965 ~tool_calls965:[ call965 " c965 " "f965" () ] () ]);
+   p965 "result name empty" (contents965 [ G965.Tool_result { id = "c965"; name = ""; content = "r965" } ]);
+   p965 "tool content three texts" (contents965 [ G965.Tool_result_content { id = "c965"; name = "f";
+   content = [ mcp965 (b64_965 "AA965" "image/png"); mcp965 (b64_965 "BB965" "image/jpeg") ] } ]);
+   p965 "tool content media text media" (contents965 [ G965.Tool_result_content { id = "c965"; name = "f";
+   content = [ tcp965 "pre965"; mcp965 (b64_965 "AA965" "image/png") ] } ]);
+   p965 "tool content legacy bytes text" ((try contents965 ~model965:"gemini-2.5-flash"
+   [ G965.Tool_result_content { id = "c965"; name = "f"; content =
+   [ tcp965 "head965"; mcp965 (url965 "gs://b965/a965.mp3" "audio/mpeg") ] } ] with Failure m965 -> "Failure: " ^ m965));
+   p965 "tool content modern ref inline" ((try contents965 [ G965.Tool_result_content { id = "c965"; name = "f";
+   content = [ mcp965 (ref965 "google" "files/965" "image/png"); tcp965 "cap965" ] } ] with Failure m965 -> "Failure: " ^ m965));
+   p965 "calls text reasoning calls" (contents965 [ asst965 ~text965:"t965"
+   ~tool_calls965:[ call965 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req965 [ G965.User "hi965" ] in
+   p965 "gen temp zero" (gen965 { req0 with temperature = Some 0.965 });
+   p965 "gen temp negative" (gen965 { req0 with temperature = Some (-1.) });
+   p965 "gen top p one" (gen965 { req0 with top_p = Some 1. });
+   p965 "gen top k zero" (gen965 { req0 with top_k = Some 0 });
+   p965 "gen seed negative" (gen965 { req0 with seed = Some (-965) });
+   p965 "gen max zero" (gen965 { req0 with max_tokens = Some 0 });
+   p965 "gen penalties zero" (gen965 { req0 with frequency_penalty = Some (-0.965); presence_penalty = Some 0.965 });
+   p965 "gen stop empty list" (gen965 { req0 with stop = Some [ ""; "" ] });
+   p965 "gen stop one empty" (gen965 { req0 with stop = Some [ "a965"; "a965"; "b965" ] });
+   p965 "gen budget zero" (gen965 { req0 with options = { G965.default_options with thinking_config =
+   Some { G965.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p965 "gen budget negative" (gen965 { req0 with options = { G965.default_options with thinking_config =
+   Some { G965.thinking_budget = Some (-965); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p965 "gen include false" (gen965 { req0 with options = { G965.default_options with thinking_config =
+   Some { G965.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p965 "gen level high" (gen965 { req0 with options = { G965.default_options with thinking_config =
+   Some { G965.thinking_budget = None; include_thoughts = None; thinking_level = Some "low965" } } });
+   p965 "gen level High caps" (gen965 { req0 with options = { G965.default_options with thinking_config =
+   Some { G965.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p965 "gen level empty" (gen965 { req0 with options = { G965.default_options with thinking_config =
+   Some { G965.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p965 "body cached spaces" (body965 { req0 with options = { G965.default_options with cached_content = Some "cachedContents/abc965" } });
+   p965 "body tier flex" (body965 { req0 with options = { G965.default_options with service_tier = Some "flex965" } });
+   p965 "body tier unknown" (body965 { req0 with options = { G965.default_options with service_tier = Some "priority" } });
+   p965 "body labels empty key val" (body965 { req0 with options = { G965.default_options with
+   labels = [ ("", "v965"); ("k965", "") ] } });
+   p965 "body safety array" (body965 { req0 with options = { G965.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p965 "body safety null" (body965 { req0 with options = { G965.default_options with
+   safety_settings = Some Message.Null } });
+   p965 "body safety int" (body965 { req0 with options = { G965.default_options with
+   safety_settings = Some (Message.Int 965) } });
+   p965 "body system one empty" (body965 { req0 with system = [ ""; "" ] });
+   p965 "body tools two" (body965 { req0 with tools = [ tool965 "f965"; tool965 "g965" ] });
+   p965 "body choice required no tools" (body965 { req0 with tool_choice = Some G965.Auto });
+   p965 "body choice auto tools" (body965 { req0 with tools = [ tool965 "f965" ]; tool_choice = Some (G965.Function "f965") });
+   p965 "body model legacy" (body965 (req965 ~model965:"gemini-2.0-flash" [ G965.User "hi965" ]));
+   p965 "gen all fields" (gen965 { req0 with max_tokens = Some 1930; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 965; stop = Some [ "x965" ] });
+   (* J error of event (16) *)
+   let eoe s = err965 (G965.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p965 "err code 400 plain" (eoe {|{"error":{"message":"ia965","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p965 "err code 401" (eoe {|{"error":{"message":"ua965","code":401,"status":"UNAUTHENTICATED"}}|});
+   p965 "err code 403 plain" (eoe {|{"error":{"message":"pd965","code":403}}|});
+   p965 "err code 429 plain" (eoe {|{"error":{"message":"rl965","code":429}}|});
+   p965 "err code 500 plain" (eoe {|{"error":{"message":"int965","code":500}}|});
+   p965 "err code 502" (eoe {|{"error":{"message":"bg965","code":502}}|});
+   p965 "err code 503 no status" (eoe {|{"error":{"message":"de965","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p965 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc965","code":499}}|});
+   p965 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p965 "err code string numeric" (eoe {|{"error":{"message":"m965","code":"429"}}|});
+   p965 "err code float" (eoe {|{"error":{"message":"m965","code":400.5}}|});
+   p965 "err null fields" (eoe {|{"error":[]}|});
+   p965 "err empty object" (eoe {|{"error":965}|});
+   p965 "err details message" (eoe {|{"error":{"message":"m965","code":400,"details":[{"x":965}]}}|});
+   p965 "err status lowercase" (eoe {|{"error":{"message":"m965","code":400,"status":"invalid_argument"}}|});
+   p965 "err top level string" (eoe {|"e965"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G965.map_finish_reason r tc) in
+   p965 "fin stop no tools" (fin (Some "STOP") false);
+   p965 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p965 "fin safety no tools" (fin (Some "SAFETY") true);
+   p965 "fin recitation" (fin (Some "RECITATION") false);
+   p965 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p965 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p965 "fin spii" (fin (Some "SPII") false);
+   p965 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p965 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p965 "fin other" (fin (Some "OTHER") false);
+   p965 "fin unspecified no tools" (fin None false);
+   p965 "terminal stop" (match G965.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p965 "terminal max tokens" (match G965.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p965 "terminal other" (match G965.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p965 "terminal none" (match G965.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p965 "filtered recitation" (b965 (G965.content_filtered (Some "IMAGE_SAFETY")));
+   p965 "filtered blocklist" (b965 (G965.content_filtered (Some "SPII")));
+   p965 "filtered spii" (b965 (G965.content_filtered (Some "BLOCKLIST")));
+   p965 "filtered none" (b965 (G965.content_filtered (Some "MAX_TOKENS")));
+   p965 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G965.content_filter_reasons)
+   (List.length G965.error_finish_reasons) (List.length G965.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage965 (G965.map_usage (Stream.Json.parse_opt s)) in
+   p965 "usage prompt only" (mu {|{"promptTokenCount":1930,"candidatesTokenCount":965}|});
+   p965 "usage candidates only" (mu {|{"candidatesTokenCount":1930,"thoughtsTokenCount":965}|});
+   p965 "usage total only" (mu {|{"totalTokenCount":1930,"promptTokenCount":965}|});
+   p965 "usage thoughts only" (mu {|{"promptTokenCount":965,"cachedContentTokenCount":1930,"thoughtsTokenCount":965}|});
+   p965 "usage cached only" (mu {|{"toolUsePromptTokenCount":965,"thoughtsTokenCount":965,"candidatesTokenCount":965}|});
+   p965 "usage tooluse only" (mu {|{"promptTokenCount":-965,"candidatesTokenCount":965}|});
+   p965 "usage negative prompt" (mu {|{"totalTokenCount":965.9,"promptTokenCount":1930.5}|});
+   p965 "usage float counts" (mu {|{"promptTokenCount":965,"cost":965}|});
+   p965 "usage cost string" (mu {|{"trafficType":"ON_DEMAND965","promptTokenCount":965}|});
+   p965 "usage empty object" (mu {|null|});
+   p965 "usage null json" (mu {|{"promptTokenCount":965,"candidatesTokenCount":965,"totalTokenCount":1930,"cachedContentTokenCount":965,"thoughtsTokenCount":965,"toolUsePromptTokenCount":965,"cost":0.965}|});
+   p965 "usage extra fields" (mu {|{"candidatesTokenCount":965,"totalTokenCount":965}|});
+   let cont ss = usage965 (G965.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p965 "continued empty" (cont [ {|{"candidatesTokenCount":965,"cost":1.965}|} ]);
+   p965 "continued single" (cont [ {|{"promptTokenCount":965,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1930,"candidatesTokenCount":6}|}; {|{"promptTokenCount":965,"candidatesTokenCount":7}|} ]);
+   p965 "continued three cost" (cont
+   [ {|{"promptTokenCount":965,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p965 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":965,"totalTokenCount":1930}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":965}|} ]);
+   p965 "continued cached sum" (cont
+   [ {|{"promptTokenCount":965,"cost":0.965}|}; {|{"promptTokenCount":1930,"cost":0.444}|} ]);
+   p965 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":965}|}; {|{"candidatesTokenCount":1930}|} ]);
+   p965 "sum tokens empty" (match G965.sum_tokens [ Some 1930.; Some (-965.) ] with None -> "none" | Some f -> string_of_float f);
+   p965 "sum tokens single neg" (match G965.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p965 "step text finish same" (seq965
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi965","thought":true}]}}]}|} ]);
+   p965 "step call finish same" (seq965
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre965"},{"functionCall":{"id":"c965","name":"f","args":{"x":965}}}]}}]}|} ]);
+   p965 "step reasoning only frame" (step1_965 (cand965 {|{"thoughtSignature":"ts965"}|}));
+   p965 "step two calls same frame" (step1_965 (cand965
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":965}}}|}));
+   p965 "step thought sig only part" (step1_965 (cand965 {|{"text":"t965","thought":true,"thoughtSignature":"sig965"}|}));
+   p965 "step text empty no thought" (seq965 [ cand965 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p965 "step call args string" (step1_965 (cand965 {|{"functionCall":{"id":"c965","name":"f","args":"965"}}|}));
+   p965 "step call args int" (step1_965 (cand965 {|{"functionCall":{"id":"c965","name":"f","args":[965]}}|}));
+   p965 "step call args null" (step1_965 (cand965 {|{"functionCall":{"id":"c965","name":"f","args":null}}|}));
+   p965 "step call args array" (step1_965 (cand965 {|{"functionCall":{"id":965,"name":"f","args":{}}}|}));
+   p965 "step call id numeric" (step1_965 (cand965 {|{"functionCall":{"id":"c965","name":965,"args":{}}}|}));
+   p965 "step call name numeric" (step1_965 (cand965 {|{"functionCall":{"id":"c965","name":"f"}}|}));
+   p965 "step executable code part" (step1_965 (cand965 {|{"executableCode":{"language":"PYTHON","code":"x=965"}}|}));
+   p965 "step inline missing mime" (step1_965 (cand965 {|{"inlineData":{"data":"AA965"}}|}));
+   p965 "step inline missing data" (step1_965 (cand965 {|{"inlineData":{"mimeType":"image/png","data":965}}|}));
+   p965 "step file data part" (step1_965 (cand965 {|{"fileData":{"fileUri":"gs://b965/v965.mp4"}}|}));
+   p965 "step candidate index" (step1_965
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p965 "step finish numeric" (seq965 [ {|{"candidates":[{"finishReason":965}]}|} ]);
+   p965 "step usage only frame" (seq965 [ {|{"usageMetadata":"u965"}|} ]);
+   p965 "step feedback other" (seq965 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p965 "step error code string" (step1_965 {|{"error":{"message":"m965","code":503,"status":"UNAVAILABLE"}}|});
+   p965 "step candidates empty" (seq965 [ {|{"candidates":[{}]}|} ]);
+   p965 "step candidates null" (seq965 [ {|{"candidates":[965]}|} ]);
+   p965 "step top array" (step1_965 {|[]|});
+   p965 "step top number" (step1_965 {|965|});
+   p965 "step role MODEL caps" (step1_965 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi965"}]}}]}|});
+   p965 "step text thought false" (step1_965 (cand965 {|{"text":"hi965","thought":"true"}|}));
+   p965 "step text thought string" (step1_965 (cand965 {|{"text":"hi965"},{"functionCall":{"id":"c965","name":"f","args":{}},"thoughtSignature":"cs965"}|}));
+   (* N seq finish next sse (16) *)
+   p965 "seq text then error" (seq965 [ cand965 {|{"text":"hi965","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p965 "seq call finish max" (seq965 [ cand965 {|{"functionCall":{"id":"c965","name":"f","args":{}}}|};
+   {|{"error":{"message":"m965","code":500}}|} ]);
+   p965 "seq next before any" (seqnr965 [ `N; `S {|{"text":"hi965"}|}; `N ]);
+   p965 "seq next after finish" (seqnr965 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late965"}|} ]);
+   p965 "sse crlf" (evs965 (G965.parse_sse ("data: " ^ cand965 {|{"text":"hi965"}|} ^ "\r\n\r\n")));
+   p965 "sse multiline data" (evs965 (G965.parse_sse ("event: message965\ndata: " ^ cand965 {|{"text":"hi965"}|} ^ "\n\n")));
+   p965 "sse done marker" (evs965 (G965.parse_sse "data: [DONE] \n\n"));
+   p965 "sse empty body" (evs965 (G965.parse_sse ": only965\n\n"));
+   p965 "sse include raw error" (evs965 (G965.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m965\",\"code\":503}}\n\n"));
+   p965 "seq two finishes" (seq965 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p965 "seq feedback then finish" (seq965 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p965 "seq usage twice finish" (seq965
+   [ {|{"usageMetadata":{"promptTokenCount":965,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1930,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p965 "sse custom route valid" (evs965 (G965.parse_sse ~route:"vertex/generate965"
+   ("data: " ^ cand965 {|{"text":"hi965"}|} ^ "\n\n")));
+   p965 "sse custom metadata key" (evs965 (G965.parse_sse ~metadata_key:"vertex965"
+   ("data: " ^ cand965 {|{"text":"hi965"}|} ^ "\n\n")));
+   p965 "seq reasoning call sig" (seq965 [ cand965 {|{"text":"r965","thought":true,"thoughtSignature":"rs965"}|};
+   cand965 {|{"functionCall":{"id":"c965","name":"f","args":{}},"thoughtSignature":"cs965"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p965 "finish events empty parser" (evs965 (Ok (G965.finish_events (G965.create_parser ()))))
+   end in
+   let all965 = List.rev !M965.collected965 in
+   let slice965 a965 b965 =
+     List.filteri (fun i965 _ -> i965 >= a965 && i965 < b965) all965
+   in
+   check "D965 1 path consts"
+     (slice965 0 8 =
+      [
+        "/models/m965;x:streamGenerateContent?alt=sse";
+        "/models/m965(y):streamGenerateContent?alt=sse";
+        "/models/m965&x:streamGenerateContent?alt=sse";
+        "/models/m965%q:streamGenerateContent?alt=sse";
+        "/models/models//m965:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2442|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini965 false true true" ])
+   ;
+   check "D965 2 legacy suffix punct"
+     (slice965 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D965 3 legacy version caps"
+     (slice965 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D965 4 omits majors"
+     (slice965 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D965 5 omits live gemma"
+     (slice965 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D965 6 fit escape wrap"
+     (slice965 40 48 =
+      [
+        "512";
+        "965";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-965";
+        "5" ])
+   ;
+   check "D965 7 escape tool schema"
+     (slice965 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"965\"&amp;&lt;&gt;";
+        "&amp;quot;965&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra965\\nb965\\n</system-update>" ])
+   ;
+   check "D965 8 tool config media"
+     (slice965 56 64 =
+      [
+        "{\"text\":\"v965 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s965\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"965\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"965\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f965 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f965\"]}}" ])
+   ;
+   check "D965 9 media ref bytes"
+     (slice965 64 72 =
+      [
+        "\240\159\152\128&amp;965";
+        "<system-update>\\n&lt;&lt;965&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f965\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string965\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b965/v965.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D965 10 media types gs"
+     (slice965 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/965\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzk2NQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA965\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA965\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA965\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D965 11 contents system sig"
+     (slice965 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA965\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b965/v965.mp4?x=965#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns965\\n</system-update>\"},{\"text\":\"<system-update>\\nt965\\n</system-update>\"},{\"text\":\"<system-update>\\nu965\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u965\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v965\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r965\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r965\",\"thought\":true},{\"text\":\"t965\"}]}]" ])
+   ;
+   check "D965 12 contents empty lists"
+     (slice965 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA965\"}},{\"text\":\"x965\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA965\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r965\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a965\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns965\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a965\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt965\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r965\\t\"}]}]" ])
+   ;
+   check "D965 13 contents omit emoji"
+     (slice965 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r965\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s965\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id965\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128965 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 965 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n965\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D965 14 calls signed inputs"
+     (slice965 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s965\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c965\",\"name\":\"f\",\"args\":\"965\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c965\",\"name\":\"f\",\"args\":965},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c965\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c965\",\"name\":\"f\",\"args\":[965,\"x965\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D965 15 call inputs results"
+     (slice965 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":965}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r965\"}}},{\"functionResponse\":{\"id\":\"c965\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r965\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA965\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a965\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA965\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b965/v965.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next965\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA965\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u965\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r965\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r965\"}}}]}]" ])
+   ;
+   check "D965 16 tool content pending"
+     (slice965 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c965\",\"name\":\"f965/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c965 \",\"name\":\"f965\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r965\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA965\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB965\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre965\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA965\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c965\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap965\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/965\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t965\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D965 17 result omit keep"
+     (slice965 128 136 =
+      [
+        "{\"temperature\":0.965}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-965}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.965,\"presencePenalty\":0.965}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D965 18 tool content order"
+     (slice965 136 144 =
+      [
+        "{\"stopSequences\":[\"a965\",\"a965\",\"b965\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-965,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low965\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc965\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}]}" ])
+   ;
+   check "D965 19 gen temp top seed"
+     (slice965 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"serviceTier\":\"flex965\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"labels\":{\"\":\"v965\",\"k965\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"safetySettings\":965}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f965\",\"description\":\"d-f965\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g965\",\"description\":\"d-g965\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D965 20 gen budget level body"
+     (slice965 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f965\",\"description\":\"d-f965\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f965\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi965\"}]}]}";
+        "{\"maxOutputTokens\":1930,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":965,\"stopSequences\":[\"x965\"]}";
+        "problem=invalid-request message=ia965 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia965\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua965 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua965\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd965 status=403 code=- body={\"error\":{\"message\":\"pd965\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl965 status=429 code=- body={\"error\":{\"message\":\"rl965\",\"code\":429}} cause=-" ])
+   ;
+   check "D965 21 body tier labels safety"
+     (slice965 160 168 =
+      [
+        "problem=internal message=int965 status=500 code=- body={\"error\":{\"message\":\"int965\",\"code\":500}} cause=-";
+        "problem=internal message=bg965 status=502 code=- body={\"error\":{\"message\":\"bg965\",\"code\":502}} cause=-";
+        "problem=internal message=de965 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de965\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc965 status=499 code=- body={\"error\":{\"message\":\"cc965\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m965 status=- code=429 body={\"error\":{\"message\":\"m965\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m965 status=400 code=- body={\"error\":{\"message\":\"m965\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D965 22 body system tools choice"
+     (slice965 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":965} cause=-";
+        "problem=invalid-request message=m965 status=400 code=- body={\"error\":{\"message\":\"m965\",\"code\":400,\"details\":[{\"x\":965}]}} cause=-";
+        "problem=invalid-request message=m965 status=400 code=invalid_argument body={\"error\":{\"message\":\"m965\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e965\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D965 23 error codes status"
+     (slice965 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D965 24 error fields top"
+     (slice965 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D965 25 finish mapping terminal"
+     (slice965 192 200 =
+      [
+        "in=1930. out=965. noncached=1930. cached=- reasoning=- total=2895. cost=- src=-";
+        "in=- out=2895. noncached=- cached=- reasoning=965. total=2895. cost=- src=-";
+        "in=965. out=- noncached=965. cached=- reasoning=- total=1930. cost=- src=-";
+        "in=965. out=- noncached=0. cached=1930. reasoning=965. total=965. cost=- src=-";
+        "in=965. out=1930. noncached=965. cached=- reasoning=965. total=2895. cost=- src=-";
+        "in=-965. out=965. noncached=-965. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1930.5 out=- noncached=1930.5 cached=- reasoning=- total=965.9 cost=- src=-";
+        "in=965. out=- noncached=965. cached=- reasoning=- total=965. cost=965. src=provider" ])
+   ;
+   check "D965 26 filtered usage single"
+     (slice965 200 208 =
+      [
+        "in=965. out=- noncached=965. cached=- reasoning=- total=965. cost=- src=-";
+        "None";
+        "in=1930. out=1930. noncached=965. cached=965. reasoning=965. total=1930. cost=0.965 src=provider";
+        "in=- out=965. noncached=- cached=- reasoning=- total=965. cost=- src=-";
+        "in=- out=965. noncached=- cached=- reasoning=- total=965. cost=1.965 src=provider";
+        "in=965. out=18. noncached=965. cached=- reasoning=- total=983. cost=- src=-";
+        "in=965. out=3. noncached=865. cached=100. reasoning=- total=968. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1015. total=- cost=- src=-" ])
+   ;
+   check "D965 27 usage combos continued"
+     (slice965 208 216 =
+      [
+        "in=965. out=- noncached=965. cached=- reasoning=- total=965. cost=1.409 src=provider";
+        "in=- out=2895. noncached=- cached=- reasoning=- total=2895. cost=- src=-";
+        "965.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi965 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre965 native=None | Text_end text-0 native=None | Tool_call c965 f {\"x\":965} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":965} native=None" ])
+   ;
+   check "D965 28 continued sum parser"
+     (slice965 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t965 native=google={\"thoughtSignature\":\"sig965\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c965 f \"965\" native=None";
+        "Ok[1] Tool_call c965 f [965] native=None";
+        "Ok[1] Tool_call c965 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c965 f {} native=None" ])
+   ;
+   check "D965 29 parser calls args"
+     (slice965 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA965\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":965}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D965 30 parser parts candidates"
+     (slice965 232 240 =
+      [
+        "Error problem=internal message=m965 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m965\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi965 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi965 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi965 native=None | Text_end text-0 native=None | Tool_call c965 f {} native=google={\"thoughtSignature\":\"cs965\"}" ])
+   ;
+   check "D965 31 seq next sse"
+     (slice965 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi965 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c965 f {} native=None ;; Error problem=internal message=m965 status=500 code=- body={\"error\":{\"message\":\"m965\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi965 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi965 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D965 32 sse seq text finish"
+     (slice965 248 256 =
+      [
+        "Error problem=internal message=m965 status=503 code=- body={\"error\":{\"message\":\"m965\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1930. out=2. noncached=1930. cached=- reasoning=- total=1932. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi965 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi965 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r965 native=google={\"thoughtSignature\":\"rs965\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs965\"} | Tool_call c965 f {} native=google={\"thoughtSignature\":\"cs965\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
