@@ -604346,5 +604346,795 @@ finish") reqh with
         "Ok[1] Tool_call c1064 f {} native=google={\"thoughtSignature\":\"cs1064\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1064 native=google={\"thoughtSignature\":\"rs1064\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1064\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1065 Ai_core hundred-eighty-fifth deep
+     boundary remainder: rotation D1062 Ai_core
+     hundred-eighty-fourth/D1063 Provider_openai
+     hundred-eighty-fourth/D1064 Provider_gemini
+     hundred-eighty-fourth, next Ai_core
+     hundred-eighty-fifth; self-take
+     continuation, D1062-D1064 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred eighty-four prior faces still has
+     a full remainder (167/256 values differ
+     from D1062 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1062 with
+     1065/2130 values (gen1065 flips 190/190
+     gen572 pairs forward a->b, same as D1059,
+     opposite D1062 direction; pair142 reverse
+     per D1062 state, see gen1065.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1065 = Ai_core in
+   let module M1065 = Ai_core.Media in
+   let module C1065 = Ai_core.Cache_policy in
+   let js1065 = Json.to_string in
+   let parse1065 s1065 =
+     match Json.parse s1065 with Ok j1065 -> j1065 | Error _ -> failwith s1065
+   in
+   let b1065 = string_of_bool in
+   let mjs1065 =
+     let rec go1065 = function
+       | Message.Null -> "null"
+       | Message.Bool x1065 -> string_of_bool x1065
+       | Message.Int i1065 -> string_of_int i1065
+       | Message.Float f1065 -> string_of_float f1065
+       | Message.String s1065 -> "\"" ^ s1065 ^ "\""
+       | Message.Array xs1065 ->
+           "[" ^ String.concat "," (List.map go1065 xs1065) ^ "]"
+       | Message.Object fs1065 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1065, v1065) -> "\"" ^ k1065 ^ "\":" ^ go1065 v1065) fs1065)
+           ^ "}"
+     in
+     go1065
+   in
+   let fo1065 = function None -> "None" | Some f1065 -> string_of_float f1065 in
+   let hex1065 s1065 =
+     String.concat ""
+       (List.init (String.length s1065)
+          (fun i1065 -> Printf.sprintf "%02x" (Char.code s1065.[i1065])))
+   in
+   let collected1065 = ref [] in
+   let p1065 _label1065 v1065 = collected1065 := v1065 :: !collected1065 in
+  (
+  (* token *)
+  p1065 "sub zero neg" (fo1065 (A1065.subtract_tokens (Some 0.) (Some (-1065.))));
+  p1065 "sub inf neginf" (fo1065 (A1065.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1065 "sub nan" (fo1065 (A1065.subtract_tokens (Some nan) (Some nan)));
+  p1065 "sub tiny" (fo1065 (A1065.subtract_tokens (Some 2130.) (Some 1065.5)));
+  p1065 "sum frac pair" (fo1065 (A1065.sum_tokens [Some 1065.5; Some (-1065.5); None]));
+  p1065 "sum big" (fo1065 (A1065.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1065 "sum two none" (fo1065 (A1065.sum_tokens [None; None]));
+  p1065 "sum cancel" (fo1065 (A1065.sum_tokens [Some 2.065; Some (-1.065); Some 2130.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1065 "visible neg o" (string_of_float (A1065.visible_output_tokens (usage (Some 2130.) (Some 2130.))));
+  p1065 "visible r half" (string_of_float (A1065.visible_output_tokens (usage (Some (-1065.)) (Some 0.))));
+  p1065 "visible neg pos r" (string_of_float (A1065.visible_output_tokens (usage None None)));
+  p1065 "visible none r" (string_of_float (A1065.visible_output_tokens (usage (Some 1065.) (Some (-2130.)))));
+  (* tool result *)
+  p1065 "trv text type" (js1065 (A1065.tool_result_value ~result_type:"error" (Json.String "e1065")));
+  p1065 "trv default type" (js1065 (A1065.tool_result_value (Json.Array [Json.Number "1065"])));
+  p1065 "trv empty type" (js1065 (A1065.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1065 "trv caps error" (js1065 (A1065.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1065 ("is_trv2 "^s) (b1065 (A1065.is_tool_result_value (parse1065 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1065"}|};
+     {|{"type":"content","value":1065}|}; {|{"type":"content","value":[{"type":"file","uri":"u1065"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1065|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1065 ("san2 "^l) (hex1065 (A1065.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1065");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1065 "sanjson str top" (js1065 (A1065.sanitize_json (Json.String "a1065\xed\xb0\x80")));
+  p1065 "sanjson key surrogate" (js1065 (A1065.sanitize_json (Json.Object [("k1065\xed\xa0\x80",Json.String "v1065")])));
+  p1065 "sanjson nested arr" (js1065 (A1065.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1065",Json.Array [Json.Object [("c1065",Json.String "\xed\xb0\x801065")]])]])])));
+  (* allow *)
+  p1065 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1065.Allow.atom lor A1065.Allow.collection) (A1065.Allow.all land A1065.Allow.special) (A1065.Allow.bool land A1065.Allow.str) (lnot 1065) (A1065.Allow.infinity land A1065.Allow.neg_infinity) (A1065.Allow.arr lor A1065.Allow.obj) (A1065.Allow.num land A1065.Allow.bool) (A1065.Allow.str lor A1065.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1065 ("repair2 "^String.escaped s) (String.escaped (A1065.repair_json s)))
+    [{|{"i":1065,}|}; "{'j':2130}"; {|"\udc00\ud800"|}; {|"\u1065"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1065 (match allow with None -> A1065.parse_partial s | Some a -> A1065.parse_partial ~allow:a s)
+    with A1065.Partial_json m -> "Partial:"^m | A1065.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1065 ("pp2 "^String.escaped s) (pp s))
+    ["0x1065"; "[1065,2130)"; {|{"a":1065)}|}; "\"x1065\"z"; "[1065:2130]"; "null1065"; "true1065"; "false1065";
+     "[.1065]"; "+1065"; "1065e+"; ".1065"; "\"t1065"; "[1065,2130;]"; {|{'a':1065}|};
+     "[1065e999]"; "\t[1065]\r"];
+  p1065 "pp allow num str2" (pp ~allow:A1065.Allow.num "true");
+  p1065 "pp allow str num2" (pp ~allow:A1065.Allow.str "null");
+  p1065 "pp allow arr obj2" (pp ~allow:A1065.Allow.arr "{\"a\":1065}");
+  p1065 "pp allow obj arr2" (pp ~allow:A1065.Allow.obj "\"s1065\"");
+  p1065 "pp allow inf neg2" (pp ~allow:A1065.Allow.infinity "-Infinity");
+  p1065 "pp allow neginf pos2" (pp ~allow:A1065.Allow.neg_infinity "Infinity");
+  p1065 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1065 "pp allow atom arr2" (pp ~allow:A1065.Allow.atom "{\"a\":1065}");
+  (* merge *)
+  p1065 "merge patch scalar over obj" (js1065 (A1065.merge_json (parse1065 {|{"a":1065}|}) (parse1065 {|{"a":{"b":2130}}|})));
+  p1065 "merge arr over arr" (js1065 (A1065.merge_json (parse1065 {|{"a":[1065]}|}) (parse1065 {|{"a":1065}|})));
+  p1065 "merge empty obj patch" (js1065 (A1065.merge_json (parse1065 {|{"a":1065}|}) (parse1065 {|{}|})));
+  p1065 "merge null base" (js1065 (A1065.merge_json Json.Null (parse1065 {|{"a":1065}|})));
+  p1065 "merge deep keep sibling" (js1065 (A1065.merge_json (parse1065 {|{"a":{"b":1065,"c":2130}}|}) (parse1065 {|{"a":{"c":3195}}|})));
+  p1065 "merge when in patch only" (js1065 (A1065.merge_json (parse1065 {|{"when":{"x":1065},"a":1065}|}) (parse1065 {|{"a":2130}|})));
+  p1065 "merge num base obj patch" (js1065 (A1065.merge_json (Json.String "s1065") (parse1065 {|{"a":1065}|})));
+  (* cost_matches *)
+  let cm w facts = match A1065.cost_matches (parse1065 w) facts with None -> "None" | Some v -> b1065 v in
+  p1065 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1065 "cm all both true" (cm {|{"all":[{"x":{"equals":1065}},{"y":{"equals":2130}}]}|} [("x",A1065.Fact_number 1065.);("y",A1065.Fact_number 1065.)]);
+  p1065 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1065}},{"y":{"equals":2130}}]}|} [("y",A1065.Fact_number 2130.)]);
+  p1065 "cm not missing" (cm {|{"not":{"x":{"equals":1065}}}|} [("x",A1065.Fact_number 1065.)]);
+  p1065 "cm not scalar" (cm {|{"not":"x1065"}|} []);
+  p1065 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1065.Fact_number 1065.)]);
+  p1065 "cm equals num vs str" (cm {|{"x":{"equals":1065}}|} [("x",A1065.Fact_string "1065")]);
+  p1065 "cm in nums" (cm {|{"x":{"in":[1065,2130]}}|} [("x",A1065.Fact_number 2130.)]);
+  p1065 "cm lt str bound" (cm {|{"x":{"lt":1065}}|} [("x",A1065.Fact_number 1065.)]);
+  p1065 "cm gte eq bound" (cm {|{"x":{"gte":2130}}|} [("x",A1065.Fact_number 1065.)]);
+  p1065 "cm lte over" (cm {|{"x":{"lte":2130}}|} [("x",A1065.Fact_number 2130.)]);
+  p1065 "cm unknown key cond" (cm {|{"x":{"neq":1065}}|} [("x",A1065.Fact_number 2130.)]);
+  (* override/factor *)
+  p1065 "override overrides null" (js1065 (A1065.cost_override (parse1065 {|{"price":1065,"overrides":null}|}) []));
+  p1065 "override string item" (js1065 (A1065.cost_override (parse1065 {|{"price":1065,"overrides":["x1065"]}|}) []));
+  p1065 "override no when match" (js1065 (A1065.cost_override (parse1065 {|{"price":1065,"overrides":[{"when":{"x":{"equals":1}},"price":2130},{"price":3195}]}|}) []));
+  p1065 "override when missing fact" (js1065 (A1065.cost_override (parse1065 {|{"price":1065,"overrides":[{"when":{"x":{"equals":1065}},"price":2130},{"price":3195}]}|}) []));
+  let cf f path = string_of_float (A1065.cost_factor_at (parse1065 f) path) in
+  p1065 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1065 "cf deep num" (cf {|{"a":{"b":2130}}|} ["a";"b"]);
+  p1065 "cf scalar mid path" (cf {|{"a":1065}|} ["a";"b"]);
+  p1065 "cf numeric string" (cf {|{"a":"x1065"}|} ["a"]);
+  p1065 "cf empty path obj" (cf {|1065|} []);
+  p1065 "cf arr leaf" (cf {|{"a":[1065,2130]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1065.estimate_cost (parse1065 cost) u facts) in
+  let u = A1065.empty_cost_usage in
+  p1065 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2130.; cache_read_input_tokens=Some 2130.} []);
+  p1065 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1065 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1065.; reasoning_tokens=Some 2130.} []);
+  p1065 "est websearch zero" (est {|{"webSearch":{"price":1065}}|} {u with web_searches=Some 2.} []);
+  p1065 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1065}]}|}
+    {u with input_tokens=Some 1065.} [("x",A1065.Fact_number 1.)]);
+  p1065 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1065}}}|} {u with media=[("audio","input",[("seconds",2130.)])]} []);
+  p1065 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1065000.; input_tokens=Some 2130.} []);
+  p1065 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1065.Fact_string s->s|A1065.Fact_number n->string_of_float n|A1065.Fact_bool x->b1065 x))
+    (A1065.cost_facts ~usage:usg ~body:(parse1065 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1065 "facts tier string" (facts {|{"service_tier":"flex1065","speed":"fast1065"}|} Turn.empty_usage None);
+  p1065 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1065 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2130.; cacheReadInputTokens=Some 2130.} None);
+  p1065 "trim no slash" (String.escaped (A1065.trim_base_url "http://h1065/api/"));
+  p1065 "trim empty" (String.escaped (A1065.trim_base_url "/"));
+  p1065 "encode reserved" (A1065.encode_uri_component "a+b=c&d");
+  p1065 "encode tilde bang" (A1065.encode_uri_component "!1065*()");
+  p1065 "encode space pct" (A1065.encode_uri_component "x@y:z1065");
+  List.iter (fun s -> p1065 ("valid2 "^s) (b1065 (A1065.valid_url s)))
+    ["http://h1065:80/x"; "wss://h/x1065"; "https://h/%2"; "http://h1065-";
+     "https://h/p#1065"; "http://[::1]"; "http://h:0"; "http://.h1065"];
+  p1065 "query append second" (A1065.apply_query "http://h/p#frag" [("z",["1065"])]);
+  p1065 "query empty val" (A1065.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1065 "query dup keys list" (A1065.apply_query "http://h/p?a=0" [("a",["1065";"2130"])]);
+  p1065 "query multi vals2" (A1065.apply_query "http://h/p" [("a",[]);("b",["1065"])]);
+  p1065 "render slash path" (match A1065.endpoint_render ~base_url:"http://h/api/" ~path:"v1065" () with Ok s->s|Error e->e);
+  p1065 "render query list" (match A1065.endpoint_render ~base_url:"http://h/" ~path:"/v1065" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1065 "render no base path" (match A1065.endpoint_render ~base_url:"" ~path:"/v1065" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1065.history_message = { role; content } in
+  let call id name ns pe = A1065.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1065.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1065.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1065.History_text t -> "text:"^t | A1065.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1065.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1065 r.result | A1065.History_file j -> "file:"^js1065 j) m.content)^"]") msgs) in
+  let txt v = parse1065 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1065 "norm call result same msg" (show (A1065.normalize_tool_history [msg "assistant" [A1065.History_text "first1065"]; msg "assistant" [call "c1065" "f1065" None false];
+    msg "tool" [res "c1065" "f1065" None false (txt "ok1065")]]));
+  p1065 "norm pe call only" (show (A1065.normalize_tool_history [msg "assistant" [call "1065" "h1065" (Some "ns1065") true]; msg "tool" [res "1065" "h1065" (Some "ns1065") true (txt "ok1065")]]));
+  p1065 "norm dup result" (show (A1065.normalize_tool_history [msg "assistant" [call "1065" "f" None false; call "2130" "g" None true];
+    msg "tool" [res "1065" "f" None false (txt "a1065"); res "2130" "g" None true (txt "dup1065")]]));
+  p1065 "norm system only" (show (A1065.normalize_tool_history [msg "system" [A1065.History_text "dev1065"]]));
+  p1065 "norm file part" (show (A1065.normalize_tool_history [msg "user" [A1065.History_file (parse1065 {|{"uri":"u1065.png","mime":"image/png"}|})]]));
+  p1065 "norm ns mismatch" (show (A1065.normalize_tool_history [msg "assistant" [call "1065" "f" (Some "a1065") false];
+    msg "tool" [res "1065" "f" None false (txt "x1065")]]));
+  p1065 "norm assistant mid" (show (A1065.normalize_tool_history [msg "assistant" [A1065.History_text "mid1065"]; msg "tool" [res "1065" "f" None false (txt "x1065")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1065.Fold_text t -> "T:"^t.text | A1065.Fold_reasoning r -> "R:"^r.text
+    | A1065.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1065.Fold_tool_result r -> "Res:"^r.id
+    | A1065.Fold_compaction c -> "Comp:"^c.provider) (A1065.fold_content st)) in
+  let fold evs = let st = A1065.fold_empty () in List.iter (fun e -> ignore (A1065.fold_reduce st e)) evs; st in
+  p1065 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1065";text="a1065";native=None};
+    Turn.Reasoning_delta{id="2130";text="r1065";native=None}; Turn.Text_delta{id="1065";text="b1065";native=None}]));
+  p1065 "fold complete stop" (match A1065.fold_complete (fold [Turn.Text_delta{id="1";text="yo1065";native=None};
+    Turn.Text_delta{id="1";text="more1065";native=None}]) with Some _ -> "some" | None -> "none");
+  p1065 "fold partial reasoning" (match A1065.partial_of_fold (fold [Turn.Reasoning_delta{id="1065";text="part1065";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1065 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1065a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1065b";name="g1065";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1065.fold_tool_call) -> c.id) (A1065.fold_tool_calls st)));
+  p1065 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1065 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1065";native=None}]));
+  p1065 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1065 = A1065.Auth in
+  p1065 "secret placeholder2" (b1065 (A1065.Secret.is_placeholder (A1065.Secret.make "placeholder1065")) ^ b1065 (A1065.Secret.is_placeholder (A1065.Secret.make ""))
+    ^ A1065.Secret.to_string (A1065.Secret.make "sk-1065") ^ js1065 (A1065.Secret.to_json (A1065.Secret.make "sk-1065")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1065.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1065 "auth get header exact" (match Au1065.get_header [("X-A","1065");("x-a","2130")] "x-a" with Some v -> v | None -> "none");
+  p1065 "auth set replace dup" (hdrs (Au1065.set_header [("X-A","1065");("x-a","2130")] "X-A" "3195"));
+  p1065 "auth remove exact" (hdrs (Au1065.remove_header [("X-A","1065");("X-B","2130")] "x-b"));
+  p1065 "auth bearer value" (apply (Au1065.bearer "tok1065") []);
+  p1065 "auth header empty name" (apply (Au1065.header "X-1065" "") []);
+  p1065 "auth api_key env first" (apply (Au1065.from_authentication ~env:(fun n -> if n="K2" then Some "v1065" else None) (Au1065.api_key ["K1";"K2"]) None) []);
+  p1065 "auth api_key env none" (apply (Au1065.from_authentication ~env:(fun _ -> Some "env1065") (Au1065.api_key ["K1065"]) None) []);
+  p1065 "auth api_key explicit none" (apply (Au1065.from_authentication ~env:(fun _ -> Some "env1065") (Au1065.api_key ["K"]) (Some (Some "tok1065"))) []);
+  p1065 "auth custom error" (apply (Au1065.custom (fun hs -> Ok hs)) [("a1065","b1065")]);
+  p1065 "auth and_then both ok" (apply (Au1065.and_then (Au1065.header "a" "1065") (Au1065.header "a" "2130")) []);
+  p1065 "auth or_else second" (apply (Au1065.or_else (Au1065.custom (fun _ -> Error (Au1065.missing "x1065"))) (Au1065.header "c" "2130")) []);
+  p1065 "auth to_ai_error named" (let (t,m) = Au1065.to_ai_error (Au1065.missing "K1065") in t^":"^m);
+  p1065 "auth config env set" (apply (Au1065.credential_bearer (Au1065.config ~env:(fun _ -> Some "env1065") "K1065")) []);
+  (* media *)
+  p1065 "kind forms4" (String.concat "," (List.map M1065.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1065 ("detect2 "^l) (match M1065.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1065","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1065 ("ext2 "^s) (match M1065.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1065 "filetype upper ext" (match M1065.file_media_type "junk1065" "photo1065.PNG" with Some t -> t | None -> "none");
+  p1065 "filetype dotfile" (match M1065.file_media_type "junk1065" "noext1065" with Some t -> t | None -> "none");
+  let asset a = a.M1065.media_type ^ "|" ^ (match a.M1065.source with M1065.Bytes r -> "bytes:"^hex1065 r.data | M1065.Base64 r -> "b64:"^r.data | M1065.Url r -> "url:"^r.url | M1065.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1065.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1065 ("dataurl4 "^s) (tryasset (fun () -> M1065.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1065 "parse data url b64" (match M1065.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1065 ("isb64d "^String.escaped s) (b1065 (M1065.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1065 ("decodeheadd "^String.escaped s) (hex1065 (M1065.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1065 "b64 encode3" (String.concat "," (List.map M1065.base64_encode [""; "a"; "ab"; "\x00\x01"; "2130"]));
+  p1065 "make string url" (tryasset (fun () -> M1065.make (M1065.String_input "https://h/x1065.jpg")));
+  p1065 "make bytes png" (tryasset (fun () -> M1065.make (M1065.Bytes_input "GIF89a1065")));
+  p1065 "image data url" (tryasset (fun () -> M1065.image (M1065.String_input "https://h/x1065.mp4")));
+  p1065 "inline bytes2" (match M1065.inline (M1065.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1065 "inline url" (match M1065.inline (M1065.url ~media_type:"video/mp4" "https://h/i1065.mp4") with Some _ -> "some" | None -> "none");
+  p1065 "is_image forms2" (String.concat "," (List.map (fun mt -> b1065 (M1065.is_image_asset (M1065.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1065 "source b64 json" (js1065 (M1065.source_to_json (M1065.Base64 {data="QQ==";media_type="image/gif"})));
+  p1065 "source ref json" (js1065 (M1065.source_to_json (M1065.Ref {provider="openai";id="f1065";media_type=Some "image/png"})));
+  p1065 "source of json ref" (match M1065.source_of_json (parse1065 {|{"type":"url","url":"https://h/z1065.png"}|}) with Some s -> js1065 (M1065.source_to_json s) | None -> "none");
+  p1065 "asset json plain" (js1065 (M1065.asset_to_json (M1065.bytes ~media_type:"image/gif" "GIF89a")));
+  p1065 "local https ok" (match M1065.local_file_rejection (M1065.url "file:///tmp/x1065.png") with Some m -> m | None -> "none");
+  p1065 "expires set" (fo1065 (M1065.expires_at (M1065.url ~expires_at:1065. "https://h/x")));
+  p1065 "from tool file https" (asset (M1065.from_tool_file ~uri:"https://h/t1065.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1065.No_explicit -> "none" | C1065.Explicit_all -> "all" | C1065.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1065 ("gateway4 "^s) (expl (C1065.gateway_cache s)))
+    ["anthropic/claude-1065"; "azure/gpt-1065"; "vertex/gemini-1065"; "cohere/x1065"; "xai/x1065"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1065.r_tools r.C1065.r_system
+    (match r.C1065.r_messages with None -> "none" | Some C1065.Latest_user_message -> "user" | Some C1065.Latest_assistant -> "asst" | Some (C1065.Tail n) -> "tail"^string_of_int n) in
+  p1065 "resolve object tail" (resolved (C1065.resolve (Some (C1065.Object {tools=Some true;system=Some true;messages=Some (Some (C1065.Tail 0));ttl=Some "1h"}))));
+  p1065 "resolve object none-msg" (resolved (C1065.resolve (Some (C1065.Object {tools=Some true;system=Some true;messages=Some (Some C1065.Latest_assistant);ttl=Some "24h"}))));
+  p1065 "resolve absent" (resolved (C1065.resolve None));
+  p1065 "select no-explicit auto" (resolved (C1065.select_policy C1065.No_explicit None));
+  p1065 "select targets auto2" (resolved (C1065.select_policy (C1065.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1065.part = { kind; cache } in
+  let hint ttl : C1065.hint = { ttl } in
+  let req tools system messages cache explicit : C1065.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1065:C1065.part) = p1065.kind^(match p1065.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1065.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1065.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1065.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1065.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1065.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1065.messages)^"]" in
+  let msgc role kinds : C1065.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1065 "cache auto tools sys" (showreq (C1065.apply (req [C1065.Tool{name="b1065";cache=None};C1065.Namespace{name="ns1065";tools=[C1065.Tool{name="a1065";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1065.Auto) C1065.Explicit_all)));
+  p1065 "cache manual tool hint2" (showreq (C1065.with_manual (req [C1065.Tool{name="t1065";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1065.Explicit_all)
+    {C1065.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1065 "cache manual mixed oob" (showreq (C1065.with_manual (req [] [] [] None C1065.Explicit_all)
+    {C1065.tool_hints=[(-1,hint None)];system_hints=[(1065,hint None)];message_hints=[((0,1065),hint None)]}));
+  p1065 "breakpoints cap0" (let bp = C1065.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1065.max_breakpoints);
+  p1065 "cache control hint5m" (let bp = C1065.new_breakpoints () in
+    match C1065.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1065 j | None -> "none");
+  p1065 "cache control drain" (let bp = C1065.new_breakpoints ~cap:2 () in
+    let first = C1065.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1065.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1065 "places none policy" (b1065 (C1065.places_markers (req [] [] [] None C1065.No_explicit)));
+  p1065 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1065 v) (C1065.openai_ttl_fields C1065.Explicit_all (Some (C1065.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1065 "manual of applied2" (let r = C1065.apply (req [C1065.Tool{name="t1065";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1065.Auto) C1065.Explicit_all) in
+    let m = C1065.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1065 "partial to json2" (js1065 (A1065.partial_to_json {A1065.text=""}));
+  p1065 "partial of json text" (match A1065.partial_of_json (parse1065 {|{"text":"hi1065"}|}) with Some x -> x.text | None -> "none");
+  p1065 "partial of json scalar" (match A1065.partial_of_json (parse1065 {|{"text":1065}|}) with Some x -> x.text | None -> "none");
+  p1065 "with partial set" (let e = {A1065.reason_tag="Y1065";message="m1065";partial=None} in
+    match (A1065.with_partial e (Some {A1065.text=""})).partial with Some x -> x.text | None -> "none");
+  p1065 "with partial keep" (let e = {A1065.reason_tag="Y1065";message="m1065";partial=Some {A1065.text=""}} in
+    match (A1065.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1065 = A1065.Extraction in
+  p1065 "ext consts2" (E1065.provider ^ "|" ^ E1065.route_name ^ "|" ^ string_of_int (List.length E1065.answer_types));
+  p1065 "ext endpoint plain" (E1065.endpoint_path "/a/b1065/" ^ "|" ^ E1065.endpoint_path "");
+  p1065 "ext body plain" (js1065 (E1065.body ~model_id:"m1065" ~input:"" ~fields:[] ()));
+  p1065 "ext validate bogus" (match E1065.validate_fields [("f1065", parse1065 {|{"type":"bogus1065"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1065 "ext is answer3" (String.concat "," (List.map (fun t -> b1065 (E1065.is_answer_type t)) ["boolean";"estimate";"bogus1065";""]));
+  let dec t s = match E1065.decode_answer t (parse1065 s) with Ok j -> js1065 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1065 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1065}|}); ("number",{|{"value":"1065"}|});
+     ("date",{|{"value":1065}|}); ("list",{|{"value":"x1065"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1065.decode_response ~fields (parse1065 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1065 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1065 u.inputTokens^"/"^fo1065 u.outputTokens^"/"^fo1065 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1065 "ext resp two fields" (resp [("f",parse1065 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1065"}}}}|});
+  p1065 "ext resp extra answer" (resp [("f",parse1065 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1065}}}}|});
+  p1065 "ext resp empty env" (resp [("f",parse1065 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1065 = A1065.Compaction in
+  p1065 "comp part full" (match Cp1065.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1065");("encrypted",Message.String "enc1065")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1065 "comp part summary only2" (match Cp1065.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1065")]) with
+    Some c -> c.provider | None -> "none");
+  p1065 "comp part null" (match Cp1065.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1065 "comp resp with usage" (match Cp1065.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1065 (u <> None) | None -> "none");
+  p1065 "comp resp scalar" (match Cp1065.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1065 "comp can forms2" (String.concat "," (List.map (fun m -> b1065 (Cp1065.can_compact ?mechanism:m Cp1065.no_compact_api))
+    [Some "endpoint"; Some "trigger1065"; Some ""]));
+  p1065 "comp unsupported trigger2" (match Cp1065.unsupported_compaction ~provider:"p1065" ~route:"r1065" ~mechanism:"endpoint1065" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1065 "comp unsupported endpoint2" (match Cp1065.unsupported_compaction ~provider:"p1065" ~route:"r1065" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1065 = A1065.Request_encoding in
+  p1065 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1065.of_string s with Some e -> Re1065.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1065 "enc threshold2" (string_of_int (Re1065.fast_gzip_threshold / 1065));
+  p1065 "enc headers gzip" (let (hs, body) = Re1065.headers ~encoding:Re1065.Zstd "hi1065" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1065 "enc compress small" (match Re1065.compress "x1065" (Some Re1065.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1065 "enc compress none enc" (match Re1065.compress "x1065" (Some Re1065.None_encoding) with Some _ -> "some" | None -> "none");
+  p1065 "enc decompress plain" (match Re1065.decompress Re1065.Gzip "not-gzip1065" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1065 = A1065.Route_adapter in
+  let proto : (Json.t, string, int) R1065.protocol = { id="p1065";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1065.http ~name:"n1065" ~kind:"k1065" ~protocol:proto ~path:"v1065" in
+  let model = { R1065.id="m1065"; provider="prov1065"; api } in
+  let reqh = R1065.request ~model:{model with api=R1065.with_base_url api "http://h/base1065/"} ~prompt:"hi1065" in
+  p1065 "route compile slash" (match R1065.compile reqh with Ok pr -> pr.url ^ " " ^ js1065 pr.body | Error e -> e.message);
+  p1065 "route terminal ok" (match R1065.require_terminal ~route:"r1065"
+      [Turn.Text_delta{id="1";text="hi1065";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1065 "route terminal no finish" (match R1065.require_terminal ~route:"r1065"
+      [Turn.Text_delta{id="1";text="hi1065";native=None}; Turn.Text_delta{id="2";text="more1065";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1065 "route stream empty" (match R1065.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1065 "route generate finish2" (match R1065.generate ~send:(fun ~url:_ ~body:_ -> "a1065\nb1065\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1065 = List.rev !collected1065 in
+   let slice1065 a1065 b1065 =
+     List.filteri (fun i1065 _ -> i1065 >= a1065 && i1065 < b1065) all1065
+   in
+   check "D1065 1 token sub sum"
+     (slice1065 0 8 =
+      [
+        "1065.";
+        "0.";
+        "nan";
+        "1064.5";
+        "0.";
+        "-inf";
+        "None";
+        "2131." ])
+   ;
+   check "D1065 2 visible tool-result"
+     (slice1065 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3195.";
+        "{\"type\":\"error\",\"value\":\"e1065\"}";
+        "{\"type\":\"json\",\"value\":[1065]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1065 3 is-value sanitize"
+     (slice1065 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1065 4 sanitize json allow repair"
+     (slice1065 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1065 5 repair parse-partial"
+     (slice1065 32 40 =
+      [
+        "780d0a7931303635";
+        "0b1b";
+        "e29da4";
+        "\"a1065\239\191\189\"";
+        "{\"k1065\239\191\189\":\"v1065\"}";
+        "{\"a\":[{\"b1065\":[{\"c1065\":\"\239\191\1891065\"}]}]}";
+        "511 496 0 -1066 0 12 0 13";
+        "{\\\"i\\\":1065,}" ])
+   ;
+   check "D1065 6 parse-partial shapes"
+     (slice1065 40 48 =
+      [
+        "{'j':2130}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1065\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1065]";
+        "{}" ])
+   ;
+   check "D1065 7 parse-partial allow merge"
+     (slice1065 48 56 =
+      [
+        "\"x1065\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1065" ])
+   ;
+   check "D1065 8 merge cost-matches"
+     (slice1065 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1065\"";
+        "[1065]";
+        "{}";
+        "[1065e999]";
+        "[1065]";
+        "true";
+        "null" ])
+   ;
+   check "D1065 9 cost-matches ops"
+     (slice1065 64 72 =
+      [
+        "{\"a\":1065}";
+        "\"s1065\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1065}";
+        "{\"a\":{\"b\":2130}}";
+        "{\"a\":1065}" ])
+   ;
+   check "D1065 10 override factor"
+     (slice1065 72 80 =
+      [
+        "{\"a\":1065}";
+        "{\"a\":1065}";
+        "{\"a\":{\"b\":1065,\"c\":3195}}";
+        "{\"when\":{\"x\":1065},\"a\":2130}";
+        "{\"a\":1065}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1065 11 factor estimate"
+     (slice1065 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1065 12 estimate facts trim encode"
+     (slice1065 88 96 =
+      [
+        "false";
+        "{\"price\":1065,\"overrides\":null}";
+        "{\"price\":1065,\"overrides\":[\"x1065\"]}";
+        "{\"price\":1065,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2130},{\"price\":3195}]}";
+        "{\"price\":1065,\"overrides\":[{\"when\":{\"x\":{\"equals\":1065}},\"price\":2130},{\"price\":3195}]}";
+        "1.";
+        "2130.";
+        "1065." ])
+   ;
+   check "D1065 13 encode valid-url"
+     (slice1065 96 104 =
+      [
+        "1.";
+        "1065.";
+        "1.";
+        "0.";
+        "0.";
+        "2130.";
+        "2.13";
+        "2130." ])
+   ;
+   check "D1065 14 valid-url query endpoint"
+     (slice1065 104 112 =
+      [
+        "2268450.";
+        "1065.";
+        "inf";
+        "serviceTier=flex1065,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2130.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1065/api";
+        "" ])
+   ;
+   check "D1065 15 endpoint normalize"
+     (slice1065 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1065*()";
+        "x%40y%3Az1065";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1065 16 normalize fold"
+     (slice1065 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1065";
+        "http://h/p?b=";
+        "http://h/p?a=1065&a=2130";
+        "http://h/p?b=1065";
+        "http://h/apiv1065" ])
+   ;
+   check "D1065 17 fold secret auth"
+     (slice1065 128 136 =
+      [
+        "http://h/v1065?";
+        "InvalidRequest: Invalid request URL: /v1065";
+        "assistant:[text:first1065] | assistant:[call:c1065/f1065] | tool:[res:c1065/f1065={\"type\":\"text\",\"value\":\"ok1065\"}]";
+        "assistant:[call:1065/h1065] | tool:[res:1065/h1065={\"type\":\"text\",\"value\":\"ok1065\"}]";
+        "assistant:[call:1065/f,call:2130/g] | tool:[res:1065/f={\"type\":\"text\",\"value\":\"a1065\"},res:2130/g={\"type\":\"text\",\"value\":\"dup1065\"}]";
+        "system:[text:dev1065]";
+        "user:[file:{\"uri\":\"u1065.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1065/f] | tool:[res:1065/f={\"type\":\"text\",\"value\":\"x1065\"}]" ])
+   ;
+   check "D1065 18 auth headers api-key"
+     (slice1065 136 144 =
+      [
+        "assistant:[text:mid1065] | tool:[res:1065/f={\"type\":\"text\",\"value\":\"x1065\"}]";
+        "T:a1065b1065,R:r1065";
+        "none";
+        "None";
+        "t1065a,t1065b";
+        "";
+        "T:ab1065";
+        "R:r" ])
+   ;
+   check "D1065 19 auth custom media kind"
+     (slice1065 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1065";
+        "x-a=3195";
+        "X-A=1065";
+        "Ok authorization=Bearer tok1065";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1065";
+        "Ok authorization=Bearer env1065" ])
+   ;
+   check "D1065 20 media detect extension"
+     (slice1065 152 160 =
+      [
+        "Ok authorization=Bearer tok1065";
+        "Ok a1065=b1065";
+        "Ok a=2130";
+        "Ok c=2130";
+        "Authentication:Missing auth credential: K1065";
+        "Ok authorization=Bearer env1065";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1065 21 media data-url base64"
+     (slice1065 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1065 22 base64 make inline"
+     (slice1065 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1065 23 inline source asset"
+     (slice1065 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1065 24 asset gateway resolve"
+     (slice1065 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjEzMA==";
+        "application/octet-stream|url:https://h/x1065.jpg";
+        "image/gif|bytes:47494638396131303635";
+        "application/octet-stream|url:https://h/x1065.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1065 25 resolve select cache"
+     (slice1065 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1065\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1065.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1065.";
+        "audio/mpeg|url:https://h/t1065.mp3";
+        "all" ])
+   ;
+   check "D1065 26 cache manual breakpoints"
+     (slice1065 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1065 27 breakpoints places partial"
+     (slice1065 208 216 =
+      [
+        "false true none";
+        "tools[b1065,ns1065(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1065] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1065 28 partial extraction"
+     (slice1065 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1065";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1065 29 extraction decode response"
+     (slice1065 224 232 =
+      [
+        "//a/b1065/|/";
+        "{\"model\":\"m1065\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1065 30 compaction encoding"
+     (slice1065 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1065\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1065/-";
+        "none";
+        "none" ])
+   ;
+   check "D1065 31 encoding route"
+     (slice1065 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1065";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1969";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1065 32 route terminal stream"
+     (slice1065 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1065/v1065 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
