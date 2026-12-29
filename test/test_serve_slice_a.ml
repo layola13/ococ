@@ -507701,5 +507701,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap943\"}]}";
         "{\"model\":\"m943\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f943\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D944 Provider_gemini hundred-forty-fourth
+     deep boundary remainder: rotation
+     D941 gemini hundred-forty-third/D942 ai_core
+     hundred-forty-fourth/D943 openai
+     hundred-forty-fourth; self-take continuation,
+     D941-D943 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred forty-three prior
+     faces still has a full remainder (180/256
+     values differ from D941 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-forty-fourth is taken. Pins flipped
+     spellings/shapes (944/1888 numerics, gen944
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D938 direction, opposite D941):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D941 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M944 = struct
+   module G944 = Provider_gemini let js944 = Provider_openai.json_to_string let obj944 f944 = Message.Object f944
+   let str944 s944 = Message.String s944 let b944 = string_of_bool
+   let asset944 source944 media_type944 : Ai_core.Media.asset = { source = source944; media_type = media_type944 }
+   let url944 url media_type944 = asset944 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type944 let ref944 provider id media_type944 =
+   asset944 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type944 let b64_944 data media_type944 =
+   asset944 (Ai_core.Media.Base64 { data; media_type = media_type944 }) media_type944
+   let bytes944 data media_type944 = asset944 (Ai_core.Media.Bytes { data; media_type = media_type944 })
+   media_type944 let try944 f944 = try js944 (f944 ()) with Failure m944 -> "Failure: " ^ m944
+   let req944 ?(model944 = "gemini-3-pro") msgs944 =
+   G944.default_request ~provider:"google" ~model:model944 msgs944 let contents944 ?model944 msgs944 =
+   js944 (Message.Array (G944.lower_contents (req944 ?model944 msgs944))) let call944 id944 name944 ?signature944
+   ?(input944 = obj944 [ ("a", Message.Int 1) ]) () : G944.tool_call =
+   { id = id944; name = name944; input = input944; signature = signature944 }
+   let asst944 ?(text944 = "") ?text_signature944 ?reasoning944 ?reasoning_signature944 ?(tool_calls944 = []) () =
+   G944.Assistant { text = text944; text_signature = text_signature944;
+   reasoning = reasoning944; reasoning_signature = reasoning_signature944; tool_calls = tool_calls944 }
+   let mcp944 asset944 = Ai_core.Content_part.Media { asset = asset944; filename = None; native = None }
+   let tcp944 t944 = Ai_core.Content_part.Text t944 let tool944 name944 : G944.tool =
+   Provider_openai.make_tool ~name:name944 ~description:("d-" ^ name944)
+   ~input_schema:(obj944 [ ("type", str944 "object") ]) () let err944 (e944 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e944.problem e944.message
+   (match e944.status with None -> "-" | Some i944 -> string_of_int i944) (Option.value e944.code ~default:"-")
+   (Option.value e944.body ~default:"-") (Option.value e944.cause ~default:"-") let native944 = function
+   | None -> "None" | Some l944 -> String.concat "," (List.map (fun (k944, v944) -> k944 ^ "=" ^ js944 v944) l944)
+   let usage944 = function | None -> "None" | Some u944 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u944.Turn.inputTokens with
+   | None -> "-" | Some f944 -> string_of_float f944) (match u944.outputTokens with
+   | None -> "-" | Some f944 -> string_of_float f944) (match u944.nonCachedInputTokens with
+   | None -> "-" | Some f944 -> string_of_float f944) (match u944.cacheReadInputTokens with
+   | None -> "-" | Some f944 -> string_of_float f944) (match u944.reasoningTokens with
+   | None -> "-" | Some f944 -> string_of_float f944) (match u944.totalTokens with
+   | None -> "-" | Some f944 -> string_of_float f944) (match u944.cost_usd with
+   | None -> "-" | Some f944 -> string_of_float f944) (Option.value u944.cost_source ~default:"-")
+   let norm_id944 id944 = if String.length id944 > 5 && String.sub id944 0 5 = "tool_" then "tool_GEN" else id944
+   let ev944 = function | Turn.Text_start t944 -> "Text_start " ^ t944.id | Turn.Text_delta t944 ->
+   "Text_delta " ^ t944.id ^ " " ^ t944.text ^ " native=" ^ native944 t944.native
+   | Turn.Text_end t944 -> "Text_end " ^ t944.id ^ " native=" ^ native944 t944.native
+   | Turn.Reasoning_start t944 -> "Reasoning_start " ^ t944.id | Turn.Reasoning_delta t944 ->
+   "Reasoning_delta " ^ t944.id ^ " " ^ t944.text ^ " native=" ^ native944 t944.native | Turn.Reasoning_end t944 ->
+   "Reasoning_end " ^ t944.id ^ " native=" ^ native944 t944.native | Turn.Tool_call t944 ->
+   "Tool_call " ^ norm_id944 t944.id ^ " " ^ t944.name ^ " " ^ js944 t944.input
+   ^ " native=" ^ native944 t944.native | Turn.Finish t944 ->
+   "Finish " ^ Turn.finish_reason_to_string t944.finish.reason
+   ^ " raw=" ^ Option.value t944.finish.raw ~default:"-" ^ " usage=" ^ usage944 t944.usage
+   ^ " native=" ^ native944 t944.native | Turn.Raw r944 -> "Raw " ^ js944 r944 | _ -> "Other" let evs944 = function
+   | Error e944 -> "Error " ^ err944 e944 | Ok es944 -> Printf.sprintf "Ok[%d] %s" (List.length es944)
+   (String.concat " | " (List.map ev944 es944))
+   let step1_944 payload944 = evs944 (G944.step (G944.create_parser ()) payload944) let seq944 payloads944 =
+   let parser944 = G944.create_parser () in
+   let steps944 = List.map (fun p944 -> evs944 (G944.step parser944 p944)) payloads944 in
+   String.concat " ;; " steps944 ^ " ;; finish: " ^ evs944 (Ok (G944.finish_events parser944))
+   let seqnr944 items944 = let parser944 = G944.create_parser () in let steps944 = List.map (fun item944 ->
+   match item944 with | `S s944 -> evs944 (G944.step parser944 s944)
+   | `N -> "next:" ^ evs944 (Ok (G944.next_request parser944))) items944 in String.concat " ;; " steps944
+   ^ " ;; finish: " ^ evs944 (Ok (G944.finish_events parser944)) let cand944 parts944 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts944 let gen944 r944 =
+   js944 (Option.value (G944.generation_config r944) ~default:Message.Null)
+   let body944 r944 = js944 (G944.body r944) let contains944 needle944 hay944 =
+   let n944 = String.length needle944 and h944 = String.length hay944 in let rec go944 i944 = i944 + n944 <= h944
+   && (String.sub hay944 i944 n944 = needle944 || go944 (i944 + 1)) in go944 0 let collected944 = ref []
+   let p944 _label944 value944 = let buf944 = Buffer.create (String.length value944) in String.iter (function
+   | '\n' -> Buffer.add_string buf944 "\\n" | '\t' -> Buffer.add_string buf944 "\\t"
+   | '\r' -> Buffer.add_string buf944 "\\r" | c944 -> Buffer.add_char buf944 c944) value944;
+   collected944 := Buffer.contents buf944 :: !collected944
+   let () =
+   (* A path consts (8) *)
+   p944 "path slash" (G944.path "m944:x"); p944 "path paren" (G944.path "m944{y}");
+   p944 "path star" (G944.path "m944@x"); p944 "path dquote" (G944.path "m944~q");
+   p944 "path models nested" (G944.path "models/m944/");
+   p944 "consts base sentinel min" (G944.default_base_url ^ "@" ^ string_of_int (G944.min_thinking_budget - 944)
+   ^ "@" ^ G944.skip_thought_signature_validator);
+   p944 "native keys order" (String.concat "|" G944.native_keys);
+   p944 "lower starts edges" (G944.lower "944GeMiNi" ^ " " ^ b944 (G944.starts_with "gemini" "gemini-944")
+   ^ " " ^ b944 (G944.starts_with "g" "") ^ " " ^ b944 (G944.starts_with "g" "g944"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p944 ("routes " ^ m) (b944 (G944.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-944x"; "gemini-2.5-pro944x"; "gemini-2.5_flash-944"; "gemini-2.5@944";
+   "gemini-2.5#944"; "gemini-2.5$944"; "gemini-2.5*944"; "gemini-2.5!944";
+   "gemini-2.5.9440"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash944"; "gemini-944-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r944" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p944 ("omits " ^ m) (b944 (G944.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-944-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-944-flash"; "gemma-5"; "gemini-1888-pro"; " gemini-944";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash944"; "gemini-live-3-flash-944" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p944 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G944.fit_thinking_budget b m)))
+   [ (1888, Some 563); (944, Some 1145); (944, Some 573); (944, Some 563);
+   (16384, None); (16383, None); (-944, Some 1888); (4, Some 944);
+   (944, Some (-944)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p944 "escape quotes" (G944.escape_system_update_text "'944'&");
+   p944 "escape double amp" (G944.escape_system_update_text "&lt;944&gt;");
+   p944 "wrap space only" (String.escaped (G944.wrap_system_update "\t"));
+   p944 "wrap crlf" (String.escaped (G944.wrap_system_update "a944\tb944\t"));
+   p944 "text part sig empty" (js944 (G944.text_part ~signature:"\n" "v944"));
+   p944 "text part empty sig" (js944 (G944.text_part ~signature:"" "x944"));
+   p944 "lower tool schema string" (js944 (G944.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj944 [ ("n944", Message.Int 944) ]) ())));
+   p944 "lower tool schema null" (js944 (G944.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p944 "lower tool schema float" (js944 (G944.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.44)) ())));
+   p944 "tool config required" (js944 (G944.lower_tool_config (G944.Function "")));
+   p944 "tool config none" (js944 (G944.lower_tool_config G944.None_choice));
+   p944 "tool config function spaces" (js944 (G944.lower_tool_config G944.Required));
+   p944 "escape unicode lt" (G944.escape_system_update_text "944>\240\159\152\128");
+   p944 "wrap nested tags" (G944.wrap_system_update "</system-update>944<system-update>");
+   p944 "lower tool desc empty" (js944 (G944.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d944" ~input_schema:(obj944 [ ("type", str944 "944") ]) ())));
+   p944 "lower content part text" (js944 (G944.lower_content_part (tcp944 "x944")));
+   (* F media part (16) *)
+   p944 "media video Gs mixed" (try944 (fun () -> G944.media_part (url944 "gs://b944/v944.mov" "video/quicktime")));
+   p944 "media image https url" (try944 (fun () -> G944.media_part (url944 "https://h944/i944.png#944" "image/png")));
+   p944 "media pdf http url" (try944 (fun () -> G944.media_part (url944 "http://h944/a944.flac" "audio/flac")));
+   p944 "media data uri video" (try944 (fun () -> G944.media_part (url944 "data:video/mp4;base64,AA944" "video/mp4")));
+   p944 "media ref google video" (try944 (fun () -> G944.media_part (ref944 "google" "files/944" "video/mp4")));
+   p944 "media bytes wav" (try944 (fun () -> G944.media_part (bytes944 "GIF944" "image/gif")));
+   p944 "media b64 pdf" (try944 (fun () -> G944.media_part (b64_944 "BB944" "application/pdf")));
+   p944 "media url audio mp3" (try944 (fun () -> G944.media_part (url944 "gs://b944/a944.ogg" "audio/ogg")));
+   p944 "media type svg" (try944 (fun () -> G944.media_part (b64_944 "AA944" "image/svg+xml")));
+   p944 "media type empty" (try944 (fun () -> G944.media_part (b64_944 "" "image/png")));
+   p944 "media type slash only" (try944 (fun () -> G944.media_part (b64_944 "AA944" "image/")));
+   p944 "media bytes empty video" (try944 (fun () -> G944.media_part (bytes944 "x944" "audio/wav")));
+   p944 "media ref other provider" (try944 (fun () -> G944.media_part (ref944 "openai" "file-944" "image/png")));
+   p944 "media gs pdf url" (try944 (fun () -> G944.media_part (url944 "gs://b944/d944.txt" "text/plain")));
+   p944 "media b64 webp" (try944 (fun () -> G944.media_part (b64_944 "AA944" "image/webp")));
+   p944 "media video gs query" (try944 (fun () -> G944.media_part (url944 "gs://b944/v944.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p944 "contents system only" (contents944 [ G944.System "s944"; G944.User "u944"; G944.System "t944" ]);
+   p944 "contents user assistant" (contents944 [ G944.User "u944"; asst944 ~text944:"a944" () ]);
+   p944 "contents reasoning sig" (contents944 [ asst944 ~reasoning944:"r944" ~reasoning_signature944:"rs944" () ]);
+   p944 "contents text sig reasoning sig" (contents944 [ asst944 ~text944:"t944" ~text_signature944:"ts944" () ]);
+   p944 "contents user content media only" (contents944
+   [ G944.User_content [ tcp944 "x944"; mcp944 (b64_944 "AA944" "image/png") ] ]);
+   p944 "contents assistant content text only" ((try contents944 [ G944.Assistant_content [ tcp944 "a944"; mcp944 (b64_944 "AA944" "image/png") ] ] with Failure m944 -> "Failure: " ^ m944));
+   p944 "contents result then assistant" (contents944
+   [ G944.User "u944"; G944.Tool_result { id = "c944"; name = "f"; content = "r944" } ]);
+   p944 "contents system user system user" (contents944
+   [ asst944 ~text944:"a944" (); G944.System "s944"; G944.User "u944" ]);
+   p944 "contents reasoning sig only empty" (contents944 [ asst944 ~text944:"" ~reasoning944:"" () ]);
+   p944 "contents empty assistant" (contents944 [ asst944 () ]);
+   p944 "contents user spaces" (contents944 [ G944.User "   " ]);
+   p944 "contents system tab merge" (contents944 [ G944.System "\t944\r" ]);
+   p944 "contents two results diff" (contents944
+   [ G944.Tool_result { id = "c1"; name = "f"; content = "r944" };
+   G944.Tool_result { id = "c2"; name = "g944"; content = "s944" } ]);
+   p944 "contents user content empty" (contents944 [ G944.User_content [ tcp944 "" ] ]);
+   p944 "contents assistant content empty" (contents944 [ G944.Assistant_content [ tcp944 "" ] ]);
+   p944 "contents live3 call keep" (contents944 ~model944:"gemini-3-flash"
+   [ asst944 ~tool_calls944:[ call944 "id944" "f" () ] () ]);
+   p944 "contents gemini2 call omit" (contents944 ~model944:"gemini-2.5-flash"
+   [ asst944 ~tool_calls944:[ call944 "id944" "f" () ] () ]);
+   p944 "contents user emoji" (contents944 [ G944.User "\240\159\152\128944 <x>" ]);
+   p944 "contents system tags" (contents944 [ G944.System " 944 " ]);
+   p944 "contents assistant text spaces" (contents944 [ asst944 ~text944:"\t944\n" () ]);
+   (* H calls results tool content (24) *)
+   p944 "calls four unsigned" (contents944 [ asst944 ~tool_calls944:
+   [ call944 "c1" "a" (); call944 "c2" "b" (); call944 "c3" "c" (); call944 "c4" "d" () ] () ]);
+   p944 "calls signed first only" (contents944 [ asst944 ~tool_calls944:
+   [ call944 "c1" "a" ~signature944:"s944" (); call944 "c2" "b" (); call944 "c3" "c" () ] () ]);
+   p944 "calls signed last only" (contents944 [ asst944 ~tool_calls944:
+   [ call944 "c1" "a" ~signature944:"" (); call944 "c2" "b" ~signature944:"s944" () ] () ]);
+   p944 "call input string" (contents944 [ asst944 ~tool_calls944:[ call944 "c944" "f" ~input944:(str944 "") () ] () ]);
+   p944 "call input int" (contents944 [ asst944 ~tool_calls944:[ call944 "c944" "f" ~input944:(Message.Float 9.44) () ] () ]);
+   p944 "call input bool" (contents944 [ asst944 ~tool_calls944:[ call944 "c944" "f" ~input944:(Message.Bool false) () ] () ]);
+   p944 "call input nested array" (contents944 [ asst944 ~tool_calls944:[ call944 "c944" "f"
+   ~input944:(obj944 [ ("x944", Message.Array [ Message.Int 1888 ]) ]) () ] () ]);
+   p944 "result spaces content" (contents944 [ G944.Tool_result { id = "c944"; name = "f"; content = "" } ]);
+   p944 "result json like" (contents944 [ G944.Tool_result { id = "c944"; name = "f"; content = "[944]" } ]);
+   p944 "results same id diff name" (contents944
+   [ G944.Tool_result { id = "c944"; name = "f"; content = "r944" };
+   G944.Tool_result { id = "c944"; name = "f"; content = "s944" } ]);
+   p944 "tool content media only modern" (contents944 [ G944.Tool_result_content { id = "c944"; name = "f";
+   content = [ tcp944 ""; mcp944 (b64_944 "AA944" "image/png") ] } ]);
+   p944 "tool content legacy text only" (contents944 ~model944:"gemini-2.5-pro"
+   [ G944.Tool_result_content { id = "c944"; name = "f"; content = [ mcp944 (b64_944 "AA944" "image/png"); tcp944 "a944" ] } ]);
+   p944 "pending flush by user" ((try contents944 [ G944.Tool_result_content { id = "c944"; name = "f";
+   content = [ mcp944 (url944 "gs://b944/v944.mov" "video/quicktime") ] }; G944.User "next944" ] with Failure m944 -> "Failure: " ^ m944));
+   p944 "pending flush by result" (contents944 [ G944.Tool_result_content { id = "c944"; name = "f";
+   content = [ mcp944 (b64_944 "AA944" "image/png") ] };
+   G944.Tool_result { id = "c2"; name = "g"; content = "r944" } ]);
+   p944 "result omit gemini2" (contents944 ~model944:"gemini-2-flash"
+   [ G944.Tool_result { id = "c944"; name = "f"; content = "r944" } ]);
+   p944 "result keep gemini3" (contents944 ~model944:"gemini-3-pro"
+   [ G944.Tool_result { id = "c944"; name = "f"; content = "r944" } ]);
+   p944 "call name unicode" (contents944 [ asst944 ~tool_calls944:[ call944 "c944" "f944.g" () ] () ]);
+   p944 "call id spaces" (contents944 [ asst944 ~tool_calls944:[ call944 "" "f944" () ] () ]);
+   p944 "result name empty" (contents944 [ G944.Tool_result { id = ""; name = "f944"; content = "r944" } ]);
+   p944 "tool content three texts" (contents944 [ G944.Tool_result_content { id = "c944"; name = "f";
+   content = [ tcp944 "a944"; tcp944 "b944"; tcp944 "c944" ] } ]);
+   p944 "tool content media text media" (contents944 [ G944.Tool_result_content { id = "c944"; name = "f";
+   content = [ mcp944 (b64_944 "AA944" "image/png"); tcp944 "post944"; mcp944 (b64_944 "BB944" "image/jpeg") ] } ]);
+   p944 "tool content legacy bytes text" ((try contents944 ~model944:"gemini-2.5-flash"
+   [ G944.Tool_result_content { id = "c944"; name = "f"; content =
+   [ mcp944 (bytes944 "x944" "audio/wav"); tcp944 "tail944" ] } ] with Failure m944 -> "Failure: " ^ m944));
+   p944 "tool content modern ref inline" ((try contents944 [ G944.Tool_result_content { id = "c944"; name = "f";
+   content = [ tcp944 "cap944"; mcp944 (ref944 "google" "files/944" "image/png") ] } ] with Failure m944 -> "Failure: " ^ m944));
+   p944 "calls text reasoning calls" (contents944 [ asst944 ~text944:"t944" ~reasoning944:"r944"
+   ~tool_calls944:[ call944 "c1" "a" ~signature944:"s944" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req944 [ G944.User "hi944" ] in
+   p944 "gen temp zero" (gen944 { req0 with temperature = Some 2.944 });
+   p944 "gen temp negative" (gen944 { req0 with temperature = Some 0. });
+   p944 "gen top p one" (gen944 { req0 with top_p = Some 0.944 });
+   p944 "gen top k zero" (gen944 { req0 with top_k = Some 944 });
+   p944 "gen seed negative" (gen944 { req0 with seed = Some 1888 });
+   p944 "gen max zero" (gen944 { req0 with max_tokens = Some (-944) });
+   p944 "gen penalties zero" (gen944 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p944 "gen stop empty list" (gen944 { req0 with stop = Some [] });
+   p944 "gen stop one empty" (gen944 { req0 with stop = Some [ "944" ] });
+   p944 "gen budget zero" (gen944 { req0 with options = { G944.default_options with thinking_config =
+   Some { G944.thinking_budget = Some 944; include_thoughts = Some true; thinking_level = None } } });
+   p944 "gen budget negative" (gen944 { req0 with options = { G944.default_options with thinking_config =
+   Some { G944.thinking_budget = Some 1888; include_thoughts = None; thinking_level = Some "high" } } });
+   p944 "gen include false" (gen944 { req0 with options = { G944.default_options with thinking_config =
+   Some { G944.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium944" } } });
+   p944 "gen level high" (gen944 { req0 with options = { G944.default_options with thinking_config =
+   Some { G944.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH944" } } });
+   p944 "gen level High caps" (gen944 { req0 with options = { G944.default_options with thinking_config =
+   Some { G944.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p944 "gen level empty" (gen944 { req0 with options = { G944.default_options with thinking_config =
+   Some { G944.thinking_budget = None; include_thoughts = None; thinking_level = Some "944" } } });
+   p944 "body cached spaces" (body944 { req0 with options = { G944.default_options with cached_content = Some "" } });
+   p944 "body tier flex" (body944 { req0 with options = { G944.default_options with service_tier = Some "standard944" } });
+   p944 "body tier unknown" (body944 { req0 with options = { G944.default_options with service_tier = Some "" } });
+   p944 "body labels empty key val" (body944 { req0 with options = { G944.default_options with
+   labels = [ ("k944", "v944"); ("k944", "w944") ] } });
+   p944 "body safety array" (body944 { req0 with options = { G944.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 944 ]) } });
+   p944 "body safety null" (body944 { req0 with options = { G944.default_options with
+   safety_settings = Some (str944 "944") } });
+   p944 "body safety int" (body944 { req0 with options = { G944.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p944 "body system one empty" (body944 { req0 with system = [ "s944" ] });
+   p944 "body tools two" (body944 { req0 with tools = [ tool944 "f944" ] });
+   p944 "body choice required no tools" (body944 { req0 with tool_choice = Some G944.Required });
+   p944 "body choice auto tools" (body944 { req0 with tools = [ tool944 "f944"; tool944 "g944" ]; tool_choice = Some G944.None_choice });
+   p944 "body model legacy" (body944 (req944 ~model944:"gemini-944" [ G944.User "hi944" ]));
+   p944 "gen all fields" (gen944 { req0 with max_tokens = Some 944; temperature = Some 9.44;
+   top_p = Some (-0.944); top_k = Some 1888; seed = Some (-1888); stop = Some [ ""; "x944" ] });
+   (* J error of event (16) *)
+   let eoe s = err944 (G944.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p944 "err code 400 plain" (eoe {|{"error":{"message":"ia944","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p944 "err code 401" (eoe {|{"error":{"message":"ua944","code":401,"status":"PERMISSION_DENIED"}}|});
+   p944 "err code 403 plain" (eoe {|{"error":{"message":"pd944","code":403,"status":"PERMISSION_DENIED944"}}|});
+   p944 "err code 429 plain" (eoe {|{"error":{"message":"rl944","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p944 "err code 500 plain" (eoe {|{"error":{"message":"int944","code":501}}|});
+   p944 "err code 502" (eoe {|{"error":{"message":"bg944","code":503}}|});
+   p944 "err code 503 no status" (eoe {|{"error":{"message":"de944","code":504,"status":"UNAVAILABLE"}}|});
+   p944 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc944","code":404}}|});
+   p944 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p944 "err code string numeric" (eoe {|{"error":{"message":"m944","code":"400"}}|});
+   p944 "err code float" (eoe {|{"error":{"message":"m944","code":429.9}}|});
+   p944 "err null fields" (eoe {|{"error":true}|});
+   p944 "err empty object" (eoe {|{"error":null}|});
+   p944 "err details message" (eoe {|{"error":{"message":"m944","code":400,"details":{"x":944}}}|});
+   p944 "err status lowercase" (eoe {|{"error":{"message":"m944","code":400,"status":""}}|});
+   p944 "err top level string" (eoe {|944|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G944.map_finish_reason r tc) in
+   p944 "fin stop no tools" (fin (Some "STOP") true);
+   p944 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p944 "fin safety no tools" (fin (Some "SAFETY") false);
+   p944 "fin recitation" (fin (Some "RECITATION944") false);
+   p944 "fin blocklist" (fin (Some "blocklist") true);
+   p944 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p944 "fin spii" (fin (Some "SPII944") true);
+   p944 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p944 "fin image other" (fin (Some "IMAGE_OTHER944") false);
+   p944 "fin other" (fin (Some "") false);
+   p944 "fin unspecified no tools" (fin None true);
+   p944 "terminal stop" (match G944.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p944 "terminal max tokens" (match G944.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p944 "terminal other" (match G944.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p944 "terminal none" (match G944.terminal_finish_reason (Some "944") with None -> "none" | Some s -> s);
+   p944 "filtered recitation" (b944 (G944.content_filtered (Some "RECITATION")));
+   p944 "filtered blocklist" (b944 (G944.content_filtered (Some "PROHIBITED_CONTENT")));
+   p944 "filtered spii" (b944 (G944.content_filtered (Some "STOP")));
+   p944 "filtered none" (b944 (G944.content_filtered None));
+   p944 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G944.error_finish_reasons)
+   (List.length G944.recoverable_finish_reasons) (List.length G944.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage944 (G944.map_usage (Stream.Json.parse_opt s)) in
+   p944 "usage prompt only" (mu {|{"promptTokenCount":944}|});
+   p944 "usage candidates only" (mu {|{"candidatesTokenCount":944}|});
+   p944 "usage total only" (mu {|{"totalTokenCount":944}|});
+   p944 "usage thoughts only" (mu {|{"thoughtsTokenCount":944}|});
+   p944 "usage cached only" (mu {|{"cachedContentTokenCount":944}|});
+   p944 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1888}|});
+   p944 "usage negative prompt" (mu {|{"promptTokenCount":-1888,"candidatesTokenCount":-944}|});
+   p944 "usage float counts" (mu {|{"promptTokenCount":944.5,"candidatesTokenCount":1888.5}|});
+   p944 "usage cost string" (mu {|{"cost":"944","promptTokenCount":944}|});
+   p944 "usage empty object" (mu {|{}|});
+   p944 "usage null json" (mu {|{"trafficType":"944","promptTokenCount":1888}|});
+   p944 "usage extra fields" (mu {|{"promptTokenCount":944,"candidatesTokenCount":944,"totalTokenCount":944,"cachedContentTokenCount":1888,"thoughtsTokenCount":1888,"toolUsePromptTokenCount":944,"cost":9.44}|});
+   let cont ss = usage944 (G944.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p944 "continued empty" (cont []);
+   p944 "continued single" (cont [ {|{"candidatesTokenCount":944,"cost":1.944}|} ]);
+   p944 "continued three cost" (cont
+   [ {|{"promptTokenCount":944,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1888,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":944,"candidatesTokenCount":7}|} ]);
+   p944 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1888,"cachedContentTokenCount":944,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":944,"candidatesTokenCount":2}|} ]);
+   p944 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1888,"totalTokenCount":944}|}; {|{"thoughtsTokenCount":944,"totalTokenCount":1888}|} ]);
+   p944 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":944,"cost":2.944}|}; {|{"promptTokenCount":1888,"cost":0.944}|} ]);
+   p944 "sum tokens empty" (match G944.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p944 "sum tokens single neg" (match G944.sum_tokens [ Some (-944.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p944 "step text finish same" (seq944
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi944"}]}}]}|} ]);
+   p944 "step call finish same" (seq944
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c944","name":"f","args":{"x":944}}},{"text":"post944"}]}}]}|} ]);
+   p944 "step reasoning only frame" (step1_944 (cand944 {|{"text":"t944","thoughtSignature":"ts944"}|}));
+   p944 "step two calls same frame" (step1_944 (cand944
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":944}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p944 "step thought sig only part" (step1_944 (cand944 {|{"text":"t944","thought":false,"thoughtSignature":"sig944"}|}));
+   p944 "step text empty no thought" (seq944 [ cand944 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p944 "step call args string" (step1_944 (cand944 {|{"functionCall":{"id":"c944","name":"f","args":944}}|}));
+   p944 "step call args int" (step1_944 (cand944 {|{"functionCall":{"id":"c944","name":"f","args":true}}|}));
+   p944 "step call args null" (step1_944 (cand944 {|{"functionCall":{"id":"c944","name":"f","args":"x944"}}|}));
+   p944 "step call args array" (step1_944 (cand944 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p944 "step call id numeric" (step1_944 (cand944 {|{"functionCall":{"id":"c944","args":{}}}|}));
+   p944 "step call name numeric" (step1_944 (cand944 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p944 "step executable code part" (step1_944 (cand944 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK944","output":"944"}}|}));
+   p944 "step inline missing mime" (step1_944 (cand944 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p944 "step inline missing data" (step1_944 (cand944 {|{"inlineData":{"mimeType":944,"data":"AA944"}}|}));
+   p944 "step file data part" (step1_944 (cand944 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b944/v944.mov"}}|}));
+   p944 "step candidate index" (step1_944
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p944 "step finish numeric" (seq944 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p944 "step usage only frame" (seq944 [ {|{"usageMetadata":{"promptTokenCount":944}}|} ]);
+   p944 "step feedback other" (seq944 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p944 "step error code string" (step1_944 {|{"error":{"message":"m944","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p944 "step candidates empty" (seq944 [ {|{"candidates":[]}|} ]);
+   p944 "step candidates null" (seq944 [ {|{"candidates":null}|} ]);
+   p944 "step top array" (step1_944 {|{}|});
+   p944 "step top number" (step1_944 {|"x944"|});
+   p944 "step role MODEL caps" (step1_944 {|{"candidates":[{"content":{"role":"MODEL944","parts":[{"text":"hi944"}]}}]}|});
+   p944 "step text thought false" (step1_944 (cand944 {|{"text":"hi944","thought":false}|}));
+   p944 "step text thought string" (step1_944 (cand944 {|{"functionCall":{"id":"c944","name":"f","args":{}},"thoughtSignature":"cs944"},{"text":"hi944"}|}));
+   (* N seq finish next sse (16) *)
+   p944 "seq text then error" (seq944 [ cand944 {|{"text":"hi944"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p944 "seq call finish max" (seq944 [ cand944 {|{"functionCall":{"id":"c944","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p944 "seq next before any" (seqnr944 [ `S {|{"text":"hi944"}|}; `N ]);
+   p944 "seq next after finish" (seqnr944 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p944 "sse crlf" (evs944 (G944.parse_sse ("data: " ^ cand944 {|{"text":"hi944"}|} ^ "\n")));
+   p944 "sse multiline data" (evs944 (G944.parse_sse ("id: 944\ndata: " ^ cand944 {|{"text":"hi944"}|} ^ "\n\n")));
+   p944 "sse done marker" (evs944 (G944.parse_sse "data: [DONE]\n\n"));
+   p944 "sse empty body" (evs944 (G944.parse_sse ""));
+   p944 "sse include raw error" (evs944 (G944.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m944\",\"code\":500}}\n\n"));
+   p944 "seq two finishes" (seq944 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p944 "seq feedback then finish" (seq944 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p944 "seq usage twice finish" (seq944
+   [ {|{"usageMetadata":{"promptTokenCount":1888,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":944,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p944 "sse custom route valid" (evs944 (G944.parse_sse ~route:"google/generate944"
+   ("data: " ^ cand944 {|{"text":"hi944"}|} ^ "\n\n")));
+   p944 "sse custom metadata key" (evs944 (G944.parse_sse ~metadata_key:"google944"
+   ("data: " ^ cand944 {|{"text":"hi944"}|} ^ "\n\n")));
+   p944 "seq reasoning call sig" (seq944 [ cand944 {|{"functionCall":{"id":"c944","name":"f","args":{}},"thoughtSignature":"cs944"}|};
+   cand944 {|{"text":"r944","thought":true,"thoughtSignature":"rs944"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p944 "finish events empty parser" (evs944 (Ok (G944.next_request (G944.create_parser ()))))
+   end in
+   let all944 = List.rev !M944.collected944 in
+   let slice944 a944 b944 =
+     List.filteri (fun i944 _ -> i944 >= a944 && i944 < b944) all944
+   in
+   check "D944 1 path consts"
+     (slice944 0 8 =
+      [
+        "/models/m944:x:streamGenerateContent?alt=sse";
+        "/models/m944{y}:streamGenerateContent?alt=sse";
+        "/models/m944@x:streamGenerateContent?alt=sse";
+        "/models/m944~q:streamGenerateContent?alt=sse";
+        "/models/models/m944/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-432@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "944gemini true false true" ])
+   ;
+   check "D944 2 legacy suffix punct"
+     (slice944 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D944 3 legacy version caps"
+     (slice944 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D944 4 omits majors"
+     (slice944 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D944 5 omits live gemma"
+     (slice944 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D944 6 fit escape wrap"
+     (slice944 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-944";
+        "4" ])
+   ;
+   check "D944 7 escape tool schema"
+     (slice944 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'944'&amp;";
+        "&amp;lt;944&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na944\\tb944\\t\\n</system-update>" ])
+   ;
+   check "D944 8 tool config media"
+     (slice944 56 64 =
+      [
+        "{\"text\":\"v944\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x944\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n944\":944}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.44}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D944 9 media ref bytes"
+     (slice944 64 72 =
+      [
+        "944&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;944&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d944\",\"parametersJsonSchema\":{\"type\":\"944\"}}";
+        "{\"text\":\"x944\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b944/v944.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D944 10 media types gs"
+     (slice944 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/944\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTQ0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB944\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA944\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA944\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk0NA==\"}}" ])
+   ;
+   check "D944 11 contents system sig"
+     (slice944 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA944\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b944/v944.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns944\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u944\"},{\"text\":\"<system-update>\\nt944\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u944\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a944\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r944\",\"thought\":true,\"thoughtSignature\":\"rs944\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t944\",\"thoughtSignature\":\"ts944\"}]}]" ])
+   ;
+   check "D944 12 contents empty lists"
+     (slice944 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x944\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA944\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a944\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA944\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u944\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r944\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a944\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns944\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u944\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t944\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D944 13 contents omit emoji"
+     (slice944 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r944\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g944\",\"response\":{\"name\":\"g944\",\"content\":\"s944\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id944\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128944 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 944 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t944\\n\"}]}]" ])
+   ;
+   check "D944 14 calls signed inputs"
+     (slice944 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s944\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s944\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c944\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c944\",\"name\":\"f\",\"args\":9.44},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c944\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c944\",\"name\":\"f\",\"args\":{\"x944\":[1888]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D944 15 call inputs results"
+     (slice944 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[944]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r944\"}}},{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s944\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA944\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a944\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA944\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b944/v944.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next944\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA944\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r944\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r944\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r944\"}}}]}]" ])
+   ;
+   check "D944 16 tool content pending"
+     (slice944 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c944\",\"name\":\"f944.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f944\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f944\",\"response\":{\"name\":\"f944\",\"content\":\"r944\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a944\\nb944\\nc944\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post944\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA944\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB944\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail944\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk0NA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c944\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap944\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/944\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r944\",\"thought\":true},{\"text\":\"t944\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s944\"}]}]" ])
+   ;
+   check "D944 17 result omit keep"
+     (slice944 128 136 =
+      [
+        "{\"temperature\":2.944}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.944}";
+        "{\"topK\":944}";
+        "{\"seed\":1888}";
+        "{\"maxOutputTokens\":-944}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D944 18 tool content order"
+     (slice944 136 144 =
+      [
+        "{\"stopSequences\":[\"944\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":944,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1888,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium944\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH944\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"944\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}]}" ])
+   ;
+   check "D944 19 gen temp top seed"
+     (slice944 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"serviceTier\":\"standard944\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"labels\":{\"k944\":\"v944\",\"k944\":\"w944\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"safetySettings\":[944]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"safetySettings\":\"944\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s944\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f944\",\"description\":\"d-f944\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D944 20 gen budget level body"
+     (slice944 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f944\",\"description\":\"d-f944\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g944\",\"description\":\"d-g944\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi944\"}]}]}";
+        "{\"maxOutputTokens\":944,\"temperature\":9.44,\"topP\":-0.944,\"topK\":1888,\"seed\":-1888,\"stopSequences\":[\"\",\"x944\"]}";
+        "problem=invalid-request message=ia944 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia944\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua944 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua944\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd944 status=403 code=PERMISSION_DENIED944 body={\"error\":{\"message\":\"pd944\",\"code\":403,\"status\":\"PERMISSION_DENIED944\"}} cause=-";
+        "problem=rate-limit message=rl944 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl944\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D944 21 body tier labels safety"
+     (slice944 160 168 =
+      [
+        "problem=internal message=int944 status=501 code=- body={\"error\":{\"message\":\"int944\",\"code\":501}} cause=-";
+        "problem=internal message=bg944 status=503 code=- body={\"error\":{\"message\":\"bg944\",\"code\":503}} cause=-";
+        "problem=internal message=de944 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de944\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc944 status=404 code=- body={\"error\":{\"message\":\"cc944\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m944 status=- code=400 body={\"error\":{\"message\":\"m944\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m944 status=429 code=- body={\"error\":{\"message\":\"m944\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D944 22 body system tools choice"
+     (slice944 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m944 status=400 code=- body={\"error\":{\"message\":\"m944\",\"code\":400,\"details\":{\"x\":944}}} cause=-";
+        "problem=invalid-request message=m944 status=400 code= body={\"error\":{\"message\":\"m944\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=944 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D944 23 error codes status"
+     (slice944 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D944 24 error fields top"
+     (slice944 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "944";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D944 25 finish mapping terminal"
+     (slice944 192 200 =
+      [
+        "in=944. out=- noncached=944. cached=- reasoning=- total=944. cost=- src=-";
+        "in=- out=944. noncached=- cached=- reasoning=- total=944. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=944. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=944. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=944. reasoning=- total=- cost=- src=-";
+        "in=1888. out=- noncached=1888. cached=- reasoning=- total=1888. cost=- src=-";
+        "in=-1888. out=-944. noncached=-1888. cached=- reasoning=- total=-2832. cost=- src=-";
+        "in=944.5 out=1888.5 noncached=944.5 cached=- reasoning=- total=2833. cost=- src=-" ])
+   ;
+   check "D944 26 filtered usage single"
+     (slice944 200 208 =
+      [
+        "in=944. out=- noncached=944. cached=- reasoning=- total=944. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1888. out=- noncached=1888. cached=- reasoning=- total=1888. cost=- src=-";
+        "in=1888. out=2832. noncached=0. cached=1888. reasoning=1888. total=944. cost=9.44 src=provider";
+        "None";
+        "in=- out=944. noncached=- cached=- reasoning=- total=944. cost=1.944 src=provider";
+        "in=944. out=18. noncached=944. cached=- reasoning=- total=962. cost=- src=-";
+        "in=1888. out=3. noncached=944. cached=944. reasoning=- total=1891. cost=- src=-" ])
+   ;
+   check "D944 27 usage combos continued"
+     (slice944 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2832. total=- cost=- src=-";
+        "in=944. out=- noncached=944. cached=- reasoning=- total=944. cost=3.888 src=provider";
+        "none";
+        "-944.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi944 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c944 f {\"x\":944} native=None | Text_start text-0 | Text_delta text-0 post944 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t944 native=google={\"thoughtSignature\":\"ts944\"}";
+        "Ok[2] Tool_call c1 f {\"y\":944} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D944 28 continued sum parser"
+     (slice944 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t944 native=google={\"thoughtSignature\":\"sig944\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c944 f 944 native=None";
+        "Ok[1] Tool_call c944 f true native=None";
+        "Ok[1] Tool_call c944 f \"x944\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D944 29 parser calls args"
+     (slice944 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":944,\"data\":\"AA944\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=944. out=- noncached=944. cached=- reasoning=- total=944. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D944 30 parser parts candidates"
+     (slice944 232 240 =
+      [
+        "Error problem=rate-limit message=m944 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m944\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi944 native=None";
+        "Ok[3] Tool_call c944 f {} native=google={\"thoughtSignature\":\"cs944\"} | Text_start text-0 | Text_delta text-0 hi944 native=None" ])
+   ;
+   check "D944 31 seq next sse"
+     (slice944 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi944 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c944 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi944 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D944 32 sse seq text finish"
+     (slice944 248 256 =
+      [
+        "Error problem=internal message=m944 status=500 code=- body={\"error\":{\"message\":\"m944\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=944. out=1. noncached=944. cached=- reasoning=- total=945. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi944 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi944 native=None";
+        "Ok[1] Tool_call c944 f {} native=google={\"thoughtSignature\":\"cs944\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r944 native=google={\"thoughtSignature\":\"rs944\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs944\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
