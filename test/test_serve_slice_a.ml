@@ -549216,5 +549216,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r995 native=google={\"thoughtSignature\":\"rs995\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs995\"} | Tool_call c995 f {} native=google={\"thoughtSignature\":\"cs995\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D996 Ai_core hundred-sixty-second deep
+     boundary remainder: rotation D993 Ai_core
+     hundred-sixty-first/D994 Provider_openai
+     hundred-sixty-first/D995 Provider_gemini
+     hundred-sixty-first, next Ai_core
+     hundred-sixty-second; self-take
+     continuation, D993-D995 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred sixty-one prior faces still has
+     a full remainder (167/256 values differ
+     from D993 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D993 with
+     996/1992 values (gen996 flips 190/190
+     gen572 pairs reverse b->a, same as D990,
+     opposite D993 direction; pair142 forward
+     per D993 state, see gen996.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A996 = Ai_core in
+   let module M996 = Ai_core.Media in
+   let module C996 = Ai_core.Cache_policy in
+   let js996 = Json.to_string in
+   let parse996 s996 =
+     match Json.parse s996 with Ok j996 -> j996 | Error _ -> failwith s996
+   in
+   let b996 = string_of_bool in
+   let mjs996 =
+     let rec go996 = function
+       | Message.Null -> "null"
+       | Message.Bool x996 -> string_of_bool x996
+       | Message.Int i996 -> string_of_int i996
+       | Message.Float f996 -> string_of_float f996
+       | Message.String s996 -> "\"" ^ s996 ^ "\""
+       | Message.Array xs996 ->
+           "[" ^ String.concat "," (List.map go996 xs996) ^ "]"
+       | Message.Object fs996 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k996, v996) -> "\"" ^ k996 ^ "\":" ^ go996 v996) fs996)
+           ^ "}"
+     in
+     go996
+   in
+   let fo996 = function None -> "None" | Some f996 -> string_of_float f996 in
+   let hex996 s996 =
+     String.concat ""
+       (List.init (String.length s996)
+          (fun i996 -> Printf.sprintf "%02x" (Char.code s996.[i996])))
+   in
+   let collected996 = ref [] in
+   let p996 _label996 v996 = collected996 := v996 :: !collected996 in
+  (
+  (* token *)
+  p996 "sub zero neg" (fo996 (A996.subtract_tokens (Some (-996.)) (Some 996.)));
+  p996 "sub inf neginf" (fo996 (A996.subtract_tokens (Some infinity) (Some infinity)));
+  p996 "sub nan" (fo996 (A996.subtract_tokens (Some 996.) (Some nan)));
+  p996 "sub tiny" (fo996 (A996.subtract_tokens (Some 996.5) (Some 1992.)));
+  p996 "sum frac pair" (fo996 (A996.sum_tokens [Some 0.996; Some 0.431; Some (-1.)]));
+  p996 "sum big" (fo996 (A996.sum_tokens [Some 1e308; Some (-1e308)]));
+  p996 "sum two none" (fo996 (A996.sum_tokens [None; Some 996.; None]));
+  p996 "sum cancel" (fo996 (A996.sum_tokens [Some (-996.); Some 996.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p996 "visible neg o" (string_of_float (A996.visible_output_tokens (usage (Some 2988.) (Some 996.))));
+  p996 "visible r half" (string_of_float (A996.visible_output_tokens (usage (Some 0.) (Some (-996.)))));
+  p996 "visible neg pos r" (string_of_float (A996.visible_output_tokens (usage None (Some 996.))));
+  p996 "visible none r" (string_of_float (A996.visible_output_tokens (usage (Some (-1992.)) (Some (-996.)))));
+  (* tool result *)
+  p996 "trv text type" (js996 (A996.tool_result_value ~result_type:"json" (Json.Array [])));
+  p996 "trv default type" (js996 (A996.tool_result_value (Json.Object [("a996", Json.Bool true)])));
+  p996 "trv empty type" (js996 (A996.tool_result_value ~result_type:"content" (Json.String "x996")));
+  p996 "trv caps error" (js996 (A996.tool_result_value ~result_type:"Error" (Json.Number "996")));
+  List.iter (fun s -> p996 ("is_trv2 "^s) (b996 (A996.is_tool_result_value (parse996 s))))
+    [{|{"type":"error","value":996}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"996"}|}; {|{"type":"content","value":[{"type":"file","id":"f996"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":996}]}|};
+     {|{"type":996,"value":"x"}|};
+     {|[]|}; {|"x996"|}; {|{"value":996}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p996 ("san2 "^l) (hex996 (A996.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y996\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p996 "sanjson str top" (js996 (A996.sanitize_json (Json.String "\xed\xa0\x80b996")));
+  p996 "sanjson key surrogate" (js996 (A996.sanitize_json (Json.Object [("\xed\xb0\x80k996",Json.Number "1992")])));
+  p996 "sanjson nested arr" (js996 (A996.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b996",Json.Array [Json.Object [("c996",Json.String "996\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p996 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A996.Allow.all land lnot A996.Allow.atom) (A996.Allow.atom land A996.Allow.collection) (A996.Allow.special lor A996.Allow.bool) 996 (A996.Allow.neg_infinity lor A996.Allow.infinity) (A996.Allow.obj land A996.Allow.arr) (A996.Allow.str land A996.Allow.bool) (A996.Allow.num lor A996.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p996 ("repair2 "^String.escaped s) (String.escaped (A996.repair_json s)))
+    [{|{"j":[996,],}|}; "{'k':1992}"; {|"\ud800\udc00"|}; {|"\u996x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js996 (match allow with None -> A996.parse_partial s | Some a -> A996.parse_partial ~allow:a s)
+    with A996.Partial_json m -> "Partial:"^m | A996.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p996 ("pp2 "^String.escaped s) (pp s))
+    ["0b996"; "[996,1992}"; {|{"a":996]|}; "\"x996\"y"; "[996;1992]"; "nul996"; "tru996"; "fals996";
+     "[996.]"; "-.996"; "996e-"; "996."; "\"s996"; "[996,1992,]"; {|{a:996}|};
+     "[996e-999]"; "\n [ 996 ] \n"];
+  p996 "pp allow num str2" (pp ~allow:A996.Allow.num "\"s996\"");
+  p996 "pp allow str num2" (pp ~allow:A996.Allow.str "996");
+  p996 "pp allow arr obj2" (pp ~allow:A996.Allow.arr "true");
+  p996 "pp allow obj arr2" (pp ~allow:A996.Allow.obj "[996]");
+  p996 "pp allow inf neg2" (pp ~allow:A996.Allow.infinity "Infinity");
+  p996 "pp allow neginf pos2" (pp ~allow:A996.Allow.neg_infinity "-Infinity");
+  p996 "pp allow zero arr2" (pp ~allow:0 "996");
+  p996 "pp allow atom arr2" (pp ~allow:A996.Allow.atom "[996]");
+  (* merge *)
+  p996 "merge patch scalar over obj" (js996 (A996.merge_json (parse996 {|{"a":{"b":996,"c":1992}}|}) (parse996 {|{"a":1992}|})));
+  p996 "merge arr over arr" (js996 (A996.merge_json (parse996 {|{"a":[996,1992]}|}) (parse996 {|{"a":[1992]}|})));
+  p996 "merge empty obj patch" (js996 (A996.merge_json (parse996 {|{"a":996,"b":1992}|}) (parse996 {|{"c":2988}|})));
+  p996 "merge null base" (js996 (A996.merge_json (Json.Array [Json.Number "996"]) (parse996 {|{"a":996}|})));
+  p996 "merge deep keep sibling" (js996 (A996.merge_json (parse996 {|{"a":{"b":{"d":996},"c":1992}}|}) (parse996 {|{"a":{"b":{"d":1992}}}|})));
+  p996 "merge when in patch only" (js996 (A996.merge_json (parse996 {|{"a":996}|}) (parse996 {|{"when":{"x":996},"a":1992}|})));
+  p996 "merge num base obj patch" (js996 (A996.merge_json (Json.Number "996") (parse996 {|{"a":996}|})));
+  (* cost_matches *)
+  let cm w facts = match A996.cost_matches (parse996 w) facts with None -> "None" | Some v -> b996 v in
+  p996 "cm any empty2" (cm {|{"all":[]}|} []);
+  p996 "cm all both true" (cm {|{"all":[{"x":{"equals":996}},{"y":{"equals":1992}}]}|} [("x",A996.Fact_number 996.);("y",A996.Fact_number 1992.)]);
+  p996 "cm any missing fact" (cm {|{"any":[{"x":{"equals":996}},{"y":{"equals":1992}}]}|} [("x",A996.Fact_number 996.)]);
+  p996 "cm not missing" (cm {|{"not":{"x":{"equals":996}}}|} []);
+  p996 "cm not scalar" (cm {|{"not":996}|} []);
+  p996 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A996.Fact_number 996.)]);
+  p996 "cm equals num vs str" (cm {|{"x":{"equals":"s996"}}|} [("x",A996.Fact_number 996.)]);
+  p996 "cm in nums" (cm {|{"x":{"in":["a996","b996"]}}|} [("x",A996.Fact_string "c996")]);
+  p996 "cm lt str bound" (cm {|{"x":{"lt":"1992"}}|} [("x",A996.Fact_number 996.)]);
+  p996 "cm gte eq bound" (cm {|{"x":{"gte":1992}}|} [("x",A996.Fact_number 1992.)]);
+  p996 "cm lte over" (cm {|{"x":{"lte":996}}|} [("x",A996.Fact_number 1992.)]);
+  p996 "cm unknown key cond" (cm {|{"x":{"between":996}}|} [("x",A996.Fact_number 1992.)]);
+  (* override/factor *)
+  p996 "override overrides null" (js996 (A996.cost_override (parse996 {|{"price":996,"overrides":"x996"}|}) []));
+  p996 "override string item" (js996 (A996.cost_override (parse996 {|{"price":996,"overrides":[996]}|}) []));
+  p996 "override no when match" (js996 (A996.cost_override (parse996 {|{"price":996,"overrides":[{"price":1992},{"when":{},"price":2988}]}|}) []));
+  p996 "override when missing fact" (js996 (A996.cost_override (parse996 {|{"price":996,"overrides":[{"when":{"x":{"equals":996}},"price":1992},{"price":2988}]}|}) [("x",A996.Fact_number 996.)]));
+  let cf f path = string_of_float (A996.cost_factor_at (parse996 f) path) in
+  p996 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p996 "cf deep num" (cf {|{"a":{"b":1992}}|} ["a";"b";"c"]);
+  p996 "cf scalar mid path" (cf {|{"a":[996]}|} ["a";"b"]);
+  p996 "cf numeric string" (cf {|{"a":"996.5x"}|} ["a"]);
+  p996 "cf empty path obj" (cf {|{"a":996}|} []);
+  p996 "cf arr leaf" (cf {|{"a":[996,1992]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A996.estimate_cost (parse996 cost) u facts) in
+  let u = A996.empty_cost_usage in
+  p996 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1992.; cache_read_input_tokens=Some 996.} []);
+  p996 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-996.)} []);
+  p996 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1992.; reasoning_tokens=Some 996.} []);
+  p996 "est websearch zero" (est {|{"webSearch":{"price":996}}|} {u with web_searches=Some 0.} []);
+  p996 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":996}]}|}
+    {u with input_tokens=Some 996.} [("x",A996.Fact_number 2.)]);
+  p996 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":996}}}|} {u with media=[("audio","input",[("minutes",1992.)])]} []);
+  p996 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1992000.; input_tokens=Some 1992.} []);
+  p996 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A996.Fact_string s->s|A996.Fact_number n->string_of_float n|A996.Fact_bool x->b996 x))
+    (A996.cost_facts ~usage:usg ~body:(parse996 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p996 "facts tier string" (facts {|{"service_tier":"priority996","speed":"slow996"}|} Turn.empty_usage None);
+  p996 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "996h"));
+  p996 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1992.; cacheReadInputTokens=Some 996.} None);
+  p996 "trim no slash" (String.escaped (A996.trim_base_url "http://h996/api"));
+  p996 "trim empty" (String.escaped (A996.trim_base_url ""));
+  p996 "encode reserved" (A996.encode_uri_component "a/b?c#d");
+  p996 "encode tilde bang" (A996.encode_uri_component "~996._-");
+  p996 "encode space pct" (A996.encode_uri_component "x y%z996");
+  List.iter (fun s -> p996 ("valid2 "^s) (b996 (A996.valid_url s)))
+    ["https://h996:443/x"; "ws://h/x996"; "http://h/%zz"; "http://-h996";
+     "https://h/p?996"; "http://[::1]:996"; "http://h:996x"; "http://h..996"];
+  p996 "query append second" (A996.apply_query "http://h/p?x=996#frag" [("z",[""])]);
+  p996 "query empty val" (A996.apply_query "http://h/p" [("b",["v996"])]);
+  p996 "query dup keys list" (A996.apply_query "http://h/p?a=0&a=1" [("a",["996"]);("b",["1992"])]);
+  p996 "query multi vals2" (A996.apply_query "http://h/p" [("a",["996";"1992"]);("b",[])]);
+  p996 "render slash path" (match A996.endpoint_render ~base_url:"http://h/api" ~path:"/v996" () with Ok s->s|Error e->e);
+  p996 "render query list" (match A996.endpoint_render ~base_url:"http://h" ~path:"/v996/" ~query:[("a",["996";"1992"])] () with Ok s->s|Error e->e);
+  p996 "render no base path" (match A996.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A996.history_message = { role; content } in
+  let call id name ns pe = A996.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A996.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A996.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A996.History_text t -> "text:"^t | A996.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A996.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js996 r.result | A996.History_file j -> "file:"^js996 j) m.content)^"]") msgs) in
+  let txt v = parse996 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p996 "norm call result same msg" (show (A996.normalize_tool_history [msg "user" [A996.History_text "first996"]; msg "assistant" [call "c996" "f996" None false];
+    msg "tool" [res "c996" "f996" None false (txt "ok996")]]));
+  p996 "norm pe call only" (show (A996.normalize_tool_history [msg "assistant" [call "996" "h996" None true]; msg "tool" [res "996" "h996" None true (txt "ok996")]]));
+  p996 "norm dup result" (show (A996.normalize_tool_history [msg "assistant" [call "996" "f" None false; call "1992" "g" None false];
+    msg "tool" [res "996" "f" None false (txt "a996"); res "1992" "g" None false (txt "dup996")]]));
+  p996 "norm system only" (show (A996.normalize_tool_history [msg "developer" [A996.History_text "dev996"]]));
+  p996 "norm file part" (show (A996.normalize_tool_history [msg "user" [A996.History_file (parse996 {|{"uri":"u996.pdf","mime":"application/pdf"}|})]]));
+  p996 "norm ns mismatch" (show (A996.normalize_tool_history [msg "assistant" [call "996" "f" (Some "a996") false];
+    msg "tool" [res "996" "f" (Some "b996") false (txt "x996")]]));
+  p996 "norm assistant mid" (show (A996.normalize_tool_history [msg "user" [A996.History_text "mid996"]; msg "tool" [res "996" "f" None false (txt "x996")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A996.Fold_text t -> "T:"^t.text | A996.Fold_reasoning r -> "R:"^r.text
+    | A996.Fold_tool_call c -> "C:"^c.id^":"^c.name | A996.Fold_tool_result r -> "Res:"^r.id
+    | A996.Fold_compaction c -> "Comp:"^c.provider) (A996.fold_content st)) in
+  let fold evs = let st = A996.fold_empty () in List.iter (fun e -> ignore (A996.fold_reduce st e)) evs; st in
+  p996 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="996";text="a996";native=None};
+    Turn.Reasoning_delta{id="996";text="r996";native=None}; Turn.Text_delta{id="996";text="b996";native=None}]));
+  p996 "fold complete stop" (match A996.fold_complete (fold [Turn.Text_delta{id="1";text="yo996";native=None};
+    Turn.Text_delta{id="2";text="more996";native=None}]) with Some _ -> "some" | None -> "none");
+  p996 "fold partial reasoning" (match A996.partial_of_fold (fold [Turn.Text_delta{id="996";text="part996";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p996 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t996a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t996a";name="g996";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A996.fold_tool_call) -> c.id) (A996.fold_tool_calls st)));
+  p996 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost996";native=None}]));
+  p996 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin996";native=None}; Turn.Text_delta{id="1";text="b996";native=None}]));
+  p996 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r996";native=None}]));
+  (* secret/auth *)
+  let module Au996 = A996.Auth in
+  p996 "secret placeholder2" (b996 (A996.Secret.is_placeholder (A996.Secret.make "changeme996")) ^ b996 (A996.Secret.is_placeholder (A996.Secret.make "996"))
+    ^ A996.Secret.to_string (A996.Secret.make "sk-real") ^ js996 (A996.Secret.to_json (A996.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au996.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p996 "auth get header exact" (match Au996.get_header [("X-A","996");("x-a","1992")] "X-A" with Some v -> v | None -> "none");
+  p996 "auth set replace dup" (hdrs (Au996.set_header [("X-A","996");("x-a","1992")] "X-C" "2988"));
+  p996 "auth remove exact" (hdrs (Au996.remove_header [("X-A","996");("X-B","1992")] "X-A"));
+  p996 "auth bearer value" (apply (Au996.bearer " ") []);
+  p996 "auth header empty name" (apply (Au996.header "" "v996") []);
+  p996 "auth api_key env first" (apply (Au996.from_authentication ~env:(fun n -> if n="K1" then Some "v996" else None) (Au996.api_key ["K1";"K2"]) None) []);
+  p996 "auth api_key env none" (apply (Au996.from_authentication ~env:(fun _ -> Some "env996") (Au996.api_key ["K996"]) (Some None)) []);
+  p996 "auth api_key explicit none" (apply (Au996.from_authentication ~env:(fun _ -> Some "env996") (Au996.api_key ["K"]) (Some (Some ""))) []);
+  p996 "auth custom error" (apply (Au996.custom (fun _ -> Error (Au996.missing ""))) [("a996","b996")]);
+  p996 "auth and_then both ok" (apply (Au996.and_then (Au996.header "a" "996") (Au996.header "b" "1992")) []);
+  p996 "auth or_else second" (apply (Au996.or_else (Au996.header "b" "996") (Au996.header "c" "1992")) []);
+  p996 "auth to_ai_error named" (let (t,m) = Au996.to_ai_error (Au996.missing "") in t^":"^m);
+  p996 "auth config env set" (apply (Au996.credential_bearer (Au996.config ~env:(fun _ -> None) "K996")) []);
+  (* media *)
+  p996 "kind forms4" (String.concat "," (List.map M996.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p996 ("detect2 "^l) (match M996.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf996","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p996 ("ext2 "^s) (match M996.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p996 "filetype upper ext" (match M996.file_media_type "junk996" "photo996.JPG" with Some t -> t | None -> "none");
+  p996 "filetype dotfile" (match M996.file_media_type "junk996" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M996.media_type ^ "|" ^ (match a.M996.source with M996.Bytes r -> "bytes:"^hex996 r.data | M996.Base64 r -> "b64:"^r.data | M996.Url r -> "url:"^r.url | M996.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M996.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p996 ("dataurl4 "^s) (tryasset (fun () -> M996.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/996"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi996"];
+  p996 "parse data url b64" (match M996.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p996 ("isb64d "^String.escaped s) (b996 (M996.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p996 ("decodeheadd "^String.escaped s) (hex996 (M996.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p996 "b64 encode3" (String.concat "," (List.map M996.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "996"]));
+  p996 "make string url" (tryasset (fun () -> M996.make (M996.String_input "https://h/x996.png")));
+  p996 "make bytes png" (tryasset (fun () -> M996.make (M996.Bytes_input "\x89PNG996")));
+  p996 "image data url" (tryasset (fun () -> M996.image (M996.String_input "https://h/x996.gif")));
+  p996 "inline bytes2" (match M996.inline (M996.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p996 "inline url" (match M996.inline (M996.url ~media_type:"image/png" "https://h/i996.png") with Some _ -> "some" | None -> "none");
+  p996 "is_image forms2" (String.concat "," (List.map (fun mt -> b996 (M996.is_image_asset (M996.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p996 "source b64 json" (js996 (M996.source_to_json (M996.Bytes {data="";media_type="image/png"})));
+  p996 "source ref json" (js996 (M996.source_to_json (M996.Url {url="https://h/y996.png";media_type=None;expires_at=None})));
+  p996 "source of json ref" (match M996.source_of_json (parse996 {|{"type":"ref","provider":"google","id":"f996"}|}) with Some s -> js996 (M996.source_to_json s) | None -> "none");
+  p996 "asset json plain" (js996 (M996.asset_to_json (M996.url ~media_type:"image/png" "https://h/a996.png")));
+  p996 "local https ok" (match M996.local_file_rejection (M996.url "https://h/x996.png") with Some m -> m | None -> "none");
+  p996 "expires set" (fo996 (M996.expires_at (M996.url "https://h/x")));
+  p996 "from tool file https" (asset (M996.from_tool_file ~uri:"https://h/t996.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C996.No_explicit -> "none" | C996.Explicit_all -> "all" | C996.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p996 ("gateway4 "^s) (expl (C996.gateway_cache s)))
+    ["anthropic/claude-996"; "openai/gpt-996"; "google/gemini-996"; "mistral/x996"; "groq/x996"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C996.r_tools r.C996.r_system
+    (match r.C996.r_messages with None -> "none" | Some C996.Latest_user_message -> "user" | Some C996.Latest_assistant -> "asst" | Some (C996.Tail n) -> "tail"^string_of_int n) in
+  p996 "resolve object tail" (resolved (C996.resolve (Some (C996.Object {tools=Some true;system=Some true;messages=Some (Some (C996.Tail 3));ttl=Some "5m"}))));
+  p996 "resolve object none-msg" (resolved (C996.resolve (Some (C996.Object {tools=Some true;system=Some true;messages=Some (Some C996.Latest_user_message);ttl=Some "1h"}))));
+  p996 "resolve absent" (resolved (C996.resolve (Some (C996.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p996 "select no-explicit auto" (resolved (C996.select_policy C996.Explicit_all None));
+  p996 "select targets auto2" (resolved (C996.select_policy (C996.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C996.part = { kind; cache } in
+  let hint ttl : C996.hint = { ttl } in
+  let req tools system messages cache explicit : C996.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p996:C996.part) = p996.kind^(match p996.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C996.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C996.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C996.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C996.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C996.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C996.messages)^"]" in
+  let msgc role kinds : C996.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p996 "cache auto tools sys" (showreq (C996.apply (req [C996.Namespace{name="ns996";tools=[C996.Tool{name="a996";cache=None}]};C996.Tool{name="b996";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C996.Auto) C996.Explicit_all)));
+  p996 "cache manual tool hint2" (showreq (C996.with_manual (req [C996.Tool{name="t996";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C996.Explicit_all)
+    {C996.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p996 "cache manual mixed oob" (showreq (C996.with_manual (req [] [] [] None C996.Explicit_all)
+    {C996.tool_hints=[(996,hint None)];system_hints=[(-1,hint None)];message_hints=[((996,0),hint None)]}));
+  p996 "breakpoints cap0" (let bp = C996.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C996.max_breakpoints);
+  p996 "cache control hint5m" (let bp = C996.new_breakpoints () in
+    match C996.cache_control bp (Some (hint None)) with Some j -> mjs996 j | None -> "none");
+  p996 "cache control drain" (let bp = C996.new_breakpoints ~cap:1 () in
+    let first = C996.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C996.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p996 "places none policy" (b996 (C996.places_markers (req [] [] [] (Some C996.Auto) C996.Explicit_all)));
+  p996 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs996 v) (C996.openai_ttl_fields C996.Explicit_all (Some (C996.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p996 "manual of applied2" (let r = C996.apply (req [C996.Tool{name="t996";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C996.Auto) C996.Explicit_all) in
+    let m = C996.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p996 "partial to json2" (js996 (A996.partial_to_json {A996.text="hi996"}));
+  p996 "partial of json text" (match A996.partial_of_json (parse996 {|{"text":"","extra":996}|}) with Some x -> x.text | None -> "none");
+  p996 "partial of json scalar" (match A996.partial_of_json (parse996 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p996 "with partial set" (let e = {A996.reason_tag="Y996";message="m996";partial=None} in
+    match (A996.with_partial e (Some {A996.text="new996"})).partial with Some x -> x.text | None -> "none");
+  p996 "with partial keep" (let e = {A996.reason_tag="Y996";message="m996";partial=Some {A996.text="old996"}} in
+    match (A996.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E996 = A996.Extraction in
+  p996 "ext consts2" (E996.provider ^ "|" ^ E996.route_name ^ "|" ^ string_of_int (List.length E996.answer_types));
+  p996 "ext endpoint plain" (E996.endpoint_path "a/b/c996" ^ "|" ^ E996.endpoint_path "/");
+  p996 "ext body plain" (js996 (E996.body ~model_id:"m996" ~input:"input996" ~fields:[("h996", parse996 {|{"type":"text"}|});("i996", parse996 {|{"type":"list"}|})] ()));
+  p996 "ext validate bogus" (match E996.validate_fields [("f996", parse996 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p996 "ext is answer3" (String.concat "," (List.map (fun t -> b996 (E996.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E996.decode_answer t (parse996 s) with Ok j -> js996 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p996 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x996"}|}); ("number",{|{"value":996.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[996]}|});
+     ("estimate",{|{"value":996}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E996.decode_response ~fields (parse996 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js996 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo996 u.inputTokens^"/"^fo996 u.outputTokens^"/"^fo996 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p996 "ext resp two fields" (resp [("f",parse996 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b996"}},"usage":{"inputTokens":996,"outputTokens":1992,"totalTokens":2988}}}|});
+  p996 "ext resp extra answer" (resp [("f",parse996 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x996"}}}}|});
+  p996 "ext resp empty env" (resp [("f",parse996 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp996 = A996.Compaction in
+  p996 "comp part full" (match Cp996.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q996");("id",Message.String "i996");("encrypted",Message.String "enc996")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p996 "comp part summary only2" (match Cp996.part_of_json (Message.Object [("provider",Message.String "p996")]) with
+    Some c -> c.provider | None -> "none");
+  p996 "comp part null" (match Cp996.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p996 "comp resp with usage" (match Cp996.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1992)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b996 (u <> None) | None -> "none");
+  p996 "comp resp scalar" (match Cp996.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p996 "comp can forms2" (String.concat "," (List.map (fun m -> b996 (Cp996.can_compact ?mechanism:m Cp996.no_compact_api))
+    [Some "trigger"; Some "auto996"; None]));
+  p996 "comp unsupported trigger2" (match Cp996.unsupported_compaction ~provider:"p996" ~route:"r996" ~mechanism:"trigger996" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p996 "comp unsupported endpoint2" (match Cp996.unsupported_compaction ~provider:"p996" ~route:"r996" ~mechanism:"auto996" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re996 = A996.Request_encoding in
+  p996 "enc of valid2" (String.concat "," (List.map (fun s -> match Re996.of_string s with Some e -> Re996.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none996"]));
+  p996 "enc threshold2" (string_of_int (Re996.fast_gzip_threshold mod 996));
+  p996 "enc headers gzip" (let (hs, body) = Re996.headers ~encoding:Re996.Gzip "hi996" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p996 "enc compress small" (match Re996.compress "x996" (Some Re996.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p996 "enc compress none enc" (match Re996.compress "" (Some Re996.None_encoding) with Some _ -> "some" | None -> "none");
+  p996 "enc decompress plain" (match Re996.decompress Re996.Zstd "not-zstd996" with Some s -> s | None -> "none");
+  (* route *)
+  let module R996 = A996.Route_adapter in
+  let proto : (Json.t, string, int) R996.protocol = { id="p1992";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R996.http ~name:"n996" ~kind:"k996" ~protocol:proto ~path:"/v996/" in
+  let model = { R996.id="m996"; provider="prov996"; api } in
+  let reqh = R996.request ~model:{model with api=R996.with_base_url api "http://h"} ~prompt:"yo996" in
+  p996 "route compile slash" (match R996.compile reqh with Ok pr -> pr.url ^ " " ^ js996 pr.body | Error e -> e.message);
+  p996 "route terminal ok" (match R996.require_terminal ~route:"r996"
+      [Turn.Text_delta{id="1";text="only996";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p996 "route terminal no finish" (match R996.require_terminal ~route:"r996"
+      [Turn.Text_delta{id="1";text="hi996";native=None}; Turn.Text_delta{id="2";text="more996";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p996 "route stream empty" (match R996.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p996 "route generate finish2" (match R996.generate ~send:(fun ~url:_ ~body:_ -> "x996\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all996 = List.rev !collected996 in
+   let slice996 a996 b996 =
+     List.filteri (fun i996 _ -> i996 >= a996 && i996 < b996) all996
+   in
+   check "D996 1 token sub sum"
+     (slice996 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.427";
+        "0.";
+        "996.";
+        "0.5" ])
+   ;
+   check "D996 2 visible tool-result"
+     (slice996 8 16 =
+      [
+        "1992.";
+        "996.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a996\":true}}";
+        "{\"type\":\"content\",\"value\":\"x996\"}";
+        "{\"type\":\"Error\",\"value\":996}" ])
+   ;
+   check "D996 3 is-value sanitize"
+     (slice996 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D996 4 sanitize json allow repair"
+     (slice996 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D996 5 repair parse-partial"
+     (slice996 32 40 =
+      [
+        "79393936090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b996\"";
+        "{\"\239\191\189k996\":1992}";
+        "{\"a\":[{\"b996\":[{\"c996\":\"996\239\191\189\"}]}]}";
+        "12 0 496 996 384 0 0 10";
+        "{\\\"j\\\":[996,],}" ])
+   ;
+   check "D996 6 parse-partial shapes"
+     (slice996 40 48 =
+      [
+        "{'k':1992}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u996x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[996,1992]";
+        "{\"a\":996}" ])
+   ;
+   check "D996 7 parse-partial allow merge"
+     (slice996 48 56 =
+      [
+        "\"x996\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "996" ])
+   ;
+   check "D996 8 merge cost-matches"
+     (slice996 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s996\"";
+        "[996,1992]";
+        "{}";
+        "[996e-999]";
+        "[996]";
+        "\"s996\"";
+        "996" ])
+   ;
+   check "D996 9 cost-matches ops"
+     (slice996 64 72 =
+      [
+        "true";
+        "[996]";
+        "Infinity";
+        "-Infinity";
+        "996";
+        "[996]";
+        "{\"a\":1992}";
+        "{\"a\":[1992]}" ])
+   ;
+   check "D996 10 override factor"
+     (slice996 72 80 =
+      [
+        "{\"a\":996,\"b\":1992,\"c\":2988}";
+        "{\"a\":996}";
+        "{\"a\":{\"b\":{\"d\":1992},\"c\":1992}}";
+        "{\"a\":1992,\"when\":{\"x\":996}}";
+        "{\"a\":996}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D996 11 factor estimate"
+     (slice996 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D996 12 estimate facts trim encode"
+     (slice996 88 96 =
+      [
+        "false";
+        "{\"price\":996,\"overrides\":\"x996\"}";
+        "{\"price\":996,\"overrides\":[996]}";
+        "{\"price\":2988,\"overrides\":[{\"price\":1992},{\"when\":{},\"price\":2988}],\"when\":{}}";
+        "{\"price\":1992,\"overrides\":[{\"when\":{\"x\":{\"equals\":996}},\"price\":1992},{\"price\":2988}],\"when\":{\"x\":{\"equals\":996}}}";
+        "1.";
+        "1992.";
+        "1." ])
+   ;
+   check "D996 13 encode valid-url"
+     (slice996 96 104 =
+      [
+        "1.";
+        "996.";
+        "1.";
+        "996.";
+        "0.";
+        "1992.";
+        "0.";
+        "996." ])
+   ;
+   check "D996 14 valid-url query endpoint"
+     (slice996 104 112 =
+      [
+        "0.";
+        "1992.";
+        "nan";
+        "serviceTier=priority996,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=996h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1992.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h996/api";
+        "" ])
+   ;
+   check "D996 15 endpoint normalize"
+     (slice996 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~996._-";
+        "x%20y%25z996";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D996 16 normalize fold"
+     (slice996 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=996#frag&z=";
+        "http://h/p?b=v996";
+        "http://h/p?a=996&b=1992";
+        "http://h/p?a=996&a=1992";
+        "http://h/api/v996" ])
+   ;
+   check "D996 17 fold secret auth"
+     (slice996 128 136 =
+      [
+        "http://h/v996/?a=996&a=1992";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first996] | assistant:[call:c996/f996] | tool:[res:c996/f996={\"type\":\"text\",\"value\":\"ok996\"}]";
+        "assistant:[call:996/h996] | tool:[res:996/h996={\"type\":\"text\",\"value\":\"ok996\"}]";
+        "assistant:[call:996/f,call:1992/g] | tool:[res:996/f={\"type\":\"text\",\"value\":\"a996\"},res:1992/g={\"type\":\"text\",\"value\":\"dup996\"}]";
+        "developer:[text:dev996]";
+        "user:[file:{\"uri\":\"u996.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:996/f] | tool:[res:996/f={\"type\":\"text\",\"value\":\"x996\"}]" ])
+   ;
+   check "D996 18 auth headers api-key"
+     (slice996 136 144 =
+      [
+        "user:[text:mid996] | tool:[res:996/f={\"type\":\"text\",\"value\":\"x996\"}]";
+        "T:a996b996,R:r996";
+        "none";
+        "Some:part996";
+        "t996a,t996a";
+        "T:ghost996";
+        "T:fin996b996";
+        "R:r996" ])
+   ;
+   check "D996 19 auth custom media kind"
+     (slice996 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "996";
+        "X-A=996,x-a=1992,x-c=2988";
+        "X-B=1992";
+        "Ok authorization=Bearer  ";
+        "Ok =v996";
+        "Ok authorization=Bearer v996";
+        "Ok " ])
+   ;
+   check "D996 20 media detect extension"
+     (slice996 152 160 =
+      [
+        "Ok authorization=Bearer env996";
+        "Err :Missing auth credential: ";
+        "Ok a=996,b=1992";
+        "Ok b=996";
+        "Authentication:Missing auth credential: ";
+        "Err K996:K996 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D996 21 media data-url base64"
+     (slice996 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D996 22 base64 make inline"
+     (slice996 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/996";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D996 23 inline source asset"
+     (slice996 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D996 24 asset gateway resolve"
+     (slice996 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTk2";
+        "application/octet-stream|url:https://h/x996.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x996.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D996 25 resolve select cache"
+     (slice996 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y996.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f996\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a996.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t996.png";
+        "all" ])
+   ;
+   check "D996 26 cache manual breakpoints"
+     (slice996 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D996 27 breakpoints places partial"
+     (slice996 208 216 =
+      [
+        "true false none";
+        "tools[ns996(1),b996*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t996*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D996 28 partial extraction"
+     (slice996 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi996\"}";
+        "";
+        "none";
+        "new996";
+        "old996";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D996 29 extraction decode response"
+     (slice996 224 232 =
+      [
+        "/a/b/c996|//";
+        "{\"model\":\"m996\",\"state\":\"input996\",\"fields\":{\"h996\":{\"type\":\"text\"},\"i996\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x996\"}";
+        "{\"value\":996.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[996]}" ])
+   ;
+   check "D996 30 compaction encoding"
+     (slice996 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b996\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q996/i996";
+        "none";
+        "none" ])
+   ;
+   check "D996 31 encoding route"
+     (slice996 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger996";
+        "Unknown compaction mechanism: auto996";
+        "gzip,zstd,none,none";
+        "572";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D996 32 route terminal stream"
+     (slice996 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v996/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
