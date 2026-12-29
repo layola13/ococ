@@ -1678,13 +1678,30 @@ let rec step_permission state event =
 
 (* prompt/index.tsx: esc while running arms the interrupt hint,
    a second esc interrupts; each press's own 5s timer clears the
-   arm, so an earlier press's timer can disarm a later arm. *)
-let interrupt_window_s = 5.
+   arm, so an earlier press's timer can disarm a later arm.
+
+   Deviation (user report, Google Cloud Shell: esc pressed
+   twice, still "esc again to interrupt"): a web terminal
+   coalesces the two presses into one read, and same-read
+   ESC ESC decodes as one Alt+Escape event (original parser
+   behavior, test_esc2/test_par78), which session.interrupt
+   ignored; web latency can also push the second press past
+   the 5s arm. Alt+Escape has no default binding (keybind
+   table binds only plain "escape"), so while Running it
+   counts as one interrupt press everywhere; in a web
+   container (Image_web_preview detection) that event is two
+   coalesced presses and counts as two, and the arm window
+   widens to 15s. The decoder still emits one Alt+Escape
+   event, so non-Running esc behavior and alt+other keys are
+   untouched; per-press timer stacking (par626) is kept at
+   either window. *)
+let interrupt_window_s () =
+  if Image_web_preview.is_web_container () then 15. else 5.
 
 (* Fire the pending clears whose deadline has passed: each one
    zeroes the arm, whichever press scheduled it. A deadline
    exactly at [now] has not fired yet, matching the existing
-   boundary (a second esc at exactly +5s still interrupts). The
+   boundary (a second esc at exactly +window still interrupts). The
    armed-at age check covers an arm recorded without a timer. *)
 let apply_interrupt_timers state now =
   let pending =
@@ -1694,7 +1711,7 @@ let apply_interrupt_timers state now =
     List.length pending <> List.length state.interrupt_clear_at
     ||
     match state.interrupt_armed_at with
-    | Some armed -> now -. armed > interrupt_window_s
+    | Some armed -> now -. armed > interrupt_window_s ()
     | None -> false
   in
   if cleared then
@@ -1703,12 +1720,13 @@ let apply_interrupt_timers state now =
 
 (* One session.interrupt press at [now]: due timers land first,
    then the press arms (or, already armed, fires and disarms);
-   either way it schedules its own clear 5s out, stacking with
-   any still pending. Returns the state and whether it fired. *)
+   either way it schedules its own clear one window out,
+   stacking with any still pending. Returns the state and
+   whether it fired. *)
 let interrupt_press state now =
   let state = apply_interrupt_timers state now in
   let interrupt_clear_at =
-    state.interrupt_clear_at @ [ now +. interrupt_window_s ]
+    state.interrupt_clear_at @ [ now +. interrupt_window_s () ]
   in
   match state.interrupt_armed_at with
   | Some _ ->
@@ -1716,6 +1734,22 @@ let interrupt_press state now =
   | None ->
       ( { state with interrupt_armed_at = Some now; interrupt_clear_at },
         false )
+
+let is_meta_escape = function
+  | `Key (`Escape, [ `Meta ]) -> true
+  | _ -> false
+
+(* One interrupt key event: plain escape (or a rebound
+   session.interrupt key) is one press; Alt+Escape is one
+   press, or two coalesced presses in a web container (see
+   the deviation note above). A firing first press swallows
+   the second coalesced press instead of re-arming. *)
+let interrupt_press_event state now event =
+  let state, fired = interrupt_press state now in
+  if fired || not (is_meta_escape event) then (state, fired)
+  else if Image_web_preview.is_web_container () then
+    interrupt_press state now
+  else (state, fired)
 
 let step_term_event ?(now = Unix.gettimeofday ()) state
     (event : Tui_notty.term_event) =
@@ -1730,8 +1764,8 @@ let step_term_event ?(now = Unix.gettimeofday ()) state
       | _ -> (state, Continue))
   | None -> (
       match event with
-      | `Key (`Escape, []) when state.phase = Running ->
-          let state, fired = interrupt_press state now in
+      | `Key (`Escape, ([] | [ `Meta ])) when state.phase = Running ->
+          let state, fired = interrupt_press_event state now event in
           (state, if fired then Interrupt else Continue)
       | _ ->
           let app, action = Tui_notty.step_app state.app event in

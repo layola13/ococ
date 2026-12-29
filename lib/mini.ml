@@ -2634,6 +2634,7 @@ type key =
   | Shift_left
   | Shift_right
   | Escape
+  | Alt_escape (* ESC ESC in one read; see step *)
   | Up
   | Down
   | Left
@@ -3214,6 +3215,21 @@ let step state key =
       else
         (* idle escape clears armed interrupt/exit hints *)
         ({ state with interrupt_armed = false; exit_armed = false }, Continue)
+  | Alt_escape ->
+      (* Same deviation as the main TUI (Tui_live): Alt+Escape
+         is unbound, so while running it is one interrupt
+         press; in a web container it is two coalesced esc
+         presses and interrupts at once. Idle/shell: inert,
+         plain esc keeps its meanings there. *)
+      if state.mode = Shell || state.phase <> Running then
+        (state, Continue)
+      else if
+        state.interrupt_armed
+        || Image_web_preview.is_web_container ()
+      then
+        ( { state with interrupt_armed = false; notice = "interrupting" },
+          Interrupt )
+      else ({ state with interrupt_armed = true }, Continue)
   | Enter -> submit state
   | Newline -> (insert_at_cursor state "\n", Continue)
   | Backspace ->
@@ -3632,7 +3648,8 @@ let parse_key s =
                | _ -> Other),
               3 )
       else if s.[1] = '\r' || s.[1] = '\n' then Some (Newline, 2)
-      else if s.[1] = '\027' then Some (Other, 2) (* alt+escape: one event *)
+      else if s.[1] = '\027' then
+        Some (Alt_escape, 2) (* alt+escape: one event *)
       else Some (Other, 2) (* alt+key: consumed, nothing inserted *)
     else if c = '\r' && n >= 2 && s.[1] = '\n' then
       (* Cooked-console Enter flushes as CRLF in one read

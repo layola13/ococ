@@ -32860,7 +32860,15 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                     && is_running state
                   then (state, Background)
                   else if
-                    bound state "session.interrupt" event
+                    (bound state "session.interrupt" event
+                    (* Alt+Escape is unbound by default; while
+                       running it is an interrupt press (two
+                       coalesced presses in a web container --
+                       see Tui_live.interrupt_press_event), as
+                       long as plain escape still interrupts *)
+                    || (Tui_live.is_meta_escape event
+                       && Tui_keybind.matches state.screens.keybinds
+                            "session.interrupt" "escape"))
                     && state.input.autocomplete = None
                     && state.input.mode = Tui_input.Normal
                     (* routes/session/index.tsx: the sidebar
@@ -32879,12 +32887,16 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             (Session.id (tui state).Tui.session))
                   then
                     if is_running state then
-                      let live, action =
-                        Tui_live.step_term_event ~now state.live event
+                      (* Press directly, not via the live step:
+                         a rebound session.interrupt key (and
+                         Alt+Escape) must arm/fire too, not fall
+                         through to the app step. *)
+                      let live, fired =
+                        Tui_live.interrupt_press_event state.live now
+                          event
                       in
                       let state = { state with live } in
-                      (match action with
-                       | Tui_live.Interrupt ->
+                      (if fired then
                            (* prompt/index.tsx interrupt(): an early
                               stop with an empty composer and no
                               pending prompt takes the prompt back
@@ -32911,7 +32923,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                }
                            in
                            (state, Interrupt)
-                       | _ -> (state, Continue))
+                       else (state, Continue))
                     else
                       (* Foreign-owned turn (reopened session):
                          local live is Idle, so the live step
@@ -32919,7 +32931,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                          window, then Interrupt signals the
                          owner (drive_interrupt). *)
                       (let live, fired =
-                        Tui_live.interrupt_press state.live now
+                        Tui_live.interrupt_press_event state.live now
+                          event
                       in
                       let state = { state with live } in
                       if fired then begin

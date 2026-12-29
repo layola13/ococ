@@ -19510,7 +19510,13 @@ let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
                      if renderer_key then ()
                      else
                      let frontend_esc =
-                       plugin_frontend && key = Mini.Escape
+                       plugin_frontend
+                       && (key = Mini.Escape
+                          (* coalesced ESC ESC: busy interrupt
+                             press, idle stays inert *)
+                          || (key = Mini.Alt_escape
+                             && Mini_live.is_running
+                                  (Mini_live.engine_state engine)))
                        && not
                             (Mini_live.awaiting_blocker
                                (Mini_live.engine_state engine))
