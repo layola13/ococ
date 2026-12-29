@@ -1798,6 +1798,194 @@ ok(scaQ(scaA.term) === '\x1bP1$r1"q\x1b\\'
   && termText(scaA.term) === "P" && termText(scaB.term) === "",
   "DECSCA: per-tab setting and cells isolated");
 
+// --- DECERA / DECSERA / DECFRA rectangular area ops
+// (red probe first: all three $ intermediates were
+// swallowed whole, so no rectangle ever changed) ---
+const rect = () => createTerm(20, 4);
+// DECERA erases exactly the rectangle, cursor unmoved
+const era = rect();
+feedTerm(era, 'abcd\r\nefgh\r\nijkl\x1b[1;2;2;3$z');
+ok(termText(era) === "a  d\ne  h\nijkl" && era.row === 2 && era.col === 4,
+  "DECERA: rectangle erased, cursor stays");
+// DECERA ignores protection and leaves plain blanks
+// (the ED/EL caliber), even under a coloured pen
+const eraP = rect();
+feedTerm(eraP, '\x1b[41mab\x1b[1"qP\x1b[0"q\x1b[42m\x1b[1;1;1;3$z');
+ok(termText(eraP) === ""
+  && termLines(eraP)[0].every((sp) => !sp.style?.bg),
+  "DECERA: protected erased, plain blank, no pen bg");
+// DECSERA keeps protected cells; erased cells keep
+// their rendition (DECSED/DECSEL caliber)
+const sera = rect();
+feedTerm(sera, '\x1b[41ma\x1b[1"qP\x1b[0"qb\x1b[1;1;1;3${');
+ok(termText(sera) === " P" && termLines(sera)[0][0].style?.bg,
+  "DECSERA: protected kept, erased keeps rendition");
+// DECFRA fills with Pc in the current SGR pen, cursor
+// unmoved, materialising rows below the written text
+const fra = rect();
+feedTerm(fra, '\x1b[31m\x1b[88;2;3;3;5$x');
+ok(termText(fra) === "\n  XXX\n  XXX" && fra.row === 0 && fra.col === 0
+  && termLines(fra)[1].some((sp) => sp.text === "XXX" && sp.style?.fg),
+  "DECFRA: fill in current pen, rows materialised");
+// defaults: omitted Pt/Pl = 1, Pb/Pr = screen bottom/right
+const eraD = rect();
+feedTerm(eraD, 'ab\r\ncd\x1b[$z');
+ok(termText(eraD) === "\n", "DECERA: omitted params erase whole screen");
+const fraD = createTerm(5, 2);
+feedTerm(fraD, '\x1b[35$x');
+ok(termText(fraD) === "#####\n#####", "DECFRA: omitted rect fills whole screen");
+const seraD = rect();
+feedTerm(seraD, 'a\x1b[1"qP\x1b[0"qb\x1b[${');
+ok(termText(seraD) === " P", "DECSERA: omitted params, whole screen selective");
+// 0 means the default too, per parameter
+const era0 = rect();
+feedTerm(era0, 'ab\r\ncd\x1b[0;0;0;0$z');
+ok(termText(era0) === "\n", "DECERA: zero params are defaults");
+const fra0 = createTerm(5, 2);
+feedTerm(fra0, '\x1b[35;0;0;0;0$x');
+ok(termText(fra0) === "#####\n#####", "DECFRA: zero rect params are defaults");
+// partial params: the rest default
+const eraPart = rect();
+feedTerm(eraPart, 'ab\r\ncd\r\nef\x1b[2$z');
+ok(termText(eraPart) === "ab\n\n", "DECERA: Pt only, rest default");
+const eraPart2 = rect();
+feedTerm(eraPart2, 'abcd\x1b[;3$z');
+ok(termText(eraPart2) === "ab", "DECERA: Pl only, rest default");
+// out-of-range coordinates clamp to the screen
+const eraC = createTerm(5, 2);
+feedTerm(eraC, 'abcde\r\nfghij\x1b[99;99;99;99$z');
+ok(termText(eraC) === "abcde\nfghi",
+  "DECERA: huge Pt/Pl clamp to last cell");
+const fraC = createTerm(5, 2);
+feedTerm(fraC, '\x1b[88;1;4;1;99$x');
+ok(termText(fraC) === "   XX", "DECFRA: Pr clamps to right edge");
+// inverted rectangle (after defaults/clamping) is a no-op
+const eraInv = rect();
+feedTerm(eraInv, 'abcd\r\nefgh\x1b[2;1;1;3$z\x1b[1;4;2;2$z\x1b[88;2;1;1;3$x\x1b[2;1;1;3${');
+ok(termText(eraInv) === "abcd\nefgh",
+  "rect ops: Pt>Pb / Pl>Pr ignored whole");
+// Pc range: 32..126 and 160..255 fill, anything else
+// (incl. omitted Pc) ignores the whole sequence
+const fraPc = createTerm(5, 1);
+feedTerm(fraPc, '\x1b[126;1;1;1;1$x\x1b[160;1;2;1;2$x\x1b[255;1;3;1;3$x\x1b[32;1;4;1;5$x');
+ok(termText(fraPc) === "~\u00a0\u00ff",
+  "DECFRA: Pc 126/160/255/32 fill");
+const fraBad = rect();
+feedTerm(fraBad, 'abcd\x1b[0;1;1;1;4$x\x1b[31;1;1;1;4$x\x1b[127;1;1;1;4$x'
+  + '\x1b[159;1;1;1;4$x\x1b[256;1;1;1;4$x\x1b[9999;1;1;1;4$x'
+  + '\x1b[$x\x1b[;1;1;1;4$x');
+ok(termText(fraBad) === "abcd",
+  "DECFRA: Pc outside 32..126/160..255 ignored whole");
+// DECFRA overwrites protected cells; the fill takes the
+// current DECSCA setting like printing does
+const fraProt = rect();
+feedTerm(fraProt, '\x1b[1"qP\x1b[0"q\x1b[88;1;1;1;1$x\x1b[1;1;1;1${');
+ok(termText(fraProt) === "", "DECFRA: fill under DECSCA 0 is erasable");
+const fraProt2 = rect();
+feedTerm(fraProt2, 'a\x1b[1"q\x1b[88;1;1;1;1$x\x1b[0"q\x1b[1;1;1;1${');
+ok(termText(fraProt2) === "X", "DECFRA: fill under DECSCA 1 is protected");
+// wide chars at the rectangle edge are never split:
+// erasing/filling one half takes the whole char, and a
+// protected wide char survives DECSERA whole
+const eraW = rect();
+feedTerm(eraW, 'a\u4e2db\x1b[1;3;1;3$z');
+ok(termText(eraW) === "a  b", "DECERA: cont half in rect erases whole wide");
+const eraW2 = rect();
+feedTerm(eraW2, 'a\u4e2db\x1b[1;2;1;2$z');
+ok(termText(eraW2) === "a  b", "DECERA: head half in rect erases whole wide");
+const seraW = rect();
+feedTerm(seraW, 'a\x1b[1"q\u4e2d\x1b[0"qb\x1b[1;3;1;3${');
+ok(termText(seraW) === "a\u4e2db", "DECSERA: protected wide kept whole at edge");
+const seraW2 = rect();
+feedTerm(seraW2, '\u4e2d\x1b[1"qP\x1b[0"q\x1b[1;1;1;1${');
+ok(termText(seraW2) === "  P", "DECSERA: unprotected wide erased whole at edge");
+const fraW = rect();
+feedTerm(fraW, 'a\u4e2db\x1b[88;1;3;1;3$x');
+ok(termText(fraW) === "a Xb", "DECFRA: fill over cont half blanks head");
+const fraW2 = rect();
+feedTerm(fraW2, 'a\u4e2db\x1b[88;1;2;1;2$x');
+ok(termText(fraW2) === "aX b", "DECFRA: fill over head half blanks cont");
+// alt buffer: the rectangle acts on the active buffer only
+const eraAlt = rect();
+feedTerm(eraAlt, 'MAIN\x1b[?1049h\ralt!\x1b[1;1;1;4$z\x1b[88;2;1;2;2$x');
+ok(termText(eraAlt) === "\nXX\n\n", "rect ops: act in alt buffer");
+feedTerm(eraAlt, '\x1b[?1049l');
+ok(termText(eraAlt).includes("MAIN"), "rect ops: main buffer untouched");
+// main buffer: coordinates are the visible screen (the
+// last screenRows rows), scrollback above is untouched
+const eraSb = createTerm(10, 3);
+feedTerm(eraSb, 'l1\r\nl2\r\nl3\r\nl4\x1b[1;1;1;2$z');
+ok(termText(eraSb) === "l1\n\nl3\nl4",
+  "DECERA: main rect is visible-screen relative");
+// origin mode: coordinates count from the scroll-region
+// top (+ left margin) and clamp inside the region
+const eraOrg = createTerm(10, 4);
+feedTerm(eraOrg, 'r1\r\nr2\r\nr3\r\nr4\x1b[2;3r\x1b[?6h\x1b[1;1;1;2$z');
+ok(termText(eraOrg) === "r1\n\nr3\nr4",
+  "DECERA: origin mode counts from region top");
+const eraOrg2 = createTerm(10, 4);
+feedTerm(eraOrg2, 'r1\r\nr2\r\nr3\r\nr4\x1b[2;3r\x1b[?6h\x1b[1;1;99;99$z');
+ok(termText(eraOrg2) === "r1\n\n\nr4",
+  "DECERA: origin mode clamps inside region");
+// margins alone (no origin) do not limit the rectangle;
+// origin + margins counts columns from the left margin
+const eraMar = createTerm(10, 4);
+feedTerm(eraMar, 'abcdefgh\x1b[?69h\x1b[3;6s\x1b[1;1;1;2$z');
+ok(termText(eraMar) === "  cdefgh",
+  "DECERA: margins without origin do not limit");
+const eraMar2 = createTerm(10, 4);
+feedTerm(eraMar2, 'abcdefgh\x1b[?69h\x1b[3;6s\x1b[?6h\x1b[1;1;1;1$z');
+ok(termText(eraMar2) === "ab defgh",
+  "DECERA: origin counts columns from left margin");
+// wrap-pending survives a rectangle op (xterm), cursor
+// position too: the next print still wraps
+const eraPend = createTerm(10, 4);
+feedTerm(eraPend, '0123456789\x1b[1;1;1;1$zX');
+ok(termText(eraPend) === " 123456789\nX",
+  "DECERA: wrap-pending kept");
+// malformed forms are other controls, ignored whole:
+// private prefix, doubled intermediate, colon sub-params
+const eraBad = rect();
+feedTerm(eraBad, 'abcd\x1b[?1;1;1;2$z\x1b[1;1;1;2$$z\x1b[1:2;1;1;2$z'
+  + '\x1b[?88;1;1;1;2$x\x1b[?1;1;1;2${');
+ok(termText(eraBad) === "abcd",
+  "rect ops: private / $$ / colon forms ignored");
+// extra parameters beyond the rectangle are ignored
+// (xterm Param() caliber), the rectangle still applies
+const eraExtra = rect();
+feedTerm(eraExtra, 'abcd\x1b[1;1;1;2;99$z');
+ok(termText(eraExtra) === "  cd", "DECERA: fifth parameter ignored");
+const fraExtra = rect();
+feedTerm(fraExtra, 'abcd\x1b[88;1;2;1;3;99$x');
+ok(termText(fraExtra) === "aXXd", "DECFRA: sixth parameter ignored");
+// erase ops never materialise rows; split chunks parse
+const eraRows = rect();
+feedTerm(eraRows, 'ab\x1b[3;1;4;20$z\x1b[3;1;4;20${');
+ok(eraRows.rows.length === 1 && termText(eraRows) === "ab",
+  "DECERA/DECSERA: empty area stays empty, no rows made");
+const eraSplit = rect();
+feedTerm(eraSplit, 'abcd\x1b[1;2;1;');
+feedTerm(eraSplit, '3$z');
+ok(termText(eraSplit) === "a  d", "DECERA: split across chunks");
+// wrapped continuation: fully erasing the row detaches
+// it, a partial rectangle keeps the logical line joined
+const eraWrap = createTerm(5, 4);
+feedTerm(eraWrap, 'abcdefgh\x1b[2;1;2;5$z');
+ok(termText(eraWrap) === "abcde\n" && !eraWrap.rows[1].wrapped,
+  "DECERA: whole continuation row erased detaches wrapped");
+const eraWrap2 = createTerm(5, 4);
+feedTerm(eraWrap2, 'abcdefgh\x1b[2;1;2;1$z');
+ok(termText(eraWrap2) === "abcde\n gh" && eraWrap2.rows[1].wrapped,
+  "DECERA: partial erase keeps wrapped");
+// per-tab isolation
+const eraTabs = createTermTabs();
+const eraA = addTermTab(eraTabs, { cols: 20, rows: 4 });
+const eraB = addTermTab(eraTabs, { cols: 20, rows: 4 });
+feedTab(eraTabs, eraA.key, 'abcd\x1b[1;1;1;2$z');
+feedTab(eraTabs, eraB.key, 'wxyz');
+ok(termText(eraA.term) === "  cd" && termText(eraB.term) === "wxyz",
+  "rect ops: per-tab isolated");
+
 // --- OSC 52 clipboard write (red probe first: the write
 // was swallowed, no queue/callback existed; the query
 // form stays unanswered by design) ---

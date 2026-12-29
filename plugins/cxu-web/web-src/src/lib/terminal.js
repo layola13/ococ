@@ -755,6 +755,95 @@ function clearPairAt(line, c) {
   if (isCont(line, c) && isWideHead(line, c - 1)) line[c - 1] = { ch: " ", st: null };
   if (isWideHead(line, c) && isCont(line, c + 1)) line[c + 1] = { ch: " ", st: null };
 }
+// --- Rectangular area ops (DECERA CSI Pt;Pl;Pb;Pr $ z,
+// DECSERA CSI Pt;Pl;Pb;Pr $ {, DECFRA CSI Pc;Pt;Pl;Pb;Pr
+// $ x; VT400/VT420, xterm ctlseqs) ---
+// Coordinates are 1-based inclusive on the visible screen
+// (in the main buffer the last screenRows scrollback rows,
+// so scrollback above the screen is never touched; in alt
+// the alt screen itself). Omitted/0 Pt and Pl default to
+// 1, Pb and Pr to the screen bottom/right; every value
+// clamps to the screen, and a rectangle left inverted
+// (Pt > Pb or Pl > Pr after defaults/clamping) is ignored
+// whole. Origin mode (DECOM) counts rows from the scroll
+// region top and columns from the left margin, clamped
+// inside that rectangle, mirroring CUP; without origin
+// the scroll region and margins do not limit the area
+// (VT510: not affected by the page margins). Extra
+// parameters past the rectangle are ignored (xterm
+// Param() caliber); a private prefix, a doubled
+// intermediate or colon sub-parameters are a different
+// control and never reach here. The cursor and any
+// wrap-pending are untouched, as in xterm. DECERA erases
+// protected cells too and leaves plain blanks, the ED/EL
+// caliber (never the current pen); DECSERA keeps DECSCA
+// protected cells and erased cells keep their rendition,
+// the DECSED/DECSEL caliber; DECFRA fills in the current
+// SGR pen and current DECSCA setting, as printing does,
+// and its Pc must be 32..126 or 160..255 (VT510) or the
+// whole sequence is ignored. A wide char straddling the
+// rectangle edge is never split: erasing or filling one
+// half takes the whole char (blanking the far half
+// outside the rectangle), and a protected wide char
+// survives DECSERA whole. Erase ops never materialise
+// rows for empty area; DECFRA does, down to its bottom
+// row. A row left all blank detaches from its wrap
+// predecessor (DECSEL caliber); a partial edit keeps the
+// wrapped flag, like ECH/ICH/DCH here.
+function rectArea(term, params, at) {
+  const base = screenTop(term), region = regionOf(term);
+  const m = marginsOf(term), org = term.originMode;
+  const topBound = base + (org ? region.top : 0);
+  const bottomBound = base + (org ? region.bottom : term.screenRows - 1);
+  const leftBound = org ? m.left : 0;
+  const rightBound = org ? m.right : term.cols - 1;
+  const coord = (v, dflt, origin, lo, hi) => Math.max(lo,
+    Math.min(hi, origin + (v == null || v === 0 ? dflt : v) - 1));
+  const top = coord(params[at], 1, topBound, topBound, bottomBound);
+  const left = coord(params[at + 1], 1, leftBound, leftBound, rightBound);
+  const bottom = coord(params[at + 2], term.screenRows,
+    topBound, topBound, bottomBound);
+  const right = coord(params[at + 3], term.cols,
+    leftBound, leftBound, rightBound);
+  return top > bottom || left > right ? null : { top, left, bottom, right };
+}
+function applyRect(term, params, final) {
+  let r;
+  if (final === "x") { // DECFRA
+    const pc = params[0];
+    if (pc == null || !((pc >= 32 && pc <= 126)
+        || (pc >= 160 && pc <= 255))) return;
+    r = rectArea(term, params, 1);
+    if (!r) return;
+    const ch = String.fromCodePoint(pc);
+    ensureRow(term, r.bottom);
+    for (let row = r.top; row <= r.bottom; row++) {
+      const line = term.rows[row];
+      while (line.length <= r.right) line.push({ ch: " ", st: null });
+      for (let c = r.left; c <= r.right; c++) {
+        clearPairAt(line, c);
+        const cell = { ch, st: { ...term.style } };
+        if (term.protect === 1) cell.prot = true;
+        line[c] = cell;
+      }
+    }
+  } else { // DECERA ($ z) / DECSERA ($ {)
+    r = rectArea(term, params, 0);
+    if (!r) return;
+    const blank = final === "z" ? blankCell : selectiveBlank;
+    for (let row = r.top; row <= r.bottom; row++) {
+      const line = term.rows[row];
+      if (!line) continue;
+      for (let c = r.left; c <= r.right; c++) blank(line, c);
+    }
+  }
+  for (let row = r.top; row <= r.bottom; row++) {
+    const line = term.rows[row];
+    if (line && rowAllBlank(line)) {
+      clearWrapped(line); clearWrapped(term.rows[row + 1]);
+    }
+  }
+}
 // Repair orphaned wide halves after insert/delete/truncate.
 function fixLine(line) {
   for (let c = 0; c < line.length; c++) {
@@ -1806,7 +1895,7 @@ function restoreDecModes(term, params, now) {
 // the sequence was a query (answered or deliberately not).
 // Semantics follow xterm ctlseqs; capabilities claimed in
 // DA1 are only those actually implemented (ANSI color 22;
-// no printer/ReGIS/Sixel/UDK/locator/rectangular editing).
+// no printer/ReGIS/Sixel/UDK/locator).
 function applyQuery(term, params, prefix, inter, final, body) {
   const ps = params[0];
   if (final === "n" && inter === "") {
@@ -1961,8 +2050,14 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       // (ghostty semantics; xterm has no kitty state to
       // reset, and the kitty spec only mandates the
       // per-screen stacks). RIS clears both stacks.
+    } else if (inter === "$" && !priv
+        && (final === "z" || final === "{" || final === "x")) {
+      // DECERA / DECSERA / DECFRA (see applyRect). Colon
+      // sub-parameters are a different form, ignored whole;
+      // like DECSCA this never disturbs cursor/wrap-pending.
+      if (!(body || "").includes(":")) applyRect(term, params, final);
     }
-    return; // other intermediates (rect ops, protection...) unimplemented
+    return; // other intermediates unimplemented
   }
   if (final === "m") { if (!priv) applySgr(term, body || ""); return; }
   if (final === "h" || final === "l") {

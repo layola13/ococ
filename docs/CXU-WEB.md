@@ -1139,6 +1139,45 @@ SPA/EPA guarded area、DECSERA 矩形选择性擦除未做，
 有 ED 的 scrollback 行口径擦（非仅可见屏），与既有
 ED 一致的明示口径。
 
+终端矩形区域操作 DECERA / DECSERA / DECFRA 真实现
+已做（2026-12-29，划掉上段残留 DECSERA 矩形选择性
+擦除未做，红探针先行 3/3 红：三条 $ 中间字节序列
+全被吞、矩形纹丝不动，后转绿）：xterm ctlseqs/VT400
+语义——DECERA CSI Pt;Pl;Pb;Pr $ z 不顾 DECSCA 保护
+位擦除矩形，留素空格（既有 ED/EL 口径，不带当前
+pen 背景）；DECSERA CSI Pt;Pl;Pb;Pr $ { 选择性擦
+除，DECSCA 受保护格保留原位原样式，被擦格变空格
+保留其 rendition（DECSED/DECSEL 口径）；DECFRA
+CSI Pc;Pt;Pl;Pb;Pr $ x 以十进制码点 Pc 填充矩形，
+带当前 SGR 属性与当前 DECSCA 设定（如打印写入），
+Pc 只认 32..126 与 160..255（VT510），范围外/缺省
+整序忽略。坐标 1 基含端点、可见屏口径：main buffer
+为最后 screenRows 行（scrollback 不碰）、alt 只作用
+alt 本身；缺省/0 时 Pt/Pl=1、Pb/Pr=屏底/右缘，越界
+钳制到屏内，钳制后 Pt>Pb 或 Pl>Pr 整序无-op；origin
+mode（DECOM）时坐标自滚动区顶+左边距起算并钳在该
+矩形内（照 CUP），无 origin 时滚动区/边距不限矩形
+（VT510：不受 page margins 影响）；矩形后多余参数
+忽略（xterm Param() 口径），private 前缀/双中间字
+节/冒号子参是另一控制、整序忽略。光标与
+wrap-pending 不动（xterm）；宽字跨矩形边不劈半：
+擦/填任一半整字处理（矩形外半格素空格），受保护宽
+字 DECSERA 整字保留；擦除不物化空行、DECFRA 物化
+到底行；整行擦空脱离 wrapped 续行标记、部分擦保
+留（DECSEL/ECH 口径）。web-src 测试 1261 项（+40，
+基线 1221），bundle 337,011B 重建两次字节一致
+（sha256 987c7b58…），serve 真起（127.0.0.1:4321、
+隔离 HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204 后列表
+空，验完停进程。残留：浏览器真机未验（真程序矩形
+帧呈现未亲验）；DECCRA 复制、DECCARA/DECRARA 改/
+反属性、DECSACE 属性变更范围（ctlseqs 口径只影响
+DECCARA/DECRARA，本三序恒矩形）、SPA/EPA guarded
+area 仍未做，保护位仍只由 DECSCA 产生；DECFRA 的
+Pc 按码点直填、无 GL 字符集映射（本终端无字符集
+状态，DEC 特殊图形集整体未做）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -1317,6 +1356,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   ?1007 alternate scroll 已做（见 §7：
   alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
   delta 累积），浏览器真机滚轮未验；
+  终端矩形区域操作 DECERA/DECSERA/DECFRA 已做
+  （见 §7），残留 DECCRA/DECCARA/DECRARA/DECSACE/
+  SPA/EPA 未做、浏览器真机未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
