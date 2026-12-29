@@ -10144,6 +10144,20 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
               (if cancelled then "" else error.message),
               tokens )
       in
+      (* cxu save mode: the divider names the cheap model that
+         actually summarized; non-save compactions render
+         exactly as the original. *)
+      let save_model =
+        match status with
+        | Message.Compaction_completed _ -> (
+            match
+              Option.bind base.metadata (List.assoc_opt "saveModel")
+            with
+            | Some (Message.String model) when model <> "" ->
+                " \u{00b7} $ " ^ model
+            | _ -> "")
+        | _ -> ""
+      in
       let usage =
         match (status, tokens) with
         | Message.Compaction_running _, _ | _, None -> ""
@@ -10202,7 +10216,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
       let center =
         " " ^ icon ^ label
         ^ (if cancelled then " \u{00b7} cancelled" else "")
-        ^ usage
+        ^ save_model ^ usage
         ^ (if badge = "" then "" else " \u{00b7} " ^ badge)
         ^ " "
       in
@@ -10231,7 +10245,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
             let prefix =
               " " ^ icon ^ label
               ^ (if cancelled then " \u{00b7} cancelled" else "")
-              ^ usage ^ " \u{00b7} "
+              ^ save_model ^ usage ^ " \u{00b7} "
             in
             styled ~color fg (rule side ^ prefix)
             ^ Tui_theme.style ~enabled:color ~fg
@@ -10244,7 +10258,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
           ^ styled ~color label_fg (" " ^ icon ^ label)
           ^ styled ~color fg
               (if cancelled then " \u{00b7} cancelled" else "")
-          ^ styled ~color label_fg usage
+          ^ styled ~color label_fg (save_model ^ usage)
           ^ (if badge = "" then ""
              else
                styled ~color label_fg " \u{00b7} "

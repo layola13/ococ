@@ -47,6 +47,8 @@ let ctx : Cli.context =
     catalog_mutex = Mutex.create ();
     deep = Session_deep.make_state ();
     compaction_executor = ref None;
+    compaction_model_override = Hashtbl.create 8;
+    compaction_model_override_mutex = Mutex.create ();
     config_wire =
       Config_wire.create ~paths ~directory:"/tmp" ~project_id:"" ~entries:[];
   }

@@ -2978,7 +2978,49 @@ let select_model config (request : Session_runner.request) =
   | Some ref -> (
       match find_available available ref.provider_id ref.model_id with
       | Some (snapshot, model) -> Ok (snapshot, model, ref.variant)
-      | None -> Error (model_unavailable ref.provider_id ref.model_id))
+      | None -> (
+          (* Compaction-kind explicit model (cxu save mode custom
+             entry, user 2026-12-29): any model name is allowed
+             for a provider that resolves -- the catalog list is
+             not a whitelist, and a hand-typed cheap model must
+             reach the upstream (which answers verbatim if the
+             channel does not exist). Synthesize the model entry
+             from the provider snapshot's first chat model
+             (limits/package/settings shape), cost unknown.
+             Chat/primary routing keeps the original
+             model-unavailable refusal. *)
+          match
+            if config.request_kind = "compaction" then
+              find_snapshot available ref.provider_id
+            else None
+          with
+          | Some snapshot -> (
+              match
+                List.find_opt
+                  (fun (model : Models_catalog.model_info) ->
+                    model.enabled
+                    && Models_catalog.is_chat_model model)
+                  snapshot.models
+              with
+              | Some template ->
+                  Ok
+                    ( snapshot,
+                      {
+                        template with
+                        Models_catalog.id = ref.model_id;
+                        model_id = ref.model_id;
+                        name = ref.model_id;
+                        variants = [];
+                        speed = None;
+                        promotion = None;
+                        cost = [];
+                      },
+                      ref.variant )
+              | None ->
+                  Error
+                    (model_unavailable ref.provider_id ref.model_id))
+          | None ->
+              Error (model_unavailable ref.provider_id ref.model_id)))
   | None ->
       let preferred =
         [

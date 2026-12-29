@@ -29,7 +29,7 @@ let cxu_commands =
   List.map command
     ([
        "cxu-access"; "cxu-explorer"; "cxu-git"; "cxu-lang";
-       "cxu-logo"; "cxu-replay"; "cxu-savmtool";
+       "cxu-logo"; "cxu-replay"; "cxu-save"; "cxu-savmtool";
        "cxu-savmtool-config"; "cxu-splitview"; "cxu-theme";
        "cxu-tips";
      ]
@@ -37,10 +37,10 @@ let cxu_commands =
     @ [ "cxu-relay-setall"; "cxu-relay-restart" ])
 
 let () =
-  (* /cxu: the whole family (11 + 14 relay + setall + restart = 27),
+  (* /cxu: the whole family (12 + 14 relay + setall + restart = 28),
      savmtool-config included, nothing truncated *)
   let options = Tui_input.filter_options Tui_input.Command "cxu" cxu_commands in
-  check "cxu family complete" (List.length options = 27);
+  check "cxu family complete" (List.length options = 28);
   check "savmtool-config present"
     (List.mem "cxu-savmtool-config" (values options));
   check "all cxu options are prefix matches"
@@ -66,7 +66,7 @@ let () =
   in
   (match state.autocomplete with
    | Some ac ->
-       check "refresh cxu complete" (List.length ac.options = 27);
+       check "refresh cxu complete" (List.length ac.options = 28);
        check "refresh savmtool-config present"
          (List.mem "cxu-savmtool-config" (values ac.options))
    | None -> check "refresh cxu open" false);
@@ -87,7 +87,7 @@ let () =
       (described :: cxu_commands)
   in
   check "prefix family excludes fill beyond cap"
-    (List.length options = 27
+    (List.length options = 28
     && not (List.mem "zzz" (values options)));
   let few =
     [ command "cxu-git"; command "cxu-lang" ]

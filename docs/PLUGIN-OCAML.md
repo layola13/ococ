@@ -245,6 +245,29 @@ session immediately (the composer metadata shows `auto` in
 autoaccept). In the OCaml SDK this is the `run_permission`
 field of `tui_command`. See `plugins/cxu/`.
 
+A TUI plugin command may also set a per-session compaction
+model override in `dispatch_result`:
+`{"compactionModel": "providerID/modelID"}` or
+`{"compactionModel": "off"}`. The host keeps it in memory
+keyed by the dispatching session id -- never persisted, a
+new session starts off -- and compaction (auto/manual/
+overflow) then summarizes with that model instead of the
+compaction-agent/session model, native compaction included;
+the chat model is untouched. An override whose provider no
+longer resolves in catalog/config refuses compaction
+visibly instead of silently falling back. In the OCaml SDK
+this is the `run_compaction_model` field of `tui_command`.
+Two reverse RPCs support validating a user-typed model
+before enabling such an override: `provider.exists`
+`{providerID}` -> `{exists, source}` (catalog/config; the
+model name is never whitelist-checked) and `model.probe`
+`{providerID, modelID, sessionID?}` -> `{ok, latencyMs,
+error?, errorType?, status?}`, one minimal real call
+through host routing (credentials and relay gateways are
+host-side) with the upstream error verbatim. SDK:
+`provider_exists`, `model_probe`. See `/cxu-save` in
+`plugins/cxu/`.
+
 A TUI plugin command may also request a frontend mode switch in
 `dispatch_result`: `{"mode": "mini" | "muse" | "opencode"}`.
 The host exits the current frontend and re-enters the requested

@@ -476,6 +476,30 @@ let quota_query ?provider_id () =
         | Some provider_id -> [ ("providerID", Json.String provider_id) ]
         | None -> []))
 
+(* provider.exists {providerID} -> {exists, source}: whether
+   the host can route that provider (catalog/config). For
+   validating a user-typed provider/model; model names are
+   never whitelist-checked. *)
+let provider_exists ~provider_id () =
+  call_host "provider.exists"
+    (Json.Object [ ("providerID", Json.String provider_id) ])
+
+(* model.probe {providerID, modelID, sessionID?} ->
+   {ok, latencyMs, error?, errorType?, status?}: one minimal
+   real call through host routing (credentials/relay gateway
+   are host-side). Error text is the upstream error verbatim. *)
+let model_probe ~provider_id ~model_id ?session_id () =
+  call_host "model.probe"
+    (Json.Object
+       ([
+          ("providerID", Json.String provider_id);
+          ("modelID", Json.String model_id);
+        ]
+       @
+       match session_id with
+       | Some id when id <> "" -> [ ("sessionID", Json.String id) ]
+       | _ -> []))
+
 let session_spawn ~directory ~prompt ?agent ?model ?title ?background () =
   let optional name = function
     | Some value -> [ (name, Json.String value) ]
@@ -934,6 +958,12 @@ type tui_command = {
      command with the tab session id as input *)
   run_permission : string option -> string option;
   run_model : string option -> string option;
+  run_compaction_model : string option -> string option;
+  (* optional per-session compaction-model override request
+     for dispatch_result: "providerID/modelID" sets the cheap
+     summary model for the dispatching session only (cxu save
+     mode), "off" clears it. Host keeps it in memory keyed by
+     session id -- never persisted, chat model untouched. *)
   (* optional model-switch request for dispatch_result:
      "providerID/modelID" -- host switches the live session
      model immediately (same selection path as the model
@@ -979,6 +1009,7 @@ let default_tui_command ~key =
     run_theme = (fun _ -> None);
     run_permission = (fun _ -> None);
     run_model = (fun _ -> None);
+    run_compaction_model = (fun _ -> None);
     context_menu = None;
     run_layout = (fun _ -> None);
     run_mode = (fun _ -> None);
@@ -1802,6 +1833,14 @@ let serve_tui (plugin : tui_plugin) =
                               (match (try command.run_model input with _ -> None) with
                                | Some model ->
                                    [ ("model", Json.String model) ]
+                               | None -> [])
+                              @
+                              (match
+                                 (try command.run_compaction_model input
+                                  with _ -> None)
+                               with
+                               | Some model ->
+                                   [ ("compactionModel", Json.String model) ]
                                | None -> [])
                               @
                               (match !open_session_request with

@@ -2358,6 +2358,12 @@ type context = {
      precomputed summaries are per-context state; a process-wide
      single-slot cache rebuilt it whenever contexts alternated). *)
   compaction_executor : Compaction_exec.t option ref;
+  (* cxu save mode (user 2026-12-29): per-session cheap
+     compaction model override, keyed by session id. Memory
+     only -- never written to config, session records, or
+     disk; a new session (or a restart) starts off. *)
+  compaction_model_override : (string, Message.model_ref) Hashtbl.t;
+  compaction_model_override_mutex : Mutex.t;
   (* Config observers + the domain services they feed
      (config/plugin/observers.ts): shell, websearch, tool-output,
      snapshot, image/compaction settings, watcher, worktree. *)
@@ -4767,6 +4773,8 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       catalog_mutex = Mutex.create ();
       deep;
       compaction_executor = ref None;
+      compaction_model_override = Hashtbl.create 8;
+      compaction_model_override_mutex = Mutex.create ();
       config_wire;
     }
   in
@@ -11409,7 +11417,138 @@ let register_plugin_host_hooks ctx =
                   ])
               ids))
   in
-  Plugin_wiring.set_quota_handler quota
+  Plugin_wiring.set_quota_handler quota;
+  (* provider.exists: catalog snapshot/model provider ids and
+     config provider entries -- the routes a user-typed
+     provider/model can resolve through. *)
+  Plugin_wiring.set_provider_exists_handler (fun provider_id ->
+      let in_catalog =
+        List.exists
+          (fun (snapshot : Models_catalog.snapshot) ->
+            snapshot.provider.id = provider_id
+            || List.exists
+                 (fun (model : Models_catalog.model_info) ->
+                   model.provider_id = provider_id)
+                 snapshot.models)
+          ctx.catalog
+      in
+      let in_config =
+        match ctx.config.Config.providers with
+        | Some providers -> List.mem_assoc provider_id providers
+        | None -> false
+      in
+      Ok
+        (Json.Object
+           [
+             ("exists", Json.Bool (in_catalog || in_config));
+             ( "source",
+               Json.String
+                 (if in_catalog then "catalog"
+                  else if in_config then "config"
+                  else "none") );
+           ]))
+  ;
+  (* model.probe: minimal real call through the same routing
+     a compaction summary takes (kind compaction, no tools,
+     the session's own system prefix so the prompt shape is
+     the one compaction will send; free-model shape risk is
+     the caller's to surface, the error returns verbatim).
+     Tiny prompt, output capped at 64 tokens, 30s bound. *)
+  Plugin_wiring.set_model_probe_handler
+    (fun provider_id model_id session_id ->
+      let started = Unix.gettimeofday () in
+      let latency_ms () =
+        int_of_float ((Unix.gettimeofday () -. started) *. 1000.)
+      in
+      let session =
+        Option.bind session_id (Session_store.get ctx.store)
+      in
+      let agent_id =
+        Option.value
+          (Option.bind session (fun session -> session.Session.agent))
+          ~default:(default_agent_id ctx)
+      in
+      let request : Session_runner.request =
+        {
+          session_id = Option.value session_id ~default:"";
+          agent = agent_info ctx agent_id;
+          model =
+            { Message.id = model_id; providerID = provider_id; variant = None };
+          step = 1;
+          attempt = 1;
+          last_step = false;
+          system =
+            system_parts_for
+              ?directory:(Option.map session_directory session)
+              ?session ctx (agent_info ctx agent_id);
+          history = [ Message.user "hi" ];
+        }
+      in
+      let outcome = ref None in
+      ignore
+        (Thread.create
+           (fun () ->
+             let result =
+               try
+                 Runner_routing.stream ~on_event:(fun _ -> ())
+                   (runner_config ?session ~tools:[] ~kind:"compaction"
+                      ~output_cap:64 ctx)
+                   request
+               with exn ->
+                 Error
+                   (Session_runner.provider_error
+                      {
+                        Message.type_ = "probe.failed";
+                        message = Printexc.to_string exn;
+                        status = None;
+                        retryAfterMs = None;
+                        response_body = None;
+                      })
+             in
+             outcome := Some result)
+           ());
+      let deadline = started +. 30. in
+      while !outcome = None && Unix.gettimeofday () < deadline do
+        Thread.delay 0.02
+      done;
+      Ok
+        (Json.Object
+           (match !outcome with
+            | Some (Ok _) ->
+                [
+                  ("ok", Json.Bool true);
+                  ("latencyMs", Json.Number (string_of_int (latency_ms ())));
+                ]
+            | Some (Error error) ->
+                let message =
+                  match error.Session_runner.body with
+                  | Some body when body <> "" ->
+                      error.Session_runner.error.Message.message
+                      ^ "\n" ^ body
+                  | _ -> error.Session_runner.error.Message.message
+                in
+                [
+                  ("ok", Json.Bool false);
+                  ("latencyMs", Json.Number (string_of_int (latency_ms ())));
+                  ("error", Json.String message);
+                  ( "errorType",
+                    Json.String
+                      error.Session_runner.error.Message.type_ );
+                ]
+                @
+                (match error.Session_runner.error.Message.status with
+                 | Some status ->
+                     [ ("status", Json.Number (string_of_int status)) ]
+                 | None -> [])
+            | None ->
+                [
+                  ("ok", Json.Bool false);
+                  ("latencyMs", Json.Number (string_of_int (latency_ms ())));
+                  ( "error",
+                    Json.String
+                      "probe timed out after 30s (the request may                        still finish in the background)" );
+                  ("errorType", Json.String "probe.timeout");
+                ])))
 
 let () = plugin_host_hooks_register := Some register_plugin_host_hooks
 
@@ -11448,13 +11587,62 @@ and build_compaction_executor ctx =
           agent.Agent.model
     | None -> None
   in
+  let override_of session_id =
+    Mutex.lock ctx.compaction_model_override_mutex;
+    Fun.protect
+      ~finally:(fun () ->
+        Mutex.unlock ctx.compaction_model_override_mutex)
+      (fun () ->
+        Hashtbl.find_opt ctx.compaction_model_override session_id)
+  in
+  (* An override whose model vanished (relay group removed,
+     model delisted everywhere) refuses compaction visibly
+     instead of silently billing the paid model. Available =
+     catalog knows the model, or config still carries the
+     provider entry the route resolves through. *)
+  let override_error_of session_id =
+    match override_of session_id with
+    | None -> None
+    | Some model ->
+        let in_catalog =
+          List.exists
+            (fun (snapshot : Models_catalog.snapshot) ->
+              snapshot.provider.id = model.providerID
+              || List.exists
+                   (fun (info : Models_catalog.model_info) ->
+                     info.provider_id = model.providerID)
+                   snapshot.models)
+            ctx.catalog
+        in
+        let in_config =
+          match ctx.config.Config.providers with
+          | Some providers -> List.mem_assoc model.providerID providers
+          | None -> false
+        in
+        if in_catalog || in_config then None
+        else
+          Some
+            {
+              Message.type_ = "compaction.model-unavailable";
+              message =
+                Printf.sprintf
+                  "Save-mode compaction model %s/%s is no longer                    available; compaction refused (not billed to                    the chat model). Pick another with /cxu-save,                    or /cxu-save off."
+                  model.providerID model.id;
+              status = None;
+              retryAfterMs = None;
+              response_body = None;
+            }
+  in
   let model_of session_id =
-    match compaction_agent_model with
+    match override_of session_id with
     | Some _ as model -> model
     | None -> (
-        match Session_store.get ctx.store session_id with
-        | Some session -> session.Session.model
-        | None -> None)
+        match compaction_agent_model with
+        | Some _ as model -> model
+        | None -> (
+            match Session_store.get ctx.store session_id with
+            | Some session -> session.Session.model
+            | None -> None))
   in
   let limit_of (model : Message.model_ref) =
     let lookup provider_id model_id =
@@ -11732,6 +11920,8 @@ and build_compaction_executor ctx =
         clear_media = Media_limit_wire.clear_session;
         settings = Compaction.settings_of_config ctx.config;
         model_of;
+        override_of;
+        override_error_of;
         limit_of;
         jobs = flag_of ctx "compaction_jobs";
         summarize_stream =
