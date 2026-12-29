@@ -285,6 +285,20 @@ plugins/cxu-web/                 独立插件包（照 cxu/swarm 包形态）
 key 已剥离）、/cxu-web/api/git/status|diff（只读）、
 /cxu-web/api/settings、/cxu-web/api/status。
 
+安全口径（2026-12-29 复扫 P1 修复）：relay 只读视图递归剥离一切
+凭据形状字段（字段名归一化后按精确名+模式匹配：apiKey/key/keys、
+accessToken/refreshToken 等 …token、client_secret 等含 secret、
+keyValue、password、authorization、cookie、credential、privateKey、
+auth/credentials 容器整段丢弃；keyMode/authType/credentialMode/
+maxTokens 等元数据保留），只留 hasKey 标记，持 serve 密码也拿不到
+relay 凭据明文。settings 写入做类型校验（enabled/splitview/
+rightPanel 须 bool，theme/lang/tab 须 ≤64 字符字符串，port 须
+1–65535 整数，body 须 JSON 对象），非法整写 400 不落盘；已落盘的
+坏 enabled 值进入 recovery 态（shell 与其它 api 仍 404，仅
+status/settings 在 serve auth 后可达，status 报
+enabled:false/recovery:true），POST 合法值即修复并清掉坏字段；
+enabled:false 或缺失仍是零存在全 404，web 面不能自开。
+
 暂时去掉（后端未实现，前端无入口）：relay 写操作（建/改/删分组、
 key 池、fetch/test、分享导入导出、外部 CLI 开关）、gateway 统计/
 请求日志、fs 写操作（建/删/移/上传/编辑保存）、git 写面
