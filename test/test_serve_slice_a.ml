@@ -574790,5 +574790,799 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1027\"}]}";
         "{\"model\":\"m1027\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1027\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1028 Provider_gemini hundred-seventy-second
+     deep boundary remainder: rotation
+     D1028 gemini hundred-seventy-first/D1026 ai_core
+     hundred-seventy-second/D1027 openai
+     hundred-seventy-second; self-take continuation,
+     D1028-D1027 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred seventy-one prior
+     faces still has a full remainder (180/256
+     values differ from D1028 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-seventy-second is taken. Pins flipped
+     spellings/shapes (1028/2056 numerics, gen1028
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D1022 direction, opposite D1025;
+     numeric-derived ren, see gen1028.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1028 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1028 = struct
+   module G1028 = Provider_gemini let js1028 = Provider_openai.json_to_string let obj1028 f1028 = Message.Object f1028
+   let str1028 s1028 = Message.String s1028 let b1028 = string_of_bool
+   let asset1028 source1028 media_type1028 : Ai_core.Media.asset = { source = source1028; media_type = media_type1028 }
+   let url1028 url media_type1028 = asset1028 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1028 let ref1028 provider id media_type1028 =
+   asset1028 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1028 let b64_1028 data media_type1028 =
+   asset1028 (Ai_core.Media.Base64 { data; media_type = media_type1028 }) media_type1028
+   let bytes1028 data media_type1028 = asset1028 (Ai_core.Media.Bytes { data; media_type = media_type1028 })
+   media_type1028 let try1028 f1028 = try js1028 (f1028 ()) with Failure m1028 -> "Failure: " ^ m1028
+   let req1028 ?(model1028 = "gemini-3-pro") msgs1028 =
+   G1028.default_request ~provider:"google" ~model:model1028 msgs1028 let contents1028 ?model1028 msgs1028 =
+   js1028 (Message.Array (G1028.lower_contents (req1028 ?model1028 msgs1028))) let call1028 id1028 name1028 ?signature1028
+   ?(input1028 = obj1028 [ ("a", Message.Int 1) ]) () : G1028.tool_call =
+   { id = id1028; name = name1028; input = input1028; signature = signature1028 }
+   let asst1028 ?(text1028 = "") ?text_signature1028 ?reasoning1028 ?reasoning_signature1028 ?(tool_calls1028 = []) () =
+   G1028.Assistant { text = text1028; text_signature = text_signature1028;
+   reasoning = reasoning1028; reasoning_signature = reasoning_signature1028; tool_calls = tool_calls1028 }
+   let mcp1028 asset1028 = Ai_core.Content_part.Media { asset = asset1028; filename = None; native = None }
+   let tcp1028 t1028 = Ai_core.Content_part.Text t1028 let tool1028 name1028 : G1028.tool =
+   Provider_openai.make_tool ~name:name1028 ~description:("d-" ^ name1028)
+   ~input_schema:(obj1028 [ ("type", str1028 "object") ]) () let err1028 (e1028 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1028.problem e1028.message
+   (match e1028.status with None -> "-" | Some i1028 -> string_of_int i1028) (Option.value e1028.code ~default:"-")
+   (Option.value e1028.body ~default:"-") (Option.value e1028.cause ~default:"-") let native1028 = function
+   | None -> "None" | Some l1028 -> String.concat "," (List.map (fun (k1028, v1028) -> k1028 ^ "=" ^ js1028 v1028) l1028)
+   let usage1028 = function | None -> "None" | Some u1028 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1028.Turn.inputTokens with
+   | None -> "-" | Some f1028 -> string_of_float f1028) (match u1028.outputTokens with
+   | None -> "-" | Some f1028 -> string_of_float f1028) (match u1028.nonCachedInputTokens with
+   | None -> "-" | Some f1028 -> string_of_float f1028) (match u1028.cacheReadInputTokens with
+   | None -> "-" | Some f1028 -> string_of_float f1028) (match u1028.reasoningTokens with
+   | None -> "-" | Some f1028 -> string_of_float f1028) (match u1028.totalTokens with
+   | None -> "-" | Some f1028 -> string_of_float f1028) (match u1028.cost_usd with
+   | None -> "-" | Some f1028 -> string_of_float f1028) (Option.value u1028.cost_source ~default:"-")
+   let norm_id1028 id1028 = if String.length id1028 > 5 && String.sub id1028 0 5 = "tool_" then "tool_GEN" else id1028
+   let ev1028 = function | Turn.Text_start t1028 -> "Text_start " ^ t1028.id | Turn.Text_delta t1028 ->
+   "Text_delta " ^ t1028.id ^ " " ^ t1028.text ^ " native=" ^ native1028 t1028.native
+   | Turn.Text_end t1028 -> "Text_end " ^ t1028.id ^ " native=" ^ native1028 t1028.native
+   | Turn.Reasoning_start t1028 -> "Reasoning_start " ^ t1028.id | Turn.Reasoning_delta t1028 ->
+   "Reasoning_delta " ^ t1028.id ^ " " ^ t1028.text ^ " native=" ^ native1028 t1028.native | Turn.Reasoning_end t1028 ->
+   "Reasoning_end " ^ t1028.id ^ " native=" ^ native1028 t1028.native | Turn.Tool_call t1028 ->
+   "Tool_call " ^ norm_id1028 t1028.id ^ " " ^ t1028.name ^ " " ^ js1028 t1028.input
+   ^ " native=" ^ native1028 t1028.native | Turn.Finish t1028 ->
+   "Finish " ^ Turn.finish_reason_to_string t1028.finish.reason
+   ^ " raw=" ^ Option.value t1028.finish.raw ~default:"-" ^ " usage=" ^ usage1028 t1028.usage
+   ^ " native=" ^ native1028 t1028.native | Turn.Raw r1028 -> "Raw " ^ js1028 r1028 | _ -> "Other" let evs1028 = function
+   | Error e1028 -> "Error " ^ err1028 e1028 | Ok es1028 -> Printf.sprintf "Ok[%d] %s" (List.length es1028)
+   (String.concat " | " (List.map ev1028 es1028))
+   let step1_1028 payload1028 = evs1028 (G1028.step (G1028.create_parser ()) payload1028) let seq1028 payloads1028 =
+   let parser1028 = G1028.create_parser () in
+   let steps1028 = List.map (fun p1028 -> evs1028 (G1028.step parser1028 p1028)) payloads1028 in
+   String.concat " ;; " steps1028 ^ " ;; finish: " ^ evs1028 (Ok (G1028.finish_events parser1028))
+   let seqnr1028 items1028 = let parser1028 = G1028.create_parser () in let steps1028 = List.map (fun item1028 ->
+   match item1028 with | `S s1028 -> evs1028 (G1028.step parser1028 s1028)
+   | `N -> "next:" ^ evs1028 (Ok (G1028.next_request parser1028))) items1028 in String.concat " ;; " steps1028
+   ^ " ;; finish: " ^ evs1028 (Ok (G1028.finish_events parser1028)) let cand1028 parts1028 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1028 let gen1028 r1028 =
+   js1028 (Option.value (G1028.generation_config r1028) ~default:Message.Null)
+   let body1028 r1028 = js1028 (G1028.body r1028) let contains1028 needle1028 hay1028 =
+   let n1028 = String.length needle1028 and h1028 = String.length hay1028 in let rec go1028 i1028 = i1028 + n1028 <= h1028
+   && (String.sub hay1028 i1028 n1028 = needle1028 || go1028 (i1028 + 1)) in go1028 0 let collected1028 = ref []
+   let p1028 _label1028 value1028 = let buf1028 = Buffer.create (String.length value1028) in String.iter (function
+   | '\n' -> Buffer.add_string buf1028 "\\n" | '\t' -> Buffer.add_string buf1028 "\\t"
+   | '\r' -> Buffer.add_string buf1028 "\\r" | c1028 -> Buffer.add_char buf1028 c1028) value1028;
+   collected1028 := Buffer.contents buf1028 :: !collected1028
+   let () =
+   (* A path consts (8) *)
+   p1028 "path slash" (G1028.path "m1028:x"); p1028 "path paren" (G1028.path "m1028{y}");
+   p1028 "path star" (G1028.path "m1028@x"); p1028 "path dquote" (G1028.path "m1028~q");
+   p1028 "path models nested" (G1028.path "models/m1028/");
+   p1028 "consts base sentinel min" (G1028.default_base_url ^ "@" ^ string_of_int (G1028.min_thinking_budget - 1028)
+   ^ "@" ^ G1028.skip_thought_signature_validator);
+   p1028 "native keys order" (String.concat "|" G1028.native_keys);
+   p1028 "lower starts edges" (G1028.lower "1028GeMiNi" ^ " " ^ b1028 (G1028.starts_with "gemini" "gemini-1028")
+   ^ " " ^ b1028 (G1028.starts_with "g" "") ^ " " ^ b1028 (G1028.starts_with "g" "g1028"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1028 ("routes " ^ m) (b1028 (G1028.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1028x"; "gemini-2.5-pro1028x"; "gemini-2.5_flash-1028"; "gemini-2.5@1028";
+   "gemini-2.5#1028"; "gemini-2.5$1028"; "gemini-2.5*1028"; "gemini-2.5!1028";
+   "gemini-2.5.10280"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1028"; "gemini-1028-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1028" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1028 ("omits " ^ m) (b1028 (G1028.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1028-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1028-flash"; "gemma-5"; "gemini-2056-pro"; " gemini-1028";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1028"; "gemini-live-3-flash-1028" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1028 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1028.fit_thinking_budget b m)))
+   [ (2056, Some 563); (1028, Some 1145); (1028, Some 573); (1028, Some 563);
+   (16384, None); (16383, None); (-1028, Some 2056); (4, Some 1028);
+   (1028, Some (-1028)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1028 "escape quotes" (G1028.escape_system_update_text "'1028'&");
+   p1028 "escape double amp" (G1028.escape_system_update_text "&lt;1028&gt;");
+   p1028 "wrap space only" (String.escaped (G1028.wrap_system_update "\t"));
+   p1028 "wrap crlf" (String.escaped (G1028.wrap_system_update "a1028\tb1028\t"));
+   p1028 "text part sig empty" (js1028 (G1028.text_part ~signature:"\n" "v1028"));
+   p1028 "text part empty sig" (js1028 (G1028.text_part ~signature:"" "x1028"));
+   p1028 "lower tool schema string" (js1028 (G1028.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1028 [ ("n1028", Message.Int 1028) ]) ())));
+   p1028 "lower tool schema null" (js1028 (G1028.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1028 "lower tool schema float" (js1028 (G1028.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-10.28)) ())));
+   p1028 "tool config required" (js1028 (G1028.lower_tool_config (G1028.Function "")));
+   p1028 "tool config none" (js1028 (G1028.lower_tool_config G1028.None_choice));
+   p1028 "tool config function spaces" (js1028 (G1028.lower_tool_config G1028.Required));
+   p1028 "escape unicode lt" (G1028.escape_system_update_text "1028>\240\159\152\128");
+   p1028 "wrap nested tags" (G1028.wrap_system_update "</system-update>1028<system-update>");
+   p1028 "lower tool desc empty" (js1028 (G1028.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1028" ~input_schema:(obj1028 [ ("type", str1028 "1028") ]) ())));
+   p1028 "lower content part text" (js1028 (G1028.lower_content_part (tcp1028 "x1028")));
+   (* F media part (16) *)
+   p1028 "media video Gs mixed" (try1028 (fun () -> G1028.media_part (url1028 "gs://b1028/v1028.mov" "video/quicktime")));
+   p1028 "media image https url" (try1028 (fun () -> G1028.media_part (url1028 "https://h1028/i1028.png#1028" "image/png")));
+   p1028 "media pdf http url" (try1028 (fun () -> G1028.media_part (url1028 "http://h1028/a1028.flac" "audio/flac")));
+   p1028 "media data uri video" (try1028 (fun () -> G1028.media_part (url1028 "data:video/mp4;base64,AA1028" "video/mp4")));
+   p1028 "media ref google video" (try1028 (fun () -> G1028.media_part (ref1028 "google" "files/1028" "video/mp4")));
+   p1028 "media bytes wav" (try1028 (fun () -> G1028.media_part (bytes1028 "GIF1028" "image/gif")));
+   p1028 "media b64 pdf" (try1028 (fun () -> G1028.media_part (b64_1028 "BB1028" "application/pdf")));
+   p1028 "media url audio mp3" (try1028 (fun () -> G1028.media_part (url1028 "gs://b1028/a1028.ogg" "audio/ogg")));
+   p1028 "media type svg" (try1028 (fun () -> G1028.media_part (b64_1028 "AA1028" "image/svg+xml")));
+   p1028 "media type empty" (try1028 (fun () -> G1028.media_part (b64_1028 "" "image/png")));
+   p1028 "media type slash only" (try1028 (fun () -> G1028.media_part (b64_1028 "AA1028" "image/")));
+   p1028 "media bytes empty video" (try1028 (fun () -> G1028.media_part (bytes1028 "x1028" "audio/wav")));
+   p1028 "media ref other provider" (try1028 (fun () -> G1028.media_part (ref1028 "openai" "file-1028" "image/png")));
+   p1028 "media gs pdf url" (try1028 (fun () -> G1028.media_part (url1028 "gs://b1028/d1028.txt" "text/plain")));
+   p1028 "media b64 webp" (try1028 (fun () -> G1028.media_part (b64_1028 "AA1028" "image/webp")));
+   p1028 "media video gs query" (try1028 (fun () -> G1028.media_part (url1028 "gs://b1028/v1028.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1028 "contents system only" (contents1028 [ G1028.System "s1028"; G1028.User "u1028"; G1028.System "t1028" ]);
+   p1028 "contents user assistant" (contents1028 [ G1028.User "u1028"; asst1028 ~text1028:"a1028" () ]);
+   p1028 "contents reasoning sig" (contents1028 [ asst1028 ~reasoning1028:"r1028" ~reasoning_signature1028:"rs1028" () ]);
+   p1028 "contents text sig reasoning sig" (contents1028 [ asst1028 ~text1028:"t1028" ~text_signature1028:"ts1028" () ]);
+   p1028 "contents user content media only" (contents1028
+   [ G1028.User_content [ tcp1028 "x1028"; mcp1028 (b64_1028 "AA1028" "image/png") ] ]);
+   p1028 "contents assistant content text only" ((try contents1028 [ G1028.Assistant_content [ tcp1028 "a1028"; mcp1028 (b64_1028 "AA1028" "image/png") ] ] with Failure m1028 -> "Failure: " ^ m1028));
+   p1028 "contents result then assistant" (contents1028
+   [ G1028.User "u1028"; G1028.Tool_result { id = "c1028"; name = "f"; content = "r1028" } ]);
+   p1028 "contents system user system user" (contents1028
+   [ asst1028 ~text1028:"a1028" (); G1028.System "s1028"; G1028.User "u1028" ]);
+   p1028 "contents reasoning sig only empty" (contents1028 [ asst1028 ~text1028:"" ~reasoning1028:"" () ]);
+   p1028 "contents empty assistant" (contents1028 [ asst1028 () ]);
+   p1028 "contents user spaces" (contents1028 [ G1028.User "   " ]);
+   p1028 "contents system tab merge" (contents1028 [ G1028.System "\t1028\r" ]);
+   p1028 "contents two results diff" (contents1028
+   [ G1028.Tool_result { id = "c1"; name = "f"; content = "r1028" };
+   G1028.Tool_result { id = "c2"; name = "g1028"; content = "s1028" } ]);
+   p1028 "contents user content empty" (contents1028 [ G1028.User_content [ tcp1028 "" ] ]);
+   p1028 "contents assistant content empty" (contents1028 [ G1028.Assistant_content [ tcp1028 "" ] ]);
+   p1028 "contents live3 call keep" (contents1028 ~model1028:"gemini-3-flash"
+   [ asst1028 ~tool_calls1028:[ call1028 "id1028" "f" () ] () ]);
+   p1028 "contents gemini2 call omit" (contents1028 ~model1028:"gemini-2.5-flash"
+   [ asst1028 ~tool_calls1028:[ call1028 "id1028" "f" () ] () ]);
+   p1028 "contents user emoji" (contents1028 [ G1028.User "\240\159\152\1281028 <x>" ]);
+   p1028 "contents system tags" (contents1028 [ G1028.System " 1028 " ]);
+   p1028 "contents assistant text spaces" (contents1028 [ asst1028 ~text1028:"\t1028\n" () ]);
+   (* H calls results tool content (24) *)
+   p1028 "calls four unsigned" (contents1028 [ asst1028 ~tool_calls1028:
+   [ call1028 "c1" "a" (); call1028 "c2" "b" (); call1028 "c3" "c" (); call1028 "c4" "d" () ] () ]);
+   p1028 "calls signed first only" (contents1028 [ asst1028 ~tool_calls1028:
+   [ call1028 "c1" "a" ~signature1028:"s1028" (); call1028 "c2" "b" (); call1028 "c3" "c" () ] () ]);
+   p1028 "calls signed last only" (contents1028 [ asst1028 ~tool_calls1028:
+   [ call1028 "c1" "a" ~signature1028:"" (); call1028 "c2" "b" ~signature1028:"s1028" () ] () ]);
+   p1028 "call input string" (contents1028 [ asst1028 ~tool_calls1028:[ call1028 "c1028" "f" ~input1028:(str1028 "") () ] () ]);
+   p1028 "call input int" (contents1028 [ asst1028 ~tool_calls1028:[ call1028 "c1028" "f" ~input1028:(Message.Float 10.28) () ] () ]);
+   p1028 "call input bool" (contents1028 [ asst1028 ~tool_calls1028:[ call1028 "c1028" "f" ~input1028:(Message.Bool false) () ] () ]);
+   p1028 "call input nested array" (contents1028 [ asst1028 ~tool_calls1028:[ call1028 "c1028" "f"
+   ~input1028:(obj1028 [ ("x1028", Message.Array [ Message.Int 2056 ]) ]) () ] () ]);
+   p1028 "result spaces content" (contents1028 [ G1028.Tool_result { id = "c1028"; name = "f"; content = "" } ]);
+   p1028 "result json like" (contents1028 [ G1028.Tool_result { id = "c1028"; name = "f"; content = "[1028]" } ]);
+   p1028 "results same id diff name" (contents1028
+   [ G1028.Tool_result { id = "c1028"; name = "f"; content = "r1028" };
+   G1028.Tool_result { id = "c1028"; name = "f"; content = "s1028" } ]);
+   p1028 "tool content media only modern" (contents1028 [ G1028.Tool_result_content { id = "c1028"; name = "f";
+   content = [ tcp1028 ""; mcp1028 (b64_1028 "AA1028" "image/png") ] } ]);
+   p1028 "tool content legacy text only" (contents1028 ~model1028:"gemini-2.5-pro"
+   [ G1028.Tool_result_content { id = "c1028"; name = "f"; content = [ mcp1028 (b64_1028 "AA1028" "image/png"); tcp1028 "a1028" ] } ]);
+   p1028 "pending flush by user" ((try contents1028 [ G1028.Tool_result_content { id = "c1028"; name = "f";
+   content = [ mcp1028 (url1028 "gs://b1028/v1028.mov" "video/quicktime") ] }; G1028.User "next1028" ] with Failure m1028 -> "Failure: " ^ m1028));
+   p1028 "pending flush by result" (contents1028 [ G1028.Tool_result_content { id = "c1028"; name = "f";
+   content = [ mcp1028 (b64_1028 "AA1028" "image/png") ] };
+   G1028.Tool_result { id = "c2"; name = "g"; content = "r1028" } ]);
+   p1028 "result omit gemini2" (contents1028 ~model1028:"gemini-2-flash"
+   [ G1028.Tool_result { id = "c1028"; name = "f"; content = "r1028" } ]);
+   p1028 "result keep gemini3" (contents1028 ~model1028:"gemini-3-pro"
+   [ G1028.Tool_result { id = "c1028"; name = "f"; content = "r1028" } ]);
+   p1028 "call name unicode" (contents1028 [ asst1028 ~tool_calls1028:[ call1028 "c1028" "f1028.g" () ] () ]);
+   p1028 "call id spaces" (contents1028 [ asst1028 ~tool_calls1028:[ call1028 "" "f1028" () ] () ]);
+   p1028 "result name empty" (contents1028 [ G1028.Tool_result { id = ""; name = "f1028"; content = "r1028" } ]);
+   p1028 "tool content three texts" (contents1028 [ G1028.Tool_result_content { id = "c1028"; name = "f";
+   content = [ tcp1028 "a1028"; tcp1028 "b1028"; tcp1028 "c1028" ] } ]);
+   p1028 "tool content media text media" (contents1028 [ G1028.Tool_result_content { id = "c1028"; name = "f";
+   content = [ mcp1028 (b64_1028 "AA1028" "image/png"); tcp1028 "post1028"; mcp1028 (b64_1028 "BB1028" "image/jpeg") ] } ]);
+   p1028 "tool content legacy bytes text" ((try contents1028 ~model1028:"gemini-2.5-flash"
+   [ G1028.Tool_result_content { id = "c1028"; name = "f"; content =
+   [ mcp1028 (bytes1028 "x1028" "audio/wav"); tcp1028 "tail1028" ] } ] with Failure m1028 -> "Failure: " ^ m1028));
+   p1028 "tool content modern ref inline" ((try contents1028 [ G1028.Tool_result_content { id = "c1028"; name = "f";
+   content = [ tcp1028 "cap1028"; mcp1028 (ref1028 "google" "files/1028" "image/png") ] } ] with Failure m1028 -> "Failure: " ^ m1028));
+   p1028 "calls text reasoning calls" (contents1028 [ asst1028 ~text1028:"t1028" ~reasoning1028:"r1028"
+   ~tool_calls1028:[ call1028 "c1" "a" ~signature1028:"s1028" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1028 [ G1028.User "hi1028" ] in
+   p1028 "gen temp zero" (gen1028 { req0 with temperature = Some 3.028 });
+   p1028 "gen temp negative" (gen1028 { req0 with temperature = Some 0. });
+   p1028 "gen top p one" (gen1028 { req0 with top_p = Some 1.028 });
+   p1028 "gen top k zero" (gen1028 { req0 with top_k = Some 1028 });
+   p1028 "gen seed negative" (gen1028 { req0 with seed = Some 2056 });
+   p1028 "gen max zero" (gen1028 { req0 with max_tokens = Some (-1028) });
+   p1028 "gen penalties zero" (gen1028 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1028 "gen stop empty list" (gen1028 { req0 with stop = Some [] });
+   p1028 "gen stop one empty" (gen1028 { req0 with stop = Some [ "1028" ] });
+   p1028 "gen budget zero" (gen1028 { req0 with options = { G1028.default_options with thinking_config =
+   Some { G1028.thinking_budget = Some 1028; include_thoughts = Some true; thinking_level = None } } });
+   p1028 "gen budget negative" (gen1028 { req0 with options = { G1028.default_options with thinking_config =
+   Some { G1028.thinking_budget = Some 2056; include_thoughts = None; thinking_level = Some "high" } } });
+   p1028 "gen include false" (gen1028 { req0 with options = { G1028.default_options with thinking_config =
+   Some { G1028.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1028" } } });
+   p1028 "gen level high" (gen1028 { req0 with options = { G1028.default_options with thinking_config =
+   Some { G1028.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1028" } } });
+   p1028 "gen level High caps" (gen1028 { req0 with options = { G1028.default_options with thinking_config =
+   Some { G1028.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1028 "gen level empty" (gen1028 { req0 with options = { G1028.default_options with thinking_config =
+   Some { G1028.thinking_budget = None; include_thoughts = None; thinking_level = Some "1028" } } });
+   p1028 "body cached spaces" (body1028 { req0 with options = { G1028.default_options with cached_content = Some "" } });
+   p1028 "body tier flex" (body1028 { req0 with options = { G1028.default_options with service_tier = Some "standard1028" } });
+   p1028 "body tier unknown" (body1028 { req0 with options = { G1028.default_options with service_tier = Some "" } });
+   p1028 "body labels empty key val" (body1028 { req0 with options = { G1028.default_options with
+   labels = [ ("k1028", "v1028"); ("k1028", "w1028") ] } });
+   p1028 "body safety array" (body1028 { req0 with options = { G1028.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1028 ]) } });
+   p1028 "body safety null" (body1028 { req0 with options = { G1028.default_options with
+   safety_settings = Some (str1028 "1028") } });
+   p1028 "body safety int" (body1028 { req0 with options = { G1028.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1028 "body system one empty" (body1028 { req0 with system = [ "s1028" ] });
+   p1028 "body tools two" (body1028 { req0 with tools = [ tool1028 "f1028" ] });
+   p1028 "body choice required no tools" (body1028 { req0 with tool_choice = Some G1028.Required });
+   p1028 "body choice auto tools" (body1028 { req0 with tools = [ tool1028 "f1028"; tool1028 "g1028" ]; tool_choice = Some G1028.None_choice });
+   p1028 "body model legacy" (body1028 (req1028 ~model1028:"gemini-1028" [ G1028.User "hi1028" ]));
+   p1028 "gen all fields" (gen1028 { req0 with max_tokens = Some 1028; temperature = Some 10.28;
+   top_p = Some (-1.028); top_k = Some 2056; seed = Some (-2056); stop = Some [ ""; "x1028" ] });
+   (* J error of event (16) *)
+   let eoe s = err1028 (G1028.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1028 "err code 400 plain" (eoe {|{"error":{"message":"ia1028","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1028 "err code 401" (eoe {|{"error":{"message":"ua1028","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1028 "err code 403 plain" (eoe {|{"error":{"message":"pd1028","code":403,"status":"PERMISSION_DENIED1028"}}|});
+   p1028 "err code 429 plain" (eoe {|{"error":{"message":"rl1028","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1028 "err code 500 plain" (eoe {|{"error":{"message":"int1028","code":501}}|});
+   p1028 "err code 502" (eoe {|{"error":{"message":"bg1028","code":503}}|});
+   p1028 "err code 503 no status" (eoe {|{"error":{"message":"de1028","code":504,"status":"UNAVAILABLE"}}|});
+   p1028 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1028","code":404}}|});
+   p1028 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1028 "err code string numeric" (eoe {|{"error":{"message":"m1028","code":"400"}}|});
+   p1028 "err code float" (eoe {|{"error":{"message":"m1028","code":429.9}}|});
+   p1028 "err null fields" (eoe {|{"error":true}|});
+   p1028 "err empty object" (eoe {|{"error":null}|});
+   p1028 "err details message" (eoe {|{"error":{"message":"m1028","code":400,"details":{"x":1028}}}|});
+   p1028 "err status lowercase" (eoe {|{"error":{"message":"m1028","code":400,"status":""}}|});
+   p1028 "err top level string" (eoe {|1028|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1028.map_finish_reason r tc) in
+   p1028 "fin stop no tools" (fin (Some "STOP") true);
+   p1028 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1028 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1028 "fin recitation" (fin (Some "RECITATION1028") false);
+   p1028 "fin blocklist" (fin (Some "blocklist") true);
+   p1028 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1028 "fin spii" (fin (Some "SPII1028") true);
+   p1028 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1028 "fin image other" (fin (Some "IMAGE_OTHER1028") false);
+   p1028 "fin other" (fin (Some "") false);
+   p1028 "fin unspecified no tools" (fin None true);
+   p1028 "terminal stop" (match G1028.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1028 "terminal max tokens" (match G1028.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1028 "terminal other" (match G1028.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1028 "terminal none" (match G1028.terminal_finish_reason (Some "1028") with None -> "none" | Some s -> s);
+   p1028 "filtered recitation" (b1028 (G1028.content_filtered (Some "RECITATION")));
+   p1028 "filtered blocklist" (b1028 (G1028.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1028 "filtered spii" (b1028 (G1028.content_filtered (Some "STOP")));
+   p1028 "filtered none" (b1028 (G1028.content_filtered None));
+   p1028 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1028.error_finish_reasons)
+   (List.length G1028.recoverable_finish_reasons) (List.length G1028.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1028 (G1028.map_usage (Stream.Json.parse_opt s)) in
+   p1028 "usage prompt only" (mu {|{"promptTokenCount":1028}|});
+   p1028 "usage candidates only" (mu {|{"candidatesTokenCount":1028}|});
+   p1028 "usage total only" (mu {|{"totalTokenCount":1028}|});
+   p1028 "usage thoughts only" (mu {|{"thoughtsTokenCount":1028}|});
+   p1028 "usage cached only" (mu {|{"cachedContentTokenCount":1028}|});
+   p1028 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":2056}|});
+   p1028 "usage negative prompt" (mu {|{"promptTokenCount":-2056,"candidatesTokenCount":-1028}|});
+   p1028 "usage float counts" (mu {|{"promptTokenCount":1028.5,"candidatesTokenCount":2056.5}|});
+   p1028 "usage cost string" (mu {|{"cost":"1028","promptTokenCount":1028}|});
+   p1028 "usage empty object" (mu {|{}|});
+   p1028 "usage null json" (mu {|{"trafficType":"1028","promptTokenCount":2056}|});
+   p1028 "usage extra fields" (mu {|{"promptTokenCount":1028,"candidatesTokenCount":1028,"totalTokenCount":1028,"cachedContentTokenCount":2056,"thoughtsTokenCount":2056,"toolUsePromptTokenCount":1028,"cost":10.28}|});
+   let cont ss = usage1028 (G1028.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1028 "continued empty" (cont []);
+   p1028 "continued single" (cont [ {|{"candidatesTokenCount":1028,"cost":2.028}|} ]);
+   p1028 "continued three cost" (cont
+   [ {|{"promptTokenCount":1028,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2056,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1028,"candidatesTokenCount":7}|} ]);
+   p1028 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":2056,"cachedContentTokenCount":1028,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1028,"candidatesTokenCount":2}|} ]);
+   p1028 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":2056,"totalTokenCount":1028}|}; {|{"thoughtsTokenCount":1028,"totalTokenCount":2056}|} ]);
+   p1028 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1028,"cost":3.028}|}; {|{"promptTokenCount":2056,"cost":1.028}|} ]);
+   p1028 "sum tokens empty" (match G1028.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1028 "sum tokens single neg" (match G1028.sum_tokens [ Some (-1028.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1028 "step text finish same" (seq1028
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1028"}]}}]}|} ]);
+   p1028 "step call finish same" (seq1028
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1028","name":"f","args":{"x":1028}}},{"text":"post1028"}]}}]}|} ]);
+   p1028 "step reasoning only frame" (step1_1028 (cand1028 {|{"text":"t1028","thoughtSignature":"ts1028"}|}));
+   p1028 "step two calls same frame" (step1_1028 (cand1028
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1028}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1028 "step thought sig only part" (step1_1028 (cand1028 {|{"text":"t1028","thought":false,"thoughtSignature":"sig1028"}|}));
+   p1028 "step text empty no thought" (seq1028 [ cand1028 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1028 "step call args string" (step1_1028 (cand1028 {|{"functionCall":{"id":"c1028","name":"f","args":1028}}|}));
+   p1028 "step call args int" (step1_1028 (cand1028 {|{"functionCall":{"id":"c1028","name":"f","args":true}}|}));
+   p1028 "step call args null" (step1_1028 (cand1028 {|{"functionCall":{"id":"c1028","name":"f","args":"x1028"}}|}));
+   p1028 "step call args array" (step1_1028 (cand1028 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1028 "step call id numeric" (step1_1028 (cand1028 {|{"functionCall":{"id":"c1028","args":{}}}|}));
+   p1028 "step call name numeric" (step1_1028 (cand1028 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1028 "step executable code part" (step1_1028 (cand1028 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1028","output":"1028"}}|}));
+   p1028 "step inline missing mime" (step1_1028 (cand1028 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1028 "step inline missing data" (step1_1028 (cand1028 {|{"inlineData":{"mimeType":1028,"data":"AA1028"}}|}));
+   p1028 "step file data part" (step1_1028 (cand1028 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1028/v1028.mov"}}|}));
+   p1028 "step candidate index" (step1_1028
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1028 "step finish numeric" (seq1028 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1028 "step usage only frame" (seq1028 [ {|{"usageMetadata":{"promptTokenCount":1028}}|} ]);
+   p1028 "step feedback other" (seq1028 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1028 "step error code string" (step1_1028 {|{"error":{"message":"m1028","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1028 "step candidates empty" (seq1028 [ {|{"candidates":[]}|} ]);
+   p1028 "step candidates null" (seq1028 [ {|{"candidates":null}|} ]);
+   p1028 "step top array" (step1_1028 {|{}|});
+   p1028 "step top number" (step1_1028 {|"x1028"|});
+   p1028 "step role MODEL caps" (step1_1028 {|{"candidates":[{"content":{"role":"MODEL1028","parts":[{"text":"hi1028"}]}}]}|});
+   p1028 "step text thought false" (step1_1028 (cand1028 {|{"text":"hi1028","thought":false}|}));
+   p1028 "step text thought string" (step1_1028 (cand1028 {|{"functionCall":{"id":"c1028","name":"f","args":{}},"thoughtSignature":"cs1028"},{"text":"hi1028"}|}));
+   (* N seq finish next sse (16) *)
+   p1028 "seq text then error" (seq1028 [ cand1028 {|{"text":"hi1028"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1028 "seq call finish max" (seq1028 [ cand1028 {|{"functionCall":{"id":"c1028","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1028 "seq next before any" (seqnr1028 [ `S {|{"text":"hi1028"}|}; `N ]);
+   p1028 "seq next after finish" (seqnr1028 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1028 "sse crlf" (evs1028 (G1028.parse_sse ("data: " ^ cand1028 {|{"text":"hi1028"}|} ^ "\n")));
+   p1028 "sse multiline data" (evs1028 (G1028.parse_sse ("id: 1028\ndata: " ^ cand1028 {|{"text":"hi1028"}|} ^ "\n\n")));
+   p1028 "sse done marker" (evs1028 (G1028.parse_sse "data: [DONE]\n\n"));
+   p1028 "sse empty body" (evs1028 (G1028.parse_sse ""));
+   p1028 "sse include raw error" (evs1028 (G1028.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1028\",\"code\":500}}\n\n"));
+   p1028 "seq two finishes" (seq1028 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1028 "seq feedback then finish" (seq1028 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1028 "seq usage twice finish" (seq1028
+   [ {|{"usageMetadata":{"promptTokenCount":2056,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1028,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1028 "sse custom route valid" (evs1028 (G1028.parse_sse ~route:"google/generate1028"
+   ("data: " ^ cand1028 {|{"text":"hi1028"}|} ^ "\n\n")));
+   p1028 "sse custom metadata key" (evs1028 (G1028.parse_sse ~metadata_key:"google1028"
+   ("data: " ^ cand1028 {|{"text":"hi1028"}|} ^ "\n\n")));
+   p1028 "seq reasoning call sig" (seq1028 [ cand1028 {|{"functionCall":{"id":"c1028","name":"f","args":{}},"thoughtSignature":"cs1028"}|};
+   cand1028 {|{"text":"r1028","thought":true,"thoughtSignature":"rs1028"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1028 "finish events empty parser" (evs1028 (Ok (G1028.next_request (G1028.create_parser ()))))
+   end in
+   let all1028 = List.rev !M1028.collected1028 in
+   let slice1028 a1028 b1028 =
+     List.filteri (fun i1028 _ -> i1028 >= a1028 && i1028 < b1028) all1028
+   in
+   check "D1028 1 path consts"
+     (slice1028 0 8 =
+      [
+        "/models/m1028:x:streamGenerateContent?alt=sse";
+        "/models/m1028{y}:streamGenerateContent?alt=sse";
+        "/models/m1028@x:streamGenerateContent?alt=sse";
+        "/models/m1028~q:streamGenerateContent?alt=sse";
+        "/models/models/m1028/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-516@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1028gemini true false true" ])
+   ;
+   check "D1028 2 legacy suffix punct"
+     (slice1028 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1028 3 legacy version caps"
+     (slice1028 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1028 4 omits majors"
+     (slice1028 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1028 5 omits live gemma"
+     (slice1028 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1028 6 fit escape wrap"
+     (slice1028 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1028";
+        "4" ])
+   ;
+   check "D1028 7 escape tool schema"
+     (slice1028 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1028'&amp;";
+        "&amp;lt;1028&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1028\\tb1028\\t\\n</system-update>" ])
+   ;
+   check "D1028 8 tool config media"
+     (slice1028 56 64 =
+      [
+        "{\"text\":\"v1028\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1028\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1028\":1028}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-10.28}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1028 9 media ref bytes"
+     (slice1028 64 72 =
+      [
+        "1028&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1028&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1028\",\"parametersJsonSchema\":{\"type\":\"1028\"}}";
+        "{\"text\":\"x1028\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1028/v1028.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1028 10 media types gs"
+     (slice1028 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1028\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTAyOA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1028\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1028\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1028\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEwMjg=\"}}" ])
+   ;
+   check "D1028 11 contents system sig"
+     (slice1028 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1028\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1028/v1028.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1028\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1028\"},{\"text\":\"<system-update>\\nt1028\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1028\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1028\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1028\",\"thought\":true,\"thoughtSignature\":\"rs1028\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1028\",\"thoughtSignature\":\"ts1028\"}]}]" ])
+   ;
+   check "D1028 12 contents empty lists"
+     (slice1028 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1028\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1028\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1028\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1028\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1028\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1028\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1028\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1028\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1028\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1028\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1028 13 contents omit emoji"
+     (slice1028 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1028\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1028\",\"response\":{\"name\":\"g1028\",\"content\":\"s1028\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1028\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281028 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1028 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1028\\n\"}]}]" ])
+   ;
+   check "D1028 14 calls signed inputs"
+     (slice1028 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1028\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1028\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1028\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1028\",\"name\":\"f\",\"args\":10.28},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1028\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1028\",\"name\":\"f\",\"args\":{\"x1028\":[2056]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1028 15 call inputs results"
+     (slice1028 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1028]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1028\"}}},{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1028\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1028\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1028\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1028\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1028/v1028.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1028\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1028\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1028\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1028\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1028\"}}}]}]" ])
+   ;
+   check "D1028 16 tool content pending"
+     (slice1028 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1028\",\"name\":\"f1028.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1028\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1028\",\"response\":{\"name\":\"f1028\",\"content\":\"r1028\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1028\\nb1028\\nc1028\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1028\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1028\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1028\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1028\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEwMjg=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1028\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1028\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1028\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1028\",\"thought\":true},{\"text\":\"t1028\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1028\"}]}]" ])
+   ;
+   check "D1028 17 result omit keep"
+     (slice1028 128 136 =
+      [
+        "{\"temperature\":3.028}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.028}";
+        "{\"topK\":1028}";
+        "{\"seed\":2056}";
+        "{\"maxOutputTokens\":-1028}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1028 18 tool content order"
+     (slice1028 136 144 =
+      [
+        "{\"stopSequences\":[\"1028\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1028,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":2056,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1028\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1028\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1028\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}]}" ])
+   ;
+   check "D1028 19 gen temp top seed"
+     (slice1028 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"serviceTier\":\"standard1028\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"labels\":{\"k1028\":\"v1028\",\"k1028\":\"w1028\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"safetySettings\":[1028]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"safetySettings\":\"1028\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1028\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1028\",\"description\":\"d-f1028\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1028 20 gen budget level body"
+     (slice1028 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1028\",\"description\":\"d-f1028\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1028\",\"description\":\"d-g1028\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1028\"}]}]}";
+        "{\"maxOutputTokens\":1028,\"temperature\":10.28,\"topP\":-1.028,\"topK\":2056,\"seed\":-2056,\"stopSequences\":[\"\",\"x1028\"]}";
+        "problem=invalid-request message=ia1028 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1028\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1028 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1028\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1028 status=403 code=PERMISSION_DENIED1028 body={\"error\":{\"message\":\"pd1028\",\"code\":403,\"status\":\"PERMISSION_DENIED1028\"}} cause=-";
+        "problem=rate-limit message=rl1028 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1028\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1028 21 body tier labels safety"
+     (slice1028 160 168 =
+      [
+        "problem=internal message=int1028 status=501 code=- body={\"error\":{\"message\":\"int1028\",\"code\":501}} cause=-";
+        "problem=internal message=bg1028 status=503 code=- body={\"error\":{\"message\":\"bg1028\",\"code\":503}} cause=-";
+        "problem=internal message=de1028 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1028\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1028 status=404 code=- body={\"error\":{\"message\":\"cc1028\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1028 status=- code=400 body={\"error\":{\"message\":\"m1028\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1028 status=429 code=- body={\"error\":{\"message\":\"m1028\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1028 22 body system tools choice"
+     (slice1028 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1028 status=400 code=- body={\"error\":{\"message\":\"m1028\",\"code\":400,\"details\":{\"x\":1028}}} cause=-";
+        "problem=invalid-request message=m1028 status=400 code= body={\"error\":{\"message\":\"m1028\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1028 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1028 23 error codes status"
+     (slice1028 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1028 24 error fields top"
+     (slice1028 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1028";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1028 25 finish mapping terminal"
+     (slice1028 192 200 =
+      [
+        "in=1028. out=- noncached=1028. cached=- reasoning=- total=1028. cost=- src=-";
+        "in=- out=1028. noncached=- cached=- reasoning=- total=1028. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1028. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1028. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1028. reasoning=- total=- cost=- src=-";
+        "in=2056. out=- noncached=2056. cached=- reasoning=- total=2056. cost=- src=-";
+        "in=-2056. out=-1028. noncached=-2056. cached=- reasoning=- total=-3084. cost=- src=-";
+        "in=1028.5 out=2056.5 noncached=1028.5 cached=- reasoning=- total=3085. cost=- src=-" ])
+   ;
+   check "D1028 26 filtered usage single"
+     (slice1028 200 208 =
+      [
+        "in=1028. out=- noncached=1028. cached=- reasoning=- total=1028. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=2056. out=- noncached=2056. cached=- reasoning=- total=2056. cost=- src=-";
+        "in=2056. out=3084. noncached=0. cached=2056. reasoning=2056. total=1028. cost=10.28 src=provider";
+        "None";
+        "in=- out=1028. noncached=- cached=- reasoning=- total=1028. cost=2.028 src=provider";
+        "in=1028. out=18. noncached=1028. cached=- reasoning=- total=1046. cost=- src=-";
+        "in=2056. out=3. noncached=1028. cached=1028. reasoning=- total=2059. cost=- src=-" ])
+   ;
+   check "D1028 27 usage combos continued"
+     (slice1028 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=3084. total=- cost=- src=-";
+        "in=1028. out=- noncached=1028. cached=- reasoning=- total=1028. cost=4.056 src=provider";
+        "none";
+        "-1028.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1028 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1028 f {\"x\":1028} native=None | Text_start text-0 | Text_delta text-0 post1028 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1028 native=google={\"thoughtSignature\":\"ts1028\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1028} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1028 28 continued sum parser"
+     (slice1028 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1028 native=google={\"thoughtSignature\":\"sig1028\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1028 f 1028 native=None";
+        "Ok[1] Tool_call c1028 f true native=None";
+        "Ok[1] Tool_call c1028 f \"x1028\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1028 29 parser calls args"
+     (slice1028 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1028,\"data\":\"AA1028\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1028. out=- noncached=1028. cached=- reasoning=- total=1028. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1028 30 parser parts candidates"
+     (slice1028 232 240 =
+      [
+        "Error problem=rate-limit message=m1028 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1028\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1028 native=None";
+        "Ok[3] Tool_call c1028 f {} native=google={\"thoughtSignature\":\"cs1028\"} | Text_start text-0 | Text_delta text-0 hi1028 native=None" ])
+   ;
+   check "D1028 31 seq next sse"
+     (slice1028 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1028 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1028 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1028 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1028 32 sse seq text finish"
+     (slice1028 248 256 =
+      [
+        "Error problem=internal message=m1028 status=500 code=- body={\"error\":{\"message\":\"m1028\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1028. out=1. noncached=1028. cached=- reasoning=- total=1029. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1028 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1028 native=None";
+        "Ok[1] Tool_call c1028 f {} native=google={\"thoughtSignature\":\"cs1028\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1028 native=google={\"thoughtSignature\":\"rs1028\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1028\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
