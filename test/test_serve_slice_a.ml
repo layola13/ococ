@@ -477358,5 +477358,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r905 native=google={\"thoughtSignature\":\"rs905\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs905\"} | Tool_call c905 f {} native=google={\"thoughtSignature\":\"cs905\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D906 Ai_core hundred-thirty-second deep
+     boundary remainder: rotation D903 Ai_core
+     hundred-thirty-first/D904 Provider_openai
+     hundred-thirty-first/D905 Provider_gemini
+     hundred-thirty-first, next Ai_core
+     hundred-thirty-second; self-take
+     continuation, D903-D905 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred thirty-one prior faces still has
+     a full remainder (167/256 values differ
+     from D903 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D903 with
+     906/1812 values (gen906 flips 190/190
+     gen572 pairs reverse b->a, same as D900,
+     opposite D903 direction; pair142 forward
+     per D903 state, see gen906.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A906 = Ai_core in
+   let module M906 = Ai_core.Media in
+   let module C906 = Ai_core.Cache_policy in
+   let js906 = Json.to_string in
+   let parse906 s906 =
+     match Json.parse s906 with Ok j906 -> j906 | Error _ -> failwith s906
+   in
+   let b906 = string_of_bool in
+   let mjs906 =
+     let rec go906 = function
+       | Message.Null -> "null"
+       | Message.Bool x906 -> string_of_bool x906
+       | Message.Int i906 -> string_of_int i906
+       | Message.Float f906 -> string_of_float f906
+       | Message.String s906 -> "\"" ^ s906 ^ "\""
+       | Message.Array xs906 ->
+           "[" ^ String.concat "," (List.map go906 xs906) ^ "]"
+       | Message.Object fs906 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k906, v906) -> "\"" ^ k906 ^ "\":" ^ go906 v906) fs906)
+           ^ "}"
+     in
+     go906
+   in
+   let fo906 = function None -> "None" | Some f906 -> string_of_float f906 in
+   let hex906 s906 =
+     String.concat ""
+       (List.init (String.length s906)
+          (fun i906 -> Printf.sprintf "%02x" (Char.code s906.[i906])))
+   in
+   let collected906 = ref [] in
+   let p906 _label906 v906 = collected906 := v906 :: !collected906 in
+  (
+  (* token *)
+  p906 "sub zero neg" (fo906 (A906.subtract_tokens (Some (-906.)) (Some 906.)));
+  p906 "sub inf neginf" (fo906 (A906.subtract_tokens (Some infinity) (Some infinity)));
+  p906 "sub nan" (fo906 (A906.subtract_tokens (Some 906.) (Some nan)));
+  p906 "sub tiny" (fo906 (A906.subtract_tokens (Some 906.5) (Some 1812.)));
+  p906 "sum frac pair" (fo906 (A906.sum_tokens [Some 0.906; Some 0.431; Some (-1.)]));
+  p906 "sum big" (fo906 (A906.sum_tokens [Some 1e308; Some (-1e308)]));
+  p906 "sum two none" (fo906 (A906.sum_tokens [None; Some 906.; None]));
+  p906 "sum cancel" (fo906 (A906.sum_tokens [Some (-906.); Some 906.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p906 "visible neg o" (string_of_float (A906.visible_output_tokens (usage (Some 2718.) (Some 906.))));
+  p906 "visible r half" (string_of_float (A906.visible_output_tokens (usage (Some 0.) (Some (-906.)))));
+  p906 "visible neg pos r" (string_of_float (A906.visible_output_tokens (usage None (Some 906.))));
+  p906 "visible none r" (string_of_float (A906.visible_output_tokens (usage (Some (-1812.)) (Some (-906.)))));
+  (* tool result *)
+  p906 "trv text type" (js906 (A906.tool_result_value ~result_type:"json" (Json.Array [])));
+  p906 "trv default type" (js906 (A906.tool_result_value (Json.Object [("a906", Json.Bool true)])));
+  p906 "trv empty type" (js906 (A906.tool_result_value ~result_type:"content" (Json.String "x906")));
+  p906 "trv caps error" (js906 (A906.tool_result_value ~result_type:"Error" (Json.Number "906")));
+  List.iter (fun s -> p906 ("is_trv2 "^s) (b906 (A906.is_tool_result_value (parse906 s))))
+    [{|{"type":"error","value":906}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"906"}|}; {|{"type":"content","value":[{"type":"file","id":"f906"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":906}]}|};
+     {|{"type":906,"value":"x"}|};
+     {|[]|}; {|"x906"|}; {|{"value":906}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p906 ("san2 "^l) (hex906 (A906.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y906\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p906 "sanjson str top" (js906 (A906.sanitize_json (Json.String "\xed\xa0\x80b906")));
+  p906 "sanjson key surrogate" (js906 (A906.sanitize_json (Json.Object [("\xed\xb0\x80k906",Json.Number "1812")])));
+  p906 "sanjson nested arr" (js906 (A906.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b906",Json.Array [Json.Object [("c906",Json.String "906\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p906 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A906.Allow.all land lnot A906.Allow.atom) (A906.Allow.atom land A906.Allow.collection) (A906.Allow.special lor A906.Allow.bool) 906 (A906.Allow.neg_infinity lor A906.Allow.infinity) (A906.Allow.obj land A906.Allow.arr) (A906.Allow.str land A906.Allow.bool) (A906.Allow.num lor A906.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p906 ("repair2 "^String.escaped s) (String.escaped (A906.repair_json s)))
+    [{|{"j":[906,],}|}; "{'k':1812}"; {|"\ud800\udc00"|}; {|"\u906x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js906 (match allow with None -> A906.parse_partial s | Some a -> A906.parse_partial ~allow:a s)
+    with A906.Partial_json m -> "Partial:"^m | A906.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p906 ("pp2 "^String.escaped s) (pp s))
+    ["0b906"; "[906,1812}"; {|{"a":906]|}; "\"x906\"y"; "[906;1812]"; "nul906"; "tru906"; "fals906";
+     "[906.]"; "-.906"; "906e-"; "906."; "\"s906"; "[906,1812,]"; {|{a:906}|};
+     "[906e-999]"; "\n [ 906 ] \n"];
+  p906 "pp allow num str2" (pp ~allow:A906.Allow.num "\"s906\"");
+  p906 "pp allow str num2" (pp ~allow:A906.Allow.str "906");
+  p906 "pp allow arr obj2" (pp ~allow:A906.Allow.arr "true");
+  p906 "pp allow obj arr2" (pp ~allow:A906.Allow.obj "[906]");
+  p906 "pp allow inf neg2" (pp ~allow:A906.Allow.infinity "Infinity");
+  p906 "pp allow neginf pos2" (pp ~allow:A906.Allow.neg_infinity "-Infinity");
+  p906 "pp allow zero arr2" (pp ~allow:0 "906");
+  p906 "pp allow atom arr2" (pp ~allow:A906.Allow.atom "[906]");
+  (* merge *)
+  p906 "merge patch scalar over obj" (js906 (A906.merge_json (parse906 {|{"a":{"b":906,"c":1812}}|}) (parse906 {|{"a":1812}|})));
+  p906 "merge arr over arr" (js906 (A906.merge_json (parse906 {|{"a":[906,1812]}|}) (parse906 {|{"a":[1812]}|})));
+  p906 "merge empty obj patch" (js906 (A906.merge_json (parse906 {|{"a":906,"b":1812}|}) (parse906 {|{"c":2718}|})));
+  p906 "merge null base" (js906 (A906.merge_json (Json.Array [Json.Number "906"]) (parse906 {|{"a":906}|})));
+  p906 "merge deep keep sibling" (js906 (A906.merge_json (parse906 {|{"a":{"b":{"d":906},"c":1812}}|}) (parse906 {|{"a":{"b":{"d":1812}}}|})));
+  p906 "merge when in patch only" (js906 (A906.merge_json (parse906 {|{"a":906}|}) (parse906 {|{"when":{"x":906},"a":1812}|})));
+  p906 "merge num base obj patch" (js906 (A906.merge_json (Json.Number "906") (parse906 {|{"a":906}|})));
+  (* cost_matches *)
+  let cm w facts = match A906.cost_matches (parse906 w) facts with None -> "None" | Some v -> b906 v in
+  p906 "cm any empty2" (cm {|{"all":[]}|} []);
+  p906 "cm all both true" (cm {|{"all":[{"x":{"equals":906}},{"y":{"equals":1812}}]}|} [("x",A906.Fact_number 906.);("y",A906.Fact_number 1812.)]);
+  p906 "cm any missing fact" (cm {|{"any":[{"x":{"equals":906}},{"y":{"equals":1812}}]}|} [("x",A906.Fact_number 906.)]);
+  p906 "cm not missing" (cm {|{"not":{"x":{"equals":906}}}|} []);
+  p906 "cm not scalar" (cm {|{"not":906}|} []);
+  p906 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A906.Fact_number 906.)]);
+  p906 "cm equals num vs str" (cm {|{"x":{"equals":"s906"}}|} [("x",A906.Fact_number 906.)]);
+  p906 "cm in nums" (cm {|{"x":{"in":["a906","b906"]}}|} [("x",A906.Fact_string "c906")]);
+  p906 "cm lt str bound" (cm {|{"x":{"lt":"1812"}}|} [("x",A906.Fact_number 906.)]);
+  p906 "cm gte eq bound" (cm {|{"x":{"gte":1812}}|} [("x",A906.Fact_number 1812.)]);
+  p906 "cm lte over" (cm {|{"x":{"lte":906}}|} [("x",A906.Fact_number 1812.)]);
+  p906 "cm unknown key cond" (cm {|{"x":{"between":906}}|} [("x",A906.Fact_number 1812.)]);
+  (* override/factor *)
+  p906 "override overrides null" (js906 (A906.cost_override (parse906 {|{"price":906,"overrides":"x906"}|}) []));
+  p906 "override string item" (js906 (A906.cost_override (parse906 {|{"price":906,"overrides":[906]}|}) []));
+  p906 "override no when match" (js906 (A906.cost_override (parse906 {|{"price":906,"overrides":[{"price":1812},{"when":{},"price":2718}]}|}) []));
+  p906 "override when missing fact" (js906 (A906.cost_override (parse906 {|{"price":906,"overrides":[{"when":{"x":{"equals":906}},"price":1812},{"price":2718}]}|}) [("x",A906.Fact_number 906.)]));
+  let cf f path = string_of_float (A906.cost_factor_at (parse906 f) path) in
+  p906 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p906 "cf deep num" (cf {|{"a":{"b":1812}}|} ["a";"b";"c"]);
+  p906 "cf scalar mid path" (cf {|{"a":[906]}|} ["a";"b"]);
+  p906 "cf numeric string" (cf {|{"a":"906.5x"}|} ["a"]);
+  p906 "cf empty path obj" (cf {|{"a":906}|} []);
+  p906 "cf arr leaf" (cf {|{"a":[906,1812]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A906.estimate_cost (parse906 cost) u facts) in
+  let u = A906.empty_cost_usage in
+  p906 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1812.; cache_read_input_tokens=Some 906.} []);
+  p906 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-906.)} []);
+  p906 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1812.; reasoning_tokens=Some 906.} []);
+  p906 "est websearch zero" (est {|{"webSearch":{"price":906}}|} {u with web_searches=Some 0.} []);
+  p906 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":906}]}|}
+    {u with input_tokens=Some 906.} [("x",A906.Fact_number 2.)]);
+  p906 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":906}}}|} {u with media=[("audio","input",[("minutes",1812.)])]} []);
+  p906 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1812000.; input_tokens=Some 1812.} []);
+  p906 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A906.Fact_string s->s|A906.Fact_number n->string_of_float n|A906.Fact_bool x->b906 x))
+    (A906.cost_facts ~usage:usg ~body:(parse906 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p906 "facts tier string" (facts {|{"service_tier":"priority906","speed":"slow906"}|} Turn.empty_usage None);
+  p906 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "906h"));
+  p906 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1812.; cacheReadInputTokens=Some 906.} None);
+  p906 "trim no slash" (String.escaped (A906.trim_base_url "http://h906/api"));
+  p906 "trim empty" (String.escaped (A906.trim_base_url ""));
+  p906 "encode reserved" (A906.encode_uri_component "a/b?c#d");
+  p906 "encode tilde bang" (A906.encode_uri_component "~906._-");
+  p906 "encode space pct" (A906.encode_uri_component "x y%z906");
+  List.iter (fun s -> p906 ("valid2 "^s) (b906 (A906.valid_url s)))
+    ["https://h906:443/x"; "ws://h/x906"; "http://h/%zz"; "http://-h906";
+     "https://h/p?906"; "http://[::1]:906"; "http://h:906x"; "http://h..906"];
+  p906 "query append second" (A906.apply_query "http://h/p?x=906#frag" [("z",[""])]);
+  p906 "query empty val" (A906.apply_query "http://h/p" [("b",["v906"])]);
+  p906 "query dup keys list" (A906.apply_query "http://h/p?a=0&a=1" [("a",["906"]);("b",["1812"])]);
+  p906 "query multi vals2" (A906.apply_query "http://h/p" [("a",["906";"1812"]);("b",[])]);
+  p906 "render slash path" (match A906.endpoint_render ~base_url:"http://h/api" ~path:"/v906" () with Ok s->s|Error e->e);
+  p906 "render query list" (match A906.endpoint_render ~base_url:"http://h" ~path:"/v906/" ~query:[("a",["906";"1812"])] () with Ok s->s|Error e->e);
+  p906 "render no base path" (match A906.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A906.history_message = { role; content } in
+  let call id name ns pe = A906.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A906.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A906.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A906.History_text t -> "text:"^t | A906.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A906.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js906 r.result | A906.History_file j -> "file:"^js906 j) m.content)^"]") msgs) in
+  let txt v = parse906 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p906 "norm call result same msg" (show (A906.normalize_tool_history [msg "user" [A906.History_text "first906"]; msg "assistant" [call "c906" "f906" None false];
+    msg "tool" [res "c906" "f906" None false (txt "ok906")]]));
+  p906 "norm pe call only" (show (A906.normalize_tool_history [msg "assistant" [call "906" "h906" None true]; msg "tool" [res "906" "h906" None true (txt "ok906")]]));
+  p906 "norm dup result" (show (A906.normalize_tool_history [msg "assistant" [call "906" "f" None false; call "1812" "g" None false];
+    msg "tool" [res "906" "f" None false (txt "a906"); res "1812" "g" None false (txt "dup906")]]));
+  p906 "norm system only" (show (A906.normalize_tool_history [msg "developer" [A906.History_text "dev906"]]));
+  p906 "norm file part" (show (A906.normalize_tool_history [msg "user" [A906.History_file (parse906 {|{"uri":"u906.pdf","mime":"application/pdf"}|})]]));
+  p906 "norm ns mismatch" (show (A906.normalize_tool_history [msg "assistant" [call "906" "f" (Some "a906") false];
+    msg "tool" [res "906" "f" (Some "b906") false (txt "x906")]]));
+  p906 "norm assistant mid" (show (A906.normalize_tool_history [msg "user" [A906.History_text "mid906"]; msg "tool" [res "906" "f" None false (txt "x906")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A906.Fold_text t -> "T:"^t.text | A906.Fold_reasoning r -> "R:"^r.text
+    | A906.Fold_tool_call c -> "C:"^c.id^":"^c.name | A906.Fold_tool_result r -> "Res:"^r.id
+    | A906.Fold_compaction c -> "Comp:"^c.provider) (A906.fold_content st)) in
+  let fold evs = let st = A906.fold_empty () in List.iter (fun e -> ignore (A906.fold_reduce st e)) evs; st in
+  p906 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="906";text="a906";native=None};
+    Turn.Reasoning_delta{id="906";text="r906";native=None}; Turn.Text_delta{id="906";text="b906";native=None}]));
+  p906 "fold complete stop" (match A906.fold_complete (fold [Turn.Text_delta{id="1";text="yo906";native=None};
+    Turn.Text_delta{id="2";text="more906";native=None}]) with Some _ -> "some" | None -> "none");
+  p906 "fold partial reasoning" (match A906.partial_of_fold (fold [Turn.Text_delta{id="906";text="part906";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p906 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t906a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t906a";name="g906";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A906.fold_tool_call) -> c.id) (A906.fold_tool_calls st)));
+  p906 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost906";native=None}]));
+  p906 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin906";native=None}; Turn.Text_delta{id="1";text="b906";native=None}]));
+  p906 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r906";native=None}]));
+  (* secret/auth *)
+  let module Au906 = A906.Auth in
+  p906 "secret placeholder2" (b906 (A906.Secret.is_placeholder (A906.Secret.make "changeme906")) ^ b906 (A906.Secret.is_placeholder (A906.Secret.make "906"))
+    ^ A906.Secret.to_string (A906.Secret.make "sk-real") ^ js906 (A906.Secret.to_json (A906.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au906.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p906 "auth get header exact" (match Au906.get_header [("X-A","906");("x-a","1812")] "X-A" with Some v -> v | None -> "none");
+  p906 "auth set replace dup" (hdrs (Au906.set_header [("X-A","906");("x-a","1812")] "X-C" "2718"));
+  p906 "auth remove exact" (hdrs (Au906.remove_header [("X-A","906");("X-B","1812")] "X-A"));
+  p906 "auth bearer value" (apply (Au906.bearer " ") []);
+  p906 "auth header empty name" (apply (Au906.header "" "v906") []);
+  p906 "auth api_key env first" (apply (Au906.from_authentication ~env:(fun n -> if n="K1" then Some "v906" else None) (Au906.api_key ["K1";"K2"]) None) []);
+  p906 "auth api_key env none" (apply (Au906.from_authentication ~env:(fun _ -> Some "env906") (Au906.api_key ["K906"]) (Some None)) []);
+  p906 "auth api_key explicit none" (apply (Au906.from_authentication ~env:(fun _ -> Some "env906") (Au906.api_key ["K"]) (Some (Some ""))) []);
+  p906 "auth custom error" (apply (Au906.custom (fun _ -> Error (Au906.missing ""))) [("a906","b906")]);
+  p906 "auth and_then both ok" (apply (Au906.and_then (Au906.header "a" "906") (Au906.header "b" "1812")) []);
+  p906 "auth or_else second" (apply (Au906.or_else (Au906.header "b" "906") (Au906.header "c" "1812")) []);
+  p906 "auth to_ai_error named" (let (t,m) = Au906.to_ai_error (Au906.missing "") in t^":"^m);
+  p906 "auth config env set" (apply (Au906.credential_bearer (Au906.config ~env:(fun _ -> None) "K906")) []);
+  (* media *)
+  p906 "kind forms4" (String.concat "," (List.map M906.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p906 ("detect2 "^l) (match M906.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf906","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p906 ("ext2 "^s) (match M906.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p906 "filetype upper ext" (match M906.file_media_type "junk906" "photo906.JPG" with Some t -> t | None -> "none");
+  p906 "filetype dotfile" (match M906.file_media_type "junk906" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M906.media_type ^ "|" ^ (match a.M906.source with M906.Bytes r -> "bytes:"^hex906 r.data | M906.Base64 r -> "b64:"^r.data | M906.Url r -> "url:"^r.url | M906.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M906.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p906 ("dataurl4 "^s) (tryasset (fun () -> M906.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/906"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi906"];
+  p906 "parse data url b64" (match M906.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p906 ("isb64d "^String.escaped s) (b906 (M906.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p906 ("decodeheadd "^String.escaped s) (hex906 (M906.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p906 "b64 encode3" (String.concat "," (List.map M906.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "906"]));
+  p906 "make string url" (tryasset (fun () -> M906.make (M906.String_input "https://h/x906.png")));
+  p906 "make bytes png" (tryasset (fun () -> M906.make (M906.Bytes_input "\x89PNG906")));
+  p906 "image data url" (tryasset (fun () -> M906.image (M906.String_input "https://h/x906.gif")));
+  p906 "inline bytes2" (match M906.inline (M906.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p906 "inline url" (match M906.inline (M906.url ~media_type:"image/png" "https://h/i906.png") with Some _ -> "some" | None -> "none");
+  p906 "is_image forms2" (String.concat "," (List.map (fun mt -> b906 (M906.is_image_asset (M906.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p906 "source b64 json" (js906 (M906.source_to_json (M906.Bytes {data="";media_type="image/png"})));
+  p906 "source ref json" (js906 (M906.source_to_json (M906.Url {url="https://h/y906.png";media_type=None;expires_at=None})));
+  p906 "source of json ref" (match M906.source_of_json (parse906 {|{"type":"ref","provider":"google","id":"f906"}|}) with Some s -> js906 (M906.source_to_json s) | None -> "none");
+  p906 "asset json plain" (js906 (M906.asset_to_json (M906.url ~media_type:"image/png" "https://h/a906.png")));
+  p906 "local https ok" (match M906.local_file_rejection (M906.url "https://h/x906.png") with Some m -> m | None -> "none");
+  p906 "expires set" (fo906 (M906.expires_at (M906.url "https://h/x")));
+  p906 "from tool file https" (asset (M906.from_tool_file ~uri:"https://h/t906.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C906.No_explicit -> "none" | C906.Explicit_all -> "all" | C906.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p906 ("gateway4 "^s) (expl (C906.gateway_cache s)))
+    ["anthropic/claude-906"; "openai/gpt-906"; "google/gemini-906"; "mistral/x906"; "groq/x906"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C906.r_tools r.C906.r_system
+    (match r.C906.r_messages with None -> "none" | Some C906.Latest_user_message -> "user" | Some C906.Latest_assistant -> "asst" | Some (C906.Tail n) -> "tail"^string_of_int n) in
+  p906 "resolve object tail" (resolved (C906.resolve (Some (C906.Object {tools=Some true;system=Some true;messages=Some (Some (C906.Tail 3));ttl=Some "5m"}))));
+  p906 "resolve object none-msg" (resolved (C906.resolve (Some (C906.Object {tools=Some true;system=Some true;messages=Some (Some C906.Latest_user_message);ttl=Some "1h"}))));
+  p906 "resolve absent" (resolved (C906.resolve (Some (C906.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p906 "select no-explicit auto" (resolved (C906.select_policy C906.Explicit_all None));
+  p906 "select targets auto2" (resolved (C906.select_policy (C906.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C906.part = { kind; cache } in
+  let hint ttl : C906.hint = { ttl } in
+  let req tools system messages cache explicit : C906.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p906:C906.part) = p906.kind^(match p906.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C906.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C906.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C906.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C906.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C906.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C906.messages)^"]" in
+  let msgc role kinds : C906.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p906 "cache auto tools sys" (showreq (C906.apply (req [C906.Namespace{name="ns906";tools=[C906.Tool{name="a906";cache=None}]};C906.Tool{name="b906";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C906.Auto) C906.Explicit_all)));
+  p906 "cache manual tool hint2" (showreq (C906.with_manual (req [C906.Tool{name="t906";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C906.Explicit_all)
+    {C906.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p906 "cache manual mixed oob" (showreq (C906.with_manual (req [] [] [] None C906.Explicit_all)
+    {C906.tool_hints=[(906,hint None)];system_hints=[(-1,hint None)];message_hints=[((906,0),hint None)]}));
+  p906 "breakpoints cap0" (let bp = C906.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C906.max_breakpoints);
+  p906 "cache control hint5m" (let bp = C906.new_breakpoints () in
+    match C906.cache_control bp (Some (hint None)) with Some j -> mjs906 j | None -> "none");
+  p906 "cache control drain" (let bp = C906.new_breakpoints ~cap:1 () in
+    let first = C906.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C906.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p906 "places none policy" (b906 (C906.places_markers (req [] [] [] (Some C906.Auto) C906.Explicit_all)));
+  p906 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs906 v) (C906.openai_ttl_fields C906.Explicit_all (Some (C906.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p906 "manual of applied2" (let r = C906.apply (req [C906.Tool{name="t906";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C906.Auto) C906.Explicit_all) in
+    let m = C906.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p906 "partial to json2" (js906 (A906.partial_to_json {A906.text="hi906"}));
+  p906 "partial of json text" (match A906.partial_of_json (parse906 {|{"text":"","extra":906}|}) with Some x -> x.text | None -> "none");
+  p906 "partial of json scalar" (match A906.partial_of_json (parse906 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p906 "with partial set" (let e = {A906.reason_tag="Y906";message="m906";partial=None} in
+    match (A906.with_partial e (Some {A906.text="new906"})).partial with Some x -> x.text | None -> "none");
+  p906 "with partial keep" (let e = {A906.reason_tag="Y906";message="m906";partial=Some {A906.text="old906"}} in
+    match (A906.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E906 = A906.Extraction in
+  p906 "ext consts2" (E906.provider ^ "|" ^ E906.route_name ^ "|" ^ string_of_int (List.length E906.answer_types));
+  p906 "ext endpoint plain" (E906.endpoint_path "a/b/c906" ^ "|" ^ E906.endpoint_path "/");
+  p906 "ext body plain" (js906 (E906.body ~model_id:"m906" ~input:"input906" ~fields:[("h906", parse906 {|{"type":"text"}|});("i906", parse906 {|{"type":"list"}|})] ()));
+  p906 "ext validate bogus" (match E906.validate_fields [("f906", parse906 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p906 "ext is answer3" (String.concat "," (List.map (fun t -> b906 (E906.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E906.decode_answer t (parse906 s) with Ok j -> js906 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p906 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x906"}|}); ("number",{|{"value":906.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[906]}|});
+     ("estimate",{|{"value":906}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E906.decode_response ~fields (parse906 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js906 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo906 u.inputTokens^"/"^fo906 u.outputTokens^"/"^fo906 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p906 "ext resp two fields" (resp [("f",parse906 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b906"}},"usage":{"inputTokens":906,"outputTokens":1812,"totalTokens":2718}}}|});
+  p906 "ext resp extra answer" (resp [("f",parse906 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x906"}}}}|});
+  p906 "ext resp empty env" (resp [("f",parse906 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp906 = A906.Compaction in
+  p906 "comp part full" (match Cp906.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q906");("id",Message.String "i906");("encrypted",Message.String "enc906")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p906 "comp part summary only2" (match Cp906.part_of_json (Message.Object [("provider",Message.String "p906")]) with
+    Some c -> c.provider | None -> "none");
+  p906 "comp part null" (match Cp906.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p906 "comp resp with usage" (match Cp906.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1812)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b906 (u <> None) | None -> "none");
+  p906 "comp resp scalar" (match Cp906.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p906 "comp can forms2" (String.concat "," (List.map (fun m -> b906 (Cp906.can_compact ?mechanism:m Cp906.no_compact_api))
+    [Some "trigger"; Some "auto906"; None]));
+  p906 "comp unsupported trigger2" (match Cp906.unsupported_compaction ~provider:"p906" ~route:"r906" ~mechanism:"trigger906" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p906 "comp unsupported endpoint2" (match Cp906.unsupported_compaction ~provider:"p906" ~route:"r906" ~mechanism:"auto906" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re906 = A906.Request_encoding in
+  p906 "enc of valid2" (String.concat "," (List.map (fun s -> match Re906.of_string s with Some e -> Re906.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none906"]));
+  p906 "enc threshold2" (string_of_int (Re906.fast_gzip_threshold mod 906));
+  p906 "enc headers gzip" (let (hs, body) = Re906.headers ~encoding:Re906.Gzip "hi906" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p906 "enc compress small" (match Re906.compress "x906" (Some Re906.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p906 "enc compress none enc" (match Re906.compress "" (Some Re906.None_encoding) with Some _ -> "some" | None -> "none");
+  p906 "enc decompress plain" (match Re906.decompress Re906.Zstd "not-zstd906" with Some s -> s | None -> "none");
+  (* route *)
+  let module R906 = A906.Route_adapter in
+  let proto : (Json.t, string, int) R906.protocol = { id="p1812";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R906.http ~name:"n906" ~kind:"k906" ~protocol:proto ~path:"/v906/" in
+  let model = { R906.id="m906"; provider="prov906"; api } in
+  let reqh = R906.request ~model:{model with api=R906.with_base_url api "http://h"} ~prompt:"yo906" in
+  p906 "route compile slash" (match R906.compile reqh with Ok pr -> pr.url ^ " " ^ js906 pr.body | Error e -> e.message);
+  p906 "route terminal ok" (match R906.require_terminal ~route:"r906"
+      [Turn.Text_delta{id="1";text="only906";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p906 "route terminal no finish" (match R906.require_terminal ~route:"r906"
+      [Turn.Text_delta{id="1";text="hi906";native=None}; Turn.Text_delta{id="2";text="more906";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p906 "route stream empty" (match R906.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p906 "route generate finish2" (match R906.generate ~send:(fun ~url:_ ~body:_ -> "x906\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all906 = List.rev !collected906 in
+   let slice906 a906 b906 =
+     List.filteri (fun i906 _ -> i906 >= a906 && i906 < b906) all906
+   in
+   check "D906 1 token sub sum"
+     (slice906 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.337";
+        "0.";
+        "906.";
+        "0.5" ])
+   ;
+   check "D906 2 visible tool-result"
+     (slice906 8 16 =
+      [
+        "1812.";
+        "906.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a906\":true}}";
+        "{\"type\":\"content\",\"value\":\"x906\"}";
+        "{\"type\":\"Error\",\"value\":906}" ])
+   ;
+   check "D906 3 is-value sanitize"
+     (slice906 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D906 4 sanitize json allow repair"
+     (slice906 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D906 5 repair parse-partial"
+     (slice906 32 40 =
+      [
+        "79393036090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b906\"";
+        "{\"\239\191\189k906\":1812}";
+        "{\"a\":[{\"b906\":[{\"c906\":\"906\239\191\189\"}]}]}";
+        "12 0 496 906 384 0 0 10";
+        "{\\\"j\\\":[906,],}" ])
+   ;
+   check "D906 6 parse-partial shapes"
+     (slice906 40 48 =
+      [
+        "{'k':1812}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u906x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[906,1812]";
+        "{\"a\":906}" ])
+   ;
+   check "D906 7 parse-partial allow merge"
+     (slice906 48 56 =
+      [
+        "\"x906\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "906" ])
+   ;
+   check "D906 8 merge cost-matches"
+     (slice906 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s906\"";
+        "[906,1812]";
+        "{}";
+        "[906e-999]";
+        "[906]";
+        "\"s906\"";
+        "906" ])
+   ;
+   check "D906 9 cost-matches ops"
+     (slice906 64 72 =
+      [
+        "true";
+        "[906]";
+        "Infinity";
+        "-Infinity";
+        "906";
+        "[906]";
+        "{\"a\":1812}";
+        "{\"a\":[1812]}" ])
+   ;
+   check "D906 10 override factor"
+     (slice906 72 80 =
+      [
+        "{\"a\":906,\"b\":1812,\"c\":2718}";
+        "{\"a\":906}";
+        "{\"a\":{\"b\":{\"d\":1812},\"c\":1812}}";
+        "{\"a\":1812,\"when\":{\"x\":906}}";
+        "{\"a\":906}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D906 11 factor estimate"
+     (slice906 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D906 12 estimate facts trim encode"
+     (slice906 88 96 =
+      [
+        "false";
+        "{\"price\":906,\"overrides\":\"x906\"}";
+        "{\"price\":906,\"overrides\":[906]}";
+        "{\"price\":2718,\"overrides\":[{\"price\":1812},{\"when\":{},\"price\":2718}],\"when\":{}}";
+        "{\"price\":1812,\"overrides\":[{\"when\":{\"x\":{\"equals\":906}},\"price\":1812},{\"price\":2718}],\"when\":{\"x\":{\"equals\":906}}}";
+        "1.";
+        "1812.";
+        "1." ])
+   ;
+   check "D906 13 encode valid-url"
+     (slice906 96 104 =
+      [
+        "1.";
+        "906.";
+        "1.";
+        "906.";
+        "0.";
+        "1812.";
+        "0.";
+        "906." ])
+   ;
+   check "D906 14 valid-url query endpoint"
+     (slice906 104 112 =
+      [
+        "0.";
+        "1812.";
+        "nan";
+        "serviceTier=priority906,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=906h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1812.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h906/api";
+        "" ])
+   ;
+   check "D906 15 endpoint normalize"
+     (slice906 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~906._-";
+        "x%20y%25z906";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D906 16 normalize fold"
+     (slice906 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=906#frag&z=";
+        "http://h/p?b=v906";
+        "http://h/p?a=906&b=1812";
+        "http://h/p?a=906&a=1812";
+        "http://h/api/v906" ])
+   ;
+   check "D906 17 fold secret auth"
+     (slice906 128 136 =
+      [
+        "http://h/v906/?a=906&a=1812";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first906] | assistant:[call:c906/f906] | tool:[res:c906/f906={\"type\":\"text\",\"value\":\"ok906\"}]";
+        "assistant:[call:906/h906] | tool:[res:906/h906={\"type\":\"text\",\"value\":\"ok906\"}]";
+        "assistant:[call:906/f,call:1812/g] | tool:[res:906/f={\"type\":\"text\",\"value\":\"a906\"},res:1812/g={\"type\":\"text\",\"value\":\"dup906\"}]";
+        "developer:[text:dev906]";
+        "user:[file:{\"uri\":\"u906.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:906/f] | tool:[res:906/f={\"type\":\"text\",\"value\":\"x906\"}]" ])
+   ;
+   check "D906 18 auth headers api-key"
+     (slice906 136 144 =
+      [
+        "user:[text:mid906] | tool:[res:906/f={\"type\":\"text\",\"value\":\"x906\"}]";
+        "T:a906b906,R:r906";
+        "none";
+        "Some:part906";
+        "t906a,t906a";
+        "T:ghost906";
+        "T:fin906b906";
+        "R:r906" ])
+   ;
+   check "D906 19 auth custom media kind"
+     (slice906 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "906";
+        "X-A=906,x-a=1812,x-c=2718";
+        "X-B=1812";
+        "Ok authorization=Bearer  ";
+        "Ok =v906";
+        "Ok authorization=Bearer v906";
+        "Ok " ])
+   ;
+   check "D906 20 media detect extension"
+     (slice906 152 160 =
+      [
+        "Ok authorization=Bearer env906";
+        "Err :Missing auth credential: ";
+        "Ok a=906,b=1812";
+        "Ok b=906";
+        "Authentication:Missing auth credential: ";
+        "Err K906:K906 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D906 21 media data-url base64"
+     (slice906 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D906 22 base64 make inline"
+     (slice906 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/906";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D906 23 inline source asset"
+     (slice906 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D906 24 asset gateway resolve"
+     (slice906 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTA2";
+        "application/octet-stream|url:https://h/x906.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x906.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D906 25 resolve select cache"
+     (slice906 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y906.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f906\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a906.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t906.png";
+        "all" ])
+   ;
+   check "D906 26 cache manual breakpoints"
+     (slice906 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D906 27 breakpoints places partial"
+     (slice906 208 216 =
+      [
+        "true false none";
+        "tools[ns906(1),b906*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t906*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D906 28 partial extraction"
+     (slice906 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi906\"}";
+        "";
+        "none";
+        "new906";
+        "old906";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D906 29 extraction decode response"
+     (slice906 224 232 =
+      [
+        "/a/b/c906|//";
+        "{\"model\":\"m906\",\"state\":\"input906\",\"fields\":{\"h906\":{\"type\":\"text\"},\"i906\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x906\"}";
+        "{\"value\":906.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[906]}" ])
+   ;
+   check "D906 30 compaction encoding"
+     (slice906 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b906\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q906/i906";
+        "none";
+        "none" ])
+   ;
+   check "D906 31 encoding route"
+     (slice906 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger906";
+        "Unknown compaction mechanism: auto906";
+        "gzip,zstd,none,none";
+        "668";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D906 32 route terminal stream"
+     (slice906 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v906/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
