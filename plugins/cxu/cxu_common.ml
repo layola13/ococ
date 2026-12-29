@@ -27263,8 +27263,8 @@ let relay_restart_command store =
       Ok !lines
 
 (* info-bar icons for clients currently on; capped so all 14
-   clients on cannot crowd out the memory/savmtool/savm-safe/
-   priten indicators sharing the same footer row *)
+   clients on cannot crowd out the memory/savmtool/savm-safe
+   and other indicators sharing the same footer row *)
 let relay_clients_indicator () =
   let state = relay_clients_state () in
   let icons =
