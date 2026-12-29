@@ -5598,17 +5598,34 @@ let close_upstream up =
 (* Body reads get an idle bound, not just the 30s headers
    deadline: a relay that sends headers then stalls mid-stream
    otherwise hangs the gateway thread and the client session
-   forever (the cxu freeze). Raw-fd select+read, never the
-   buffered channel, so no bytes hide in a channel buffer
-   while select waits. CXU_UPSTREAM_IDLE_TIMEOUT_SEC overrides;
-   0 disables (explicit opt-out only). *)
+   forever (the cxu freeze). The bound matches opencode's
+   DEFAULT_CHUNK_TIMEOUT_MS (900s): reasoning models (xhigh)
+   legitimately stream nothing for many minutes, and the old
+   180s bound killed those turns mid-think (user 2026-12-29,
+   47m turn ending in a chunk timeout after retries). Raw-fd
+   select+read, never the buffered channel, so no bytes hide
+   in a channel buffer while select waits.
+   CXU_UPSTREAM_IDLE_TIMEOUT_SEC overrides; 0 disables
+   (explicit opt-out only). *)
 let upstream_idle_timeout () =
   match Sys.getenv_opt "CXU_UPSTREAM_IDLE_TIMEOUT_SEC" with
   | Some text -> (
       match float_of_string_opt (String.trim text) with
       | Some seconds when seconds >= 0.0 -> seconds
-      | _ -> 180.0)
-  | None -> 180.0
+      | _ -> 900.0)
+  | None -> 900.0
+
+(* cxu original FORWARD_SSE_KEEPALIVE_MS: during a silent turn
+   the gateway emits an SSE comment ping every 20s so client
+   idle timeouts (Bun/ConPTY/proxies) do not cut the stream;
+   clients ignore comment lines. *)
+let sse_keepalive_sec () =
+  match Sys.getenv_opt "CXU_SSE_KEEPALIVE_SEC" with
+  | Some text -> (
+      match float_of_string_opt (String.trim text) with
+      | Some seconds when seconds > 0.0 -> seconds
+      | _ -> 20.0)
+  | None -> 20.0
 
 let read_upstream up buf offset length =
   let pending = String.length up.leftover in
@@ -5641,6 +5658,42 @@ let read_upstream up buf offset length =
       in
       wait_ready ()
     end;
+    Unix.read fd buf offset length
+  end
+
+(* Streaming variant: waits in keepalive slices and calls
+   [on_tick] each silent slice so the caller can emit the
+   downstream SSE ping; the idle bound still applies across
+   slices. Leftover bytes return immediately, no tick. *)
+let read_upstream_tick ~on_tick up buf offset length =
+  if String.length up.leftover > 0 then
+    read_upstream up buf offset length
+  else begin
+    let idle = upstream_idle_timeout () in
+    let fd = Unix.descr_of_in_channel up.ic in
+    let deadline =
+      if idle > 0.0 then Unix.gettimeofday () +. idle
+      else Float.infinity
+    in
+    let rec wait_ready () =
+      let now = Unix.gettimeofday () in
+      if now >= deadline then
+        raise
+          (Upstream_error
+             (Printf.sprintf
+                "upstream stalled: no body bytes for %.0fs (CXU_UPSTREAM_IDLE_TIMEOUT_SEC)"
+                idle));
+      let slice = min (sse_keepalive_sec ()) (deadline -. now) in
+      match
+        try Unix.select [ fd ] [] [] slice
+        with Unix.Unix_error (Unix.EINTR, _, _) -> ([], [], [])
+      with
+      | [], _, _ ->
+          on_tick ();
+          wait_ready ()
+      | _ -> ()
+    in
+    wait_ready ();
     Unix.read fd buf offset length
   end
 
@@ -24243,8 +24296,13 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             (try
                                                while true do
                                                  let count =
-                                                   read_upstream up
-                                                     chunk 0 16384
+                                                   read_upstream_tick
+                                                     ~on_tick:(fun () ->
+                                                       if track_sse
+                                                       then
+                                                         emit_text
+                                                           ": ping\n\n")
+                                                     up chunk 0 16384
                                                  in
                                                  if count = 0 then
                                                    raise End_of_file;

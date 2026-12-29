@@ -2698,6 +2698,20 @@ let session_error_of ~problem ~message ~body ~status ~code ~http =
     ( "provider.transport",
       "Can't reach " ^ host
       ^ ". Check the network connection. (" ^ message ^ ")" )
+  else if problem = "timeout" then
+    (* Plain words for the chunk/headers timeout (user
+       2026-12-29): the model went silent past the bound
+       (15 min by default, chunkTimeout) -- long thinking,
+       a stalled relay, or the machine sleeping with the
+       terminal unfocused. History is intact; resending
+       continues the same conversation. *)
+    ( "timeout",
+      "The model sent no data for too long and the request \
+       timed out (" ^ message
+      ^ "). Long thinking, a stalled relay, or the machine \
+         sleeping can cause this. Your conversation is \
+         intact -- send again to continue, or raise \
+         chunkTimeout in the provider settings." )
   else
     ( problem,
       with_hint (Option.value token_sharing ~default:message) )
