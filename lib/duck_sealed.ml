@@ -992,8 +992,14 @@ let read_string_at fd pos len =
 let write_string_fd fd s =
   let bytes = Bytes.unsafe_of_string s in
   let rec go off =
-    if off < Bytes.length bytes then
-      go (off + Unix.write fd bytes off (Bytes.length bytes - off))
+    if off < Bytes.length bytes then begin
+      let n = Unix.write fd bytes off (Bytes.length bytes - off) in
+      (* phase 296: a zero write (full disk on some
+         filesystems) must fail, not spin *)
+      if n = 0 then
+        raise (Unix.Unix_error (Unix.ENOSPC, "write", ""));
+      go (off + n)
+    end
   in
   go 0
 
@@ -1024,8 +1030,16 @@ let unseal_stream ~passphrase ~machine_id ?pinned_mode
                 | 0 -> ()
                 | r ->
                     let rec wr off =
-                      if off < r then
-                        wr (off + Unix.write out_fd buf off (r - off))
+                      if off < r then begin
+                        let n =
+                          Unix.write out_fd buf off (r - off)
+                        in
+                        if n = 0 then
+                          raise
+                            (Unix.Unix_error
+                               (Unix.ENOSPC, "write", ""));
+                        wr (off + n)
+                      end
                     in
                     wr 0;
                     copy ()

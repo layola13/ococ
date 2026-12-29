@@ -3728,16 +3728,33 @@ let group_write srv op args =
                                                         write_all
                                                           off =
                                                         if off < r
-                                                        then
+                                                        then begin
+                                                          let n =
+                                                            Unix
+                                                            .write
+                                                              dst
+                                                              buf
+                                                              off
+                                                              (r
+                                                               - off)
+                                                          in
+                                                          (* phase
+                                                             296:
+                                                             zero
+                                                             write
+                                                             fails
+                                                             the
+                                                             swap,
+                                                             never
+                                                             spins *)
+                                                          if n = 0
+                                                          then
+                                                            raise
+                                                              Exit;
                                                           write_all
                                                             (off
-                                                             + Unix
-                                                                 .write
-                                                                 dst
-                                                                 buf
-                                                                 off
-                                                                 (r
-                                                                  - off))
+                                                             + n)
+                                                        end
                                                       in
                                                       write_all
                                                         0;

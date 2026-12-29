@@ -30067,7 +30067,14 @@ fsync 语义未改。
   radix）与 churn reload 预算门
   （phase274，<120ms 门）。
 - 耐久：ack 前 fsync、sealed 信封、
-  跨文件两阶段提交、恢复族六入口。
+  跨文件两阶段提交、恢复族六入口；
+  phase296 ENOSPC fault injection 全写
+  路径（journal append 失败截断回滚后
+  同 db 值重试落地、snapshot/backup/
+  seal/attach/daemon/sealed 报错不损坏
+  且可重试）与 torn write 截断 sweep
+  （journal 帧逐偏移/扇区界丢尾、sealed
+  torn 尾丢弃）亲测守成。
 
 挂着（已知落后未清，如实列）：
 - resolve miss 双 hash（find_opt+add）：
@@ -30096,7 +30103,20 @@ fsync 语义未改。
   上限 max_rows、无表可超界，未知 schema
   仍走锁路径，界内明记）。
 - geopoly 无差分 oracle（本机 sqlite 无
-  模块，期望人工推导）；真断电介质未验。
+  模块，期望人工推导）；真断电介质未验
+  （phase296 fsync 顺序审计 + fault
+  injection 补一轮，余界明列：complete-
+  but-invalid 尾帧 phase42 口径拒绝打开
+  不自动丢——扇区撕裂尺寸已扩展而
+  payload 零/垃圾时与 acked 尾帧 bit
+  rot 不可区分，sqlite WAL 则丢尾打开，
+  改口径待 lion 裁定；rename 后目录
+  fsync best-effort，目录 fsync 失败仍
+  ack，断电 rename 可能回退至旧一致
+  状态、acked 提交可丢不损坏，改口径
+  须区分 Windows 目录打不开，待裁定；
+  FTS sidecar 无 fsync 可重建，phase259
+  既有界）。
 - 多机共享同一库文件不支持（stale-base
   拒绝只防静默覆盖，不做多机协调）；
   same-size 不同内容替换 phase283 起任意
@@ -32272,7 +32292,7 @@ geopoly 无 oracle、真断电、多机）状态
 不变。
 
 仍落后项（不掩盖）：热态树 Pss 幅度未清
-（本轮约 25.1MiB、历轮至约 30.4MiB）；
+（本轮约 25.3MiB、历轮至约 30.4MiB）；
 checkpoint 尾界 16x 不变；含 CJK 叶查询
 超集偏离在；fts_create/build 口径未摘挂
 （本轮 126.9 对 109.6 落后、波动不报反超）；
@@ -33073,7 +33093,7 @@ geopoly 无 oracle、真断电、多机）状态
 不变。
 
 仍落后项（不掩盖）：热态树 Pss 幅度未清
-（本轮约 25.1MiB、历轮至约 30.4MiB）；
+（本轮约 25.3MiB、历轮至约 30.4MiB）；
 checkpoint 尾界 16x 不变；含 CJK 叶查询
 超集偏离在；fts_create/build 口径未摘挂
 （本轮 123.6 对 178.0、历轮互有高低不报
@@ -33294,3 +33314,221 @@ RSS 界隔离 68/68。OPENCODE_DUCK_DAEMON
 =off，不冒充单次顺序全量；顺序全量按
 lion 维护排序排后续轮）。TMPDIR 钉
 .tmp295 并清理。
+
+## 第二百九十六阶段（2026-12-29，lion 维护排序正确性维度：磁盘满 ENOSPC 全写路径 fault injection + torn write/部分写 fsync 顺序审计与注入；journal append 失败截断回滚修复；挂着项复测守成；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段主攻两正确性维度：ENOSPC
+（写一半磁盘满时 journal/checkpoint/
+rename 报错回滚还是半写损坏，对照
+sqlite）与 torn write（kill-9 已验，写
+一半断电撕裂靠 fsync 顺序审计 + fault
+injection 补一轮）。两真阻塞（真实
+opencode.db 本体差分、Win/mac CI 实跑）
+等用户裁定，不触发 CI、不碰真实库。
+合成数据；ack 前 fsync 语义未降。
+
+做法：LD_PRELOAD 注入 shim（测试时 cc
+编译，控制文件切换）拦截 write/pwrite/
+pwrite64/writev/copy_file_range（预算字节
+后部分写 + ENOSPC）、fsync/fdatasync
+（文件/目录分别 ENOSPC）、rename
+（ENOSPC），只作用于路径含目标文件名的
+fd；同一 db 值/daemon 失败后「释放磁盘」
+重试，验 sqlite SQLITE_FULL 契约（报错、
+不损坏、不重复、可重试）。sqlite oracle
+同 shim 注入（WAL+FULL）+ WAL torn 尾。
+
+一、ENOSPC 逐路径亲测（探针先行）。
+
+真洞一处已修：embedded journal append
+部分写 ENOSPC（或整帧写完 fsync
+ENOSPC）后半帧/整帧字节留在 base_len
+之后，journal 虽保留，同 db 值重试却被
+stale_base 以 replaced-under-us 拒绝
+（size 过 base_len 且 base_torn 为假），
+楔死至 reload，而 reload 丢弃未 ack 行
+（fsync 形 reload 反而重放未 ack 整帧，
+结果不确定）。修复与 sealed journal
+append（phase220 既有）同形：append
+失败 best-effort ftruncate 回 base_len
++ fsync，截断亦失败则标 base_torn 使
+重试先截断而非拒绝；未 ack 帧移除不
+丢 acked 数据，截断与断电竞态可复活
+撕裂/完整字节为未 ack 结果不确定界。
+修后：部分写与 fsync 两形 save 均
+io/No space 分类报错、同 db 值重试
+落地、reload 恰一行不重复。
+
+其余路径探针即正确、补钉：snapshot
+compaction temp 写一半 ENOSPC 与
+rename ENOSPC 均原文件逐字节不动、
+temp 清理、重试落地；backup dst 与
+seal（write_atomic_with）写一半旧 dst
+逐字节不动、重试落地；attach
+save_all aux append 写一半报错且事务
+left prepared，同进程重试拒绝 recovery
+pending（明示 reopen），reopen 双文件
+回滚、干净 save_all 落地；daemon plain
+append/checkpoint snapshot（阈值 1）/
+sealed journal append ENOSPC 均 error
+ack，daemon commit 失败 reload resync
+丢弃未 ack 行（既有设计）、下一写
+落地、客户端重试失败 put 落地、
+respawn/reload exact，不楔死。
+零写死循环三处顺修：sealed
+write_string_fd 与明文直通 copy、
+daemon checkpoint tail copy 的 write
+返回 0 改抛 ENOSPC/Exit（duck_db
+write_all 本就 Short_write）。
+
+sqlite 对照（同注入）：WAL+FULL commit
+中 ENOSPC 报 database or disk is full，
+事务自动回滚（in_transaction=False），
+释放后须客户端重执行 insert 才落地，
+integrity ok——与 daemon resync 同形；
+embedded journal 保留同 save 重试为
+更强语义。目录 fsync ENOSPC 探针：
+compact 仍 ack（fsync_dir best-effort，
+phase82 口径，Windows 目录打不开同路
+径）；断电 rename 可回退旧一致状态、
+acked 提交可丢不损坏，明列界待 lion
+裁定（改口径须区分目录打不开与
+fsync 失败），清单同步。
+
+二、torn write 审计 + 注入。
+
+fsync 顺序审计：journal append 帧写→
+fsync→ack（失败截断回滚，phase296）；
+snapshot/write_atomic(_with) temp 写→
+fchmod 0600→fsync→rename→目录 fsync
+best-effort→ack；sealed append 帧→
+fsync→ack（失败截断回滚 phase220）、
+reseal 走 write_atomic_with；daemon
+background checkpoint swap snapshot
+temp fsync→tail copy append+fsync→
+rename→目录 fsync best-effort→reload，
+失败清 temp 原文件不动（审计，未单独
+注入时序）；跨文件两阶段 intent
+preparing（write_atomic）→pointer→
+backup copy_atomic→prepared→flush→
+committed→cleanup intent 最后，prepare
+ENOSPC 清 intent 参与文件未动、flush
+ENOSPC left prepared reopen 回滚（亲
+测）；backup save_snapshot temp+rename；
+FTS sidecar atomic rename 无 fsync、
+可重建（phase259 既有界）。
+
+注入亲测：journal 小帧（248B）逐偏移
+截断 sweep 全丢尾（tail_status 报
+Incomplete_tail_dropped 精确字节）、
+先行状态 exact、下一 save 截断落地；
+大帧（20KB body）扇区界 ±1 截断全
+丢尾；snapshot 截断（0/1/7/8/100/半/
+末-1）全拒绝无部分接受；孤儿 snapshot
+temp 忽略、live 文件 exact；sealed
+journal 尾截断 10B respawn 丢尾先行
+状态 exact。complete-but-invalid 尾
+（payload 零填/0xff 填/翻 payload 字节/
+翻 trailer/垃圾长度/零长度）全
+Corrupt 分类拒绝、报 journal offset、
+文件逐字节不动——phase42 既有口径：
+扇区撕裂尺寸已扩展 payload 零/垃圾
+与 acked 尾帧 bit rot 不可区分，自动
+丢会静默丢 acked 行；sqlite WAL 同形
+（截断/翻字节）丢尾打开、先行状态、
+integrity ok（oracle 亲测）。此偏离
+明列界、清单同步，改口径待 lion 裁定，
+维护模式不擅自反转 phase42。sealed
+complete 帧翻字节统一拒绝不 serve。
+
+三、挂着项复测守成（只量不攻）。
+
+热态树 Pss 中位 25875KiB（约
+25.3MiB），create 中位 113.8ms、first
+约 5.9ms，幅度仍高于 sqlite 进程口径，
+未清，守成门 <40MiB 粗回归界（本轮
+loadavg 约 0.9）。
+fts_create 委托中位 113.8ms 对 sqlite
+external-content FTS5 rebuild 中位
+142.4ms（WAL+synchronous=FULL 含
+commit fsync，预热 2+测 5）：本轮 duck
+低，历轮互有高低，不报稳定反超，口径
+差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50
+写 p50/p95/max 27.9/65.5/360.3ms、
+checkpoints 13、file 5413534B、reload
+2.3ms，默认 16 不变（单 rep 不作
+趋势）。
+CJK 小样本同 phase279-295：含 CJK 叶
+查询 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.30ms / on 7.49ms（20MiB 一次性约
++7.2ms），append save off 43.45 / on
+43.19ms（fsync 方差内）。指纹失配比对
+O(base) 界不变。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变；
+ENOSPC 全写路径与 torn 截断 sweep
+入守成耐久行；complete-but-invalid
+尾拒绝与目录 fsync best-effort 两界
+入挂着真断电行待裁定；lion 维护模式
+不开新性能 phase，定期顺序全量防并行
+掩盖时序（本阶段全量四并行、披露
+如下，顺序全量排后续维护轮）；热态峰
+幅度、checkpoint 16x、含 CJK 叶查询
+超集、fts_create/build 口径仍挂；其余
+挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.3MiB、历轮至约
+30.4MiB）；checkpoint 尾界 16x 不变；
+含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮
+113.8 对 142.4、历轮互有高低不报稳定
+反超）；大 base load 全区哈希约
++7.2ms/20MiB、指纹失配比对 O(base)；
+complete-but-invalid 尾帧拒绝打开
+（sqlite 丢尾）与目录 fsync
+best-effort ack 两界待裁定；identical
+rename 重绑定界（off 臂/torn/表级内部
+fold）明列；其余挂着项同 phase275
+清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验；真断电介质
+未验（kill-9 与 fault injection 亲测，
+ack 前 fsync 未改，complete-invalid 尾
+与目录 fsync 两界如上）；daemon
+background checkpoint swap ENOSPC 只
+审计未单独注入时序；geopoly 无
+oracle；全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不
+支持；不声称 lion 合并门槛满足，不
+声称全面超越 sqlite。
+
+验证：新增 test_duck_phase296 58/58
+（docs/PIE、phase295 rename 复钉、
+ENOSPC child 八场景、daemon 三形、
+torn sweep/扇区/complete-invalid 六形/
+snapshot 截断/孤儿 temp/sealed torn+
+翻字节、sqlite ENOSPC+WAL torn
+oracle、热峰/fts_create 对照/
+checkpoint/CJK/大 base load 守成）；
+相关 phase291 28/28、292 45/45、293
+57/57、294 76/76、295 78/78。全量
+test_duck_* 279 文件四并行亲跑 276
+pass、3 fail（258 mixed reader p95、
+285/286 append/young-save 计时项，
+并行负载 loadavg 约 3.7 下；逐个隔离
+顺序复跑 258 46/46、285 63/63、286
+76/76 全绿）。OPENCODE_DUCK_DAEMON
+=off，不冒充单次顺序全量；顺序全量按
+lion 维护排序排后续轮。TMPDIR 钉
+.tmp296 并清理。

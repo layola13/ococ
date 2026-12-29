@@ -23544,6 +23544,30 @@ let save_append_inner db path =
         Fun.protect
           ~finally:(fun () -> Unix.close fd)
           (fun () ->
+            (* Phase 296: a failed append (ENOSPC mid-frame,
+               or fsync refusing after the whole frame
+               wrote) must not leave its bytes past
+               [base_len]: the partial frame made every
+               retry of this db value refuse
+               replaced-under-us (size past [base_len]
+               with [base_torn] false), wedging the
+               retained journal until reload -- and reload
+               dropped the unacked rows the journal was
+               retained to retry.  Truncate back to
+               [base_len] best-effort, exactly as the
+               sealed journal append has since phase 220,
+               so the retry appends cleanly and a reload
+               before the retry cannot replay a frame
+               whose save reported failure.  If even the
+               truncate fails, mark the tail torn so the
+               retry path truncates it first instead of
+               refusing.  The frame was never
+               fsync-acknowledged, so removing it loses
+               nothing acked; a power cut racing the
+               truncate can still resurrect torn or
+               complete bytes, the usual unacked-outcome
+               bound. *)
+            (try
             if db.base_torn then Unix.ftruncate fd db.base_len;
             ignore (Unix.lseek fd db.base_len Unix.SEEK_SET);
             (* phase 150: stream each frame -- u32be
@@ -23589,7 +23613,26 @@ let save_append_inner db path =
                 flush ();
                 write_all fd (lane64_stream_finish lane))
               frame_plan;
-            Unix.fsync fd);
+            Unix.fsync fd
+            with exn ->
+              (match
+                 try
+                   Unix.ftruncate fd db.base_len;
+                   (try Unix.fsync fd
+                    with Unix.Unix_error _ -> ());
+                   Ok ()
+                 with Unix.Unix_error _ -> Error ()
+               with
+               | Ok () -> ()
+               | Error () ->
+                   db.base_torn <- true;
+                   db.base_torn_bytes <-
+                     (try
+                        max 0
+                          ((Unix.fstat fd).Unix.st_size
+                           - db.base_len)
+                      with Unix.Unix_error _ -> 0));
+              raise exn));
         db.journal_base_frames <-
           db.journal_base_frames + List.length db.journal;
         db.journal_base_real_frames <-
