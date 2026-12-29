@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, keyReleaseToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, keyReleaseToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, setTermWindowGeometry, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -441,6 +441,36 @@ function syncTermSize(el) {
   const size = measureTerm(el);
   const px = measureTermPx(el);
   setTermCellSize(tab.term, px.charPx, px.linePx); // XTWINOPS 14t/16t
+  // XTWINOPS 13t/13;2t/15t/14;2t: real browser geometry,
+  // measured here at the existing cell-measurement point
+  // (tab switch / connect / container resize; no extra
+  // listener or polling, so a pure window move with no
+  // resize refreshes only at the next such point). All
+  // values are CSS pixels, the same unit as cellPx/14t/
+  // 16t (no devicePixelRatio scaling). window.screenX/Y
+  // is the outer window position; the text-area position
+  // adds the terminal element's viewport rect, which
+  // cannot account for browser chrome between the outer
+  // window edge and the viewport, so it is approximate.
+  // Geometry is window-level and every tab shares this
+  // element, so feed every tab: a background tab's
+  // program gets the same truthful values. Anything the
+  // browser does not report stays unmeasured and the
+  // corresponding report is simply not answered.
+  try {
+    const rect = el.getBoundingClientRect();
+    const geo = {
+      windowX: window.screenX, windowY: window.screenY,
+      textX: window.screenX + rect.left,
+      textY: window.screenY + rect.top,
+      windowWidth: window.innerWidth,
+      windowHeight: window.innerHeight,
+      screenWidth: window.screen && window.screen.width,
+      screenHeight: window.screen && window.screen.height,
+    };
+    for (const tb of termHolder.state.tabs)
+      setTermWindowGeometry(tb.term, geo);
+  } catch { /* geometry stays unmeasured: reports unanswered */ }
   if (tab.size && size.cols === tab.size.cols && size.rows === tab.size.rows) return;
   tab.size = size;
   resizeTerm(tab.term, size.cols, size.rows);

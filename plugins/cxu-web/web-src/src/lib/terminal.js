@@ -264,6 +264,11 @@ export function createTerm(cols, screenRows) {
     reverseVideo: false, insertMode: false, newlineMode: false,
     title: "", iconLabel: "", fg: TERM_FG, bg: TERM_BG,
     cursorColor: null, cursorStyle: 0, palette: {}, cellPx: null,
+    // Browser-measured window/screen geometry for XTWINOPS
+    // 13t/13;2t/15t/14;2t, fed by the component via
+    // setTermWindowGeometry; null until measured, and a
+    // report with no measured value is never answered.
+    windowGeometry: null,
     // How the current SGR fg/bg were set ("31", "38;5;196",
     // "38;2;r;g;b"), for DECRQSS m: the style itself only
     // keeps the rendered CSS color, which cannot tell a
@@ -413,6 +418,48 @@ function cursorPos(term) {
 export function setTermCellSize(term, widthPx, heightPx) {
   const w = Math.round(widthPx), h = Math.round(heightPx);
   if (w > 0 && h > 0) term.cellPx = { w, h };
+  return term;
+}
+// Browser-measured geometry for the XTWINOPS position /
+// window-pixel / screen-pixel reports (13t, 13;2t, 15t,
+// 14;2t), fed by the component at the same measurement
+// point that feeds the cell size. All values are CSS
+// pixels, the same unit as cellPx and the 14t/16t reports
+// (devicePixelRatio is deliberately not applied, so the
+// reports stay mutually consistent under zoom/HiDPI).
+// Positions (windowX/Y, textX/Y) may legitimately be 0 or
+// negative (window partly off-screen, a display left of /
+// above the primary), so any finite number is accepted;
+// sizes (windowWidth/Height, screenWidth/Height) must
+// round to a positive integer. Validation is per field:
+// an invalid field (non-number, NaN, infinite, or a
+// non-positive size) keeps its previous measured value,
+// or stays unmeasured (null) if never fed, and a report
+// whose fields are unmeasured is not answered at all --
+// no default geometry is ever invented.
+export function setTermWindowGeometry(term, geo) {
+  if (!term || !geo || typeof geo !== "object") return term;
+  const cur = term.windowGeometry || {
+    windowX: null, windowY: null, textX: null, textY: null,
+    windowWidth: null, windowHeight: null,
+    screenWidth: null, screenHeight: null,
+  };
+  const pos = (v) => (typeof v === "number" && Number.isFinite(v)
+    ? Math.round(v) : null);
+  const size = (v) => {
+    const n = pos(v);
+    return n != null && n > 0 ? n : null;
+  };
+  for (const k of ["windowX", "windowY", "textX", "textY"]) {
+    const v = pos(geo[k]);
+    if (v != null) cur[k] = v;
+  }
+  for (const k of ["windowWidth", "windowHeight",
+                   "screenWidth", "screenHeight"]) {
+    const v = size(geo[k]);
+    if (v != null) cur[k] = v;
+  }
+  term.windowGeometry = cur;
   return term;
 }
 const blankScreen = (term) => Array.from({ length: term.screenRows }, () => []);
@@ -1341,7 +1388,7 @@ function restoreDecModes(term, params) {
 // Semantics follow xterm ctlseqs; capabilities claimed in
 // DA1 are only those actually implemented (ANSI color 22;
 // no printer/ReGIS/Sixel/UDK/locator/rectangular editing).
-function applyQuery(term, params, prefix, inter, final) {
+function applyQuery(term, params, prefix, inter, final, body) {
   const ps = params[0];
   if (final === "n" && inter === "") {
     if (prefix === "" && params.length === 1) {
@@ -1385,22 +1432,45 @@ function applyQuery(term, params, prefix, inter, final) {
     return true;
   }
   if (final === "t" && inter === "" && prefix === "") {
-    // XTWINOPS reports. Pixel sizes only when the component
-    // measured a real cell size; window position, screen
-    // pixels and window-pixel size are not known here and
-    // are deliberately not answered.
-    if (params.length === 1) {
-      const cell = term.cellPx;
-      switch (ps) {
-        case 11: reply(term, "\x1b[1t"); break; // not iconified
-        case 14: if (cell) reply(term, `\x1b[4;${term.screenRows * cell.h};${term.cols * cell.w}t`); break;
-        case 16: if (cell) reply(term, `\x1b[6;${cell.h};${cell.w}t`); break;
-        case 18: reply(term, `\x1b[8;${term.screenRows};${term.cols}t`); break;
-        case 19: reply(term, `\x1b[9;${term.screenRows};${term.cols}t`); break;
-        case 20: reply(term, `\x1b]L${term.iconLabel}\x1b\\`); break;
-        case 21: reply(term, `\x1b]l${term.title}\x1b\\`); break;
-        default: break; // 13/15 and manipulations: no reply
-      }
+    // XTWINOPS reports (xterm ctlseqs). Pixel sizes only
+    // when the component measured a real cell size (14t /
+    // 16t) or real window/screen geometry (13t window
+    // position, 13;2t text-area position, 15t screen
+    // pixels, 14;2t window pixels); unmeasured reports
+    // are not answered, never invented. Only the exact
+    // ctlseqs forms answer: a second parameter is defined
+    // solely for 13;2 and 14;2, so 13;3, 14;3, 15 with a
+    // second parameter, extra fields and colon
+    // sub-parameters are malformed here and ignored.
+    if (!/^\d+(;\d+)?$/.test(body || "")) return true;
+    const cell = term.cellPx;
+    const geo = term.windowGeometry;
+    if (params.length === 2) {
+      if (ps === 13 && params[1] === 2
+          && geo && geo.textX != null && geo.textY != null)
+        reply(term, `\x1b[3;${geo.textX};${geo.textY}t`);
+      else if (ps === 14 && params[1] === 2
+          && geo && geo.windowWidth != null && geo.windowHeight != null)
+        reply(term, `\x1b[4;${geo.windowHeight};${geo.windowWidth}t`);
+      return true;
+    }
+    switch (ps) {
+      case 11: reply(term, "\x1b[1t"); break; // not iconified
+      case 13:
+        if (geo && geo.windowX != null && geo.windowY != null)
+          reply(term, `\x1b[3;${geo.windowX};${geo.windowY}t`);
+        break;
+      case 14: if (cell) reply(term, `\x1b[4;${term.screenRows * cell.h};${term.cols * cell.w}t`); break;
+      case 15:
+        if (geo && geo.screenWidth != null && geo.screenHeight != null)
+          reply(term, `\x1b[5;${geo.screenHeight};${geo.screenWidth}t`);
+        break;
+      case 16: if (cell) reply(term, `\x1b[6;${cell.h};${cell.w}t`); break;
+      case 18: reply(term, `\x1b[8;${term.screenRows};${term.cols}t`); break;
+      case 19: reply(term, `\x1b[9;${term.screenRows};${term.cols}t`); break;
+      case 20: reply(term, `\x1b]L${term.iconLabel}\x1b\\`); break;
+      case 21: reply(term, `\x1b]l${term.title}\x1b\\`); break;
+      default: break; // manipulations and the rest: no reply
     }
     return true;
   }
@@ -1431,7 +1501,7 @@ function applyCsi(term, params, prefix, inter, final, body) {
   const priv = prefix === "?";
   // Queries first: they must not clear wrap-pending or
   // otherwise disturb the screen they are reporting on.
-  if (applyQuery(term, params, prefix, inter, final)) return;
+  if (applyQuery(term, params, prefix, inter, final, body)) return;
   // Kitty keyboard push/pop/set: CSI > flags u,
   // CSI < n u, CSI = flags;mode u. Like queries these
   // never touch the screen or wrap-pending.
@@ -2017,9 +2087,11 @@ export function feedTerm(term, chunk) {
       else if (kind === "M") reverseIndex(term); // RI
       else if (kind === "Z") reply(term, "\x1b[?62;22c"); // DECID = DA1
       else if (kind === "c") { // RIS full reset, geometry/queues kept
-        const { cols, screenRows, replies, cellPx, clipboard, clipboardChars } = term;
+        const { cols, screenRows, replies, cellPx, windowGeometry,
+          clipboard, clipboardChars } = term;
         Object.assign(term, createTerm(cols, screenRows));
         term.replies = replies; term.cellPx = cellPx;
+        term.windowGeometry = windowGeometry;
         term.clipboard = clipboard; term.clipboardChars = clipboardChars;
       }
       i += 2; continue;

@@ -716,6 +716,49 @@ getModifierState 时的 lock 位浏览器不提供、shift
 US 布局可能偏差、flag32 serials 未实现且查询如
 实不报）（§8）。
 
+终端 XTWINOPS 窗口/屏幕几何回报已补（2026-12-29，划掉
+残留「XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口
+像素（浏览器内无真值，不编造）」，红探针先行：无 setter、
+四形全不答 5 项全红后转绿）：xterm ctlseqs 语义——
+CSI 13 t 回 CSI 3;x;y t（窗口位置）、CSI 13;2 t 回
+CSI 3;x;y t（文本区位置，ctlseqs 有此形）、CSI 15 t 回
+CSI 5;height;width t（屏幕像素）、CSI 14;2 t 回
+CSI 4;height;width t（窗口像素）；既有 CSI 14 t 文本区
+像素与 11/16/18/19/20/21t 不变。真值由组件实测喂入
+（新 setter setTermWindowGeometry，沿 setTermCellSize
+模式：无实测不答、绝不编造默认值），测量点即既有
+syncTermSize（切标签/连接/容器 resize 时与 cell 尺寸
+同点喂全部标签，几何为窗口级、文本区共用同一元素；
+不新增常驻监听/轮询）。浏览器量：window.innerWidth/
+innerHeight（窗口像素）、screen.width/height（屏幕）、
+window.screenX/screenY（窗口位置）、文本区位置=
+screenX+终端元素 rect.left、screenY+rect.top。口径与
+诚实边界：全部 CSS 像素、与 cellPx/14t/16t 同口径，
+不乘 devicePixelRatio（乘了会与 cell 尺寸自相矛盾，
+缩放/HiDPI 下四类回报保持互洽）；screenX/Y 为外层
+窗口位置、不含浏览器 chrome 到 viewport 的偏移，
+故文本区位置为近似（窗口位置本身为浏览器报告值）；
+位置可为 0/负（窗口部分出屏、副屏在主屏左/上）照实
+回报，尺寸须为正。喂入校验逐字段：非法值（非数/
+NaN/无穷、尺寸 0/负）保持该字段旧实测值、从未实测
+则保持未测不答，同批合法字段照常更新；部分实测只
+答已测形。畸形形按 ctlseqs 忽略不答：13;3/14;3/
+15 带第二参/多参/冒号子参/空参/其他 11;2、18;2 等
+第二参（第二参仅 13;2 与 14;2 有定义）；分片到达
+（含 13; 与 14;2 切分）整序应答，查询不扰屏幕/
+光标/wrap-pending，RIS 保留实测几何（同 cellPx），
+每标签隔离。web-src 测试 900 项（+20），bundle
+325,667B 重建两次字节一致（sha256 fdd2a760…），serve
+真起（127.0.0.1:4255、隔离 HOME、密码鉴权）shell 与
+bundle 字节一致、/cxu-web/api/status 与 /api/pty 无
+token 401、basic status 200、PTY create running、
+DELETE 204，验完停进程。残留：浏览器真机未验
+（screenX/Y 与 rect 实测值、chrome 偏移量级未亲验）；
+纯窗口移动（screenX/Y 变、无 resize/切标签/重连）
+无事件可挂、不加轮询，位置回报在下个测量点前为
+旧值；CSS 像素非设备像素（口径如上）；跨屏时
+screen 尺寸随测量点更新、非实时。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -866,9 +909,12 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   TBC/CHT/CBT，per-buffer、resize anchor 补齐）已做
   （见 §7，rows-only resize 不补齐为明示偏差），终端
   残留小项：Ambiguous
-  宽度按 1 列；查询未答
-  明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
-  （浏览器内无真值，不编造）、OSC 52 剪贴板查询（写入
+  宽度按 1 列；XTWINOPS 13t/13;2t/15t/14;2t 已做
+  （见 §7：组件实测喂入、无实测不答），残留 CSS 像素
+  口径（非设备像素）、文本区位置含 chrome 偏移近似、
+  纯窗口移动无事件更新（下个测量点刷新）、浏览器
+  真机未验；查询未答
+  明列：OSC 52 剪贴板查询（写入
   已做见 §7；查询绝不答、绝不读剪贴板回传 PTY——
   浏览器 API 异步权限门控且回传即泄漏面）；kitty
   键盘协议已做（见 §7：标志双栈 push/pop/set/

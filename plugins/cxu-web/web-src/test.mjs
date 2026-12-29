@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -2557,5 +2557,98 @@ ok(kGate.report(kScroll, { deltaY: 20, linePx: 20 }) === "\x1b[B",
 feedTerm(kScroll, "\x1b[<u");
 ok(kGate.report(kScroll, { deltaY: -20, linePx: 20 }) === "\x1bOA",
   "kitty: popping flags restores DECCKM SS3 wheel key");
+
+// --- XTWINOPS 13t/13;2t/15t/14;2t window/screen geometry
+// (red probe first: no setter, all four forms unanswered
+// even with a measured cell size) ---
+const xg0 = createTerm(80, 24);
+setTermCellSize(xg0, 8, 16);
+ok(ask(xg0, "\x1b[13t\x1b[13;2t\x1b[15t\x1b[14;2t") === ""
+  && ask(xg0, "\x1b[14t") === "\x1b[4;384;640t",
+  "xtwinops geometry: unmeasured reports unanswered, 14t unaffected");
+const xg = createTerm(80, 24);
+setTermCellSize(xg, 8, 16);
+setTermWindowGeometry(xg, { windowX: 100, windowY: 50,
+  textX: 340, textY: 210, windowWidth: 1600, windowHeight: 900,
+  screenWidth: 1920, screenHeight: 1080 });
+ok(ask(xg, "\x1b[13t") === "\x1b[3;100;50t",
+  "xtwinops 13t: window position x;y");
+ok(ask(xg, "\x1b[13;2t") === "\x1b[3;340;210t",
+  "xtwinops 13;2t: text-area position x;y");
+ok(ask(xg, "\x1b[15t") === "\x1b[5;1080;1920t",
+  "xtwinops 15t: screen pixels height;width");
+ok(ask(xg, "\x1b[14;2t") === "\x1b[4;900;1600t",
+  "xtwinops 14;2t: window pixels height;width");
+ok(ask(xg, "\x1b[11t\x1b[14t\x1b[16t\x1b[18t\x1b[13t\x1b[15t")
+  === "\x1b[1t\x1b[4;384;640t\x1b[6;16;8t\x1b[8;24;80t"
+    + "\x1b[3;100;50t\x1b[5;1080;1920t",
+  "xtwinops geometry: coexists with 11/14/16/18t in order");
+setTermWindowGeometry(xg, { windowX: -1920, windowY: 0,
+  textX: -1680.4, textY: 160.6, windowWidth: 1280,
+  windowHeight: 720, screenWidth: 2560, screenHeight: 1440 });
+ok(ask(xg, "\x1b[13t\x1b[13;2t\x1b[14;2t\x1b[15t")
+  === "\x1b[3;-1920;0t\x1b[3;-1680;161t"
+    + "\x1b[4;720;1280t\x1b[5;1440;2560t",
+  "xtwinops geometry: re-measure updates, 0/negative positions valid, rounded");
+// Invalid fields keep the previous measured value (the
+// documented choice); a valid field in the same feed
+// still updates.
+setTermWindowGeometry(xg, { windowX: NaN, windowY: "0",
+  textX: Infinity, windowWidth: 0, windowHeight: -720,
+  screenWidth: "2560", screenHeight: null, textY: 200 });
+ok(ask(xg, "\x1b[13t\x1b[13;2t\x1b[14;2t\x1b[15t")
+  === "\x1b[3;-1920;0t\x1b[3;-1680;200t"
+    + "\x1b[4;720;1280t\x1b[5;1440;2560t",
+  "xtwinops geometry: invalid feed keeps old value per field");
+const xgBad = createTerm(80, 24);
+setTermWindowGeometry(xgBad, { windowX: NaN, textX: "x",
+  windowWidth: 0, windowHeight: -1, screenWidth: 0.4,
+  screenHeight: Infinity });
+ok(ask(xgBad, "\x1b[13t\x1b[13;2t\x1b[15t\x1b[14;2t") === "",
+  "xtwinops geometry: invalid first feed stays unmeasured, unanswered");
+ok(setTermWindowGeometry(xgBad, null) === xgBad
+  && setTermWindowGeometry(xgBad, 42) === xgBad
+  && ask(xgBad, "\x1b[13t\x1b[15t") === "",
+  "xtwinops geometry: garbage feed ignored without crash");
+const xgPart = createTerm(80, 24);
+setTermWindowGeometry(xgPart, { screenWidth: 800, screenHeight: 600 });
+ok(ask(xgPart, "\x1b[15t") === "\x1b[5;600;800t"
+  && ask(xgPart, "\x1b[13t\x1b[13;2t\x1b[14;2t") === "",
+  "xtwinops geometry: partial measurement answers only what was measured");
+ok(ask(xg, "\x1b[13;3t\x1b[14;3t\x1b[15;2t\x1b[13;0t\x1b[14;0t") === "",
+  "xtwinops geometry: undefined second parameters unanswered");
+ok(ask(xg, "\x1b[13;2;1t\x1b[14;2;1t\x1b[15;2;3t") === "",
+  "xtwinops geometry: extra fields unanswered");
+ok(ask(xg, "\x1b[13:2t\x1b[14:2t\x1b[13;t\x1b[;2t\x1b[11;2t\x1b[18;2t") === "",
+  "xtwinops geometry: colon/empty/other second params unanswered");
+const xgSplit = createTerm(80, 24);
+setTermWindowGeometry(xgSplit, { textX: 7, textY: 9,
+  windowWidth: 640, windowHeight: 480 });
+feedTerm(xgSplit, "\x1b[13;");
+ok(takeTermReplies(xgSplit) === ""
+  && ask(xgSplit, "2t") === "\x1b[3;7;9t",
+  "xtwinops 13;2t: split across chunks answers whole");
+feedTerm(xgSplit, "\x1b[14");
+ok(ask(xgSplit, ";2t") === "\x1b[4;480;640t",
+  "xtwinops 14;2t: split across chunks answers whole");
+const xgWrap = createTerm(5, 4);
+setTermWindowGeometry(xgWrap, { windowX: 1, windowY: 2,
+  screenWidth: 100, screenHeight: 50 });
+feedTerm(xgWrap, "abcde");
+ok(ask(xgWrap, "\x1b[13t\x1b[15t") === "\x1b[3;1;2t\x1b[5;50;100t"
+  && xgWrap.wrapPending === true,
+  "xtwinops geometry: query keeps wrap-pending");
+feedTerm(xgWrap, "f");
+ok(termText(xgWrap) === "abcde\nf",
+  "xtwinops geometry: screen undisturbed, wrap still happens");
+feedTerm(xg, "\x1bc");
+ok(ask(xg, "\x1b[13t\x1b[15t\x1b[14;2t")
+  === "\x1b[3;-1920;0t\x1b[5;1440;2560t\x1b[4;720;1280t",
+  "xtwinops geometry: RIS keeps measured geometry like cellPx");
+const xgA = createTerm(80, 24), xgB = createTerm(80, 24);
+setTermWindowGeometry(xgA, { windowX: 10, windowY: 20 });
+ok(ask(xgA, "\x1b[13t") === "\x1b[3;10;20t"
+  && ask(xgB, "\x1b[13t") === "",
+  "xtwinops geometry: per-term (per-tab) isolation");
 
 console.log(`cxu-web web-src tests: ${n} passed`);
