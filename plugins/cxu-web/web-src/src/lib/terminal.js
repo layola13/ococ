@@ -368,6 +368,15 @@ export function createTerm(cols, screenRows) {
     // clears both (fresh createTerm); DECSTR preserves
     // them (ghostty semantics, see the DECSTR handler).
     kitty: { main: [], alt: [] },
+    // Kitty event serial counter (flag 32 report-serials;
+    // last serial issued, 0 = none yet). One per term, so
+    // per tab, shared by the main/alt screens and by key
+    // and reported mouse events (the spec shares one
+    // serial space between them). DECSTR and RIS preserve
+    // it: a serial must stay distinct from recently
+    // reported ones, so a reset must not restart it at 1
+    // and alias an event the program may still reference.
+    kittySerial: 0,
     // Synchronized output (?2026 BSU/ESU): null when the
     // mode is reset; while set, the live grid keeps
     // parsing (queries, OSC 52 and input modes stay live)
@@ -514,10 +523,10 @@ export function setPresentedScrollTop(term, value) {
 // Progressive-enhancement flags: 1 disambiguate escape
 // codes, 2 report event types (repeat/release), 4 report
 // alternate keys, 8 report all keys as escape codes, 16
-// report associated text. Only these bits are supported:
-// unknown bits (including the newer 32 report-serials)
-// are masked off on push/set, so the CSI ? u query only
-// ever reports flags this terminal really implements.
+// report associated text, 32 report serials. Only these
+// bits are supported: unknown bits are masked off on
+// push/set, so the CSI ? u query only ever reports flags
+// this terminal really implements.
 // CSI > flags u pushes (flags omitted = 0), CSI < n u
 // pops n entries (omitted = 1, explicit 0 pops none,
 // popping past empty leaves flags 0), CSI = flags;mode u
@@ -531,7 +540,22 @@ export function setPresentedScrollTop(term, value) {
 // capped at 16 per screen; a push onto a full stack
 // evicts the oldest entry (spec requirement).
 export const KITTY_MAX_STACK = 16;
-const KITTY_KNOWN_FLAGS = 31;
+const KITTY_KNOWN_FLAGS = 63;
+// Serials run 1..2147483647 and wrap back to 1, never 0
+// (kitty keyboard + mouse serial spec). Programs must
+// treat them as opaque and compare only for equality;
+// this terminal issues them in increasing order by 1 per
+// reported event (the spec allows any unspecified
+// increase, and gaps appear where a reported mouse event
+// consumed one without a serial field to carry it).
+export const KITTY_SERIAL_MAX = 2147483647;
+function nextKittySerial(term) {
+  const cur = term && Number.isFinite(term.kittySerial)
+    ? Math.floor(term.kittySerial) : 0;
+  const next = cur >= KITTY_SERIAL_MAX || cur < 0 ? 1 : cur + 1;
+  if (term) term.kittySerial = next;
+  return next;
+}
 function kittyStack(term) {
   if (!term.kitty) term.kitty = { main: [], alt: [] };
   return term.alt ? term.kitty.alt : term.kitty.main;
@@ -2509,11 +2533,15 @@ export function feedTerm(term, chunk, now) {
       else if (kind === "Z") reply(term, "\x1b[?62;22c"); // DECID = DA1
       else if (kind === "c") { // RIS full reset, geometry/queues kept
         const { cols, screenRows, replies, cellPx, windowGeometry,
-          clipboard, clipboardChars } = term;
+          clipboard, clipboardChars, kittySerial } = term;
         Object.assign(term, createTerm(cols, screenRows));
         term.replies = replies; term.cellPx = cellPx;
         term.windowGeometry = windowGeometry;
         term.clipboard = clipboard; term.clipboardChars = clipboardChars;
+        // The kitty flag stacks clear with the fresh term,
+        // but the event serial counter survives: restarting
+        // it would alias serials reported before the reset.
+        term.kittySerial = kittySerial || 0;
       }
       i += 2; continue;
     }
@@ -2644,6 +2672,28 @@ export const termText = (term) => termLines(term)
 //   presses append ;text-codepoint (CSI 97;;97u plain a,
 //   CSI 97;2;65u shift+a); without flag 8 it is
 //   undefined in the protocol and changes nothing.
+// - 32 report serials: pure enhancement of the CSI
+//   forms. Exactly the key events reported as CSI escape
+//   codes without it are reported with it, same fields,
+//   plus a fourth field: CSI code;modifiers;;serial u,
+//   CSI 1;modifiers;;serial letter, CSI num;modifiers;;
+//   serial ~. All fields before the serial are then
+//   present: modifiers always (1 when none), the text
+//   field empty when the event has no reported text
+//   (no flag 16, or flag 16 without text). It causes no
+//   extra events (no releases/repeats beyond flag 2, no
+//   lock modifiers beyond flag 8) and changes no key
+//   selection: text and legacy-byte reports (plain text,
+//   Enter/Tab/Backspace bytes, Esc/ctrl/alt legacy, SS3
+//   forms incl. DECCKM arrows and F1-F4/F3) have no
+//   serial, while legacy CSI forms (arrows/Home/End
+//   outside DECCKM, Insert/Delete/PageUp/PageDown/
+//   F5-F12, shift+Tab CSI Z) gain one even with flag 32
+//   alone, carrying their real modifiers in the now-
+//   mandatory modifiers field. Press/repeat/release
+//   each get a fresh serial. The counter is per term
+//   (per tab), shared main/alt and with reported mouse
+//   events, and survives push/pop, DECSTR and RIS.
 // The unshifted codepoint is the lowercase layout key;
 // for shifted ASCII symbols and alt-composed characters
 // (macOS option+a = å) the browser only reports the
@@ -2729,6 +2779,7 @@ function encodeKey(e, term, type) {
     return null;
   const flags = kittyFlags(term);
   const dis = flags & 9, all = flags & 8, events = flags & 2;
+  const serials = flags & 32;
   if (type === 3 && !events) return null;
   if (type === 2 && !events) type = 1;
   // Meta stays a browser/OS shortcut unless the program
@@ -2749,14 +2800,20 @@ function encodeKey(e, term, type) {
     let head = String(code);
     if (alt) head += alt.shifted && alt.base ? `:${alt.shifted}:${alt.base}`
       : alt.shifted ? `:${alt.shifted}` : `::${alt.base}`;
+    if (serials)
+      return `\x1b[${head};${mod}${ev};${text == null ? "" : text};${nextKittySerial(term)}u`;
     if (mod === 1 && type === 1)
       return text == null ? `\x1b[${head}u` : `\x1b[${head};;${text}u`;
     return `\x1b[${head};${mod}${ev}${text == null ? "" : ";" + text}u`;
   };
-  const csiTilde = (num) => mod === 1 && type === 1
-    ? `\x1b[${num}~` : `\x1b[${num};${mod}${ev}~`;
-  const csiLetter = (ch) => mod === 1 && type === 1
-    ? `\x1b[${ch}` : `\x1b[1;${mod}${ev}${ch}`;
+  const csiTilde = (num) => serials
+    ? `\x1b[${num};${mod}${ev};;${nextKittySerial(term)}~`
+    : mod === 1 && type === 1
+      ? `\x1b[${num}~` : `\x1b[${num};${mod}${ev}~`;
+  const csiLetter = (ch) => serials
+    ? `\x1b[1;${mod}${ev};;${nextKittySerial(term)}${ch}`
+    : mod === 1 && type === 1
+      ? `\x1b[${ch}` : `\x1b[1;${mod}${ev}${ch}`;
   if (modes && modes.appKeypad && e.code && APP_KEYPAD[e.code] && !dis)
     return type === 3 ? null : APP_KEYPAD[e.code];
   if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") {
@@ -2781,7 +2838,8 @@ function encodeKey(e, term, type) {
     if (type === 3)
       return key === "Tab" && bits === 1 ? csiLetter("Z") : null;
     if (key === "Enter") return "\r";
-    if (key === "Tab") return e.shiftKey ? "\x1b[Z" : "\t";
+    if (key === "Tab")
+      return e.shiftKey ? (serials ? csiLetter("Z") : "\x1b[Z") : "\t";
     return modes && modes.backarrowBS ? "\b" : "\x7f";
   }
   if (KITTY_LETTER_KEYS[key] || KITTY_TILDE_KEYS[key]) {
@@ -2789,6 +2847,19 @@ function encodeKey(e, term, type) {
       return KITTY_LETTER_KEYS[key]
         ? csiLetter(KITTY_LETTER_KEYS[key]) : csiTilde(KITTY_TILDE_KEYS[key]);
     if (type === 3) return null;
+    if (serials) {
+      // Flag 32 alone: legacy CSI forms (arrows/Home/End
+      // outside DECCKM, Insert/Delete/PageUp/PageDown/
+      // F5-F12) gain a serial; legacy SS3 forms (DECCKM
+      // arrows/Home/End, F1-F4, F3) are legacy bytes and
+      // have none.
+      if (modes && modes.appCursor && APP_CURSOR_KEYS[key])
+        return APP_CURSOR_KEYS[key];
+      if (key === "F1" || key === "F2" || key === "F4" || key === "F3")
+        return KEYMAP[key];
+      return KITTY_LETTER_KEYS[key]
+        ? csiLetter(KITTY_LETTER_KEYS[key]) : csiTilde(KITTY_TILDE_KEYS[key]);
+    }
     if (modes && modes.appCursor && APP_CURSOR_KEYS[key])
       return APP_CURSOR_KEYS[key];
     return KEYMAP[key];
@@ -2992,23 +3063,32 @@ export function encodeMouse(term, ev) {
   } else return null;
   const x = Math.max(1, Math.floor(ev.x) || 1);
   const y = Math.max(1, Math.floor(ev.y) || 1);
+  let out;
   if (modes.mouseSgrPixel) {
     const cell = term.cellPx;
     const px = Math.max(1, Number.isFinite(ev.px) ? Math.floor(ev.px)
       : cell ? (x - 1) * cell.w + 1 : x);
     const py = Math.max(1, Number.isFinite(ev.py) ? Math.floor(ev.py)
       : cell ? (y - 1) * cell.h + 1 : y);
-    return `\x1b[<${cb};${px};${py}${release ? "m" : "M"}`;
-  }
-  if (modes.mouseSgr) return `\x1b[<${cb};${x};${y}${release ? "m" : "M"}`;
-  if (modes.mouseUrxvt)
-    return `\x1b[${(release ? 3 + mods : cb) + 32};${x};${y}M`;
-  if (modes.mouseUtf8) {
+    out = `\x1b[<${cb};${px};${py}${release ? "m" : "M"}`;
+  } else if (modes.mouseSgr) out = `\x1b[<${cb};${x};${y}${release ? "m" : "M"}`;
+  else if (modes.mouseUrxvt)
+    out = `\x1b[${(release ? 3 + mods : cb) + 32};${x};${y}M`;
+  else if (modes.mouseUtf8) {
     const ch = (v) => String.fromCodePoint(Math.min(2015, v) + 32);
-    return "\x1b[M" + ch(release ? 3 + mods : cb) + ch(x) + ch(y);
+    out = "\x1b[M" + ch(release ? 3 + mods : cb) + ch(x) + ch(y);
+  } else {
+    const byte = (v) => String.fromCharCode(Math.min(223, v) + 32);
+    out = "\x1b[M" + byte(release ? 3 + mods : cb) + byte(x) + byte(y);
   }
-  const byte = (v) => String.fromCharCode(Math.min(223, v) + 32);
-  return "\x1b[M" + byte(release ? 3 + mods : cb) + byte(x) + byte(y);
+  // Key and mouse events share one serial space (kitty
+  // serial spec): a reported mouse event consumes a
+  // serial even though the xterm mouse encodings have no
+  // field to carry it, so a later key serial can never
+  // alias this mouse event. Unreported events (gated
+  // above, returned null) consume nothing.
+  nextKittySerial(term);
+  return out;
 }
 // Bounded motion stream for the component: a motion
 // report identical to the last reported event is
@@ -3022,9 +3102,15 @@ export function createMouseGate() {
   let last = null;
   return {
     report(term, ev) {
+      const serialBefore = term && term.kittySerial;
       const out = encodeMouse(term, ev);
       if (!out) return null;
-      if (ev.type === "motion" && out === last) return null;
+      if (ev.type === "motion" && out === last) {
+        // Dropped, not reported: give the serial back so
+        // only reported mouse events consume one.
+        if (term) term.kittySerial = serialBefore || 0;
+        return null;
+      }
       last = out;
       return out;
     },
@@ -3047,8 +3133,10 @@ export function createMouseGate() {
 // follow DECCKM exactly like real arrow keys (keyToPty):
 // CSI A/B normally, SS3 A/B under application cursor
 // keys, and CSI A/B again while kitty keyboard flags
-// 1/2/8 make real arrows take the CSI form. Horizontal
-// wheel is not converted (xterm only
+// 1/2/8 make real arrows take the CSI form; under kitty
+// flag 32 the CSI form carries a serial per synthesized
+// key (CSI 1;1;;serial A/B), the SS3 form none.
+// Horizontal wheel is not converted (xterm only
 // rebinds the vertical scroll-back/scroll-forw actions).
 export const alternateScrollActive = (term) => !!(term && term.alt
   && term.modes && term.modes.alternateScroll && !mouseTracking(term));
@@ -3088,10 +3176,15 @@ export function createAlternateScrollGate() {
         lines = Math.sign(lines) * ALT_SCROLL_MAX_KEYS;
         acc = 0; // excess dropped, never a backlog
       } else acc -= lines * linePx;
-      const key = term.modes.appCursor && !(kittyFlags(term) & 11)
-        ? (lines < 0 ? "\x1bOA" : "\x1bOB")
-        : (lines < 0 ? "\x1b[A" : "\x1b[B");
-      return key.repeat(Math.abs(lines));
+      const flags = kittyFlags(term);
+      if (term.modes.appCursor && !(flags & 11))
+        return (lines < 0 ? "\x1bOA" : "\x1bOB").repeat(Math.abs(lines));
+      const letter = lines < 0 ? "A" : "B";
+      if (!(flags & 32)) return `\x1b[${letter}`.repeat(Math.abs(lines));
+      let out = "";
+      for (let i = 0; i < Math.abs(lines); i++)
+        out += `\x1b[1;1;;${nextKittySerial(term)}${letter}`;
+      return out;
     },
     reset() { acc = 0; lastTerm = null; },
   };

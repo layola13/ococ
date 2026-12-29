@@ -716,6 +716,62 @@ getModifierState 时的 lock 位浏览器不提供、shift
 US 布局可能偏差、flag32 serials 未实现且查询如
 实不报）（§8）。
 
+终端 kitty 键盘 flag32 report serials 已补
+（2026-12-29，划掉上段残留「flag32 serials 未实现
+且查询如实不报」）：按 kitty 官方 keyboard-protocol
+「Report serials」+ misc-protocol serials 口径。已知
+位扩到 1|2|4|8|16|32，未知位（64+）push/set 掩掉，
+CSI ? u 查询如实含 32；push/pop/set 栈、主/alt 双栈
+隔离、DECSTR 保留、RIS 清栈与既有标志同口径。语义：
+flag32 是 CSI 形的纯增强——无它时报为 CSI 转义码的
+按键事件恰好那些带 serial，其余不变：serial 为第四
+字段（CSI 码;modifiers:event-type;text;serial u，
+letter 形 CSI 1;modifiers;;serial [ABCDEFHPQSZ]，
+tilde 形 CSI num;modifiers;;serial ~），此前字段全
+在：modifiers 必填（无修饰为 1、press 省 :1、
+repeat/release :2/:3 照 flag2），text 字段无文本
+（无 flag16，或 flag16 无文本如 Enter/ctrl 键/
+release）时为空字段保留分号，flag8+16 有文本时
+text 码点在第三字段、serial 第四。press/repeat/
+release 各自新 serial。不新增事件（无 flag2 不报
+release、repeat 仍 press 形但新 serial），不加 lock
+修饰位（仍 flag8 才报）。flag32 单独置位不改变哪些
+键报告：文本与 legacy 字节（普通文本、Enter/Tab/
+Backspace 字节、Esc/ctrl/alt legacy、SS3 形含
+DECCKM 方向键与 F1-F4/F3、app keypad SS3）无
+serial 且不消耗序号；legacy CSI 形（非 DECCKM 的
+方向键/Home/End、Insert/Delete/PageUp/PageDown/
+F5-F12、shift+Tab CSI Z）带 serial，modifiers 字段
+填真实修饰。计数器每终端（每标签隔离）、主/alt
+共享、与上报的 mouse 事件共享同一序号空间（xterm
+mouse 形无 serial 字段，但上报的 mouse 事件消耗一
+个序号防别名，未上报的不消耗；?1007 合成光标键
+CSI 形每键一 serial、SS3 形无）；从 1 起每上报
+事件递增 1（官方口径 serial 不透明、只比相等、
+递增量未指定），范围 1..2147483647 回绕到 1、永不
+为 0；push/pop 开关、DECSTR、RIS 均不复位计数器
+（RIS 清标志栈但保计数器，防与重置前已报 serial
+别名；新标签/重启标签新计数器）。红探针先行
+（push 32 被掩为 0、query 不报 32、无报告带
+serial，26 项探针 19 红后转绿；既有 63→31 两断言
+改钉 127→63 新真值），web-src 测试 1144 项
+（基线 1108，+36：组合 flag16/单独 flag32/栈
+push-pop-set/DECSTR-RIS/分片/序号递增/repeat-
+release/legacy 无序号/每标签隔离/mouse 共享/
+?1007/回绕），bundle 重建两次字节一致
+332,582B（sha256 7a0da17a…），serve 真起
+（127.0.0.1:4267、隔离 HOME、密码鉴权）shell 与
+bundle 字节一致、/cxu-web/api/status 与 /api/pty
+无 token 401、basic status 200、PTY create
+running、DELETE 204，验完停进程。残留：浏览器真机
+键盘未验（同上段 keyup 时序/super 截获/失焦无
+release 合成等）；kitty 官方实现以随机起点+随机
+步长防猜测 serial，本实现从 1 递增 1（协议允许
+未指定递增量、只比相等；本终端无以 serial 为凭据
+的 URL-open 类协议，猜测无消费面，明列差异）；
+kitty mouse serial 协议本体（misc-protocol 鼠标
+事件形）未实现，mouse 仅共享消耗序号（§8）。
+
 终端 XTWINOPS 窗口/屏幕几何回报已补（2026-12-29，划掉
 残留「XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口
 像素（浏览器内无真值，不编造）」，红探针先行：无 setter、
@@ -1140,11 +1196,15 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   浏览器 API 异步权限门控且回传即泄漏面）；kitty
   键盘协议已做（见 §7：标志双栈 push/pop/set/
   query、flag1 消歧、flag2 repeat/release、flag4
-  alternate、flag8 全键、flag16 associated text），
+  alternate、flag8 全键、flag16 associated text、
+  flag32 report serials 第四字段/legacy CSI 形带
+  serial/计数器每标签共享 mouse/RIS 不复位），
   残留浏览器真机键盘未验（keyup 时序、super 组合
   被 OS/浏览器截获、失焦无 release 合成、hyper/
   meta 位与部分 lock 位浏览器不提供、非 US 布局
-  unshifted 推断偏差、flag32 serials 未实现）；
+  unshifted 推断偏差；serial 从 1 递增 1 非 kitty
+  官方实现的随机起点/步长、kitty mouse serial
+  协议本体未实现仅共享消耗序号）；
   鼠标模式已做（见 §7：?1000/
   1002/1003 跟踪 + 编码 ?1005 UTF-8/?1006 SGR/
   ?1015 urxvt/?1016 SGR 像素 + X10 兜底、优先级
