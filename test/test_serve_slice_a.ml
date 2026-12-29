@@ -447022,5 +447022,815 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D868 Provider_openai hundred-nineteenth deep
+     boundary remainder: rotation D865 openai
+     hundred-eighteenth/D866 gemini hundred-eighteenth/
+     D867 ai_core hundred-nineteenth, next openai
+     hundred-nineteenth; self-take continuation,
+     D865-D867 delivered awaiting muse booking,
+     muse105486 routine covered by report,
+     member msgs record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-eighteenth prior faces still
+     has a full remainder (160/256 values
+     differ from D865 after rotation numeric
+     normalization, generic-numeric 137/256),
+     so Provider_openai hundred-nineteenth is taken.
+     Pins flipped spellings/shapes with
+     868/1736 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D862
+     direction, opposite D865, no exceptions;
+     e/DBL_MIN invariant literals measured,
+     neither contains ren target 865, see
+     gen868.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body868.inc /
+     labels868.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P868 = Provider_openai in
+  let js868 = P868.json_to_string in
+  let obj868 f868 = Message.Object f868 in
+  let str868 s868 = Message.String s868 in
+  let so868 = function None -> "None" | Some s868 -> "Some " ^ s868 in
+  let fo868 = function
+    | None -> "None" | Some f868 -> "Some " ^ string_of_float f868 in
+  let io868 = function
+    | None -> "None" | Some i868 -> "Some " ^ string_of_int i868 in
+  let b868 = string_of_bool in
+  let req868 ?(provider868 = "openai") ?(base_url868 = "")
+      ?(model868 = "m868") msgs868 =
+    { (P868.default_request ~provider:provider868 ~model:model868 msgs868)
+      with P868.base_url = base_url868 } in
+  let err868 (e868 : P868.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e868.problem e868.message (io868 e868.status) (so868 e868.code)
+      (so868 e868.body)
+      (match e868.http with
+       | None -> "None"
+       | Some h868 ->
+           h868.Provider_error.url ^ "/" ^ string_of_int h868.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k868, v868) -> k868 ^ "=" ^ v868) h868.headers))
+      (io868 e868.retry_after_ms) (so868 e868.cause) in
+  let usage868 = function
+    | None -> "None"
+    | Some (u868 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo868 u868.inputTokens) (fo868 u868.outputTokens)
+          (fo868 u868.nonCachedInputTokens) (fo868 u868.cacheReadInputTokens)
+          (fo868 u868.cacheWriteInputTokens) (fo868 u868.reasoningTokens)
+          (fo868 u868.totalTokens) (fo868 u868.cost_usd)
+          (match u868.cost_source with None -> "-" | Some s868 -> s868) in
+  let ev868 = function
+    | Turn.Text_start t868 -> "Text_start " ^ t868.id
+    | Turn.Text_delta t868 -> "Text_delta " ^ t868.id ^ " " ^ t868.text
+    | Turn.Text_end t868 -> "Text_end " ^ t868.id
+    | Turn.Reasoning_start t868 -> "Reasoning_start " ^ t868.id
+    | Turn.Reasoning_delta t868 ->
+        "Reasoning_delta " ^ t868.id ^ " " ^ t868.text
+    | Turn.Reasoning_end t868 -> "Reasoning_end " ^ t868.id
+    | Turn.Tool_input_start t868 -> "Tool_input_start " ^ t868.id ^ " " ^ t868.name
+    | Turn.Tool_input_delta t868 ->
+        "Tool_input_delta " ^ t868.id ^ " " ^ t868.name ^ " " ^ t868.text
+    | Turn.Tool_input_end t868 -> "Tool_input_end " ^ t868.id ^ " " ^ t868.name
+    | Turn.Tool_input_error t868 ->
+        "Tool_input_error " ^ t868.id ^ " " ^ t868.name ^ " raw=" ^ t868.raw
+    | Turn.Tool_call t868 ->
+        "Tool_call " ^ t868.id ^ " " ^ t868.name ^ " " ^ js868 t868.input
+        ^ " pe=" ^ (match t868.providerExecuted with
+                    | None -> "-" | Some x868 -> b868 x868)
+        ^ " nat=" ^ (match t868.native with
+                     | None -> "-" | Some ns868 -> js868 (obj868 ns868))
+    | Turn.Finish t868 ->
+        "Finish " ^ Turn.finish_reason_to_string t868.finish.Turn.reason
+        ^ " raw=" ^ Option.value t868.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage868 t868.usage
+    | Turn.Raw r868 -> "Raw " ^ js868 r868
+    | _ -> "Other" in
+  let evs868 = function
+    | Ok es868 ->
+        "Ok[" ^ string_of_int (List.length es868) ^ "] "
+        ^ String.concat " | " (List.map ev868 es868)
+    | Error e868 -> "Error " ^ err868 e868 in
+  let seq868 ?(require868 = true) ?(raw868 = false) payloads868 =
+    let parser868 =
+      P868.create_parser ~require_finish_reason:require868
+        ~include_raw:raw868 () in
+    let steps868 =
+      List.map (fun p868 -> evs868 (P868.step parser868 p868)) payloads868 in
+    String.concat " ;; " steps868
+    ^ " ;; finish: " ^ evs868 (P868.finish_events parser868) in
+  let sse868 ?(require868 = true) ?(raw868 = false) body868 =
+    evs868
+      (P868.parse_sse ~require_finish_reason:require868 ~include_raw:raw868
+         body868) in
+  let expl868 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t868 ->
+        "targets[" ^ String.concat "," t868.targets ^ "]cap="
+        ^ io868 t868.max_breakpoints in
+  let asset868 source868 mt868 : Ai_core.Media.asset =
+    { source = source868; media_type = mt868 } in
+  let bytes868 mt868 data868 =
+    asset868 (Ai_core.Media.Bytes { data = data868; media_type = mt868 }) mt868 in
+  let b64_868 mt868 data868 =
+    asset868 (Ai_core.Media.Base64 { data = data868; media_type = mt868 }) mt868 in
+  let url868 mt868 u868 =
+    asset868
+      (Ai_core.Media.Url { url = u868; media_type = Some mt868; expires_at = None })
+      mt868 in
+  let ref868 mt868 =
+    asset868
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt868 })
+      mt868 in
+  let try868 f868 = try js868 (f868 ()) with Failure m868 -> "Failure:" ^ m868 in
+  let text868 t868 = Ai_core.Content_part.Text t868 in
+  let med868 ?filename868 a868 =
+    Ai_core.Content_part.Media { asset = a868; filename = filename868; native = None } in
+  let marker868 = Some (obj868 [ ("type", str868 "ephemeral") ]) in
+  let asst868 ?(text868 = "") ?reasoning868 ?(parts868 = []) ?(calls868 = []) () =
+    P868.Assistant
+      { text = text868; reasoning = reasoning868; reasoning_parts = parts868;
+        tool_calls = calls868 } in
+  let call868 id868 name868 input868 : P868.tool_call =
+    { id = id868; name = name868; input = input868; native = None } in
+  let tool868 name868 =
+    P868.make_tool ~name:name868 ~description:"d" ~input_schema:(obj868 []) () in
+  let body868 r868 = try868 (fun () -> P868.body r868) in
+  let schema868 =
+    obj868
+      [ ("type", str868 "object");
+        ("properties", obj868 [ ("input", obj868 [ ("type", str868 "string") ]) ]);
+        ("required", Message.Array [ str868 "input" ]) ] in
+  let ff868 name868 =
+    P868.make_tool ~name:name868 ~description:"d" ~input_schema:schema868
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl868 r868 = expl868 (P868.explicit_of_request r868) in
+  let fr868 r868 =
+    match P868.map_finish_reason r868 with
+    | Ok f868 -> Turn.finish_reason_to_string f868
+    | Error e868 -> "Error:" ^ e868.problem ^ ":" ^ e868.message in
+   let collected868 = ref [] in
+   let p868 _label868 value868 = collected868 := value868 :: !collected868 in
+  (
+  p868 "consts rev" (P868.adapter ^ "|" ^ P868.path ^ "|" ^ P868.default_base_url);
+  p868 "body empty model slash" (body868 (req868 ~model868:"868~Model?868&z=1736" []));
+  p868 "js float 0" (js868 (Message.Float (868.875)));
+  p868 "js float 1" (js868 (Message.Float (-868.868)));
+  p868 "js float 2" (js868 (Message.Float (-8.68e12)));
+  p868 "js float 3" (js868 (Message.Float (1.736e13)));
+  p868 "js float 4" (js868 (Message.Float (1736.868)));
+  p868 "js float 5" (js868 (Message.Float (3e-323)));
+  p868 "js float 6" (js868 (Message.Float (-8.68e-308)));
+  p868 "js float 7" (js868 (Message.Float (1.7976931348623157e308)));
+  p868 "mj '00'" (js868 (P868.message_of_json (Json.Number "00868")));
+  p868 "mj '-00'" (js868 (P868.message_of_json (Json.Number "-868.5")));
+  p868 "mj '+2'" (js868 (P868.message_of_json (Json.Number "868e-3")));
+  p868 "mj '007'" (js868 (P868.message_of_json (Json.Number "868__868")));
+  p868 "mj '2.'" (js868 (P868.message_of_json (Json.Number ".868e2")));
+  p868 "mj '.25'" (js868 (P868.message_of_json (Json.Number "+.868")));
+  p868 "mj '2e'" (js868 (P868.message_of_json (Json.Number "868E")));
+  p868 "mj '2e-'" (js868 (P868.message_of_json (Json.Number "868E-")));
+  p868 "mj '0x1f'" (js868 (P868.message_of_json (Json.Number "0o17")));
+  p868 "mj '2_000'" (js868 (P868.message_of_json (Json.Number "_868")));
+  p868 "jom 0.2" (Json.to_string (P868.json_of_message (Message.Float (-0.))));
+  p868 "jom 2e6" (Json.to_string (P868.json_of_message (Message.Float (8.68e6))));
+  p868 "jom 2e7" (Json.to_string (P868.json_of_message (Message.Float (-8.68e7))));
+  p868 "jom -2e-7" (Json.to_string (P868.json_of_message (Message.Float (3.141592653589793))));
+  p868 "jom 5.491234868890123" (Json.to_string (P868.json_of_message (Message.Float (-. nan))));
+  p868 "jom nan" (Json.to_string (P868.json_of_message (Message.Float (infinity))));
+  p868 "jom infinity" (Json.to_string (P868.json_of_message (Message.Float (868868.868))));
+  p868 "jom neg_infinity" (Json.to_string (P868.json_of_message (Message.Float (868868868868868868.))));
+  p868 "field shape" (js868 (obj868 (P868.opt_field "zz868" (Some (Message.Array [])) [("yy868", Message.Bool true)])));
+  p868 "field shape" (io868 (P868.int_field "mm868" (obj868 [("mm868", str868 "868")])));
+  p868 "native header" ((match P868.native_header (Some [("a", obj868 [("header", Message.Bool true)])]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "native header" ((match P868.native_header (Some [("a", Message.Int 868)]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "native header" ((match P868.native_header (Some [("a", obj868 [("header", Message.Float 8.68)]); ("b", obj868 [("header", Message.Array [str868 "h868"])])]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "native header" ((match P868.native_header (Some [("a", obj868 [("HEADER", str868 "cap868")])]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "native header" ((match P868.native_header (Some [("a", obj868 [("header", obj868 [("y868", Message.Int 1736)])])]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "native header" ((match P868.native_header (Some [("k868", obj868 [("header", obj868 [("header", str868 "1736")])])]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "native header" ((match P868.native_header (Some [("a", obj868 [("header", str868 "first868"); ("header", str868 "second868")])]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "native header" ((match P868.native_header (Some [("header", str868 "bare868")]) with None -> "None" | Some j868 -> Json.to_string j868));
+  p868 "audio audio/aac868" (P868.audio_format "audio/wav868");
+  p868 "audio audio/x-aac868" (P868.audio_format "audio/x-wav868");
+  p868 "audio audio/xx-aac868" (P868.audio_format "audio/vnd.wav868");
+  p868 "audio audio/X-AAC868" (P868.audio_format "Audio/Wav868");
+  p868 "audio aac" (P868.audio_format "wav");
+  p868 "audio x-flac" (P868.audio_format "x-wav");
+  p868 "audio audio/vnd.wave;codecs=868" (P868.audio_format "audio/webm;codecs=868");
+  p868 "audio audio/" (P868.audio_format "audio/868");
+  p868 "audio /" (P868.audio_format "/868");
+  p868 "audio " (P868.audio_format "");
+  p868 "media" (try868 (fun () -> P868.lower_media_part (bytes868 "image/avif868" "zz868") None));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (b64_868 "image/tiff868" "SUkq") (Some "x868.tiff")));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (url868 "video/mkv868" "http://v868") None));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (bytes868 "video/avi868" "zz868") None));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (ref868 "audio/wav868") None));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (ref868 "image/png868") (Some "n868.png")));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (bytes868 "text/md868" "#868") None));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (url868 "audio/wav" "http://j868") None));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (bytes868 "audio/flac868" "zz868") (Some "a868.flac")));
+  p868 "media" (try868 (fun () -> P868.lower_media_part (b64_868 "audio/aac868" "RklG") None));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content None [text868 "c868"; text868 "d868"; text868 "e868"]));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content marker868 [med868 (bytes868 "image/png" "zz"); text868 "m868"]));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content None [med868 (url868 "image/jpeg" "http://j"); med868 (url868 "image/png" "http://i")]));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content marker868 [med868 (url868 "image/gif" "http://g")]));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content None [text868 " "]));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content None [med868 (url868 "image/png" "http://i"); med868 (url868 "image/gif" "http://g"); text868 "after868"]));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content marker868 [text868 "y868"; text868 "z868"]));
+  p868 "luc" (try868 (fun () -> P868.lower_user_content (Some (obj868 [("type", str868 "ephemeral"); ("ttl", Message.Int 868)])) [text868 "b868"]));
+  p868 "wrap lower" (P868.wrap_system_update "&amp;868;");
+  p868 "wrap lower" (P868.wrap_system_update "'868' & \"x\"");
+  p868 "wrap lower" (P868.wrap_system_update "&lt;868&gt;");
+  p868 "wrap lower" (try868 (fun () -> P868.lower_message (P868.System "\n868")));
+  p868 "wrap lower" (try868 (fun () -> P868.lower_message (P868.User "  u868  ")));
+  p868 "wrap lower" (try868 (fun () -> P868.lower_message (P868.System_update "\t")));
+  p868 "wrap lower" (try868 (fun () -> P868.lower_message ~groq:true (P868.System_update "")));
+  p868 "wrap lower" (try868 (fun () -> P868.lower_message (P868.User_content [text868 ""])));
+  p868 "wrap lower" (try868 (fun () -> P868.lower_message (P868.User_content [text868 "h868"])));
+  p868 "wrap lower" (try868 (fun () -> P868.lower_message ~custom:(P868.custom_tools [ff868 "g868"] ["text"]) (P868.User "u868")));
+  p868 "assistant" (try868 (fun () -> P868.lower_message (asst868 ~reasoning868:"r868" ~text868:"" ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message (asst868 ~text868:"" ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message ~groq:true (asst868 ~text868:"t868" ~reasoning868:"r868" ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message (asst868 ~calls868:[call868 "868" "f868" (Message.Array [])] ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message (asst868 ~text868:"t" ~calls868:[call868 "1" "f" (str868 "raw868")] ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message (asst868 ~calls868:[call868 "1" "f" (Message.Bool true); call868 "22" "g" (Message.Float (-8.68))] ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message ~custom:(P868.custom_tools [ff868 "f868"] ["text"]) (asst868 ~calls868:[call868 "1" "f" (obj868 [("input", str868 "")])] ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message ~custom:(P868.custom_tools [ff868 "f868"] ["text"]) (asst868 ~calls868:[call868 "1" "f" (obj868 [("input", Message.Int 868)])] ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message ~custom:(P868.custom_tools [ff868 "f868"] ["text"]) (asst868 ~calls868:[call868 "1" "g" (obj868 [("input", Message.Array [])])] ())));
+  p868 "assistant" (try868 (fun () -> P868.lower_message (asst868 ~parts868:[("q868", Some [("openai", obj868 [("k868", str868 "v868")])]); ("p868", None)] ~text868:"t868" ())));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Tool_result {id="y868"; content="s868"})));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Tool_result {id=""; content=""})));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Tool_result_content {id="1"; content=[text868 "cap868 head"; med868 (url868 "image/png" "http://i")]})));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Tool_result_content {id="1"; content=[text868 "only868"; text868 "more868"]})));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Assistant_content [text868 ""])));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Assistant_content [med868 (url868 "image/png" "http://i"); text868 "a868"])));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Assistant_compaction {provider="r868"; id=Some "i868"; encrypted=None; text=Some "t868"})));
+  p868 "toolcontent" (try868 (fun () -> P868.lower_message (P868.Effort_update (Some "high868"))));
+  p868 "cached" (try868 (fun () -> P868.lower_message_cached None (P868.System "s868")));
+  p868 "cached" (try868 (fun () -> P868.lower_message_cached marker868 (P868.User_content [text868 "c868"])));
+  p868 "cached" (try868 (fun () -> P868.lower_message_cached None (P868.User "u868")));
+  p868 "cached" (try868 (fun () -> P868.lower_message_cached marker868 (P868.User_content [text868 "b868"; text868 "a868"])));
+  p868 "cached" (try868 (fun () -> P868.lower_message_cached None (asst868 ~text868:"t868" ~reasoning868:"r868" ())));
+  p868 "cached" (try868 (fun () -> P868.lower_message_cached None (P868.Tool_result {id="1"; content="r868"})));
+  p868 "cached" (js868 (Message.Array (P868.lower_messages_cached None (P868.User "u868"))));
+  p868 "cached" (js868 (Message.Array (P868.lower_messages_cached marker868 (P868.Tool_result_content {id="1"; content=[text868 "a868"; text868 "b868"]}))));
+  p868 "cached" (js868 (Message.Array (P868.lower_messages_cached marker868 (P868.User_content [med868 (url868 "image/png" "http://i")]))));
+  p868 "cached" (try868 (fun () -> P868.lower_message_cached None (P868.System_update "x868")));
+  p868 "has tool" (b868 (P868.has_tool_history [P868.User "u868"; P868.Tool_result {id="1"; content="r868"}]));
+  p868 "has tool" (b868 (P868.has_tool_history [asst868 ~text868:"t868" ()]));
+  p868 "has tool" (b868 (P868.has_tool_history [P868.System "s868"]));
+  p868 "has tool" (b868 (P868.has_tool_history [P868.Assistant_content [text868 "a868"]]));
+  p868 "has tool" (b868 (P868.has_tool_history [asst868 ~reasoning868:"r868" ()]));
+  p868 "has tool" (b868 (P868.has_tool_history [P868.Tool_result_content {id="1"; content=[text868 "r868"]}; P868.User "u868"]));
+  p868 "contains" (b868 (P868.contains_sub "8685" "05"));
+  p868 "contains" (b868 (P868.contains_sub "abc868" "c5"));
+  p868 "contains" (b868 (P868.contains_sub "868" ""));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"groq-868" ~base_url868:"" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"groq868" ~base_url868:"" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"groq868" ~base_url868:"" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"openrouter-868" ~base_url868:"" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"openrouter868" ~base_url868:"" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"openrouter868" ~base_url868:"" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"together-868" ~base_url868:"" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"together868" ~base_url868:"" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"together868" ~base_url868:"" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"fireworks-868" ~base_url868:"" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"fireworks868" ~base_url868:"" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"fireworks868" ~base_url868:"" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"cerebras-868" ~base_url868:"" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"cerebras868" ~base_url868:"" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"cerebras868" ~base_url868:"" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"xai-868" ~base_url868:"" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"xai868" ~base_url868:"" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"xai868" ~base_url868:"" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"perplexity-868" ~base_url868:"" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"perplexity868" ~base_url868:"" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"perplexity868" ~base_url868:"" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"x" ~base_url868:"https://api.deepseek.com/v1" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"x" ~base_url868:"https://api.deepseek.com/v1" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"x" ~base_url868:"https://api.deepseek.com/v1" [])));
+  p868 "detect" (P868.max_tokens_field (req868 ~provider868:"x" ~base_url868:"https://api.moonshot.ai/v1" []) ^ "/" ^ b868 (P868.supports_store (req868 ~provider868:"x" ~base_url868:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b868 (P868.supports_strict_mode (req868 ~provider868:"x" ~base_url868:"https://api.z.ai/api/paas/v4" [])));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"openai" ~base_url868:"" ~model868:"gpt-868-mini" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"digitalocean" ~base_url868:"" ~model868:"claude-868" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"openrouter" ~base_url868:"" ~model868:"anthropic/claude-868-sonnet" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"openrouter" ~base_url868:"" ~model868:"openai/gpt-868" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"alibaba" ~base_url868:"" ~model868:"qwen3-868" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"alibaba" ~base_url868:"" ~model868:"qwq-868-max" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"alibaba" ~base_url868:"" ~model868:"glm-868-air" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"x" ~base_url868:"https://openrouter.ai/api/v1" ~model868:"google/gemini-868-pro" []));
+  p868 "explicit" (show_expl868 (req868 ~provider868:"x" ~base_url868:"https://inference.do-ai.run/v1" ~model868:"m868" []));
+  p868 "split" ((let (s868,o868,r868)=P868.split_system [P868.System "a868"; P868.System "b868"] in String.concat "+" s868 ^ "@" ^ string_of_int o868 ^ "/" ^ string_of_int (List.length r868)));
+  p868 "split" ((let (s868,o868,r868)=P868.split_system [P868.User "u"; P868.System "a868"; P868.System_update "x868"] in String.concat "+" s868 ^ "@" ^ string_of_int o868 ^ "/" ^ string_of_int (List.length r868)));
+  p868 "split" ((let (s868,o868,r868)=P868.split_system [P868.System_update "x868"; P868.User "u"] in String.concat "+" s868 ^ "@" ^ string_of_int o868 ^ "/" ^ string_of_int (List.length r868)));
+  p868 "split" ((let (s868,o868,r868)=P868.split_system [P868.System "d868"; P868.User "u"; P868.System ""] in String.concat "+" s868 ^ "@" ^ string_of_int o868 ^ "/" ^ string_of_int (List.length r868)));
+  p868 "abstract" ((let a868=P868.abstract_message (P868.System_update "s868") in a868.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt868 -> pt868.Ai_core.Cache_policy.kind) a868.content)));
+  p868 "abstract" ((let a868=P868.abstract_message (P868.User_content [text868 "u868"]) in a868.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt868 -> pt868.Ai_core.Cache_policy.kind) a868.content)));
+  p868 "abstract" ((let a868=P868.abstract_message (P868.Tool_result_content {id="1"; content=[text868 "r868"]}) in a868.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt868 -> pt868.Ai_core.Cache_policy.kind) a868.content)));
+  p868 "abstract" ((let a868=P868.abstract_message (asst868 ~text868:"a868" ()) in a868.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt868 -> pt868.Ai_core.Cache_policy.kind) a868.content)));
+  p868 "abstract" ((let a868=P868.abstract_message (P868.Effort_update (Some "low868")) in a868.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt868 -> pt868.Ai_core.Cache_policy.kind) a868.content)));
+  p868 "cache" ((let (mm868,tm868)=P868.cache_markers (req868 [P868.System "s868"; P868.User "u868"]) in string_of_int (List.length mm868) ^ "/" ^ string_of_int (List.length tm868)));
+  p868 "cache" ((let (mm868,tm868)=P868.cache_markers { (req868 ~provider868:"openrouter" [P868.User "u"; P868.System "s"]) with P868.tools=[tool868 "f868"; tool868 "g868"] } in String.concat "," (List.map (fun (i868,m868)->string_of_int i868 ^ "=" ^ (match m868 with None->"-"|Some v868->js868 v868)) mm868) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v868->js868 v868) tm868)));
+  p868 "cache" ((let p868=P868.cache_placement { (req868 ~provider868:"digitalocean" [P868.User "u"]) with P868.tools=[tool868 "f868"] } in string_of_int (List.length p868.system_hints) ^ "/" ^ string_of_int (List.length p868.message_hints) ^ "/" ^ string_of_int (List.length p868.tool_hints)));
+  p868 "cache" (body868 { (req868 ~provider868:"openrouter" [P868.User "u"]) with P868.tools=[tool868 "f868"; tool868 "g868"] });
+  p868 "cache" (body868 { (req868 [P868.System "s"; P868.User "u"]) with P868.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p868 "cache" (body868 { (req868 [P868.System "s"; P868.User "u"]) with P868.cache=None; cache_marker_writer=Some true });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.max_tokens=Some 0 });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.temperature=Some 1.868 });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.top_p=Some 1.868; frequency_penalty=Some (-0.868); presence_penalty=Some 0.868 });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.seed=Some (-868); stop=Some ["b868"; "c868"] });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.reasoning_effort=Some "high868" });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.store=Some false });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.parallel_tool_calls=Some true });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex868"; verbosity=Some "high868" });
+  p868 "body opts" (body868 { (req868 [P868.User "u"]) with P868.stream_usage=false });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tools=[] });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tools=[tool868 "g868"; tool868 "f868"]; tool_choice=Some P868.Required });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tools=[tool868 "g868"]; tool_choice=Some P868.Auto });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tools=[tool868 "f868"; tool868 "g868"]; tool_choice=Some P868.None_choice });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tools=[tool868 "f868"]; tool_choice=Some (P868.Function "f868") });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tool_choice=Some P868.Required });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tool_choice=Some (P868.Function "z868") });
+  p868 "body tools" (body868 { (req868 [P868.User "u"]) with P868.tools=[P868.make_tool ~name:"n868" ~description:"d868" ~input_schema:(obj868 []) ()] });
+  p868 "body tools" (body868 { (req868 ~provider868:"groq" [P868.User "u"]) with P868.groq=false; tools=[tool868 "f868"] });
+  p868 "body msgs" (body868 (req868 [P868.User "u868"; asst868 ~text868:"a868" (); P868.System "s868"]));
+  p868 "body msgs" (body868 (req868 [P868.System_update "x868"; P868.User "u"]));
+  p868 "body msgs" (body868 (req868 [P868.System_update "x868"; P868.System "s868"; P868.User "u"]));
+  p868 "body msgs" (body868 (req868 [P868.System "s868"; P868.System ""; P868.User "u"]));
+  p868 "body msgs" (body868 { (req868 [P868.User "u"]) with P868.groq=true; reasoning_format=Some "parsed868"; include_reasoning=Some true; user=None });
+  p868 "body msgs" (body868 { (req868 ~model868:"gpt-oss-868" [P868.User "u"]) with P868.groq=true });
+  p868 "body msgs" (body868 { (req868 [asst868 ~reasoning868:"r868" ()]) with P868.groq=true });
+  p868 "body msgs" (body868 (req868 [P868.User "u868"; P868.Tool_result {id="1"; content="r868"}]));
+  p868 "classify" (err868 (P868.classify ~message:"" ()));
+  p868 "classify" (err868 (P868.classify ~message:"m868" ~status:0 ()));
+  p868 "classify" (err868 (P868.classify ~message:"rate_limit868" ~status:429 ()));
+  p868 "classify" (err868 (P868.classify ~message:"quota868" ~status:403 ()));
+  p868 "classify" (err868 (P868.classify ~message:"m" ~status:868 ~code:"invalid_api_key868" ()));
+  p868 "classify" (err868 (P868.classify ~message:"m" ~status:868 ~code:"model_not_found868" ()));
+  p868 "classify" (err868 (P868.classify ~message:"m" ~status:868 ~retry_after_ms:0 ()));
+  p868 "classify" (err868 (P868.classify ~message:"m" ~status:868 ~headers:[("Retry-After","868")] ~url:"https://api.openai.com/v868" ()));
+  p868 "classify" (err868 (P868.classify ~message:"context_length868" ~status:400 ()));
+  p868 "http ci" (err868 (P868.with_http (P868.classify ~message:"m868" ()) ~url:"https://c868/x" ~status:0 ~headers:[]));
+  p868 "http ci" (err868 (P868.with_http (P868.classify ~message:"m868b" ~status:868 ()) ~url:"https://d868" ~status:868 ~headers:[("Z868","w")]));
+  p868 "http ci" (b868 (P868.contains_ci "World868" "WOR"));
+  p868 "http ci" (b868 (P868.contains_ci "World868" "868x"));
+  p868 "http ci" (b868 (P868.contains_ci "a" "A"));
+  p868 "http ci" (b868 (P868.contains_ci "" ""));
+  p868 "finish stop" (fr868 "Stop");
+  p868 "finish length" (fr868 "LENGTH");
+  p868 "finish tool_calls" (fr868 "tool_calls868");
+  p868 "finish content_filter" (fr868 "content_filter868");
+  p868 "finish function_call" (fr868 "function_call868");
+  p868 "finish eos" (fr868 "eos");
+  p868 "finish end_turn" (fr868 "end_turn868");
+  p868 "finish max_tokens" (fr868 "max_tokens868");
+  p868 "finish refusal" (fr868 "refusal868");
+  p868 "usage" (fo868 (P868.sum_tokens [Some 8.68; Some 868.]));
+  p868 "usage" (fo868 (P868.sum_tokens [Some 868.; Some (-868.)]));
+  p868 "usage" (usage868 (P868.map_usage (Some (obj868 [("prompt_tokens",Message.Int 0)]))));
+  p868 "usage" (usage868 (P868.map_usage None));
+  p868 "usage" (usage868 (P868.map_usage (Some (obj868 [("prompt_tokens",Message.Int 1736);("completion_tokens",Message.Int 868);("total_tokens",Message.Int 868)]))));
+  p868 "usage" (usage868 (P868.map_usage (Some (obj868 [("prompt_tokens",Message.Int 868);("prompt_tokens_details",obj868 [("cached_tokens",Message.Int 1736)])]))));
+  p868 "usage" (usage868 (P868.map_usage (Some (obj868 [("completion_tokens",Message.Int 868);("completion_tokens_details",obj868 [("reasoning_tokens",Message.Int 0)])]))));
+  p868 "usage" (usage868 (P868.map_usage (Some (obj868 [("prompt_tokens",str868 "868");("completion_tokens",Message.Float 868.9)]))));
+  p868 "usage" (usage868 (P868.map_usage (Some (obj868 [("cost",Message.Float (-0.868))]))));
+  p868 "reasoning" ((match P868.reasoning_delta (obj868 [("reasoning_content",str868 "")]) with None->"None"|Some (k868,t868)->k868^"="^t868));
+  p868 "reasoning" ((match P868.reasoning_delta (obj868 [("reasoning_text",str868 "r868")]) with None->"None"|Some (k868,t868)->k868^"="^t868));
+  p868 "reasoning" ((match P868.reasoning_delta (obj868 [("reasoning",str868 "r868");("reasoning_text",str868 "r868b")]) with None->"None"|Some (k868,t868)->k868^"="^t868));
+  p868 "reasoning" ((match P868.reasoning_delta (obj868 [("reasoning",Message.Int 868)]) with None->"None"|Some (k868,t868)->k868^"="^t868));
+  p868 "reasoning" (so868 (P868.reasoning_detail_text (obj868 [("reasoning_details",Message.Array [obj868 [("type",str868 "reasoning.summary");("summary",str868 "S868")]])]) ~hide_summary:false));
+  p868 "reasoning" (so868 (P868.reasoning_detail_text (obj868 [("reasoning_details",Message.Array [obj868 [("type",str868 "reasoning.text");("text",str868 "T868")]])]) ~hide_summary:true));
+  p868 "reasoning" (so868 (P868.reasoning_detail_text (obj868 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p868 "reasoning" (so868 (P868.reasoning_detail_text (obj868 [("reasoning_details",Message.Array [obj868 [("type",str868 "reasoning.encrypted868")]])]) ~hide_summary:false));
+  p868 "step" (seq868 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c868\",\"function\":{\"name\":\"f868\",\"arguments\":\"{\\\"x\\\":868}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p868 "step" (seq868 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p868 "step" (seq868 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p868 "step" (seq868 ["{\"error\":{\"message\":\"boom868\",\"code\":868}}"]);
+  p868 "step" (seq868 ["868garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a868\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p868 "step" (seq868 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p868 "step" (seq868 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p868 "step" (seq868 ["{\"choices\":[{\"delta\":\"x868\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p868 "step" (seq868 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r868\",\"content\":\"a868\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p868 "step usage" (seq868 ["{\"usage\":{\"completion_tokens\":868,\"completion_tokens_details\":{\"reasoning_tokens\":868}}}"; "[DONE]"]);
+  p868 "step usage" (seq868 ["{\"choices\":[{\"delta\":{\"content\":\"a868\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":868}}"; "[DONE]"]);
+  p868 "step usage" (seq868 ~raw868:false ["{\"choices\":[{\"delta\":{\"content\":\"a868\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p868 "step usage" (seq868 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r868\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p868 "step usage" (seq868 ["{\"choices\":[{\"delta\":{\"content\":\"x868\"},\"finish_reason\":\"stop868\"}]}"; "[DONE]"]);
+  p868 "step usage" (seq868 ["{\"choices\":[{\"delta\":{\"content\":\"a868\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.868}}"; "[DONE]"]);
+  p868 "step tools" (seq868 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d868\",\"function\":{\"name\":\"g868\",\"arguments\":\"{\\\"y\\\":868}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p868 "step tools" (seq868 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c868\",\"function\":{\"name\":\"f868\",\"arguments\":\"[868\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"868\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p868 "step tools" (seq868 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c868\",\"function\":{\"name\":\"f868\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c868\",\"function\":{\"name\":\"f868\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p868 "step tools" (seq868 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c868\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p868 "step tools" (seq868 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f868\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p868 "step tools" (seq868 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c868\",\"function\":{\"name\":\"f868\",\"arguments\":\"[868\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p868 "sse" (sse868 "id:868\ndata: {\"choices\":[{\"delta\":{\"content\":\"a868\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p868 "sse" (sse868 "retry:868\ndata: {\"choices\":[{\"delta\":{\"content\":\"b868\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p868 "sse" (sse868 "data:[DONE]\n\n");
+  p868 "sse" (sse868 "\n\n");
+  p868 "sse" (sse868 ~require868:true "data: {\"choices\":[{\"delta\":{\"content\":\"a868\"},\"finish_reason\":\"length\"}]}\n\n");
+  p868 "sse" (sse868 "event:error868\ndata: {\"error\":{\"message\":\"boom868\"}}\n\n");
+  p868 "sse" (sse868 "data: {\"choices\":[{\"delta\":{\"content\":\"a868\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p868 "sse" (sse868 "data: {\"choices\":[{\"delta\":{\"content\":\"a868\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p868 "custom" (String.concat "," (List.map fst (P868.custom_tools [ff868 "f868"] ["grammar868"; "text"])));
+  p868 "custom" (String.concat "," (List.map fst (P868.custom_tools [ff868 "g868"] ["text"; "grammar868"])));
+  p868 "custom" (String.concat "," (List.map fst (P868.custom_tools [] ["text"])));
+  p868 "custom" (body868 { (req868 [P868.User "u"]) with P868.tools=[ff868 "f868"]; freeform_formats=["text"; "grammar868"] });
+  p868 "custom" (body868 { (req868 [P868.User "u"]) with P868.tools=[ff868 "f868"; tool868 "g868"]; freeform_formats=["grammar868"] });
+  p868 "custom" (body868 { (req868 [P868.User "u"; asst868 ~calls868:[call868 "c1" "f868" (obj868 [("input",str868 "bye868")])] ()]) with P868.tools=[ff868 "f868"]; freeform_formats=["text"] });
+  p868 "tail" (body868 (req868 ~provider868:"openrouter" ~base_url868:"https://example.org" ~model868:"m868" [P868.User "u"]));
+  p868 "tail" (js868 (Message.Array [Message.Object [("a868", Message.Int 1736)]; str868 "y868"]));
+  p868 "tail" (seq868 ["{\"choices\":[{\"delta\":{\"content\":\"a868\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1736\"}}"]);
+  p868 "tail" (usage868 (P868.map_usage (Some (obj868 [("cost",Message.Float 8.68);("completion_tokens",Message.Int 868)]))));
+  p868 "tail" (fr868 "stop868");
+  p868 "tail" (P868.audio_format "audio/ogg;codecs=opus");
+  p868 "tail" (try868 (fun () -> P868.lower_message (P868.User_content [text868 "cap868"; med868 (url868 "image/png" "http://i")])));
+  p868 "tail" (body868 { (req868 [P868.User "u"]) with P868.tools=[tool868 "f868"]; parallel_tool_calls=Some true; tool_choice=Some P868.Auto })
+   );
+   let all868 = List.rev !collected868 in
+   let slice868 a868 b868 =
+     List.filteri (fun i868 _ -> i868 >= a868 && i868 < b868) all868
+   in
+   check "D868 1 consts rev"
+     (slice868 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"868~Model?868&z=1736\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "868.875";
+        "-868.868";
+        "-8680000000000.0";
+        "17360000000000.0";
+        "1736.87";
+        "2.96439e-323" ])
+   ;
+   check "D868 2 js float 6"
+     (slice868 8 16 =
+      [
+        "-8.68e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "868";
+        "-868.5";
+        "0.868";
+        "868868";
+        "86.8";
+        "0.868" ])
+   ;
+   check "D868 3 mj '2e'"
+     (slice868 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "868.0";
+        "-0";
+        "8.68e+06";
+        "-8.68e+07";
+        "3.14159" ])
+   ;
+   check "D868 4 jom 5.491234868890123"
+     (slice868 24 32 =
+      [
+        "-nan";
+        "inf";
+        "868869";
+        "8.68869e+17";
+        "{\"yy868\":true,\"zz868\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D868 5 native header"
+     (slice868 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first868\"";
+        "None";
+        "wav868";
+        "wav868" ])
+   ;
+   check "D868 6 audio audio/xx-aac868"
+     (slice868 40 48 =
+      [
+        "vnd.wav868";
+        "Wav868";
+        "wav";
+        "wav";
+        "webm;codecs=868";
+        "868";
+        "868";
+        "" ])
+   ;
+   check "D868 7 media"
+     (slice868 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif868;base64,eno4Njg=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff868;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v868\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi868;base64,eno4Njg=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md868";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D868 8 media"
+     (slice868 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4Njg=\",\"format\":\"flac868\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac868\"}}";
+        "\"c868d868e868\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m868\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after868\"}]" ])
+   ;
+   check "D868 9 luc"
+     (slice868 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y868\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z868\"}]";
+        "[{\"type\":\"text\",\"text\":\"b868\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":868}}]";
+        "<system-update>\010&amp;amp;868;\010</system-update>";
+        "<system-update>\010'868' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;868&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n868\"}";
+        "{\"role\":\"user\",\"content\":\"  u868  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D868 10 wrap lower"
+     (slice868 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h868\"}";
+        "{\"role\":\"user\",\"content\":\"u868\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r868\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t868\",\"reasoning\":\"r868\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"868\",\"type\":\"function\",\"function\":{\"name\":\"f868\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D868 11 assistant"
+     (slice868 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw868\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.68\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":868}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t868\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y868\",\"content\":\"s868\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D868 12 toolcontent"
+     (slice868 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap868 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only868\\nmore868\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s868\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c868\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D868 13 cached"
+     (slice868 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u868\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b868\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a868\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t868\",\"reasoning_content\":\"r868\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r868\"}";
+        "[{\"role\":\"user\",\"content\":\"u868\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a868\\nb868\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx868\\n</system-update>\"}" ])
+   ;
+   check "D868 14 has tool"
+     (slice868 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D868 15 contains"
+     (slice868 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D868 16 detect"
+     (slice868 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D868 17 explicit"
+     (slice868 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a868+b868@2/0";
+        "@0/3";
+        "@0/2";
+        "d868@1/2";
+        "user:text" ])
+   ;
+   check "D868 18 abstract"
+     (slice868 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D868 19 cache"
+     (slice868 144 152 =
+      [
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.868,\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.868,\"frequency_penalty\":-0.868,\"presence_penalty\":0.868,\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-868,\"stop\":[\"b868\",\"c868\"],\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high868\",\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D868 20 body opts"
+     (slice868 152 160 =
+      [
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high868\",\"service_tier\":\"flex868\",\"metadata\":{}}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f868\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D868 21 body tools"
+     (slice868 160 168 =
+      [
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z868\", which is not one of the request's tools";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n868\",\"description\":\"d868\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u868\"},{\"role\":\"assistant\",\"content\":\"a868\"},{\"role\":\"system\",\"content\":\"s868\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx868\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx868\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s868\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"system\",\"content\":\"s868\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D868 22 body msgs"
+     (slice868 168 176 =
+      [
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed868\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r868\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u868\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r868\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m868 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit868 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota868 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D868 23 classify"
+     (slice868 176 184 =
+      [
+        "problem=internal msg=m status=Some 868 code=Some invalid_api_key868 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 868 code=Some model_not_found868 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 868 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 868 code=None body=None http=https://api.openai.com/v868/868/retry-after=868 retry=None cause=None";
+        "problem=invalid-request msg=context_length868 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m868 status=Some 0 code=None body=None http=https://c868/x/0/ retry=None cause=None";
+        "problem=internal msg=m868b status=Some 868 code=None body=None http=https://d868/868/z868=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D868 24 http ci"
+     (slice868 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D868 25 finish eos"
+     (slice868 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 876.68";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D868 26 usage"
+     (slice868 200 208 =
+      [
+        "in=Some 1736. out=Some 868. nonc=Some 1736. cr=None cw=None rs=None tot=Some 868. cost=None src=-";
+        "in=Some 868. out=None nonc=Some 0. cr=Some 1736. cw=None rs=None tot=Some 868. cost=None src=-";
+        "in=None out=Some 868. nonc=None cr=None cw=None rs=Some 0. tot=Some 868. cost=None src=-";
+        "in=None out=Some 868.9 nonc=None cr=None cw=None rs=None tot=Some 868.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r868";
+        "reasoning=r868" ])
+   ;
+   check "D868 27 reasoning"
+     (slice868 208 216 =
+      [
+        "None";
+        "Some S868";
+        "Some T868";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c868 f868 | Tool_input_delta c868 f868 {\"x\":868} ;; Ok[3] Tool_input_end c868 f868 | Tool_call c868 f868 {\"x\":868} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D868 28 step"
+     (slice868 216 224 =
+      [
+        "Error problem=internal msg=boom868 status=Some 868 code=None body=Some {\"error\":{\"message\":\"boom868\",\"code\":868}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a868 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r868 | Text_start text-0 | Text_delta text-0 a868 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a868 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 868. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 868. cost=None src=-" ])
+   ;
+   check "D868 29 step usage"
+     (slice868 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a868 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r868 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x868 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop868 usage=None ;; finish: Ok[1] Finish unknown raw=stop868 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a868 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.868 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.868 src=provider";
+        "Ok[2] Tool_input_start d868 g868 | Tool_input_delta d868 g868 {\"y\":868} ;; Ok[3] Tool_input_end d868 g868 | Tool_call d868 g868 {\"y\":868} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c868 f868 | Tool_input_delta c868 f868 {} | Tool_input_delta c868 f868 {} ;; Ok[3] Tool_input_end c868 f868 | Tool_input_error c868 f868 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D868 30 step tools"
+     (slice868 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c868 f868 | Tool_input_delta c868 f868 [868 ;; Ok[3] Tool_input_end c868 f868 | Tool_input_error c868 f868 raw=[868 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a868 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b868 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a868 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom868 status=None code=None body=Some {\"error\":{\"message\":\"boom868\"}} http=None retry=None cause=None" ])
+   ;
+   check "D868 31 sse"
+     (slice868 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a868 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a868 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f868";
+        "g868";
+        "";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f868\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f868\",\"input\":\"bye868\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f868\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D868 32 tail"
+     (slice868 248 256 =
+      [
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a868\":1736},\"y868\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a868 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1736 status=None code=None body=Some {\"error\":{\"message\":\"late1736\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 868. nonc=None cr=None cw=None rs=None tot=Some 868. cost=Some 8.68 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap868\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m868\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f868\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
