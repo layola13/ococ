@@ -515678,5 +515678,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r953 native=google={\"thoughtSignature\":\"rs953\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs953\"} | Tool_call c953 f {} native=google={\"thoughtSignature\":\"cs953\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D954 Ai_core hundred-forty-eighth deep
+     boundary remainder: rotation D951 Ai_core
+     hundred-forty-seventh/D952 Provider_openai
+     hundred-forty-seventh/D953 Provider_gemini
+     hundred-forty-seventh, next Ai_core
+     hundred-forty-eighth; self-take
+     continuation, D951-D953 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred forty-seven prior faces still has
+     a full remainder (167/256 values differ
+     from D951 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D951 with
+     954/1908 values (gen954 flips 190/190
+     gen572 pairs reverse b->a, same as D948,
+     opposite D951 direction; pair142 forward
+     per D951 state, see gen954.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A954 = Ai_core in
+   let module M954 = Ai_core.Media in
+   let module C954 = Ai_core.Cache_policy in
+   let js954 = Json.to_string in
+   let parse954 s954 =
+     match Json.parse s954 with Ok j954 -> j954 | Error _ -> failwith s954
+   in
+   let b954 = string_of_bool in
+   let mjs954 =
+     let rec go954 = function
+       | Message.Null -> "null"
+       | Message.Bool x954 -> string_of_bool x954
+       | Message.Int i954 -> string_of_int i954
+       | Message.Float f954 -> string_of_float f954
+       | Message.String s954 -> "\"" ^ s954 ^ "\""
+       | Message.Array xs954 ->
+           "[" ^ String.concat "," (List.map go954 xs954) ^ "]"
+       | Message.Object fs954 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k954, v954) -> "\"" ^ k954 ^ "\":" ^ go954 v954) fs954)
+           ^ "}"
+     in
+     go954
+   in
+   let fo954 = function None -> "None" | Some f954 -> string_of_float f954 in
+   let hex954 s954 =
+     String.concat ""
+       (List.init (String.length s954)
+          (fun i954 -> Printf.sprintf "%02x" (Char.code s954.[i954])))
+   in
+   let collected954 = ref [] in
+   let p954 _label954 v954 = collected954 := v954 :: !collected954 in
+  (
+  (* token *)
+  p954 "sub zero neg" (fo954 (A954.subtract_tokens (Some (-954.)) (Some 954.)));
+  p954 "sub inf neginf" (fo954 (A954.subtract_tokens (Some infinity) (Some infinity)));
+  p954 "sub nan" (fo954 (A954.subtract_tokens (Some 954.) (Some nan)));
+  p954 "sub tiny" (fo954 (A954.subtract_tokens (Some 954.5) (Some 1908.)));
+  p954 "sum frac pair" (fo954 (A954.sum_tokens [Some 0.954; Some 0.431; Some (-1.)]));
+  p954 "sum big" (fo954 (A954.sum_tokens [Some 1e308; Some (-1e308)]));
+  p954 "sum two none" (fo954 (A954.sum_tokens [None; Some 954.; None]));
+  p954 "sum cancel" (fo954 (A954.sum_tokens [Some (-954.); Some 954.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p954 "visible neg o" (string_of_float (A954.visible_output_tokens (usage (Some 2862.) (Some 954.))));
+  p954 "visible r half" (string_of_float (A954.visible_output_tokens (usage (Some 0.) (Some (-954.)))));
+  p954 "visible neg pos r" (string_of_float (A954.visible_output_tokens (usage None (Some 954.))));
+  p954 "visible none r" (string_of_float (A954.visible_output_tokens (usage (Some (-1908.)) (Some (-954.)))));
+  (* tool result *)
+  p954 "trv text type" (js954 (A954.tool_result_value ~result_type:"json" (Json.Array [])));
+  p954 "trv default type" (js954 (A954.tool_result_value (Json.Object [("a954", Json.Bool true)])));
+  p954 "trv empty type" (js954 (A954.tool_result_value ~result_type:"content" (Json.String "x954")));
+  p954 "trv caps error" (js954 (A954.tool_result_value ~result_type:"Error" (Json.Number "954")));
+  List.iter (fun s -> p954 ("is_trv2 "^s) (b954 (A954.is_tool_result_value (parse954 s))))
+    [{|{"type":"error","value":954}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"954"}|}; {|{"type":"content","value":[{"type":"file","id":"f954"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":954}]}|};
+     {|{"type":954,"value":"x"}|};
+     {|[]|}; {|"x954"|}; {|{"value":954}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p954 ("san2 "^l) (hex954 (A954.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y954\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p954 "sanjson str top" (js954 (A954.sanitize_json (Json.String "\xed\xa0\x80b954")));
+  p954 "sanjson key surrogate" (js954 (A954.sanitize_json (Json.Object [("\xed\xb0\x80k954",Json.Number "1908")])));
+  p954 "sanjson nested arr" (js954 (A954.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b954",Json.Array [Json.Object [("c954",Json.String "954\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p954 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A954.Allow.all land lnot A954.Allow.atom) (A954.Allow.atom land A954.Allow.collection) (A954.Allow.special lor A954.Allow.bool) 954 (A954.Allow.neg_infinity lor A954.Allow.infinity) (A954.Allow.obj land A954.Allow.arr) (A954.Allow.str land A954.Allow.bool) (A954.Allow.num lor A954.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p954 ("repair2 "^String.escaped s) (String.escaped (A954.repair_json s)))
+    [{|{"j":[954,],}|}; "{'k':1908}"; {|"\ud800\udc00"|}; {|"\u954x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js954 (match allow with None -> A954.parse_partial s | Some a -> A954.parse_partial ~allow:a s)
+    with A954.Partial_json m -> "Partial:"^m | A954.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p954 ("pp2 "^String.escaped s) (pp s))
+    ["0b954"; "[954,1908}"; {|{"a":954]|}; "\"x954\"y"; "[954;1908]"; "nul954"; "tru954"; "fals954";
+     "[954.]"; "-.954"; "954e-"; "954."; "\"s954"; "[954,1908,]"; {|{a:954}|};
+     "[954e-999]"; "\n [ 954 ] \n"];
+  p954 "pp allow num str2" (pp ~allow:A954.Allow.num "\"s954\"");
+  p954 "pp allow str num2" (pp ~allow:A954.Allow.str "954");
+  p954 "pp allow arr obj2" (pp ~allow:A954.Allow.arr "true");
+  p954 "pp allow obj arr2" (pp ~allow:A954.Allow.obj "[954]");
+  p954 "pp allow inf neg2" (pp ~allow:A954.Allow.infinity "Infinity");
+  p954 "pp allow neginf pos2" (pp ~allow:A954.Allow.neg_infinity "-Infinity");
+  p954 "pp allow zero arr2" (pp ~allow:0 "954");
+  p954 "pp allow atom arr2" (pp ~allow:A954.Allow.atom "[954]");
+  (* merge *)
+  p954 "merge patch scalar over obj" (js954 (A954.merge_json (parse954 {|{"a":{"b":954,"c":1908}}|}) (parse954 {|{"a":1908}|})));
+  p954 "merge arr over arr" (js954 (A954.merge_json (parse954 {|{"a":[954,1908]}|}) (parse954 {|{"a":[1908]}|})));
+  p954 "merge empty obj patch" (js954 (A954.merge_json (parse954 {|{"a":954,"b":1908}|}) (parse954 {|{"c":2862}|})));
+  p954 "merge null base" (js954 (A954.merge_json (Json.Array [Json.Number "954"]) (parse954 {|{"a":954}|})));
+  p954 "merge deep keep sibling" (js954 (A954.merge_json (parse954 {|{"a":{"b":{"d":954},"c":1908}}|}) (parse954 {|{"a":{"b":{"d":1908}}}|})));
+  p954 "merge when in patch only" (js954 (A954.merge_json (parse954 {|{"a":954}|}) (parse954 {|{"when":{"x":954},"a":1908}|})));
+  p954 "merge num base obj patch" (js954 (A954.merge_json (Json.Number "954") (parse954 {|{"a":954}|})));
+  (* cost_matches *)
+  let cm w facts = match A954.cost_matches (parse954 w) facts with None -> "None" | Some v -> b954 v in
+  p954 "cm any empty2" (cm {|{"all":[]}|} []);
+  p954 "cm all both true" (cm {|{"all":[{"x":{"equals":954}},{"y":{"equals":1908}}]}|} [("x",A954.Fact_number 954.);("y",A954.Fact_number 1908.)]);
+  p954 "cm any missing fact" (cm {|{"any":[{"x":{"equals":954}},{"y":{"equals":1908}}]}|} [("x",A954.Fact_number 954.)]);
+  p954 "cm not missing" (cm {|{"not":{"x":{"equals":954}}}|} []);
+  p954 "cm not scalar" (cm {|{"not":954}|} []);
+  p954 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A954.Fact_number 954.)]);
+  p954 "cm equals num vs str" (cm {|{"x":{"equals":"s954"}}|} [("x",A954.Fact_number 954.)]);
+  p954 "cm in nums" (cm {|{"x":{"in":["a954","b954"]}}|} [("x",A954.Fact_string "c954")]);
+  p954 "cm lt str bound" (cm {|{"x":{"lt":"1908"}}|} [("x",A954.Fact_number 954.)]);
+  p954 "cm gte eq bound" (cm {|{"x":{"gte":1908}}|} [("x",A954.Fact_number 1908.)]);
+  p954 "cm lte over" (cm {|{"x":{"lte":954}}|} [("x",A954.Fact_number 1908.)]);
+  p954 "cm unknown key cond" (cm {|{"x":{"between":954}}|} [("x",A954.Fact_number 1908.)]);
+  (* override/factor *)
+  p954 "override overrides null" (js954 (A954.cost_override (parse954 {|{"price":954,"overrides":"x954"}|}) []));
+  p954 "override string item" (js954 (A954.cost_override (parse954 {|{"price":954,"overrides":[954]}|}) []));
+  p954 "override no when match" (js954 (A954.cost_override (parse954 {|{"price":954,"overrides":[{"price":1908},{"when":{},"price":2862}]}|}) []));
+  p954 "override when missing fact" (js954 (A954.cost_override (parse954 {|{"price":954,"overrides":[{"when":{"x":{"equals":954}},"price":1908},{"price":2862}]}|}) [("x",A954.Fact_number 954.)]));
+  let cf f path = string_of_float (A954.cost_factor_at (parse954 f) path) in
+  p954 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p954 "cf deep num" (cf {|{"a":{"b":1908}}|} ["a";"b";"c"]);
+  p954 "cf scalar mid path" (cf {|{"a":[954]}|} ["a";"b"]);
+  p954 "cf numeric string" (cf {|{"a":"954.5x"}|} ["a"]);
+  p954 "cf empty path obj" (cf {|{"a":954}|} []);
+  p954 "cf arr leaf" (cf {|{"a":[954,1908]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A954.estimate_cost (parse954 cost) u facts) in
+  let u = A954.empty_cost_usage in
+  p954 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1908.; cache_read_input_tokens=Some 954.} []);
+  p954 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-954.)} []);
+  p954 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1908.; reasoning_tokens=Some 954.} []);
+  p954 "est websearch zero" (est {|{"webSearch":{"price":954}}|} {u with web_searches=Some 0.} []);
+  p954 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":954}]}|}
+    {u with input_tokens=Some 954.} [("x",A954.Fact_number 2.)]);
+  p954 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":954}}}|} {u with media=[("audio","input",[("minutes",1908.)])]} []);
+  p954 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1908000.; input_tokens=Some 1908.} []);
+  p954 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A954.Fact_string s->s|A954.Fact_number n->string_of_float n|A954.Fact_bool x->b954 x))
+    (A954.cost_facts ~usage:usg ~body:(parse954 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p954 "facts tier string" (facts {|{"service_tier":"priority954","speed":"slow954"}|} Turn.empty_usage None);
+  p954 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "954h"));
+  p954 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1908.; cacheReadInputTokens=Some 954.} None);
+  p954 "trim no slash" (String.escaped (A954.trim_base_url "http://h954/api"));
+  p954 "trim empty" (String.escaped (A954.trim_base_url ""));
+  p954 "encode reserved" (A954.encode_uri_component "a/b?c#d");
+  p954 "encode tilde bang" (A954.encode_uri_component "~954._-");
+  p954 "encode space pct" (A954.encode_uri_component "x y%z954");
+  List.iter (fun s -> p954 ("valid2 "^s) (b954 (A954.valid_url s)))
+    ["https://h954:443/x"; "ws://h/x954"; "http://h/%zz"; "http://-h954";
+     "https://h/p?954"; "http://[::1]:954"; "http://h:954x"; "http://h..954"];
+  p954 "query append second" (A954.apply_query "http://h/p?x=954#frag" [("z",[""])]);
+  p954 "query empty val" (A954.apply_query "http://h/p" [("b",["v954"])]);
+  p954 "query dup keys list" (A954.apply_query "http://h/p?a=0&a=1" [("a",["954"]);("b",["1908"])]);
+  p954 "query multi vals2" (A954.apply_query "http://h/p" [("a",["954";"1908"]);("b",[])]);
+  p954 "render slash path" (match A954.endpoint_render ~base_url:"http://h/api" ~path:"/v954" () with Ok s->s|Error e->e);
+  p954 "render query list" (match A954.endpoint_render ~base_url:"http://h" ~path:"/v954/" ~query:[("a",["954";"1908"])] () with Ok s->s|Error e->e);
+  p954 "render no base path" (match A954.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A954.history_message = { role; content } in
+  let call id name ns pe = A954.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A954.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A954.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A954.History_text t -> "text:"^t | A954.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A954.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js954 r.result | A954.History_file j -> "file:"^js954 j) m.content)^"]") msgs) in
+  let txt v = parse954 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p954 "norm call result same msg" (show (A954.normalize_tool_history [msg "user" [A954.History_text "first954"]; msg "assistant" [call "c954" "f954" None false];
+    msg "tool" [res "c954" "f954" None false (txt "ok954")]]));
+  p954 "norm pe call only" (show (A954.normalize_tool_history [msg "assistant" [call "954" "h954" None true]; msg "tool" [res "954" "h954" None true (txt "ok954")]]));
+  p954 "norm dup result" (show (A954.normalize_tool_history [msg "assistant" [call "954" "f" None false; call "1908" "g" None false];
+    msg "tool" [res "954" "f" None false (txt "a954"); res "1908" "g" None false (txt "dup954")]]));
+  p954 "norm system only" (show (A954.normalize_tool_history [msg "developer" [A954.History_text "dev954"]]));
+  p954 "norm file part" (show (A954.normalize_tool_history [msg "user" [A954.History_file (parse954 {|{"uri":"u954.pdf","mime":"application/pdf"}|})]]));
+  p954 "norm ns mismatch" (show (A954.normalize_tool_history [msg "assistant" [call "954" "f" (Some "a954") false];
+    msg "tool" [res "954" "f" (Some "b954") false (txt "x954")]]));
+  p954 "norm assistant mid" (show (A954.normalize_tool_history [msg "user" [A954.History_text "mid954"]; msg "tool" [res "954" "f" None false (txt "x954")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A954.Fold_text t -> "T:"^t.text | A954.Fold_reasoning r -> "R:"^r.text
+    | A954.Fold_tool_call c -> "C:"^c.id^":"^c.name | A954.Fold_tool_result r -> "Res:"^r.id
+    | A954.Fold_compaction c -> "Comp:"^c.provider) (A954.fold_content st)) in
+  let fold evs = let st = A954.fold_empty () in List.iter (fun e -> ignore (A954.fold_reduce st e)) evs; st in
+  p954 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="954";text="a954";native=None};
+    Turn.Reasoning_delta{id="954";text="r954";native=None}; Turn.Text_delta{id="954";text="b954";native=None}]));
+  p954 "fold complete stop" (match A954.fold_complete (fold [Turn.Text_delta{id="1";text="yo954";native=None};
+    Turn.Text_delta{id="2";text="more954";native=None}]) with Some _ -> "some" | None -> "none");
+  p954 "fold partial reasoning" (match A954.partial_of_fold (fold [Turn.Text_delta{id="954";text="part954";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p954 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t954a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t954a";name="g954";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A954.fold_tool_call) -> c.id) (A954.fold_tool_calls st)));
+  p954 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost954";native=None}]));
+  p954 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin954";native=None}; Turn.Text_delta{id="1";text="b954";native=None}]));
+  p954 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r954";native=None}]));
+  (* secret/auth *)
+  let module Au954 = A954.Auth in
+  p954 "secret placeholder2" (b954 (A954.Secret.is_placeholder (A954.Secret.make "changeme954")) ^ b954 (A954.Secret.is_placeholder (A954.Secret.make "954"))
+    ^ A954.Secret.to_string (A954.Secret.make "sk-real") ^ js954 (A954.Secret.to_json (A954.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au954.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p954 "auth get header exact" (match Au954.get_header [("X-A","954");("x-a","1908")] "X-A" with Some v -> v | None -> "none");
+  p954 "auth set replace dup" (hdrs (Au954.set_header [("X-A","954");("x-a","1908")] "X-C" "2862"));
+  p954 "auth remove exact" (hdrs (Au954.remove_header [("X-A","954");("X-B","1908")] "X-A"));
+  p954 "auth bearer value" (apply (Au954.bearer " ") []);
+  p954 "auth header empty name" (apply (Au954.header "" "v954") []);
+  p954 "auth api_key env first" (apply (Au954.from_authentication ~env:(fun n -> if n="K1" then Some "v954" else None) (Au954.api_key ["K1";"K2"]) None) []);
+  p954 "auth api_key env none" (apply (Au954.from_authentication ~env:(fun _ -> Some "env954") (Au954.api_key ["K954"]) (Some None)) []);
+  p954 "auth api_key explicit none" (apply (Au954.from_authentication ~env:(fun _ -> Some "env954") (Au954.api_key ["K"]) (Some (Some ""))) []);
+  p954 "auth custom error" (apply (Au954.custom (fun _ -> Error (Au954.missing ""))) [("a954","b954")]);
+  p954 "auth and_then both ok" (apply (Au954.and_then (Au954.header "a" "954") (Au954.header "b" "1908")) []);
+  p954 "auth or_else second" (apply (Au954.or_else (Au954.header "b" "954") (Au954.header "c" "1908")) []);
+  p954 "auth to_ai_error named" (let (t,m) = Au954.to_ai_error (Au954.missing "") in t^":"^m);
+  p954 "auth config env set" (apply (Au954.credential_bearer (Au954.config ~env:(fun _ -> None) "K954")) []);
+  (* media *)
+  p954 "kind forms4" (String.concat "," (List.map M954.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p954 ("detect2 "^l) (match M954.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf954","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p954 ("ext2 "^s) (match M954.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p954 "filetype upper ext" (match M954.file_media_type "junk954" "photo954.JPG" with Some t -> t | None -> "none");
+  p954 "filetype dotfile" (match M954.file_media_type "junk954" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M954.media_type ^ "|" ^ (match a.M954.source with M954.Bytes r -> "bytes:"^hex954 r.data | M954.Base64 r -> "b64:"^r.data | M954.Url r -> "url:"^r.url | M954.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M954.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p954 ("dataurl4 "^s) (tryasset (fun () -> M954.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/954"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi954"];
+  p954 "parse data url b64" (match M954.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p954 ("isb64d "^String.escaped s) (b954 (M954.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p954 ("decodeheadd "^String.escaped s) (hex954 (M954.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p954 "b64 encode3" (String.concat "," (List.map M954.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "954"]));
+  p954 "make string url" (tryasset (fun () -> M954.make (M954.String_input "https://h/x954.png")));
+  p954 "make bytes png" (tryasset (fun () -> M954.make (M954.Bytes_input "\x89PNG954")));
+  p954 "image data url" (tryasset (fun () -> M954.image (M954.String_input "https://h/x954.gif")));
+  p954 "inline bytes2" (match M954.inline (M954.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p954 "inline url" (match M954.inline (M954.url ~media_type:"image/png" "https://h/i954.png") with Some _ -> "some" | None -> "none");
+  p954 "is_image forms2" (String.concat "," (List.map (fun mt -> b954 (M954.is_image_asset (M954.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p954 "source b64 json" (js954 (M954.source_to_json (M954.Bytes {data="";media_type="image/png"})));
+  p954 "source ref json" (js954 (M954.source_to_json (M954.Url {url="https://h/y954.png";media_type=None;expires_at=None})));
+  p954 "source of json ref" (match M954.source_of_json (parse954 {|{"type":"ref","provider":"google","id":"f954"}|}) with Some s -> js954 (M954.source_to_json s) | None -> "none");
+  p954 "asset json plain" (js954 (M954.asset_to_json (M954.url ~media_type:"image/png" "https://h/a954.png")));
+  p954 "local https ok" (match M954.local_file_rejection (M954.url "https://h/x954.png") with Some m -> m | None -> "none");
+  p954 "expires set" (fo954 (M954.expires_at (M954.url "https://h/x")));
+  p954 "from tool file https" (asset (M954.from_tool_file ~uri:"https://h/t954.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C954.No_explicit -> "none" | C954.Explicit_all -> "all" | C954.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p954 ("gateway4 "^s) (expl (C954.gateway_cache s)))
+    ["anthropic/claude-954"; "openai/gpt-954"; "google/gemini-954"; "mistral/x954"; "groq/x954"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C954.r_tools r.C954.r_system
+    (match r.C954.r_messages with None -> "none" | Some C954.Latest_user_message -> "user" | Some C954.Latest_assistant -> "asst" | Some (C954.Tail n) -> "tail"^string_of_int n) in
+  p954 "resolve object tail" (resolved (C954.resolve (Some (C954.Object {tools=Some true;system=Some true;messages=Some (Some (C954.Tail 3));ttl=Some "5m"}))));
+  p954 "resolve object none-msg" (resolved (C954.resolve (Some (C954.Object {tools=Some true;system=Some true;messages=Some (Some C954.Latest_user_message);ttl=Some "1h"}))));
+  p954 "resolve absent" (resolved (C954.resolve (Some (C954.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p954 "select no-explicit auto" (resolved (C954.select_policy C954.Explicit_all None));
+  p954 "select targets auto2" (resolved (C954.select_policy (C954.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C954.part = { kind; cache } in
+  let hint ttl : C954.hint = { ttl } in
+  let req tools system messages cache explicit : C954.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p954:C954.part) = p954.kind^(match p954.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C954.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C954.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C954.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C954.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C954.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C954.messages)^"]" in
+  let msgc role kinds : C954.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p954 "cache auto tools sys" (showreq (C954.apply (req [C954.Namespace{name="ns954";tools=[C954.Tool{name="a954";cache=None}]};C954.Tool{name="b954";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C954.Auto) C954.Explicit_all)));
+  p954 "cache manual tool hint2" (showreq (C954.with_manual (req [C954.Tool{name="t954";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C954.Explicit_all)
+    {C954.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p954 "cache manual mixed oob" (showreq (C954.with_manual (req [] [] [] None C954.Explicit_all)
+    {C954.tool_hints=[(954,hint None)];system_hints=[(-1,hint None)];message_hints=[((954,0),hint None)]}));
+  p954 "breakpoints cap0" (let bp = C954.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C954.max_breakpoints);
+  p954 "cache control hint5m" (let bp = C954.new_breakpoints () in
+    match C954.cache_control bp (Some (hint None)) with Some j -> mjs954 j | None -> "none");
+  p954 "cache control drain" (let bp = C954.new_breakpoints ~cap:1 () in
+    let first = C954.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C954.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p954 "places none policy" (b954 (C954.places_markers (req [] [] [] (Some C954.Auto) C954.Explicit_all)));
+  p954 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs954 v) (C954.openai_ttl_fields C954.Explicit_all (Some (C954.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p954 "manual of applied2" (let r = C954.apply (req [C954.Tool{name="t954";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C954.Auto) C954.Explicit_all) in
+    let m = C954.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p954 "partial to json2" (js954 (A954.partial_to_json {A954.text="hi954"}));
+  p954 "partial of json text" (match A954.partial_of_json (parse954 {|{"text":"","extra":954}|}) with Some x -> x.text | None -> "none");
+  p954 "partial of json scalar" (match A954.partial_of_json (parse954 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p954 "with partial set" (let e = {A954.reason_tag="Y954";message="m954";partial=None} in
+    match (A954.with_partial e (Some {A954.text="new954"})).partial with Some x -> x.text | None -> "none");
+  p954 "with partial keep" (let e = {A954.reason_tag="Y954";message="m954";partial=Some {A954.text="old954"}} in
+    match (A954.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E954 = A954.Extraction in
+  p954 "ext consts2" (E954.provider ^ "|" ^ E954.route_name ^ "|" ^ string_of_int (List.length E954.answer_types));
+  p954 "ext endpoint plain" (E954.endpoint_path "a/b/c954" ^ "|" ^ E954.endpoint_path "/");
+  p954 "ext body plain" (js954 (E954.body ~model_id:"m954" ~input:"input954" ~fields:[("h954", parse954 {|{"type":"text"}|});("i954", parse954 {|{"type":"list"}|})] ()));
+  p954 "ext validate bogus" (match E954.validate_fields [("f954", parse954 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p954 "ext is answer3" (String.concat "," (List.map (fun t -> b954 (E954.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E954.decode_answer t (parse954 s) with Ok j -> js954 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p954 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x954"}|}); ("number",{|{"value":954.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[954]}|});
+     ("estimate",{|{"value":954}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E954.decode_response ~fields (parse954 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js954 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo954 u.inputTokens^"/"^fo954 u.outputTokens^"/"^fo954 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p954 "ext resp two fields" (resp [("f",parse954 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b954"}},"usage":{"inputTokens":954,"outputTokens":1908,"totalTokens":2862}}}|});
+  p954 "ext resp extra answer" (resp [("f",parse954 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x954"}}}}|});
+  p954 "ext resp empty env" (resp [("f",parse954 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp954 = A954.Compaction in
+  p954 "comp part full" (match Cp954.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q954");("id",Message.String "i954");("encrypted",Message.String "enc954")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p954 "comp part summary only2" (match Cp954.part_of_json (Message.Object [("provider",Message.String "p954")]) with
+    Some c -> c.provider | None -> "none");
+  p954 "comp part null" (match Cp954.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p954 "comp resp with usage" (match Cp954.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1908)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b954 (u <> None) | None -> "none");
+  p954 "comp resp scalar" (match Cp954.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p954 "comp can forms2" (String.concat "," (List.map (fun m -> b954 (Cp954.can_compact ?mechanism:m Cp954.no_compact_api))
+    [Some "trigger"; Some "auto954"; None]));
+  p954 "comp unsupported trigger2" (match Cp954.unsupported_compaction ~provider:"p954" ~route:"r954" ~mechanism:"trigger954" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p954 "comp unsupported endpoint2" (match Cp954.unsupported_compaction ~provider:"p954" ~route:"r954" ~mechanism:"auto954" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re954 = A954.Request_encoding in
+  p954 "enc of valid2" (String.concat "," (List.map (fun s -> match Re954.of_string s with Some e -> Re954.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none954"]));
+  p954 "enc threshold2" (string_of_int (Re954.fast_gzip_threshold mod 954));
+  p954 "enc headers gzip" (let (hs, body) = Re954.headers ~encoding:Re954.Gzip "hi954" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p954 "enc compress small" (match Re954.compress "x954" (Some Re954.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p954 "enc compress none enc" (match Re954.compress "" (Some Re954.None_encoding) with Some _ -> "some" | None -> "none");
+  p954 "enc decompress plain" (match Re954.decompress Re954.Zstd "not-zstd954" with Some s -> s | None -> "none");
+  (* route *)
+  let module R954 = A954.Route_adapter in
+  let proto : (Json.t, string, int) R954.protocol = { id="p1908";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R954.http ~name:"n954" ~kind:"k954" ~protocol:proto ~path:"/v954/" in
+  let model = { R954.id="m954"; provider="prov954"; api } in
+  let reqh = R954.request ~model:{model with api=R954.with_base_url api "http://h"} ~prompt:"yo954" in
+  p954 "route compile slash" (match R954.compile reqh with Ok pr -> pr.url ^ " " ^ js954 pr.body | Error e -> e.message);
+  p954 "route terminal ok" (match R954.require_terminal ~route:"r954"
+      [Turn.Text_delta{id="1";text="only954";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p954 "route terminal no finish" (match R954.require_terminal ~route:"r954"
+      [Turn.Text_delta{id="1";text="hi954";native=None}; Turn.Text_delta{id="2";text="more954";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p954 "route stream empty" (match R954.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p954 "route generate finish2" (match R954.generate ~send:(fun ~url:_ ~body:_ -> "x954\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all954 = List.rev !collected954 in
+   let slice954 a954 b954 =
+     List.filteri (fun i954 _ -> i954 >= a954 && i954 < b954) all954
+   in
+   check "D954 1 token sub sum"
+     (slice954 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.385";
+        "0.";
+        "954.";
+        "0.5" ])
+   ;
+   check "D954 2 visible tool-result"
+     (slice954 8 16 =
+      [
+        "1908.";
+        "954.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a954\":true}}";
+        "{\"type\":\"content\",\"value\":\"x954\"}";
+        "{\"type\":\"Error\",\"value\":954}" ])
+   ;
+   check "D954 3 is-value sanitize"
+     (slice954 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D954 4 sanitize json allow repair"
+     (slice954 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D954 5 repair parse-partial"
+     (slice954 32 40 =
+      [
+        "79393534090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b954\"";
+        "{\"\239\191\189k954\":1908}";
+        "{\"a\":[{\"b954\":[{\"c954\":\"954\239\191\189\"}]}]}";
+        "12 0 496 954 384 0 0 10";
+        "{\\\"j\\\":[954,],}" ])
+   ;
+   check "D954 6 parse-partial shapes"
+     (slice954 40 48 =
+      [
+        "{'k':1908}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u954x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[954,1908]";
+        "{\"a\":954}" ])
+   ;
+   check "D954 7 parse-partial allow merge"
+     (slice954 48 56 =
+      [
+        "\"x954\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "954" ])
+   ;
+   check "D954 8 merge cost-matches"
+     (slice954 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s954\"";
+        "[954,1908]";
+        "{}";
+        "[954e-999]";
+        "[954]";
+        "\"s954\"";
+        "954" ])
+   ;
+   check "D954 9 cost-matches ops"
+     (slice954 64 72 =
+      [
+        "true";
+        "[954]";
+        "Infinity";
+        "-Infinity";
+        "954";
+        "[954]";
+        "{\"a\":1908}";
+        "{\"a\":[1908]}" ])
+   ;
+   check "D954 10 override factor"
+     (slice954 72 80 =
+      [
+        "{\"a\":954,\"b\":1908,\"c\":2862}";
+        "{\"a\":954}";
+        "{\"a\":{\"b\":{\"d\":1908},\"c\":1908}}";
+        "{\"a\":1908,\"when\":{\"x\":954}}";
+        "{\"a\":954}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D954 11 factor estimate"
+     (slice954 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D954 12 estimate facts trim encode"
+     (slice954 88 96 =
+      [
+        "false";
+        "{\"price\":954,\"overrides\":\"x954\"}";
+        "{\"price\":954,\"overrides\":[954]}";
+        "{\"price\":2862,\"overrides\":[{\"price\":1908},{\"when\":{},\"price\":2862}],\"when\":{}}";
+        "{\"price\":1908,\"overrides\":[{\"when\":{\"x\":{\"equals\":954}},\"price\":1908},{\"price\":2862}],\"when\":{\"x\":{\"equals\":954}}}";
+        "1.";
+        "1908.";
+        "1." ])
+   ;
+   check "D954 13 encode valid-url"
+     (slice954 96 104 =
+      [
+        "1.";
+        "954.";
+        "1.";
+        "954.";
+        "0.";
+        "1908.";
+        "0.";
+        "954." ])
+   ;
+   check "D954 14 valid-url query endpoint"
+     (slice954 104 112 =
+      [
+        "0.";
+        "1908.";
+        "nan";
+        "serviceTier=priority954,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=954h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1908.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h954/api";
+        "" ])
+   ;
+   check "D954 15 endpoint normalize"
+     (slice954 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~954._-";
+        "x%20y%25z954";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D954 16 normalize fold"
+     (slice954 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=954#frag&z=";
+        "http://h/p?b=v954";
+        "http://h/p?a=954&b=1908";
+        "http://h/p?a=954&a=1908";
+        "http://h/api/v954" ])
+   ;
+   check "D954 17 fold secret auth"
+     (slice954 128 136 =
+      [
+        "http://h/v954/?a=954&a=1908";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first954] | assistant:[call:c954/f954] | tool:[res:c954/f954={\"type\":\"text\",\"value\":\"ok954\"}]";
+        "assistant:[call:954/h954] | tool:[res:954/h954={\"type\":\"text\",\"value\":\"ok954\"}]";
+        "assistant:[call:954/f,call:1908/g] | tool:[res:954/f={\"type\":\"text\",\"value\":\"a954\"},res:1908/g={\"type\":\"text\",\"value\":\"dup954\"}]";
+        "developer:[text:dev954]";
+        "user:[file:{\"uri\":\"u954.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:954/f] | tool:[res:954/f={\"type\":\"text\",\"value\":\"x954\"}]" ])
+   ;
+   check "D954 18 auth headers api-key"
+     (slice954 136 144 =
+      [
+        "user:[text:mid954] | tool:[res:954/f={\"type\":\"text\",\"value\":\"x954\"}]";
+        "T:a954b954,R:r954";
+        "none";
+        "Some:part954";
+        "t954a,t954a";
+        "T:ghost954";
+        "T:fin954b954";
+        "R:r954" ])
+   ;
+   check "D954 19 auth custom media kind"
+     (slice954 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "954";
+        "X-A=954,x-a=1908,x-c=2862";
+        "X-B=1908";
+        "Ok authorization=Bearer  ";
+        "Ok =v954";
+        "Ok authorization=Bearer v954";
+        "Ok " ])
+   ;
+   check "D954 20 media detect extension"
+     (slice954 152 160 =
+      [
+        "Ok authorization=Bearer env954";
+        "Err :Missing auth credential: ";
+        "Ok a=954,b=1908";
+        "Ok b=954";
+        "Authentication:Missing auth credential: ";
+        "Err K954:K954 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D954 21 media data-url base64"
+     (slice954 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D954 22 base64 make inline"
+     (slice954 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/954";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D954 23 inline source asset"
+     (slice954 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D954 24 asset gateway resolve"
+     (slice954 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTU0";
+        "application/octet-stream|url:https://h/x954.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x954.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D954 25 resolve select cache"
+     (slice954 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y954.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f954\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a954.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t954.png";
+        "all" ])
+   ;
+   check "D954 26 cache manual breakpoints"
+     (slice954 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D954 27 breakpoints places partial"
+     (slice954 208 216 =
+      [
+        "true false none";
+        "tools[ns954(1),b954*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t954*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D954 28 partial extraction"
+     (slice954 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi954\"}";
+        "";
+        "none";
+        "new954";
+        "old954";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D954 29 extraction decode response"
+     (slice954 224 232 =
+      [
+        "/a/b/c954|//";
+        "{\"model\":\"m954\",\"state\":\"input954\",\"fields\":{\"h954\":{\"type\":\"text\"},\"i954\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x954\"}";
+        "{\"value\":954.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[954]}" ])
+   ;
+   check "D954 30 compaction encoding"
+     (slice954 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b954\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q954/i954";
+        "none";
+        "none" ])
+   ;
+   check "D954 31 encoding route"
+     (slice954 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger954";
+        "Unknown compaction mechanism: auto954";
+        "gzip,zstd,none,none";
+        "260";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D954 32 route terminal stream"
+     (slice954 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v954/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
