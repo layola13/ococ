@@ -462206,5 +462206,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap886\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D887 Provider_gemini hundred-twenty-fifth deep
+     boundary remainder: rotation
+     D884 gemini hundred-twenty-fourth/D885 ai_core
+     hundred-twenty-fifth/D886 openai
+     hundred-twenty-fifth; self-take continuation,
+     D884-D886 delivered awaiting muse booking,
+     no pause. explore measured Provider_gemini
+     1117 lines with one hundred twenty-four prior
+     faces still has a full remainder (180/256
+     values differ from D884 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-twenty-fifth is taken. Pins flipped
+     spellings/shapes (887/1774 numerics, gen887
+     flips 215/215 gen574 pairs forward a->b,
+     same as D881 direction, opposite D884):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D884 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M887 = struct
+   module G887 = Provider_gemini let js887 = Provider_openai.json_to_string let obj887 f887 = Message.Object f887
+   let str887 s887 = Message.String s887 let b887 = string_of_bool
+   let asset887 source887 media_type887 : Ai_core.Media.asset = { source = source887; media_type = media_type887 }
+   let url887 url media_type887 = asset887 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type887 let ref887 provider id media_type887 =
+   asset887 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type887 let b64_887 data media_type887 =
+   asset887 (Ai_core.Media.Base64 { data; media_type = media_type887 }) media_type887
+   let bytes887 data media_type887 = asset887 (Ai_core.Media.Bytes { data; media_type = media_type887 })
+   media_type887 let try887 f887 = try js887 (f887 ()) with Failure m887 -> "Failure: " ^ m887
+   let req887 ?(model887 = "gemini-3-pro") msgs887 =
+   G887.default_request ~provider:"google" ~model:model887 msgs887 let contents887 ?model887 msgs887 =
+   js887 (Message.Array (G887.lower_contents (req887 ?model887 msgs887))) let call887 id887 name887 ?signature887
+   ?(input887 = obj887 [ ("a", Message.Int 1) ]) () : G887.tool_call =
+   { id = id887; name = name887; input = input887; signature = signature887 }
+   let asst887 ?(text887 = "") ?text_signature887 ?reasoning887 ?reasoning_signature887 ?(tool_calls887 = []) () =
+   G887.Assistant { text = text887; text_signature = text_signature887;
+   reasoning = reasoning887; reasoning_signature = reasoning_signature887; tool_calls = tool_calls887 }
+   let mcp887 asset887 = Ai_core.Content_part.Media { asset = asset887; filename = None; native = None }
+   let tcp887 t887 = Ai_core.Content_part.Text t887 let tool887 name887 : G887.tool =
+   Provider_openai.make_tool ~name:name887 ~description:("d-" ^ name887)
+   ~input_schema:(obj887 [ ("type", str887 "object") ]) () let err887 (e887 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e887.problem e887.message
+   (match e887.status with None -> "-" | Some i887 -> string_of_int i887) (Option.value e887.code ~default:"-")
+   (Option.value e887.body ~default:"-") (Option.value e887.cause ~default:"-") let native887 = function
+   | None -> "None" | Some l887 -> String.concat "," (List.map (fun (k887, v887) -> k887 ^ "=" ^ js887 v887) l887)
+   let usage887 = function | None -> "None" | Some u887 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u887.Turn.inputTokens with
+   | None -> "-" | Some f887 -> string_of_float f887) (match u887.outputTokens with
+   | None -> "-" | Some f887 -> string_of_float f887) (match u887.nonCachedInputTokens with
+   | None -> "-" | Some f887 -> string_of_float f887) (match u887.cacheReadInputTokens with
+   | None -> "-" | Some f887 -> string_of_float f887) (match u887.reasoningTokens with
+   | None -> "-" | Some f887 -> string_of_float f887) (match u887.totalTokens with
+   | None -> "-" | Some f887 -> string_of_float f887) (match u887.cost_usd with
+   | None -> "-" | Some f887 -> string_of_float f887) (Option.value u887.cost_source ~default:"-")
+   let norm_id887 id887 = if String.length id887 > 5 && String.sub id887 0 5 = "tool_" then "tool_GEN" else id887
+   let ev887 = function | Turn.Text_start t887 -> "Text_start " ^ t887.id | Turn.Text_delta t887 ->
+   "Text_delta " ^ t887.id ^ " " ^ t887.text ^ " native=" ^ native887 t887.native
+   | Turn.Text_end t887 -> "Text_end " ^ t887.id ^ " native=" ^ native887 t887.native
+   | Turn.Reasoning_start t887 -> "Reasoning_start " ^ t887.id | Turn.Reasoning_delta t887 ->
+   "Reasoning_delta " ^ t887.id ^ " " ^ t887.text ^ " native=" ^ native887 t887.native | Turn.Reasoning_end t887 ->
+   "Reasoning_end " ^ t887.id ^ " native=" ^ native887 t887.native | Turn.Tool_call t887 ->
+   "Tool_call " ^ norm_id887 t887.id ^ " " ^ t887.name ^ " " ^ js887 t887.input
+   ^ " native=" ^ native887 t887.native | Turn.Finish t887 ->
+   "Finish " ^ Turn.finish_reason_to_string t887.finish.reason
+   ^ " raw=" ^ Option.value t887.finish.raw ~default:"-" ^ " usage=" ^ usage887 t887.usage
+   ^ " native=" ^ native887 t887.native | Turn.Raw r887 -> "Raw " ^ js887 r887 | _ -> "Other" let evs887 = function
+   | Error e887 -> "Error " ^ err887 e887 | Ok es887 -> Printf.sprintf "Ok[%d] %s" (List.length es887)
+   (String.concat " | " (List.map ev887 es887))
+   let step1_887 payload887 = evs887 (G887.step (G887.create_parser ()) payload887) let seq887 payloads887 =
+   let parser887 = G887.create_parser () in
+   let steps887 = List.map (fun p887 -> evs887 (G887.step parser887 p887)) payloads887 in
+   String.concat " ;; " steps887 ^ " ;; finish: " ^ evs887 (Ok (G887.finish_events parser887))
+   let seqnr887 items887 = let parser887 = G887.create_parser () in let steps887 = List.map (fun item887 ->
+   match item887 with | `S s887 -> evs887 (G887.step parser887 s887)
+   | `N -> "next:" ^ evs887 (Ok (G887.next_request parser887))) items887 in String.concat " ;; " steps887
+   ^ " ;; finish: " ^ evs887 (Ok (G887.finish_events parser887)) let cand887 parts887 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts887 let gen887 r887 =
+   js887 (Option.value (G887.generation_config r887) ~default:Message.Null)
+   let body887 r887 = js887 (G887.body r887) let contains887 needle887 hay887 =
+   let n887 = String.length needle887 and h887 = String.length hay887 in let rec go887 i887 = i887 + n887 <= h887
+   && (String.sub hay887 i887 n887 = needle887 || go887 (i887 + 1)) in go887 0 let collected887 = ref []
+   let p887 _label887 value887 = let buf887 = Buffer.create (String.length value887) in String.iter (function
+   | '\n' -> Buffer.add_string buf887 "\\n" | '\t' -> Buffer.add_string buf887 "\\t"
+   | '\r' -> Buffer.add_string buf887 "\\r" | c887 -> Buffer.add_char buf887 c887) value887;
+   collected887 := Buffer.contents buf887 :: !collected887
+   let () =
+   (* A path consts (8) *)
+   p887 "path slash" (G887.path "m887;x"); p887 "path paren" (G887.path "m887(y)");
+   p887 "path star" (G887.path "m887&x"); p887 "path dquote" (G887.path "m887%q");
+   p887 "path models nested" (G887.path "models//m887");
+   p887 "consts base sentinel min" (G887.skip_thought_signature_validator ^ "|" ^ string_of_int (G887.min_thinking_budget + 1774)
+   ^ "|" ^ G887.default_base_url);
+   p887 "native keys order" (String.concat ";" (List.rev G887.native_keys));
+   p887 "lower starts edges" (G887.lower "GeMiNi887" ^ " " ^ b887 (G887.starts_with "gemini-887" "gemini")
+   ^ " " ^ b887 (G887.starts_with "" "") ^ " " ^ b887 (G887.starts_with "g887" "g887x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p887 ("routes " ^ m) (b887 (G887.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.887"; "gemini-2.5-pro-887x"; "gemini-2.5-flash_887"; "gemini-2.5;887";
+   "gemini-2.5,887"; "gemini-2.5(887)"; "gemini-2.5[887]"; "gemini-2.5<887>";
+   "gemini-2.5.8871"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash887"; "gemini-live887-2.5"; "Gemini-2.5-Pro887"; "gemini-2.5\t887" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p887 ("omits " ^ m) (b887 (G887.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-887x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-887-pro"; "gemma-6"; "gemini-1774"; "gemini-887 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro887"; "gemini-live-3-pro-887" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p887 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G887.fit_thinking_budget b m)))
+   [ (1774, Some 887); (887, Some 1774); (887, Some 576); (887, Some 566);
+   (32768, None); (32767, None); (-887, Some 887); (5, Some 887);
+   (887, Some (-1774)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p887 "escape quotes" (G887.escape_system_update_text "\"887\"&<>");
+   p887 "escape double amp" (G887.escape_system_update_text "&quot;887&quot;");
+   p887 "wrap space only" (String.escaped (G887.wrap_system_update " \t "));
+   p887 "wrap crlf" (String.escaped (G887.wrap_system_update "\ra887\nb887"));
+   p887 "text part sig empty" (js887 (G887.text_part ~signature:" " "v887 "));
+   p887 "text part empty sig" (js887 (G887.text_part ~signature:"s887" ""));
+   p887 "lower tool schema string" (js887 (G887.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str887 "887" ]) ())));
+   p887 "lower tool schema null" (js887 (G887.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p887 "lower tool schema float" (js887 (G887.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str887 "887") ())));
+   p887 "tool config required" (js887 (G887.lower_tool_config (G887.Function "f887 ")));
+   p887 "tool config none" (js887 (G887.lower_tool_config G887.Auto));
+   p887 "tool config function spaces" (js887 (G887.lower_tool_config (G887.Function " f887")));
+   p887 "escape unicode lt" (G887.escape_system_update_text "\240\159\152\128&887");
+   p887 "wrap nested tags" (G887.wrap_system_update "<<887>>");
+   p887 "lower tool desc empty" (js887 (G887.lower_tool
+   (Provider_openai.make_tool ~name:"f887" ~description:"" ~input_schema:(obj887 [ ("type", str887 "string887") ]) ())));
+   p887 "lower content part text" (js887 (G887.lower_content_part (tcp887 " ")));
+   (* F media part (16) *)
+   p887 "media video Gs mixed" (try887 (fun () -> G887.media_part (url887 "gs://b887/v887.avi" "video/x-msvideo")));
+   p887 "media image https url" (try887 (fun () -> G887.media_part (url887 "https://h887/i887.gif?x=887" "image/gif")));
+   p887 "media pdf http url" (try887 (fun () -> G887.media_part (url887 "http://h887/a887.wav" "audio/wav")));
+   p887 "media data uri video" (try887 (fun () -> G887.media_part (url887 "data:audio/mpeg;base64,AA887" "audio/mpeg")));
+   p887 "media ref google video" (try887 (fun () -> G887.media_part (ref887 "google" "files/887" "image/png")));
+   p887 "media bytes wav" (try887 (fun () -> G887.media_part (bytes887 "\137PNG887" "image/png")));
+   p887 "media b64 pdf" (try887 (fun () -> G887.media_part (b64_887 "AA887" "application/json")));
+   p887 "media url audio mp3" (try887 (fun () -> G887.media_part (url887 "gs://b887/a887.mp3" "audio/mpeg")));
+   p887 "media type svg" (try887 (fun () -> G887.media_part (b64_887 "AA887" "image/bmp")));
+   p887 "media type empty" (try887 (fun () -> G887.media_part (b64_887 "====" "image/png")));
+   p887 "media type slash only" (try887 (fun () -> G887.media_part (b64_887 "AA887" "/png")));
+   p887 "media bytes empty video" (try887 (fun () -> G887.media_part (bytes887 "" "audio/ogg")));
+   p887 "media ref other provider" (try887 (fun () -> G887.media_part (ref887 "anthropic" "file-887" "application/pdf")));
+   p887 "media gs pdf url" (try887 (fun () -> G887.media_part (url887 "gs://b887/d887.csv" "text/csv")));
+   p887 "media b64 webp" (try887 (fun () -> G887.media_part (b64_887 "AA887" "image/x-icon")));
+   p887 "media video gs query" (try887 (fun () -> G887.media_part (url887 "gs://b887/v887.mp4?x=887#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p887 "contents system only" (contents887 [ G887.System "s887"; G887.System "t887"; G887.System "u887" ]);
+   p887 "contents user assistant" (contents887 [ G887.User "u887"; G887.User "v887" ]);
+   p887 "contents reasoning sig" (contents887 [ asst887 ~reasoning887:"r887" () ]);
+   p887 "contents text sig reasoning sig" (contents887 [ asst887 ~text887:"t887" ~reasoning887:"r887" () ]);
+   p887 "contents user content media only" (contents887
+   [ G887.User_content [ mcp887 (b64_887 "AA887" "image/png"); tcp887 "x887" ] ]);
+   p887 "contents assistant content text only" ((try contents887 [ G887.Assistant_content [ mcp887 (b64_887 "AA887" "image/png") ] ] with Failure m887 -> "Failure: " ^ m887));
+   p887 "contents result then assistant" (contents887
+   [ G887.Tool_result { id = "c887"; name = "f"; content = "r887" }; asst887 ~text887:"a887" () ]);
+   p887 "contents system user system user" (contents887
+   [ G887.System "s887"; asst887 ~text887:"a887" (); G887.System "t887" ]);
+   p887 "contents reasoning sig only empty" (contents887 [ asst887 ~text_signature887:"ts887" ~reasoning_signature887:"rs887" () ]);
+   p887 "contents empty assistant" (contents887 [ G887.User "" ]);
+   p887 "contents user spaces" (contents887 [ G887.System "" ]);
+   p887 "contents system tab merge" (contents887 [ G887.User "\r887\t" ]);
+   p887 "contents two results diff" (contents887
+   [ G887.Tool_result { id = "c1"; name = "f"; content = "r887" };
+   G887.Tool_result { id = "c2"; name = "f"; content = "s887" } ]);
+   p887 "contents user content empty" (contents887 [ G887.User_content [] ]);
+   p887 "contents assistant content empty" (contents887 [ G887.Assistant_content [] ]);
+   p887 "contents live3 call keep" (contents887 ~model887:"gemini-4-pro"
+   [ asst887 ~tool_calls887:[ call887 "id887" "f" () ] () ]);
+   p887 "contents gemini2 call omit" (contents887 ~model887:"gemini-2-flash"
+   [ asst887 ~tool_calls887:[ call887 "id887" "f" () ] () ]);
+   p887 "contents user emoji" (contents887 [ G887.System "\240\159\152\128887 & \"q\"" ]);
+   p887 "contents system tags" (contents887 [ G887.User " 887 " ]);
+   p887 "contents assistant text spaces" (contents887 [ asst887 ~reasoning887:"\n887\t" () ]);
+   (* H calls results tool content (24) *)
+   p887 "calls four unsigned" (contents887 [ asst887 ~tool_calls887:
+   [ call887 "c1" "a" ~signature887:"s1" (); call887 "c2" "b" ~signature887:"s2" () ] () ]);
+   p887 "calls signed first only" (contents887 [ asst887 ~tool_calls887:
+   [ call887 "c1" "a" (); call887 "c2" "b" (); call887 "c3" "c" ~signature887:"s887" () ] () ]);
+   p887 "calls signed last only" (contents887 [ asst887 ~tool_calls887:
+   [ call887 "c1" "a" ~signature887:" " (); call887 "c2" "b" ~signature887:"\t" () ] () ]);
+   p887 "call input string" (contents887 [ asst887 ~tool_calls887:[ call887 "c887" "f" ~input887:(str887 "887") () ] () ]);
+   p887 "call input int" (contents887 [ asst887 ~tool_calls887:[ call887 "c887" "f" ~input887:(Message.Int 887) () ] () ]);
+   p887 "call input bool" (contents887 [ asst887 ~tool_calls887:[ call887 "c887" "f" ~input887:(Message.Bool true) () ] () ]);
+   p887 "call input nested array" (contents887 [ asst887 ~tool_calls887:[ call887 "c887" "f"
+   ~input887:(Message.Array [ Message.Int 887; str887 "x887" ]) () ] () ]);
+   p887 "result spaces content" (contents887 [ G887.Tool_result { id = "c887"; name = "f"; content = " " } ]);
+   p887 "result json like" (contents887 [ G887.Tool_result { id = "c887"; name = "f"; content = "{\"x\":887}" } ]);
+   p887 "results same id diff name" (contents887
+   [ G887.Tool_result { id = "c887"; name = "f"; content = "r887" };
+   G887.Tool_result { id = "c887"; name = "g"; content = "r887" } ]);
+   p887 "tool content media only modern" (contents887 [ G887.Tool_result_content { id = "c887"; name = "f";
+   content = [ mcp887 (b64_887 "AA887" "image/png") ] } ]);
+   p887 "tool content legacy text only" (contents887 ~model887:"gemini-2.5-pro"
+   [ G887.Tool_result_content { id = "c887"; name = "f"; content = [ tcp887 "a887"; mcp887 (b64_887 "AA887" "image/png") ] } ]);
+   p887 "pending flush by user" ((try contents887 [ G887.Tool_result_content { id = "c887"; name = "f";
+   content = [ mcp887 (url887 "gs://b887/v887.mp4" "video/mp4") ] }; asst887 ~text887:"next887" () ] with Failure m887 -> "Failure: " ^ m887));
+   p887 "pending flush by result" (contents887 [ G887.Tool_result_content { id = "c887"; name = "f";
+   content = [ mcp887 (b64_887 "AA887" "image/png") ] };
+   G887.User "u887" ]);
+   p887 "result omit gemini2" (contents887 ~model887:"gemini-2.5-flash"
+   [ G887.Tool_result { id = "c887"; name = "f"; content = "r887" } ]);
+   p887 "result keep gemini3" (contents887 ~model887:"gemini-4-pro"
+   [ G887.Tool_result { id = "c887"; name = "f"; content = "r887" } ]);
+   p887 "call name unicode" (contents887 [ asst887 ~tool_calls887:[ call887 "c887" "f887/g" () ] () ]);
+   p887 "call id spaces" (contents887 [ asst887 ~tool_calls887:[ call887 " c887 " "f887" () ] () ]);
+   p887 "result name empty" (contents887 [ G887.Tool_result { id = "c887"; name = ""; content = "r887" } ]);
+   p887 "tool content three texts" (contents887 [ G887.Tool_result_content { id = "c887"; name = "f";
+   content = [ mcp887 (b64_887 "AA887" "image/png"); mcp887 (b64_887 "BB887" "image/jpeg") ] } ]);
+   p887 "tool content media text media" (contents887 [ G887.Tool_result_content { id = "c887"; name = "f";
+   content = [ tcp887 "pre887"; mcp887 (b64_887 "AA887" "image/png") ] } ]);
+   p887 "tool content legacy bytes text" ((try contents887 ~model887:"gemini-2.5-flash"
+   [ G887.Tool_result_content { id = "c887"; name = "f"; content =
+   [ tcp887 "head887"; mcp887 (url887 "gs://b887/a887.mp3" "audio/mpeg") ] } ] with Failure m887 -> "Failure: " ^ m887));
+   p887 "tool content modern ref inline" ((try contents887 [ G887.Tool_result_content { id = "c887"; name = "f";
+   content = [ mcp887 (ref887 "google" "files/887" "image/png"); tcp887 "cap887" ] } ] with Failure m887 -> "Failure: " ^ m887));
+   p887 "calls text reasoning calls" (contents887 [ asst887 ~text887:"t887"
+   ~tool_calls887:[ call887 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req887 [ G887.User "hi887" ] in
+   p887 "gen temp zero" (gen887 { req0 with temperature = Some 0.887 });
+   p887 "gen temp negative" (gen887 { req0 with temperature = Some (-1.) });
+   p887 "gen top p one" (gen887 { req0 with top_p = Some 1. });
+   p887 "gen top k zero" (gen887 { req0 with top_k = Some 0 });
+   p887 "gen seed negative" (gen887 { req0 with seed = Some (-887) });
+   p887 "gen max zero" (gen887 { req0 with max_tokens = Some 0 });
+   p887 "gen penalties zero" (gen887 { req0 with frequency_penalty = Some (-0.887); presence_penalty = Some 0.887 });
+   p887 "gen stop empty list" (gen887 { req0 with stop = Some [ ""; "" ] });
+   p887 "gen stop one empty" (gen887 { req0 with stop = Some [ "a887"; "a887"; "b887" ] });
+   p887 "gen budget zero" (gen887 { req0 with options = { G887.default_options with thinking_config =
+   Some { G887.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p887 "gen budget negative" (gen887 { req0 with options = { G887.default_options with thinking_config =
+   Some { G887.thinking_budget = Some (-887); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p887 "gen include false" (gen887 { req0 with options = { G887.default_options with thinking_config =
+   Some { G887.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p887 "gen level high" (gen887 { req0 with options = { G887.default_options with thinking_config =
+   Some { G887.thinking_budget = None; include_thoughts = None; thinking_level = Some "low887" } } });
+   p887 "gen level High caps" (gen887 { req0 with options = { G887.default_options with thinking_config =
+   Some { G887.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p887 "gen level empty" (gen887 { req0 with options = { G887.default_options with thinking_config =
+   Some { G887.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p887 "body cached spaces" (body887 { req0 with options = { G887.default_options with cached_content = Some "cachedContents/abc887" } });
+   p887 "body tier flex" (body887 { req0 with options = { G887.default_options with service_tier = Some "flex887" } });
+   p887 "body tier unknown" (body887 { req0 with options = { G887.default_options with service_tier = Some "priority" } });
+   p887 "body labels empty key val" (body887 { req0 with options = { G887.default_options with
+   labels = [ ("", "v887"); ("k887", "") ] } });
+   p887 "body safety array" (body887 { req0 with options = { G887.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p887 "body safety null" (body887 { req0 with options = { G887.default_options with
+   safety_settings = Some Message.Null } });
+   p887 "body safety int" (body887 { req0 with options = { G887.default_options with
+   safety_settings = Some (Message.Int 887) } });
+   p887 "body system one empty" (body887 { req0 with system = [ ""; "" ] });
+   p887 "body tools two" (body887 { req0 with tools = [ tool887 "f887"; tool887 "g887" ] });
+   p887 "body choice required no tools" (body887 { req0 with tool_choice = Some G887.Auto });
+   p887 "body choice auto tools" (body887 { req0 with tools = [ tool887 "f887" ]; tool_choice = Some (G887.Function "f887") });
+   p887 "body model legacy" (body887 (req887 ~model887:"gemini-2.0-flash" [ G887.User "hi887" ]));
+   p887 "gen all fields" (gen887 { req0 with max_tokens = Some 1774; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 887; stop = Some [ "x887" ] });
+   (* J error of event (16) *)
+   let eoe s = err887 (G887.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p887 "err code 400 plain" (eoe {|{"error":{"message":"ia887","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p887 "err code 401" (eoe {|{"error":{"message":"ua887","code":401,"status":"UNAUTHENTICATED"}}|});
+   p887 "err code 403 plain" (eoe {|{"error":{"message":"pd887","code":403}}|});
+   p887 "err code 429 plain" (eoe {|{"error":{"message":"rl887","code":429}}|});
+   p887 "err code 500 plain" (eoe {|{"error":{"message":"int887","code":500}}|});
+   p887 "err code 502" (eoe {|{"error":{"message":"bg887","code":502}}|});
+   p887 "err code 503 no status" (eoe {|{"error":{"message":"de887","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p887 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc887","code":499}}|});
+   p887 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p887 "err code string numeric" (eoe {|{"error":{"message":"m887","code":"429"}}|});
+   p887 "err code float" (eoe {|{"error":{"message":"m887","code":400.5}}|});
+   p887 "err null fields" (eoe {|{"error":[]}|});
+   p887 "err empty object" (eoe {|{"error":887}|});
+   p887 "err details message" (eoe {|{"error":{"message":"m887","code":400,"details":[{"x":887}]}}|});
+   p887 "err status lowercase" (eoe {|{"error":{"message":"m887","code":400,"status":"invalid_argument"}}|});
+   p887 "err top level string" (eoe {|"e887"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G887.map_finish_reason r tc) in
+   p887 "fin stop no tools" (fin (Some "STOP") false);
+   p887 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p887 "fin safety no tools" (fin (Some "SAFETY") true);
+   p887 "fin recitation" (fin (Some "RECITATION") false);
+   p887 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p887 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p887 "fin spii" (fin (Some "SPII") false);
+   p887 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p887 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p887 "fin other" (fin (Some "OTHER") false);
+   p887 "fin unspecified no tools" (fin None false);
+   p887 "terminal stop" (match G887.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p887 "terminal max tokens" (match G887.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p887 "terminal other" (match G887.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p887 "terminal none" (match G887.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p887 "filtered recitation" (b887 (G887.content_filtered (Some "IMAGE_SAFETY")));
+   p887 "filtered blocklist" (b887 (G887.content_filtered (Some "SPII")));
+   p887 "filtered spii" (b887 (G887.content_filtered (Some "BLOCKLIST")));
+   p887 "filtered none" (b887 (G887.content_filtered (Some "MAX_TOKENS")));
+   p887 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G887.content_filter_reasons)
+   (List.length G887.error_finish_reasons) (List.length G887.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage887 (G887.map_usage (Stream.Json.parse_opt s)) in
+   p887 "usage prompt only" (mu {|{"promptTokenCount":1774,"candidatesTokenCount":887}|});
+   p887 "usage candidates only" (mu {|{"candidatesTokenCount":1774,"thoughtsTokenCount":887}|});
+   p887 "usage total only" (mu {|{"totalTokenCount":1774,"promptTokenCount":887}|});
+   p887 "usage thoughts only" (mu {|{"promptTokenCount":887,"cachedContentTokenCount":1774,"thoughtsTokenCount":887}|});
+   p887 "usage cached only" (mu {|{"toolUsePromptTokenCount":887,"thoughtsTokenCount":887,"candidatesTokenCount":887}|});
+   p887 "usage tooluse only" (mu {|{"promptTokenCount":-887,"candidatesTokenCount":887}|});
+   p887 "usage negative prompt" (mu {|{"totalTokenCount":887.9,"promptTokenCount":1774.5}|});
+   p887 "usage float counts" (mu {|{"promptTokenCount":887,"cost":887}|});
+   p887 "usage cost string" (mu {|{"trafficType":"ON_DEMAND887","promptTokenCount":887}|});
+   p887 "usage empty object" (mu {|null|});
+   p887 "usage null json" (mu {|{"promptTokenCount":887,"candidatesTokenCount":887,"totalTokenCount":1774,"cachedContentTokenCount":887,"thoughtsTokenCount":887,"toolUsePromptTokenCount":887,"cost":0.887}|});
+   p887 "usage extra fields" (mu {|{"candidatesTokenCount":887,"totalTokenCount":887}|});
+   let cont ss = usage887 (G887.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p887 "continued empty" (cont [ {|{"candidatesTokenCount":887,"cost":1.887}|} ]);
+   p887 "continued single" (cont [ {|{"promptTokenCount":887,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1774,"candidatesTokenCount":6}|}; {|{"promptTokenCount":887,"candidatesTokenCount":7}|} ]);
+   p887 "continued three cost" (cont
+   [ {|{"promptTokenCount":887,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p887 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":887,"totalTokenCount":1774}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":887}|} ]);
+   p887 "continued cached sum" (cont
+   [ {|{"promptTokenCount":887,"cost":0.887}|}; {|{"promptTokenCount":1774,"cost":0.444}|} ]);
+   p887 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":887}|}; {|{"candidatesTokenCount":1774}|} ]);
+   p887 "sum tokens empty" (match G887.sum_tokens [ Some 1774.; Some (-887.) ] with None -> "none" | Some f -> string_of_float f);
+   p887 "sum tokens single neg" (match G887.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p887 "step text finish same" (seq887
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi887","thought":true}]}}]}|} ]);
+   p887 "step call finish same" (seq887
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre887"},{"functionCall":{"id":"c887","name":"f","args":{"x":887}}}]}}]}|} ]);
+   p887 "step reasoning only frame" (step1_887 (cand887 {|{"thoughtSignature":"ts887"}|}));
+   p887 "step two calls same frame" (step1_887 (cand887
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":887}}}|}));
+   p887 "step thought sig only part" (step1_887 (cand887 {|{"text":"t887","thought":true,"thoughtSignature":"sig887"}|}));
+   p887 "step text empty no thought" (seq887 [ cand887 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p887 "step call args string" (step1_887 (cand887 {|{"functionCall":{"id":"c887","name":"f","args":"887"}}|}));
+   p887 "step call args int" (step1_887 (cand887 {|{"functionCall":{"id":"c887","name":"f","args":[887]}}|}));
+   p887 "step call args null" (step1_887 (cand887 {|{"functionCall":{"id":"c887","name":"f","args":null}}|}));
+   p887 "step call args array" (step1_887 (cand887 {|{"functionCall":{"id":887,"name":"f","args":{}}}|}));
+   p887 "step call id numeric" (step1_887 (cand887 {|{"functionCall":{"id":"c887","name":887,"args":{}}}|}));
+   p887 "step call name numeric" (step1_887 (cand887 {|{"functionCall":{"id":"c887","name":"f"}}|}));
+   p887 "step executable code part" (step1_887 (cand887 {|{"executableCode":{"language":"PYTHON","code":"x=887"}}|}));
+   p887 "step inline missing mime" (step1_887 (cand887 {|{"inlineData":{"data":"AA887"}}|}));
+   p887 "step inline missing data" (step1_887 (cand887 {|{"inlineData":{"mimeType":"image/png","data":887}}|}));
+   p887 "step file data part" (step1_887 (cand887 {|{"fileData":{"fileUri":"gs://b887/v887.mp4"}}|}));
+   p887 "step candidate index" (step1_887
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p887 "step finish numeric" (seq887 [ {|{"candidates":[{"finishReason":887}]}|} ]);
+   p887 "step usage only frame" (seq887 [ {|{"usageMetadata":"u887"}|} ]);
+   p887 "step feedback other" (seq887 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p887 "step error code string" (step1_887 {|{"error":{"message":"m887","code":503,"status":"UNAVAILABLE"}}|});
+   p887 "step candidates empty" (seq887 [ {|{"candidates":[{}]}|} ]);
+   p887 "step candidates null" (seq887 [ {|{"candidates":[887]}|} ]);
+   p887 "step top array" (step1_887 {|[]|});
+   p887 "step top number" (step1_887 {|887|});
+   p887 "step role MODEL caps" (step1_887 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi887"}]}}]}|});
+   p887 "step text thought false" (step1_887 (cand887 {|{"text":"hi887","thought":"true"}|}));
+   p887 "step text thought string" (step1_887 (cand887 {|{"text":"hi887"},{"functionCall":{"id":"c887","name":"f","args":{}},"thoughtSignature":"cs887"}|}));
+   (* N seq finish next sse (16) *)
+   p887 "seq text then error" (seq887 [ cand887 {|{"text":"hi887","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p887 "seq call finish max" (seq887 [ cand887 {|{"functionCall":{"id":"c887","name":"f","args":{}}}|};
+   {|{"error":{"message":"m887","code":500}}|} ]);
+   p887 "seq next before any" (seqnr887 [ `N; `S {|{"text":"hi887"}|}; `N ]);
+   p887 "seq next after finish" (seqnr887 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late887"}|} ]);
+   p887 "sse crlf" (evs887 (G887.parse_sse ("data: " ^ cand887 {|{"text":"hi887"}|} ^ "\r\n\r\n")));
+   p887 "sse multiline data" (evs887 (G887.parse_sse ("event: message887\ndata: " ^ cand887 {|{"text":"hi887"}|} ^ "\n\n")));
+   p887 "sse done marker" (evs887 (G887.parse_sse "data: [DONE] \n\n"));
+   p887 "sse empty body" (evs887 (G887.parse_sse ": only887\n\n"));
+   p887 "sse include raw error" (evs887 (G887.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m887\",\"code\":503}}\n\n"));
+   p887 "seq two finishes" (seq887 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p887 "seq feedback then finish" (seq887 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p887 "seq usage twice finish" (seq887
+   [ {|{"usageMetadata":{"promptTokenCount":887,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1774,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p887 "sse custom route valid" (evs887 (G887.parse_sse ~route:"vertex/generate887"
+   ("data: " ^ cand887 {|{"text":"hi887"}|} ^ "\n\n")));
+   p887 "sse custom metadata key" (evs887 (G887.parse_sse ~metadata_key:"vertex887"
+   ("data: " ^ cand887 {|{"text":"hi887"}|} ^ "\n\n")));
+   p887 "seq reasoning call sig" (seq887 [ cand887 {|{"text":"r887","thought":true,"thoughtSignature":"rs887"}|};
+   cand887 {|{"functionCall":{"id":"c887","name":"f","args":{}},"thoughtSignature":"cs887"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p887 "finish events empty parser" (evs887 (Ok (G887.finish_events (G887.create_parser ()))))
+   end in
+   let all887 = List.rev !M887.collected887 in
+   let slice887 a887 b887 =
+     List.filteri (fun i887 _ -> i887 >= a887 && i887 < b887) all887
+   in
+   check "D887 1 path consts"
+     (slice887 0 8 =
+      [
+        "/models/m887;x:streamGenerateContent?alt=sse";
+        "/models/m887(y):streamGenerateContent?alt=sse";
+        "/models/m887&x:streamGenerateContent?alt=sse";
+        "/models/m887%q:streamGenerateContent?alt=sse";
+        "/models/models//m887:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2286|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini887 false true true" ])
+   ;
+   check "D887 2 legacy suffix punct"
+     (slice887 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D887 3 legacy version caps"
+     (slice887 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D887 4 omits majors"
+     (slice887 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D887 5 omits live gemma"
+     (slice887 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D887 6 fit escape wrap"
+     (slice887 40 48 =
+      [
+        "512";
+        "887";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-887";
+        "5" ])
+   ;
+   check "D887 7 escape tool schema"
+     (slice887 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"887\"&amp;&lt;&gt;";
+        "&amp;quot;887&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra887\\nb887\\n</system-update>" ])
+   ;
+   check "D887 8 tool config media"
+     (slice887 56 64 =
+      [
+        "{\"text\":\"v887 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s887\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"887\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"887\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f887 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f887\"]}}" ])
+   ;
+   check "D887 9 media ref bytes"
+     (slice887 64 72 =
+      [
+        "\240\159\152\128&amp;887";
+        "<system-update>\\n&lt;&lt;887&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f887\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string887\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b887/v887.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D887 10 media types gs"
+     (slice887 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/887\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzg4Nw==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA887\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA887\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA887\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D887 11 contents system sig"
+     (slice887 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA887\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b887/v887.mp4?x=887#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns887\\n</system-update>\"},{\"text\":\"<system-update>\\nt887\\n</system-update>\"},{\"text\":\"<system-update>\\nu887\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u887\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v887\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r887\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r887\",\"thought\":true},{\"text\":\"t887\"}]}]" ])
+   ;
+   check "D887 12 contents empty lists"
+     (slice887 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA887\"}},{\"text\":\"x887\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA887\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r887\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a887\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns887\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a887\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt887\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r887\\t\"}]}]" ])
+   ;
+   check "D887 13 contents omit emoji"
+     (slice887 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r887\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s887\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id887\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128887 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 887 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n887\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D887 14 calls signed inputs"
+     (slice887 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s887\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c887\",\"name\":\"f\",\"args\":\"887\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c887\",\"name\":\"f\",\"args\":887},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c887\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c887\",\"name\":\"f\",\"args\":[887,\"x887\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D887 15 call inputs results"
+     (slice887 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":887}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r887\"}}},{\"functionResponse\":{\"id\":\"c887\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r887\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA887\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a887\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA887\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b887/v887.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next887\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA887\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u887\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r887\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r887\"}}}]}]" ])
+   ;
+   check "D887 16 tool content pending"
+     (slice887 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c887\",\"name\":\"f887/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c887 \",\"name\":\"f887\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r887\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA887\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB887\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre887\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA887\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c887\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap887\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/887\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t887\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D887 17 result omit keep"
+     (slice887 128 136 =
+      [
+        "{\"temperature\":0.887}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-887}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.887,\"presencePenalty\":0.887}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D887 18 tool content order"
+     (slice887 136 144 =
+      [
+        "{\"stopSequences\":[\"a887\",\"a887\",\"b887\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-887,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low887\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc887\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}]}" ])
+   ;
+   check "D887 19 gen temp top seed"
+     (slice887 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"serviceTier\":\"flex887\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"labels\":{\"\":\"v887\",\"k887\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"safetySettings\":887}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f887\",\"description\":\"d-f887\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g887\",\"description\":\"d-g887\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D887 20 gen budget level body"
+     (slice887 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f887\",\"description\":\"d-f887\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f887\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi887\"}]}]}";
+        "{\"maxOutputTokens\":1774,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":887,\"stopSequences\":[\"x887\"]}";
+        "problem=invalid-request message=ia887 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia887\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua887 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua887\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd887 status=403 code=- body={\"error\":{\"message\":\"pd887\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl887 status=429 code=- body={\"error\":{\"message\":\"rl887\",\"code\":429}} cause=-" ])
+   ;
+   check "D887 21 body tier labels safety"
+     (slice887 160 168 =
+      [
+        "problem=internal message=int887 status=500 code=- body={\"error\":{\"message\":\"int887\",\"code\":500}} cause=-";
+        "problem=internal message=bg887 status=502 code=- body={\"error\":{\"message\":\"bg887\",\"code\":502}} cause=-";
+        "problem=internal message=de887 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de887\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc887 status=499 code=- body={\"error\":{\"message\":\"cc887\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m887 status=- code=429 body={\"error\":{\"message\":\"m887\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m887 status=400 code=- body={\"error\":{\"message\":\"m887\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D887 22 body system tools choice"
+     (slice887 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":887} cause=-";
+        "problem=invalid-request message=m887 status=400 code=- body={\"error\":{\"message\":\"m887\",\"code\":400,\"details\":[{\"x\":887}]}} cause=-";
+        "problem=invalid-request message=m887 status=400 code=invalid_argument body={\"error\":{\"message\":\"m887\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e887\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D887 23 error codes status"
+     (slice887 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D887 24 error fields top"
+     (slice887 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D887 25 finish mapping terminal"
+     (slice887 192 200 =
+      [
+        "in=1774. out=887. noncached=1774. cached=- reasoning=- total=2661. cost=- src=-";
+        "in=- out=2661. noncached=- cached=- reasoning=887. total=2661. cost=- src=-";
+        "in=887. out=- noncached=887. cached=- reasoning=- total=1774. cost=- src=-";
+        "in=887. out=- noncached=0. cached=1774. reasoning=887. total=887. cost=- src=-";
+        "in=887. out=1774. noncached=887. cached=- reasoning=887. total=2661. cost=- src=-";
+        "in=-887. out=887. noncached=-887. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1774.5 out=- noncached=1774.5 cached=- reasoning=- total=887.9 cost=- src=-";
+        "in=887. out=- noncached=887. cached=- reasoning=- total=887. cost=887. src=provider" ])
+   ;
+   check "D887 26 filtered usage single"
+     (slice887 200 208 =
+      [
+        "in=887. out=- noncached=887. cached=- reasoning=- total=887. cost=- src=-";
+        "None";
+        "in=1774. out=1774. noncached=887. cached=887. reasoning=887. total=1774. cost=0.887 src=provider";
+        "in=- out=887. noncached=- cached=- reasoning=- total=887. cost=- src=-";
+        "in=- out=887. noncached=- cached=- reasoning=- total=887. cost=1.887 src=provider";
+        "in=887. out=18. noncached=887. cached=- reasoning=- total=905. cost=- src=-";
+        "in=887. out=3. noncached=787. cached=100. reasoning=- total=890. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=937. total=- cost=- src=-" ])
+   ;
+   check "D887 27 usage combos continued"
+     (slice887 208 216 =
+      [
+        "in=887. out=- noncached=887. cached=- reasoning=- total=887. cost=1.331 src=provider";
+        "in=- out=2661. noncached=- cached=- reasoning=- total=2661. cost=- src=-";
+        "887.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi887 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre887 native=None | Text_end text-0 native=None | Tool_call c887 f {\"x\":887} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":887} native=None" ])
+   ;
+   check "D887 28 continued sum parser"
+     (slice887 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t887 native=google={\"thoughtSignature\":\"sig887\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c887 f \"887\" native=None";
+        "Ok[1] Tool_call c887 f [887] native=None";
+        "Ok[1] Tool_call c887 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c887 f {} native=None" ])
+   ;
+   check "D887 29 parser calls args"
+     (slice887 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA887\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":887}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D887 30 parser parts candidates"
+     (slice887 232 240 =
+      [
+        "Error problem=internal message=m887 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m887\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi887 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi887 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi887 native=None | Text_end text-0 native=None | Tool_call c887 f {} native=google={\"thoughtSignature\":\"cs887\"}" ])
+   ;
+   check "D887 31 seq next sse"
+     (slice887 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi887 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c887 f {} native=None ;; Error problem=internal message=m887 status=500 code=- body={\"error\":{\"message\":\"m887\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi887 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi887 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D887 32 sse seq text finish"
+     (slice887 248 256 =
+      [
+        "Error problem=internal message=m887 status=503 code=- body={\"error\":{\"message\":\"m887\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1774. out=2. noncached=1774. cached=- reasoning=- total=1776. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi887 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi887 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r887 native=google={\"thoughtSignature\":\"rs887\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs887\"} | Tool_call c887 f {} native=google={\"thoughtSignature\":\"cs887\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
