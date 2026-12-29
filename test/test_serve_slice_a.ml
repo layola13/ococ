@@ -471780,5 +471780,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap898\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D899 Provider_gemini hundred-twenty-ninth deep
+     boundary remainder: rotation
+     D896 gemini hundred-twenty-eighth/D897 ai_core
+     hundred-twenty-ninth/D898 openai
+     hundred-twenty-ninth; self-take continuation,
+     D896-D898 delivered awaiting muse booking,
+     no pause. explore measured Provider_gemini
+     1117 lines with one hundred twenty-eight prior
+     faces still has a full remainder (180/256
+     values differ from D896 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-twenty-ninth is taken. Pins flipped
+     spellings/shapes (899/1798 numerics, gen899
+     flips 215/215 gen574 pairs forward a->b,
+     same as D893 direction, opposite D896):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D896 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M899 = struct
+   module G899 = Provider_gemini let js899 = Provider_openai.json_to_string let obj899 f899 = Message.Object f899
+   let str899 s899 = Message.String s899 let b899 = string_of_bool
+   let asset899 source899 media_type899 : Ai_core.Media.asset = { source = source899; media_type = media_type899 }
+   let url899 url media_type899 = asset899 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type899 let ref899 provider id media_type899 =
+   asset899 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type899 let b64_899 data media_type899 =
+   asset899 (Ai_core.Media.Base64 { data; media_type = media_type899 }) media_type899
+   let bytes899 data media_type899 = asset899 (Ai_core.Media.Bytes { data; media_type = media_type899 })
+   media_type899 let try899 f899 = try js899 (f899 ()) with Failure m899 -> "Failure: " ^ m899
+   let req899 ?(model899 = "gemini-3-pro") msgs899 =
+   G899.default_request ~provider:"google" ~model:model899 msgs899 let contents899 ?model899 msgs899 =
+   js899 (Message.Array (G899.lower_contents (req899 ?model899 msgs899))) let call899 id899 name899 ?signature899
+   ?(input899 = obj899 [ ("a", Message.Int 1) ]) () : G899.tool_call =
+   { id = id899; name = name899; input = input899; signature = signature899 }
+   let asst899 ?(text899 = "") ?text_signature899 ?reasoning899 ?reasoning_signature899 ?(tool_calls899 = []) () =
+   G899.Assistant { text = text899; text_signature = text_signature899;
+   reasoning = reasoning899; reasoning_signature = reasoning_signature899; tool_calls = tool_calls899 }
+   let mcp899 asset899 = Ai_core.Content_part.Media { asset = asset899; filename = None; native = None }
+   let tcp899 t899 = Ai_core.Content_part.Text t899 let tool899 name899 : G899.tool =
+   Provider_openai.make_tool ~name:name899 ~description:("d-" ^ name899)
+   ~input_schema:(obj899 [ ("type", str899 "object") ]) () let err899 (e899 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e899.problem e899.message
+   (match e899.status with None -> "-" | Some i899 -> string_of_int i899) (Option.value e899.code ~default:"-")
+   (Option.value e899.body ~default:"-") (Option.value e899.cause ~default:"-") let native899 = function
+   | None -> "None" | Some l899 -> String.concat "," (List.map (fun (k899, v899) -> k899 ^ "=" ^ js899 v899) l899)
+   let usage899 = function | None -> "None" | Some u899 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u899.Turn.inputTokens with
+   | None -> "-" | Some f899 -> string_of_float f899) (match u899.outputTokens with
+   | None -> "-" | Some f899 -> string_of_float f899) (match u899.nonCachedInputTokens with
+   | None -> "-" | Some f899 -> string_of_float f899) (match u899.cacheReadInputTokens with
+   | None -> "-" | Some f899 -> string_of_float f899) (match u899.reasoningTokens with
+   | None -> "-" | Some f899 -> string_of_float f899) (match u899.totalTokens with
+   | None -> "-" | Some f899 -> string_of_float f899) (match u899.cost_usd with
+   | None -> "-" | Some f899 -> string_of_float f899) (Option.value u899.cost_source ~default:"-")
+   let norm_id899 id899 = if String.length id899 > 5 && String.sub id899 0 5 = "tool_" then "tool_GEN" else id899
+   let ev899 = function | Turn.Text_start t899 -> "Text_start " ^ t899.id | Turn.Text_delta t899 ->
+   "Text_delta " ^ t899.id ^ " " ^ t899.text ^ " native=" ^ native899 t899.native
+   | Turn.Text_end t899 -> "Text_end " ^ t899.id ^ " native=" ^ native899 t899.native
+   | Turn.Reasoning_start t899 -> "Reasoning_start " ^ t899.id | Turn.Reasoning_delta t899 ->
+   "Reasoning_delta " ^ t899.id ^ " " ^ t899.text ^ " native=" ^ native899 t899.native | Turn.Reasoning_end t899 ->
+   "Reasoning_end " ^ t899.id ^ " native=" ^ native899 t899.native | Turn.Tool_call t899 ->
+   "Tool_call " ^ norm_id899 t899.id ^ " " ^ t899.name ^ " " ^ js899 t899.input
+   ^ " native=" ^ native899 t899.native | Turn.Finish t899 ->
+   "Finish " ^ Turn.finish_reason_to_string t899.finish.reason
+   ^ " raw=" ^ Option.value t899.finish.raw ~default:"-" ^ " usage=" ^ usage899 t899.usage
+   ^ " native=" ^ native899 t899.native | Turn.Raw r899 -> "Raw " ^ js899 r899 | _ -> "Other" let evs899 = function
+   | Error e899 -> "Error " ^ err899 e899 | Ok es899 -> Printf.sprintf "Ok[%d] %s" (List.length es899)
+   (String.concat " | " (List.map ev899 es899))
+   let step1_899 payload899 = evs899 (G899.step (G899.create_parser ()) payload899) let seq899 payloads899 =
+   let parser899 = G899.create_parser () in
+   let steps899 = List.map (fun p899 -> evs899 (G899.step parser899 p899)) payloads899 in
+   String.concat " ;; " steps899 ^ " ;; finish: " ^ evs899 (Ok (G899.finish_events parser899))
+   let seqnr899 items899 = let parser899 = G899.create_parser () in let steps899 = List.map (fun item899 ->
+   match item899 with | `S s899 -> evs899 (G899.step parser899 s899)
+   | `N -> "next:" ^ evs899 (Ok (G899.next_request parser899))) items899 in String.concat " ;; " steps899
+   ^ " ;; finish: " ^ evs899 (Ok (G899.finish_events parser899)) let cand899 parts899 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts899 let gen899 r899 =
+   js899 (Option.value (G899.generation_config r899) ~default:Message.Null)
+   let body899 r899 = js899 (G899.body r899) let contains899 needle899 hay899 =
+   let n899 = String.length needle899 and h899 = String.length hay899 in let rec go899 i899 = i899 + n899 <= h899
+   && (String.sub hay899 i899 n899 = needle899 || go899 (i899 + 1)) in go899 0 let collected899 = ref []
+   let p899 _label899 value899 = let buf899 = Buffer.create (String.length value899) in String.iter (function
+   | '\n' -> Buffer.add_string buf899 "\\n" | '\t' -> Buffer.add_string buf899 "\\t"
+   | '\r' -> Buffer.add_string buf899 "\\r" | c899 -> Buffer.add_char buf899 c899) value899;
+   collected899 := Buffer.contents buf899 :: !collected899
+   let () =
+   (* A path consts (8) *)
+   p899 "path slash" (G899.path "m899;x"); p899 "path paren" (G899.path "m899(y)");
+   p899 "path star" (G899.path "m899&x"); p899 "path dquote" (G899.path "m899%q");
+   p899 "path models nested" (G899.path "models//m899");
+   p899 "consts base sentinel min" (G899.skip_thought_signature_validator ^ "|" ^ string_of_int (G899.min_thinking_budget + 1798)
+   ^ "|" ^ G899.default_base_url);
+   p899 "native keys order" (String.concat ";" (List.rev G899.native_keys));
+   p899 "lower starts edges" (G899.lower "GeMiNi899" ^ " " ^ b899 (G899.starts_with "gemini-899" "gemini")
+   ^ " " ^ b899 (G899.starts_with "" "") ^ " " ^ b899 (G899.starts_with "g899" "g899x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p899 ("routes " ^ m) (b899 (G899.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.899"; "gemini-2.5-pro-899x"; "gemini-2.5-flash_899"; "gemini-2.5;899";
+   "gemini-2.5,899"; "gemini-2.5(899)"; "gemini-2.5[899]"; "gemini-2.5<899>";
+   "gemini-2.5.8991"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash899"; "gemini-live899-2.5"; "Gemini-2.5-Pro899"; "gemini-2.5\t899" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p899 ("omits " ^ m) (b899 (G899.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-899x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-899-pro"; "gemma-6"; "gemini-1798"; "gemini-899 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro899"; "gemini-live-3-pro-899" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p899 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G899.fit_thinking_budget b m)))
+   [ (1798, Some 899); (899, Some 1798); (899, Some 576); (899, Some 566);
+   (32768, None); (32767, None); (-899, Some 899); (5, Some 899);
+   (899, Some (-1798)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p899 "escape quotes" (G899.escape_system_update_text "\"899\"&<>");
+   p899 "escape double amp" (G899.escape_system_update_text "&quot;899&quot;");
+   p899 "wrap space only" (String.escaped (G899.wrap_system_update " \t "));
+   p899 "wrap crlf" (String.escaped (G899.wrap_system_update "\ra899\nb899"));
+   p899 "text part sig empty" (js899 (G899.text_part ~signature:" " "v899 "));
+   p899 "text part empty sig" (js899 (G899.text_part ~signature:"s899" ""));
+   p899 "lower tool schema string" (js899 (G899.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str899 "899" ]) ())));
+   p899 "lower tool schema null" (js899 (G899.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p899 "lower tool schema float" (js899 (G899.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str899 "899") ())));
+   p899 "tool config required" (js899 (G899.lower_tool_config (G899.Function "f899 ")));
+   p899 "tool config none" (js899 (G899.lower_tool_config G899.Auto));
+   p899 "tool config function spaces" (js899 (G899.lower_tool_config (G899.Function " f899")));
+   p899 "escape unicode lt" (G899.escape_system_update_text "\240\159\152\128&899");
+   p899 "wrap nested tags" (G899.wrap_system_update "<<899>>");
+   p899 "lower tool desc empty" (js899 (G899.lower_tool
+   (Provider_openai.make_tool ~name:"f899" ~description:"" ~input_schema:(obj899 [ ("type", str899 "string899") ]) ())));
+   p899 "lower content part text" (js899 (G899.lower_content_part (tcp899 " ")));
+   (* F media part (16) *)
+   p899 "media video Gs mixed" (try899 (fun () -> G899.media_part (url899 "gs://b899/v899.avi" "video/x-msvideo")));
+   p899 "media image https url" (try899 (fun () -> G899.media_part (url899 "https://h899/i899.gif?x=899" "image/gif")));
+   p899 "media pdf http url" (try899 (fun () -> G899.media_part (url899 "http://h899/a899.wav" "audio/wav")));
+   p899 "media data uri video" (try899 (fun () -> G899.media_part (url899 "data:audio/mpeg;base64,AA899" "audio/mpeg")));
+   p899 "media ref google video" (try899 (fun () -> G899.media_part (ref899 "google" "files/899" "image/png")));
+   p899 "media bytes wav" (try899 (fun () -> G899.media_part (bytes899 "\137PNG899" "image/png")));
+   p899 "media b64 pdf" (try899 (fun () -> G899.media_part (b64_899 "AA899" "application/json")));
+   p899 "media url audio mp3" (try899 (fun () -> G899.media_part (url899 "gs://b899/a899.mp3" "audio/mpeg")));
+   p899 "media type svg" (try899 (fun () -> G899.media_part (b64_899 "AA899" "image/bmp")));
+   p899 "media type empty" (try899 (fun () -> G899.media_part (b64_899 "====" "image/png")));
+   p899 "media type slash only" (try899 (fun () -> G899.media_part (b64_899 "AA899" "/png")));
+   p899 "media bytes empty video" (try899 (fun () -> G899.media_part (bytes899 "" "audio/ogg")));
+   p899 "media ref other provider" (try899 (fun () -> G899.media_part (ref899 "anthropic" "file-899" "application/pdf")));
+   p899 "media gs pdf url" (try899 (fun () -> G899.media_part (url899 "gs://b899/d899.csv" "text/csv")));
+   p899 "media b64 webp" (try899 (fun () -> G899.media_part (b64_899 "AA899" "image/x-icon")));
+   p899 "media video gs query" (try899 (fun () -> G899.media_part (url899 "gs://b899/v899.mp4?x=899#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p899 "contents system only" (contents899 [ G899.System "s899"; G899.System "t899"; G899.System "u899" ]);
+   p899 "contents user assistant" (contents899 [ G899.User "u899"; G899.User "v899" ]);
+   p899 "contents reasoning sig" (contents899 [ asst899 ~reasoning899:"r899" () ]);
+   p899 "contents text sig reasoning sig" (contents899 [ asst899 ~text899:"t899" ~reasoning899:"r899" () ]);
+   p899 "contents user content media only" (contents899
+   [ G899.User_content [ mcp899 (b64_899 "AA899" "image/png"); tcp899 "x899" ] ]);
+   p899 "contents assistant content text only" ((try contents899 [ G899.Assistant_content [ mcp899 (b64_899 "AA899" "image/png") ] ] with Failure m899 -> "Failure: " ^ m899));
+   p899 "contents result then assistant" (contents899
+   [ G899.Tool_result { id = "c899"; name = "f"; content = "r899" }; asst899 ~text899:"a899" () ]);
+   p899 "contents system user system user" (contents899
+   [ G899.System "s899"; asst899 ~text899:"a899" (); G899.System "t899" ]);
+   p899 "contents reasoning sig only empty" (contents899 [ asst899 ~text_signature899:"ts899" ~reasoning_signature899:"rs899" () ]);
+   p899 "contents empty assistant" (contents899 [ G899.User "" ]);
+   p899 "contents user spaces" (contents899 [ G899.System "" ]);
+   p899 "contents system tab merge" (contents899 [ G899.User "\r899\t" ]);
+   p899 "contents two results diff" (contents899
+   [ G899.Tool_result { id = "c1"; name = "f"; content = "r899" };
+   G899.Tool_result { id = "c2"; name = "f"; content = "s899" } ]);
+   p899 "contents user content empty" (contents899 [ G899.User_content [] ]);
+   p899 "contents assistant content empty" (contents899 [ G899.Assistant_content [] ]);
+   p899 "contents live3 call keep" (contents899 ~model899:"gemini-4-pro"
+   [ asst899 ~tool_calls899:[ call899 "id899" "f" () ] () ]);
+   p899 "contents gemini2 call omit" (contents899 ~model899:"gemini-2-flash"
+   [ asst899 ~tool_calls899:[ call899 "id899" "f" () ] () ]);
+   p899 "contents user emoji" (contents899 [ G899.System "\240\159\152\128899 & \"q\"" ]);
+   p899 "contents system tags" (contents899 [ G899.User " 899 " ]);
+   p899 "contents assistant text spaces" (contents899 [ asst899 ~reasoning899:"\n899\t" () ]);
+   (* H calls results tool content (24) *)
+   p899 "calls four unsigned" (contents899 [ asst899 ~tool_calls899:
+   [ call899 "c1" "a" ~signature899:"s1" (); call899 "c2" "b" ~signature899:"s2" () ] () ]);
+   p899 "calls signed first only" (contents899 [ asst899 ~tool_calls899:
+   [ call899 "c1" "a" (); call899 "c2" "b" (); call899 "c3" "c" ~signature899:"s899" () ] () ]);
+   p899 "calls signed last only" (contents899 [ asst899 ~tool_calls899:
+   [ call899 "c1" "a" ~signature899:" " (); call899 "c2" "b" ~signature899:"\t" () ] () ]);
+   p899 "call input string" (contents899 [ asst899 ~tool_calls899:[ call899 "c899" "f" ~input899:(str899 "899") () ] () ]);
+   p899 "call input int" (contents899 [ asst899 ~tool_calls899:[ call899 "c899" "f" ~input899:(Message.Int 899) () ] () ]);
+   p899 "call input bool" (contents899 [ asst899 ~tool_calls899:[ call899 "c899" "f" ~input899:(Message.Bool true) () ] () ]);
+   p899 "call input nested array" (contents899 [ asst899 ~tool_calls899:[ call899 "c899" "f"
+   ~input899:(Message.Array [ Message.Int 899; str899 "x899" ]) () ] () ]);
+   p899 "result spaces content" (contents899 [ G899.Tool_result { id = "c899"; name = "f"; content = " " } ]);
+   p899 "result json like" (contents899 [ G899.Tool_result { id = "c899"; name = "f"; content = "{\"x\":899}" } ]);
+   p899 "results same id diff name" (contents899
+   [ G899.Tool_result { id = "c899"; name = "f"; content = "r899" };
+   G899.Tool_result { id = "c899"; name = "g"; content = "r899" } ]);
+   p899 "tool content media only modern" (contents899 [ G899.Tool_result_content { id = "c899"; name = "f";
+   content = [ mcp899 (b64_899 "AA899" "image/png") ] } ]);
+   p899 "tool content legacy text only" (contents899 ~model899:"gemini-2.5-pro"
+   [ G899.Tool_result_content { id = "c899"; name = "f"; content = [ tcp899 "a899"; mcp899 (b64_899 "AA899" "image/png") ] } ]);
+   p899 "pending flush by user" ((try contents899 [ G899.Tool_result_content { id = "c899"; name = "f";
+   content = [ mcp899 (url899 "gs://b899/v899.mp4" "video/mp4") ] }; asst899 ~text899:"next899" () ] with Failure m899 -> "Failure: " ^ m899));
+   p899 "pending flush by result" (contents899 [ G899.Tool_result_content { id = "c899"; name = "f";
+   content = [ mcp899 (b64_899 "AA899" "image/png") ] };
+   G899.User "u899" ]);
+   p899 "result omit gemini2" (contents899 ~model899:"gemini-2.5-flash"
+   [ G899.Tool_result { id = "c899"; name = "f"; content = "r899" } ]);
+   p899 "result keep gemini3" (contents899 ~model899:"gemini-4-pro"
+   [ G899.Tool_result { id = "c899"; name = "f"; content = "r899" } ]);
+   p899 "call name unicode" (contents899 [ asst899 ~tool_calls899:[ call899 "c899" "f899/g" () ] () ]);
+   p899 "call id spaces" (contents899 [ asst899 ~tool_calls899:[ call899 " c899 " "f899" () ] () ]);
+   p899 "result name empty" (contents899 [ G899.Tool_result { id = "c899"; name = ""; content = "r899" } ]);
+   p899 "tool content three texts" (contents899 [ G899.Tool_result_content { id = "c899"; name = "f";
+   content = [ mcp899 (b64_899 "AA899" "image/png"); mcp899 (b64_899 "BB899" "image/jpeg") ] } ]);
+   p899 "tool content media text media" (contents899 [ G899.Tool_result_content { id = "c899"; name = "f";
+   content = [ tcp899 "pre899"; mcp899 (b64_899 "AA899" "image/png") ] } ]);
+   p899 "tool content legacy bytes text" ((try contents899 ~model899:"gemini-2.5-flash"
+   [ G899.Tool_result_content { id = "c899"; name = "f"; content =
+   [ tcp899 "head899"; mcp899 (url899 "gs://b899/a899.mp3" "audio/mpeg") ] } ] with Failure m899 -> "Failure: " ^ m899));
+   p899 "tool content modern ref inline" ((try contents899 [ G899.Tool_result_content { id = "c899"; name = "f";
+   content = [ mcp899 (ref899 "google" "files/899" "image/png"); tcp899 "cap899" ] } ] with Failure m899 -> "Failure: " ^ m899));
+   p899 "calls text reasoning calls" (contents899 [ asst899 ~text899:"t899"
+   ~tool_calls899:[ call899 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req899 [ G899.User "hi899" ] in
+   p899 "gen temp zero" (gen899 { req0 with temperature = Some 0.899 });
+   p899 "gen temp negative" (gen899 { req0 with temperature = Some (-1.) });
+   p899 "gen top p one" (gen899 { req0 with top_p = Some 1. });
+   p899 "gen top k zero" (gen899 { req0 with top_k = Some 0 });
+   p899 "gen seed negative" (gen899 { req0 with seed = Some (-899) });
+   p899 "gen max zero" (gen899 { req0 with max_tokens = Some 0 });
+   p899 "gen penalties zero" (gen899 { req0 with frequency_penalty = Some (-0.899); presence_penalty = Some 0.899 });
+   p899 "gen stop empty list" (gen899 { req0 with stop = Some [ ""; "" ] });
+   p899 "gen stop one empty" (gen899 { req0 with stop = Some [ "a899"; "a899"; "b899" ] });
+   p899 "gen budget zero" (gen899 { req0 with options = { G899.default_options with thinking_config =
+   Some { G899.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p899 "gen budget negative" (gen899 { req0 with options = { G899.default_options with thinking_config =
+   Some { G899.thinking_budget = Some (-899); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p899 "gen include false" (gen899 { req0 with options = { G899.default_options with thinking_config =
+   Some { G899.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p899 "gen level high" (gen899 { req0 with options = { G899.default_options with thinking_config =
+   Some { G899.thinking_budget = None; include_thoughts = None; thinking_level = Some "low899" } } });
+   p899 "gen level High caps" (gen899 { req0 with options = { G899.default_options with thinking_config =
+   Some { G899.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p899 "gen level empty" (gen899 { req0 with options = { G899.default_options with thinking_config =
+   Some { G899.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p899 "body cached spaces" (body899 { req0 with options = { G899.default_options with cached_content = Some "cachedContents/abc899" } });
+   p899 "body tier flex" (body899 { req0 with options = { G899.default_options with service_tier = Some "flex899" } });
+   p899 "body tier unknown" (body899 { req0 with options = { G899.default_options with service_tier = Some "priority" } });
+   p899 "body labels empty key val" (body899 { req0 with options = { G899.default_options with
+   labels = [ ("", "v899"); ("k899", "") ] } });
+   p899 "body safety array" (body899 { req0 with options = { G899.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p899 "body safety null" (body899 { req0 with options = { G899.default_options with
+   safety_settings = Some Message.Null } });
+   p899 "body safety int" (body899 { req0 with options = { G899.default_options with
+   safety_settings = Some (Message.Int 899) } });
+   p899 "body system one empty" (body899 { req0 with system = [ ""; "" ] });
+   p899 "body tools two" (body899 { req0 with tools = [ tool899 "f899"; tool899 "g899" ] });
+   p899 "body choice required no tools" (body899 { req0 with tool_choice = Some G899.Auto });
+   p899 "body choice auto tools" (body899 { req0 with tools = [ tool899 "f899" ]; tool_choice = Some (G899.Function "f899") });
+   p899 "body model legacy" (body899 (req899 ~model899:"gemini-2.0-flash" [ G899.User "hi899" ]));
+   p899 "gen all fields" (gen899 { req0 with max_tokens = Some 1798; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 899; stop = Some [ "x899" ] });
+   (* J error of event (16) *)
+   let eoe s = err899 (G899.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p899 "err code 400 plain" (eoe {|{"error":{"message":"ia899","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p899 "err code 401" (eoe {|{"error":{"message":"ua899","code":401,"status":"UNAUTHENTICATED"}}|});
+   p899 "err code 403 plain" (eoe {|{"error":{"message":"pd899","code":403}}|});
+   p899 "err code 429 plain" (eoe {|{"error":{"message":"rl899","code":429}}|});
+   p899 "err code 500 plain" (eoe {|{"error":{"message":"int899","code":500}}|});
+   p899 "err code 502" (eoe {|{"error":{"message":"bg899","code":502}}|});
+   p899 "err code 503 no status" (eoe {|{"error":{"message":"de899","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p899 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc899","code":499}}|});
+   p899 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p899 "err code string numeric" (eoe {|{"error":{"message":"m899","code":"429"}}|});
+   p899 "err code float" (eoe {|{"error":{"message":"m899","code":400.5}}|});
+   p899 "err null fields" (eoe {|{"error":[]}|});
+   p899 "err empty object" (eoe {|{"error":899}|});
+   p899 "err details message" (eoe {|{"error":{"message":"m899","code":400,"details":[{"x":899}]}}|});
+   p899 "err status lowercase" (eoe {|{"error":{"message":"m899","code":400,"status":"invalid_argument"}}|});
+   p899 "err top level string" (eoe {|"e899"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G899.map_finish_reason r tc) in
+   p899 "fin stop no tools" (fin (Some "STOP") false);
+   p899 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p899 "fin safety no tools" (fin (Some "SAFETY") true);
+   p899 "fin recitation" (fin (Some "RECITATION") false);
+   p899 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p899 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p899 "fin spii" (fin (Some "SPII") false);
+   p899 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p899 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p899 "fin other" (fin (Some "OTHER") false);
+   p899 "fin unspecified no tools" (fin None false);
+   p899 "terminal stop" (match G899.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p899 "terminal max tokens" (match G899.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p899 "terminal other" (match G899.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p899 "terminal none" (match G899.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p899 "filtered recitation" (b899 (G899.content_filtered (Some "IMAGE_SAFETY")));
+   p899 "filtered blocklist" (b899 (G899.content_filtered (Some "SPII")));
+   p899 "filtered spii" (b899 (G899.content_filtered (Some "BLOCKLIST")));
+   p899 "filtered none" (b899 (G899.content_filtered (Some "MAX_TOKENS")));
+   p899 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G899.content_filter_reasons)
+   (List.length G899.error_finish_reasons) (List.length G899.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage899 (G899.map_usage (Stream.Json.parse_opt s)) in
+   p899 "usage prompt only" (mu {|{"promptTokenCount":1798,"candidatesTokenCount":899}|});
+   p899 "usage candidates only" (mu {|{"candidatesTokenCount":1798,"thoughtsTokenCount":899}|});
+   p899 "usage total only" (mu {|{"totalTokenCount":1798,"promptTokenCount":899}|});
+   p899 "usage thoughts only" (mu {|{"promptTokenCount":899,"cachedContentTokenCount":1798,"thoughtsTokenCount":899}|});
+   p899 "usage cached only" (mu {|{"toolUsePromptTokenCount":899,"thoughtsTokenCount":899,"candidatesTokenCount":899}|});
+   p899 "usage tooluse only" (mu {|{"promptTokenCount":-899,"candidatesTokenCount":899}|});
+   p899 "usage negative prompt" (mu {|{"totalTokenCount":899.9,"promptTokenCount":1798.5}|});
+   p899 "usage float counts" (mu {|{"promptTokenCount":899,"cost":899}|});
+   p899 "usage cost string" (mu {|{"trafficType":"ON_DEMAND899","promptTokenCount":899}|});
+   p899 "usage empty object" (mu {|null|});
+   p899 "usage null json" (mu {|{"promptTokenCount":899,"candidatesTokenCount":899,"totalTokenCount":1798,"cachedContentTokenCount":899,"thoughtsTokenCount":899,"toolUsePromptTokenCount":899,"cost":0.899}|});
+   p899 "usage extra fields" (mu {|{"candidatesTokenCount":899,"totalTokenCount":899}|});
+   let cont ss = usage899 (G899.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p899 "continued empty" (cont [ {|{"candidatesTokenCount":899,"cost":1.899}|} ]);
+   p899 "continued single" (cont [ {|{"promptTokenCount":899,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1798,"candidatesTokenCount":6}|}; {|{"promptTokenCount":899,"candidatesTokenCount":7}|} ]);
+   p899 "continued three cost" (cont
+   [ {|{"promptTokenCount":899,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p899 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":899,"totalTokenCount":1798}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":899}|} ]);
+   p899 "continued cached sum" (cont
+   [ {|{"promptTokenCount":899,"cost":0.899}|}; {|{"promptTokenCount":1798,"cost":0.444}|} ]);
+   p899 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":899}|}; {|{"candidatesTokenCount":1798}|} ]);
+   p899 "sum tokens empty" (match G899.sum_tokens [ Some 1798.; Some (-899.) ] with None -> "none" | Some f -> string_of_float f);
+   p899 "sum tokens single neg" (match G899.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p899 "step text finish same" (seq899
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi899","thought":true}]}}]}|} ]);
+   p899 "step call finish same" (seq899
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre899"},{"functionCall":{"id":"c899","name":"f","args":{"x":899}}}]}}]}|} ]);
+   p899 "step reasoning only frame" (step1_899 (cand899 {|{"thoughtSignature":"ts899"}|}));
+   p899 "step two calls same frame" (step1_899 (cand899
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":899}}}|}));
+   p899 "step thought sig only part" (step1_899 (cand899 {|{"text":"t899","thought":true,"thoughtSignature":"sig899"}|}));
+   p899 "step text empty no thought" (seq899 [ cand899 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p899 "step call args string" (step1_899 (cand899 {|{"functionCall":{"id":"c899","name":"f","args":"899"}}|}));
+   p899 "step call args int" (step1_899 (cand899 {|{"functionCall":{"id":"c899","name":"f","args":[899]}}|}));
+   p899 "step call args null" (step1_899 (cand899 {|{"functionCall":{"id":"c899","name":"f","args":null}}|}));
+   p899 "step call args array" (step1_899 (cand899 {|{"functionCall":{"id":899,"name":"f","args":{}}}|}));
+   p899 "step call id numeric" (step1_899 (cand899 {|{"functionCall":{"id":"c899","name":899,"args":{}}}|}));
+   p899 "step call name numeric" (step1_899 (cand899 {|{"functionCall":{"id":"c899","name":"f"}}|}));
+   p899 "step executable code part" (step1_899 (cand899 {|{"executableCode":{"language":"PYTHON","code":"x=899"}}|}));
+   p899 "step inline missing mime" (step1_899 (cand899 {|{"inlineData":{"data":"AA899"}}|}));
+   p899 "step inline missing data" (step1_899 (cand899 {|{"inlineData":{"mimeType":"image/png","data":899}}|}));
+   p899 "step file data part" (step1_899 (cand899 {|{"fileData":{"fileUri":"gs://b899/v899.mp4"}}|}));
+   p899 "step candidate index" (step1_899
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p899 "step finish numeric" (seq899 [ {|{"candidates":[{"finishReason":899}]}|} ]);
+   p899 "step usage only frame" (seq899 [ {|{"usageMetadata":"u899"}|} ]);
+   p899 "step feedback other" (seq899 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p899 "step error code string" (step1_899 {|{"error":{"message":"m899","code":503,"status":"UNAVAILABLE"}}|});
+   p899 "step candidates empty" (seq899 [ {|{"candidates":[{}]}|} ]);
+   p899 "step candidates null" (seq899 [ {|{"candidates":[899]}|} ]);
+   p899 "step top array" (step1_899 {|[]|});
+   p899 "step top number" (step1_899 {|899|});
+   p899 "step role MODEL caps" (step1_899 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi899"}]}}]}|});
+   p899 "step text thought false" (step1_899 (cand899 {|{"text":"hi899","thought":"true"}|}));
+   p899 "step text thought string" (step1_899 (cand899 {|{"text":"hi899"},{"functionCall":{"id":"c899","name":"f","args":{}},"thoughtSignature":"cs899"}|}));
+   (* N seq finish next sse (16) *)
+   p899 "seq text then error" (seq899 [ cand899 {|{"text":"hi899","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p899 "seq call finish max" (seq899 [ cand899 {|{"functionCall":{"id":"c899","name":"f","args":{}}}|};
+   {|{"error":{"message":"m899","code":500}}|} ]);
+   p899 "seq next before any" (seqnr899 [ `N; `S {|{"text":"hi899"}|}; `N ]);
+   p899 "seq next after finish" (seqnr899 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late899"}|} ]);
+   p899 "sse crlf" (evs899 (G899.parse_sse ("data: " ^ cand899 {|{"text":"hi899"}|} ^ "\r\n\r\n")));
+   p899 "sse multiline data" (evs899 (G899.parse_sse ("event: message899\ndata: " ^ cand899 {|{"text":"hi899"}|} ^ "\n\n")));
+   p899 "sse done marker" (evs899 (G899.parse_sse "data: [DONE] \n\n"));
+   p899 "sse empty body" (evs899 (G899.parse_sse ": only899\n\n"));
+   p899 "sse include raw error" (evs899 (G899.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m899\",\"code\":503}}\n\n"));
+   p899 "seq two finishes" (seq899 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p899 "seq feedback then finish" (seq899 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p899 "seq usage twice finish" (seq899
+   [ {|{"usageMetadata":{"promptTokenCount":899,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1798,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p899 "sse custom route valid" (evs899 (G899.parse_sse ~route:"vertex/generate899"
+   ("data: " ^ cand899 {|{"text":"hi899"}|} ^ "\n\n")));
+   p899 "sse custom metadata key" (evs899 (G899.parse_sse ~metadata_key:"vertex899"
+   ("data: " ^ cand899 {|{"text":"hi899"}|} ^ "\n\n")));
+   p899 "seq reasoning call sig" (seq899 [ cand899 {|{"text":"r899","thought":true,"thoughtSignature":"rs899"}|};
+   cand899 {|{"functionCall":{"id":"c899","name":"f","args":{}},"thoughtSignature":"cs899"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p899 "finish events empty parser" (evs899 (Ok (G899.finish_events (G899.create_parser ()))))
+   end in
+   let all899 = List.rev !M899.collected899 in
+   let slice899 a899 b899 =
+     List.filteri (fun i899 _ -> i899 >= a899 && i899 < b899) all899
+   in
+   check "D899 1 path consts"
+     (slice899 0 8 =
+      [
+        "/models/m899;x:streamGenerateContent?alt=sse";
+        "/models/m899(y):streamGenerateContent?alt=sse";
+        "/models/m899&x:streamGenerateContent?alt=sse";
+        "/models/m899%q:streamGenerateContent?alt=sse";
+        "/models/models//m899:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2310|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini899 false true true" ])
+   ;
+   check "D899 2 legacy suffix punct"
+     (slice899 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D899 3 legacy version caps"
+     (slice899 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D899 4 omits majors"
+     (slice899 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D899 5 omits live gemma"
+     (slice899 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D899 6 fit escape wrap"
+     (slice899 40 48 =
+      [
+        "512";
+        "899";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-899";
+        "5" ])
+   ;
+   check "D899 7 escape tool schema"
+     (slice899 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"899\"&amp;&lt;&gt;";
+        "&amp;quot;899&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra899\\nb899\\n</system-update>" ])
+   ;
+   check "D899 8 tool config media"
+     (slice899 56 64 =
+      [
+        "{\"text\":\"v899 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s899\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"899\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"899\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f899 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f899\"]}}" ])
+   ;
+   check "D899 9 media ref bytes"
+     (slice899 64 72 =
+      [
+        "\240\159\152\128&amp;899";
+        "<system-update>\\n&lt;&lt;899&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f899\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string899\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b899/v899.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D899 10 media types gs"
+     (slice899 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/899\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzg5OQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA899\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA899\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA899\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D899 11 contents system sig"
+     (slice899 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA899\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b899/v899.mp4?x=899#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns899\\n</system-update>\"},{\"text\":\"<system-update>\\nt899\\n</system-update>\"},{\"text\":\"<system-update>\\nu899\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u899\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v899\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r899\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r899\",\"thought\":true},{\"text\":\"t899\"}]}]" ])
+   ;
+   check "D899 12 contents empty lists"
+     (slice899 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA899\"}},{\"text\":\"x899\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA899\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r899\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a899\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns899\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a899\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt899\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r899\\t\"}]}]" ])
+   ;
+   check "D899 13 contents omit emoji"
+     (slice899 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r899\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s899\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id899\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128899 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 899 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n899\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D899 14 calls signed inputs"
+     (slice899 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s899\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c899\",\"name\":\"f\",\"args\":\"899\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c899\",\"name\":\"f\",\"args\":899},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c899\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c899\",\"name\":\"f\",\"args\":[899,\"x899\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D899 15 call inputs results"
+     (slice899 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":899}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r899\"}}},{\"functionResponse\":{\"id\":\"c899\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r899\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA899\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a899\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA899\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b899/v899.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next899\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA899\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u899\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r899\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r899\"}}}]}]" ])
+   ;
+   check "D899 16 tool content pending"
+     (slice899 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c899\",\"name\":\"f899/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c899 \",\"name\":\"f899\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r899\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA899\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB899\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre899\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA899\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c899\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap899\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/899\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t899\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D899 17 result omit keep"
+     (slice899 128 136 =
+      [
+        "{\"temperature\":0.899}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-899}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.899,\"presencePenalty\":0.899}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D899 18 tool content order"
+     (slice899 136 144 =
+      [
+        "{\"stopSequences\":[\"a899\",\"a899\",\"b899\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-899,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low899\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc899\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}]}" ])
+   ;
+   check "D899 19 gen temp top seed"
+     (slice899 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"serviceTier\":\"flex899\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"labels\":{\"\":\"v899\",\"k899\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"safetySettings\":899}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f899\",\"description\":\"d-f899\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g899\",\"description\":\"d-g899\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D899 20 gen budget level body"
+     (slice899 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f899\",\"description\":\"d-f899\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f899\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi899\"}]}]}";
+        "{\"maxOutputTokens\":1798,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":899,\"stopSequences\":[\"x899\"]}";
+        "problem=invalid-request message=ia899 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia899\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua899 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua899\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd899 status=403 code=- body={\"error\":{\"message\":\"pd899\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl899 status=429 code=- body={\"error\":{\"message\":\"rl899\",\"code\":429}} cause=-" ])
+   ;
+   check "D899 21 body tier labels safety"
+     (slice899 160 168 =
+      [
+        "problem=internal message=int899 status=500 code=- body={\"error\":{\"message\":\"int899\",\"code\":500}} cause=-";
+        "problem=internal message=bg899 status=502 code=- body={\"error\":{\"message\":\"bg899\",\"code\":502}} cause=-";
+        "problem=internal message=de899 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de899\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc899 status=499 code=- body={\"error\":{\"message\":\"cc899\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m899 status=- code=429 body={\"error\":{\"message\":\"m899\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m899 status=400 code=- body={\"error\":{\"message\":\"m899\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D899 22 body system tools choice"
+     (slice899 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":899} cause=-";
+        "problem=invalid-request message=m899 status=400 code=- body={\"error\":{\"message\":\"m899\",\"code\":400,\"details\":[{\"x\":899}]}} cause=-";
+        "problem=invalid-request message=m899 status=400 code=invalid_argument body={\"error\":{\"message\":\"m899\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e899\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D899 23 error codes status"
+     (slice899 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D899 24 error fields top"
+     (slice899 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D899 25 finish mapping terminal"
+     (slice899 192 200 =
+      [
+        "in=1798. out=899. noncached=1798. cached=- reasoning=- total=2697. cost=- src=-";
+        "in=- out=2697. noncached=- cached=- reasoning=899. total=2697. cost=- src=-";
+        "in=899. out=- noncached=899. cached=- reasoning=- total=1798. cost=- src=-";
+        "in=899. out=- noncached=0. cached=1798. reasoning=899. total=899. cost=- src=-";
+        "in=899. out=1798. noncached=899. cached=- reasoning=899. total=2697. cost=- src=-";
+        "in=-899. out=899. noncached=-899. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1798.5 out=- noncached=1798.5 cached=- reasoning=- total=899.9 cost=- src=-";
+        "in=899. out=- noncached=899. cached=- reasoning=- total=899. cost=899. src=provider" ])
+   ;
+   check "D899 26 filtered usage single"
+     (slice899 200 208 =
+      [
+        "in=899. out=- noncached=899. cached=- reasoning=- total=899. cost=- src=-";
+        "None";
+        "in=1798. out=1798. noncached=899. cached=899. reasoning=899. total=1798. cost=0.899 src=provider";
+        "in=- out=899. noncached=- cached=- reasoning=- total=899. cost=- src=-";
+        "in=- out=899. noncached=- cached=- reasoning=- total=899. cost=1.899 src=provider";
+        "in=899. out=18. noncached=899. cached=- reasoning=- total=917. cost=- src=-";
+        "in=899. out=3. noncached=799. cached=100. reasoning=- total=902. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=949. total=- cost=- src=-" ])
+   ;
+   check "D899 27 usage combos continued"
+     (slice899 208 216 =
+      [
+        "in=899. out=- noncached=899. cached=- reasoning=- total=899. cost=1.343 src=provider";
+        "in=- out=2697. noncached=- cached=- reasoning=- total=2697. cost=- src=-";
+        "899.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi899 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre899 native=None | Text_end text-0 native=None | Tool_call c899 f {\"x\":899} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":899} native=None" ])
+   ;
+   check "D899 28 continued sum parser"
+     (slice899 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t899 native=google={\"thoughtSignature\":\"sig899\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c899 f \"899\" native=None";
+        "Ok[1] Tool_call c899 f [899] native=None";
+        "Ok[1] Tool_call c899 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c899 f {} native=None" ])
+   ;
+   check "D899 29 parser calls args"
+     (slice899 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA899\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":899}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D899 30 parser parts candidates"
+     (slice899 232 240 =
+      [
+        "Error problem=internal message=m899 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m899\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi899 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi899 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi899 native=None | Text_end text-0 native=None | Tool_call c899 f {} native=google={\"thoughtSignature\":\"cs899\"}" ])
+   ;
+   check "D899 31 seq next sse"
+     (slice899 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi899 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c899 f {} native=None ;; Error problem=internal message=m899 status=500 code=- body={\"error\":{\"message\":\"m899\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi899 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi899 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D899 32 sse seq text finish"
+     (slice899 248 256 =
+      [
+        "Error problem=internal message=m899 status=503 code=- body={\"error\":{\"message\":\"m899\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1798. out=2. noncached=1798. cached=- reasoning=- total=1800. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi899 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi899 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r899 native=google={\"thoughtSignature\":\"rs899\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs899\"} | Tool_call c899 f {} native=google={\"thoughtSignature\":\"cs899\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
