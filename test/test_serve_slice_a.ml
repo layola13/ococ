@@ -470969,5 +470969,816 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D898 Provider_openai hundred-twenty-ninth deep
+     boundary remainder: rotation D895 openai
+     hundred-twenty-eighth/D896 gemini
+     hundred-twenty-eighth/D897 ai_core
+     hundred-twenty-ninth, next openai
+     hundred-twenty-ninth; self-take continuation,
+     D895-D897 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twenty-eighth prior
+     faces still has a full remainder (160/256
+     values differ from D895 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     hundred-twenty-ninth is taken.
+     Pins flipped spellings/shapes with
+     898/1796 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D892
+     direction, opposite D895, no exceptions;
+     e/DBL_MIN literals measured in body895,
+     neither contains ren target 895, see
+     gen898.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body898.inc /
+     labels898.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P898 = Provider_openai in
+  let js898 = P898.json_to_string in
+  let obj898 f898 = Message.Object f898 in
+  let str898 s898 = Message.String s898 in
+  let so898 = function None -> "None" | Some s898 -> "Some " ^ s898 in
+  let fo898 = function
+    | None -> "None" | Some f898 -> "Some " ^ string_of_float f898 in
+  let io898 = function
+    | None -> "None" | Some i898 -> "Some " ^ string_of_int i898 in
+  let b898 = string_of_bool in
+  let req898 ?(provider898 = "openai") ?(base_url898 = "")
+      ?(model898 = "m898") msgs898 =
+    { (P898.default_request ~provider:provider898 ~model:model898 msgs898)
+      with P898.base_url = base_url898 } in
+  let err898 (e898 : P898.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e898.problem e898.message (io898 e898.status) (so898 e898.code)
+      (so898 e898.body)
+      (match e898.http with
+       | None -> "None"
+       | Some h898 ->
+           h898.Provider_error.url ^ "/" ^ string_of_int h898.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k898, v898) -> k898 ^ "=" ^ v898) h898.headers))
+      (io898 e898.retry_after_ms) (so898 e898.cause) in
+  let usage898 = function
+    | None -> "None"
+    | Some (u898 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo898 u898.inputTokens) (fo898 u898.outputTokens)
+          (fo898 u898.nonCachedInputTokens) (fo898 u898.cacheReadInputTokens)
+          (fo898 u898.cacheWriteInputTokens) (fo898 u898.reasoningTokens)
+          (fo898 u898.totalTokens) (fo898 u898.cost_usd)
+          (match u898.cost_source with None -> "-" | Some s898 -> s898) in
+  let ev898 = function
+    | Turn.Text_start t898 -> "Text_start " ^ t898.id
+    | Turn.Text_delta t898 -> "Text_delta " ^ t898.id ^ " " ^ t898.text
+    | Turn.Text_end t898 -> "Text_end " ^ t898.id
+    | Turn.Reasoning_start t898 -> "Reasoning_start " ^ t898.id
+    | Turn.Reasoning_delta t898 ->
+        "Reasoning_delta " ^ t898.id ^ " " ^ t898.text
+    | Turn.Reasoning_end t898 -> "Reasoning_end " ^ t898.id
+    | Turn.Tool_input_start t898 -> "Tool_input_start " ^ t898.id ^ " " ^ t898.name
+    | Turn.Tool_input_delta t898 ->
+        "Tool_input_delta " ^ t898.id ^ " " ^ t898.name ^ " " ^ t898.text
+    | Turn.Tool_input_end t898 -> "Tool_input_end " ^ t898.id ^ " " ^ t898.name
+    | Turn.Tool_input_error t898 ->
+        "Tool_input_error " ^ t898.id ^ " " ^ t898.name ^ " raw=" ^ t898.raw
+    | Turn.Tool_call t898 ->
+        "Tool_call " ^ t898.id ^ " " ^ t898.name ^ " " ^ js898 t898.input
+        ^ " pe=" ^ (match t898.providerExecuted with
+                    | None -> "-" | Some x898 -> b898 x898)
+        ^ " nat=" ^ (match t898.native with
+                     | None -> "-" | Some ns898 -> js898 (obj898 ns898))
+    | Turn.Finish t898 ->
+        "Finish " ^ Turn.finish_reason_to_string t898.finish.Turn.reason
+        ^ " raw=" ^ Option.value t898.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage898 t898.usage
+    | Turn.Raw r898 -> "Raw " ^ js898 r898
+    | _ -> "Other" in
+  let evs898 = function
+    | Ok es898 ->
+        "Ok[" ^ string_of_int (List.length es898) ^ "] "
+        ^ String.concat " | " (List.map ev898 es898)
+    | Error e898 -> "Error " ^ err898 e898 in
+  let seq898 ?(require898 = true) ?(raw898 = false) payloads898 =
+    let parser898 =
+      P898.create_parser ~require_finish_reason:require898
+        ~include_raw:raw898 () in
+    let steps898 =
+      List.map (fun p898 -> evs898 (P898.step parser898 p898)) payloads898 in
+    String.concat " ;; " steps898
+    ^ " ;; finish: " ^ evs898 (P898.finish_events parser898) in
+  let sse898 ?(require898 = true) ?(raw898 = false) body898 =
+    evs898
+      (P898.parse_sse ~require_finish_reason:require898 ~include_raw:raw898
+         body898) in
+  let expl898 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t898 ->
+        "targets[" ^ String.concat "," t898.targets ^ "]cap="
+        ^ io898 t898.max_breakpoints in
+  let asset898 source898 mt898 : Ai_core.Media.asset =
+    { source = source898; media_type = mt898 } in
+  let bytes898 mt898 data898 =
+    asset898 (Ai_core.Media.Bytes { data = data898; media_type = mt898 }) mt898 in
+  let b64_898 mt898 data898 =
+    asset898 (Ai_core.Media.Base64 { data = data898; media_type = mt898 }) mt898 in
+  let url898 mt898 u898 =
+    asset898
+      (Ai_core.Media.Url { url = u898; media_type = Some mt898; expires_at = None })
+      mt898 in
+  let ref898 mt898 =
+    asset898
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt898 })
+      mt898 in
+  let try898 f898 = try js898 (f898 ()) with Failure m898 -> "Failure:" ^ m898 in
+  let text898 t898 = Ai_core.Content_part.Text t898 in
+  let med898 ?filename898 a898 =
+    Ai_core.Content_part.Media { asset = a898; filename = filename898; native = None } in
+  let marker898 = Some (obj898 [ ("type", str898 "ephemeral") ]) in
+  let asst898 ?(text898 = "") ?reasoning898 ?(parts898 = []) ?(calls898 = []) () =
+    P898.Assistant
+      { text = text898; reasoning = reasoning898; reasoning_parts = parts898;
+        tool_calls = calls898 } in
+  let call898 id898 name898 input898 : P898.tool_call =
+    { id = id898; name = name898; input = input898; native = None } in
+  let tool898 name898 =
+    P898.make_tool ~name:name898 ~description:"d" ~input_schema:(obj898 []) () in
+  let body898 r898 = try898 (fun () -> P898.body r898) in
+  let schema898 =
+    obj898
+      [ ("type", str898 "object");
+        ("properties", obj898 [ ("input", obj898 [ ("type", str898 "string") ]) ]);
+        ("required", Message.Array [ str898 "input" ]) ] in
+  let ff898 name898 =
+    P898.make_tool ~name:name898 ~description:"d" ~input_schema:schema898
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl898 r898 = expl898 (P898.explicit_of_request r898) in
+  let fr898 r898 =
+    match P898.map_finish_reason r898 with
+    | Ok f898 -> Turn.finish_reason_to_string f898
+    | Error e898 -> "Error:" ^ e898.problem ^ ":" ^ e898.message in
+   let collected898 = ref [] in
+   let p898 _label898 value898 = collected898 := value898 :: !collected898 in
+  (
+  p898 "consts rev" (P898.adapter ^ "|" ^ P898.path ^ "|" ^ P898.default_base_url);
+  p898 "body empty model slash" (body898 (req898 ~model898:"898~Model?898&z=1796" []));
+  p898 "js float 0" (js898 (Message.Float (898.875)));
+  p898 "js float 1" (js898 (Message.Float (-898.898)));
+  p898 "js float 2" (js898 (Message.Float (-8.98e12)));
+  p898 "js float 3" (js898 (Message.Float (1.796e13)));
+  p898 "js float 4" (js898 (Message.Float (1796.898)));
+  p898 "js float 5" (js898 (Message.Float (3e-323)));
+  p898 "js float 6" (js898 (Message.Float (-8.98e-308)));
+  p898 "js float 7" (js898 (Message.Float (1.7976931348623157e308)));
+  p898 "mj '00'" (js898 (P898.message_of_json (Json.Number "00898")));
+  p898 "mj '-00'" (js898 (P898.message_of_json (Json.Number "-898.5")));
+  p898 "mj '+2'" (js898 (P898.message_of_json (Json.Number "898e-3")));
+  p898 "mj '007'" (js898 (P898.message_of_json (Json.Number "898__898")));
+  p898 "mj '2.'" (js898 (P898.message_of_json (Json.Number ".898e2")));
+  p898 "mj '.25'" (js898 (P898.message_of_json (Json.Number "+.898")));
+  p898 "mj '2e'" (js898 (P898.message_of_json (Json.Number "898E")));
+  p898 "mj '2e-'" (js898 (P898.message_of_json (Json.Number "898E-")));
+  p898 "mj '0x1f'" (js898 (P898.message_of_json (Json.Number "0o17")));
+  p898 "mj '2_000'" (js898 (P898.message_of_json (Json.Number "_898")));
+  p898 "jom 0.2" (Json.to_string (P898.json_of_message (Message.Float (-0.))));
+  p898 "jom 2e6" (Json.to_string (P898.json_of_message (Message.Float (8.98e6))));
+  p898 "jom 2e7" (Json.to_string (P898.json_of_message (Message.Float (-8.98e7))));
+  p898 "jom -2e-7" (Json.to_string (P898.json_of_message (Message.Float (3.141592653589793))));
+  p898 "jom 5.491234898890123" (Json.to_string (P898.json_of_message (Message.Float (-. nan))));
+  p898 "jom nan" (Json.to_string (P898.json_of_message (Message.Float (infinity))));
+  p898 "jom infinity" (Json.to_string (P898.json_of_message (Message.Float (898898.898))));
+  p898 "jom neg_infinity" (Json.to_string (P898.json_of_message (Message.Float (898898898898898898.))));
+  p898 "field shape" (js898 (obj898 (P898.opt_field "zz898" (Some (Message.Array [])) [("yy898", Message.Bool true)])));
+  p898 "field shape" (io898 (P898.int_field "mm898" (obj898 [("mm898", str898 "898")])));
+  p898 "native header" ((match P898.native_header (Some [("a", obj898 [("header", Message.Bool true)])]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "native header" ((match P898.native_header (Some [("a", Message.Int 898)]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "native header" ((match P898.native_header (Some [("a", obj898 [("header", Message.Float 8.98)]); ("b", obj898 [("header", Message.Array [str898 "h898"])])]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "native header" ((match P898.native_header (Some [("a", obj898 [("HEADER", str898 "cap898")])]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "native header" ((match P898.native_header (Some [("a", obj898 [("header", obj898 [("y898", Message.Int 1796)])])]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "native header" ((match P898.native_header (Some [("k898", obj898 [("header", obj898 [("header", str898 "1796")])])]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "native header" ((match P898.native_header (Some [("a", obj898 [("header", str898 "first898"); ("header", str898 "second898")])]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "native header" ((match P898.native_header (Some [("header", str898 "bare898")]) with None -> "None" | Some j898 -> Json.to_string j898));
+  p898 "audio audio/aac898" (P898.audio_format "audio/wav898");
+  p898 "audio audio/x-aac898" (P898.audio_format "audio/x-wav898");
+  p898 "audio audio/xx-aac898" (P898.audio_format "audio/vnd.wav898");
+  p898 "audio audio/X-AAC898" (P898.audio_format "Audio/Wav898");
+  p898 "audio aac" (P898.audio_format "wav");
+  p898 "audio x-flac" (P898.audio_format "x-wav");
+  p898 "audio audio/vnd.wave;codecs=898" (P898.audio_format "audio/webm;codecs=898");
+  p898 "audio audio/" (P898.audio_format "audio/898");
+  p898 "audio /" (P898.audio_format "/898");
+  p898 "audio " (P898.audio_format "");
+  p898 "media" (try898 (fun () -> P898.lower_media_part (bytes898 "image/avif898" "zz898") None));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (b64_898 "image/tiff898" "SUkq") (Some "x898.tiff")));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (url898 "video/mkv898" "http://v898") None));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (bytes898 "video/avi898" "zz898") None));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (ref898 "audio/wav898") None));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (ref898 "image/png898") (Some "n898.png")));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (bytes898 "text/md898" "#898") None));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (url898 "audio/wav" "http://j898") None));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (bytes898 "audio/flac898" "zz898") (Some "a898.flac")));
+  p898 "media" (try898 (fun () -> P898.lower_media_part (b64_898 "audio/aac898" "RklG") None));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content None [text898 "c898"; text898 "d898"; text898 "e898"]));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content marker898 [med898 (bytes898 "image/png" "zz"); text898 "m898"]));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content None [med898 (url898 "image/jpeg" "http://j"); med898 (url898 "image/png" "http://i")]));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content marker898 [med898 (url898 "image/gif" "http://g")]));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content None [text898 " "]));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content None [med898 (url898 "image/png" "http://i"); med898 (url898 "image/gif" "http://g"); text898 "after898"]));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content marker898 [text898 "y898"; text898 "z898"]));
+  p898 "luc" (try898 (fun () -> P898.lower_user_content (Some (obj898 [("type", str898 "ephemeral"); ("ttl", Message.Int 898)])) [text898 "b898"]));
+  p898 "wrap lower" (P898.wrap_system_update "&amp;898;");
+  p898 "wrap lower" (P898.wrap_system_update "'898' & \"x\"");
+  p898 "wrap lower" (P898.wrap_system_update "&lt;898&gt;");
+  p898 "wrap lower" (try898 (fun () -> P898.lower_message (P898.System "\n898")));
+  p898 "wrap lower" (try898 (fun () -> P898.lower_message (P898.User "  u898  ")));
+  p898 "wrap lower" (try898 (fun () -> P898.lower_message (P898.System_update "\t")));
+  p898 "wrap lower" (try898 (fun () -> P898.lower_message ~groq:true (P898.System_update "")));
+  p898 "wrap lower" (try898 (fun () -> P898.lower_message (P898.User_content [text898 ""])));
+  p898 "wrap lower" (try898 (fun () -> P898.lower_message (P898.User_content [text898 "h898"])));
+  p898 "wrap lower" (try898 (fun () -> P898.lower_message ~custom:(P898.custom_tools [ff898 "g898"] ["text"]) (P898.User "u898")));
+  p898 "assistant" (try898 (fun () -> P898.lower_message (asst898 ~reasoning898:"r898" ~text898:"" ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message (asst898 ~text898:"" ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message ~groq:true (asst898 ~text898:"t898" ~reasoning898:"r898" ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message (asst898 ~calls898:[call898 "898" "f898" (Message.Array [])] ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message (asst898 ~text898:"t" ~calls898:[call898 "1" "f" (str898 "raw898")] ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message (asst898 ~calls898:[call898 "1" "f" (Message.Bool true); call898 "22" "g" (Message.Float (-8.98))] ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message ~custom:(P898.custom_tools [ff898 "f898"] ["text"]) (asst898 ~calls898:[call898 "1" "f" (obj898 [("input", str898 "")])] ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message ~custom:(P898.custom_tools [ff898 "f898"] ["text"]) (asst898 ~calls898:[call898 "1" "f" (obj898 [("input", Message.Int 898)])] ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message ~custom:(P898.custom_tools [ff898 "f898"] ["text"]) (asst898 ~calls898:[call898 "1" "g" (obj898 [("input", Message.Array [])])] ())));
+  p898 "assistant" (try898 (fun () -> P898.lower_message (asst898 ~parts898:[("q898", Some [("openai", obj898 [("k898", str898 "v898")])]); ("p898", None)] ~text898:"t898" ())));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Tool_result {id="y898"; content="s898"})));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Tool_result {id=""; content=""})));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Tool_result_content {id="1"; content=[text898 "cap898 head"; med898 (url898 "image/png" "http://i")]})));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Tool_result_content {id="1"; content=[text898 "only898"; text898 "more898"]})));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Assistant_content [text898 ""])));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Assistant_content [med898 (url898 "image/png" "http://i"); text898 "a898"])));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Assistant_compaction {provider="r898"; id=Some "i898"; encrypted=None; text=Some "t898"})));
+  p898 "toolcontent" (try898 (fun () -> P898.lower_message (P898.Effort_update (Some "high898"))));
+  p898 "cached" (try898 (fun () -> P898.lower_message_cached None (P898.System "s898")));
+  p898 "cached" (try898 (fun () -> P898.lower_message_cached marker898 (P898.User_content [text898 "c898"])));
+  p898 "cached" (try898 (fun () -> P898.lower_message_cached None (P898.User "u898")));
+  p898 "cached" (try898 (fun () -> P898.lower_message_cached marker898 (P898.User_content [text898 "b898"; text898 "a898"])));
+  p898 "cached" (try898 (fun () -> P898.lower_message_cached None (asst898 ~text898:"t898" ~reasoning898:"r898" ())));
+  p898 "cached" (try898 (fun () -> P898.lower_message_cached None (P898.Tool_result {id="1"; content="r898"})));
+  p898 "cached" (js898 (Message.Array (P898.lower_messages_cached None (P898.User "u898"))));
+  p898 "cached" (js898 (Message.Array (P898.lower_messages_cached marker898 (P898.Tool_result_content {id="1"; content=[text898 "a898"; text898 "b898"]}))));
+  p898 "cached" (js898 (Message.Array (P898.lower_messages_cached marker898 (P898.User_content [med898 (url898 "image/png" "http://i")]))));
+  p898 "cached" (try898 (fun () -> P898.lower_message_cached None (P898.System_update "x898")));
+  p898 "has tool" (b898 (P898.has_tool_history [P898.User "u898"; P898.Tool_result {id="1"; content="r898"}]));
+  p898 "has tool" (b898 (P898.has_tool_history [asst898 ~text898:"t898" ()]));
+  p898 "has tool" (b898 (P898.has_tool_history [P898.System "s898"]));
+  p898 "has tool" (b898 (P898.has_tool_history [P898.Assistant_content [text898 "a898"]]));
+  p898 "has tool" (b898 (P898.has_tool_history [asst898 ~reasoning898:"r898" ()]));
+  p898 "has tool" (b898 (P898.has_tool_history [P898.Tool_result_content {id="1"; content=[text898 "r898"]}; P898.User "u898"]));
+  p898 "contains" (b898 (P898.contains_sub "8985" "05"));
+  p898 "contains" (b898 (P898.contains_sub "abc898" "c5"));
+  p898 "contains" (b898 (P898.contains_sub "898" ""));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"groq-898" ~base_url898:"" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"groq898" ~base_url898:"" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"groq898" ~base_url898:"" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"openrouter-898" ~base_url898:"" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"openrouter898" ~base_url898:"" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"openrouter898" ~base_url898:"" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"together-898" ~base_url898:"" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"together898" ~base_url898:"" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"together898" ~base_url898:"" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"fireworks-898" ~base_url898:"" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"fireworks898" ~base_url898:"" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"fireworks898" ~base_url898:"" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"cerebras-898" ~base_url898:"" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"cerebras898" ~base_url898:"" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"cerebras898" ~base_url898:"" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"xai-898" ~base_url898:"" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"xai898" ~base_url898:"" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"xai898" ~base_url898:"" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"perplexity-898" ~base_url898:"" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"perplexity898" ~base_url898:"" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"perplexity898" ~base_url898:"" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"x" ~base_url898:"https://api.deepseek.com/v1" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"x" ~base_url898:"https://api.deepseek.com/v1" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"x" ~base_url898:"https://api.deepseek.com/v1" [])));
+  p898 "detect" (P898.max_tokens_field (req898 ~provider898:"x" ~base_url898:"https://api.moonshot.ai/v1" []) ^ "/" ^ b898 (P898.supports_store (req898 ~provider898:"x" ~base_url898:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b898 (P898.supports_strict_mode (req898 ~provider898:"x" ~base_url898:"https://api.z.ai/api/paas/v4" [])));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"openai" ~base_url898:"" ~model898:"gpt-898-mini" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"digitalocean" ~base_url898:"" ~model898:"claude-898" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"openrouter" ~base_url898:"" ~model898:"anthropic/claude-898-sonnet" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"openrouter" ~base_url898:"" ~model898:"openai/gpt-898" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"alibaba" ~base_url898:"" ~model898:"qwen3-898" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"alibaba" ~base_url898:"" ~model898:"qwq-898-max" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"alibaba" ~base_url898:"" ~model898:"glm-898-air" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"x" ~base_url898:"https://openrouter.ai/api/v1" ~model898:"google/gemini-898-pro" []));
+  p898 "explicit" (show_expl898 (req898 ~provider898:"x" ~base_url898:"https://inference.do-ai.run/v1" ~model898:"m898" []));
+  p898 "split" ((let (s898,o898,r898)=P898.split_system [P898.System "a898"; P898.System "b898"] in String.concat "+" s898 ^ "@" ^ string_of_int o898 ^ "/" ^ string_of_int (List.length r898)));
+  p898 "split" ((let (s898,o898,r898)=P898.split_system [P898.User "u"; P898.System "a898"; P898.System_update "x898"] in String.concat "+" s898 ^ "@" ^ string_of_int o898 ^ "/" ^ string_of_int (List.length r898)));
+  p898 "split" ((let (s898,o898,r898)=P898.split_system [P898.System_update "x898"; P898.User "u"] in String.concat "+" s898 ^ "@" ^ string_of_int o898 ^ "/" ^ string_of_int (List.length r898)));
+  p898 "split" ((let (s898,o898,r898)=P898.split_system [P898.System "d898"; P898.User "u"; P898.System ""] in String.concat "+" s898 ^ "@" ^ string_of_int o898 ^ "/" ^ string_of_int (List.length r898)));
+  p898 "abstract" ((let a898=P898.abstract_message (P898.System_update "s898") in a898.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt898 -> pt898.Ai_core.Cache_policy.kind) a898.content)));
+  p898 "abstract" ((let a898=P898.abstract_message (P898.User_content [text898 "u898"]) in a898.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt898 -> pt898.Ai_core.Cache_policy.kind) a898.content)));
+  p898 "abstract" ((let a898=P898.abstract_message (P898.Tool_result_content {id="1"; content=[text898 "r898"]}) in a898.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt898 -> pt898.Ai_core.Cache_policy.kind) a898.content)));
+  p898 "abstract" ((let a898=P898.abstract_message (asst898 ~text898:"a898" ()) in a898.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt898 -> pt898.Ai_core.Cache_policy.kind) a898.content)));
+  p898 "abstract" ((let a898=P898.abstract_message (P898.Effort_update (Some "low898")) in a898.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt898 -> pt898.Ai_core.Cache_policy.kind) a898.content)));
+  p898 "cache" ((let (mm898,tm898)=P898.cache_markers (req898 [P898.System "s898"; P898.User "u898"]) in string_of_int (List.length mm898) ^ "/" ^ string_of_int (List.length tm898)));
+  p898 "cache" ((let (mm898,tm898)=P898.cache_markers { (req898 ~provider898:"openrouter" [P898.User "u"; P898.System "s"]) with P898.tools=[tool898 "f898"; tool898 "g898"] } in String.concat "," (List.map (fun (i898,m898)->string_of_int i898 ^ "=" ^ (match m898 with None->"-"|Some v898->js898 v898)) mm898) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v898->js898 v898) tm898)));
+  p898 "cache" ((let p898=P898.cache_placement { (req898 ~provider898:"digitalocean" [P898.User "u"]) with P898.tools=[tool898 "f898"] } in string_of_int (List.length p898.system_hints) ^ "/" ^ string_of_int (List.length p898.message_hints) ^ "/" ^ string_of_int (List.length p898.tool_hints)));
+  p898 "cache" (body898 { (req898 ~provider898:"openrouter" [P898.User "u"]) with P898.tools=[tool898 "f898"; tool898 "g898"] });
+  p898 "cache" (body898 { (req898 [P898.System "s"; P898.User "u"]) with P898.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p898 "cache" (body898 { (req898 [P898.System "s"; P898.User "u"]) with P898.cache=None; cache_marker_writer=Some true });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.max_tokens=Some 0 });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.temperature=Some 1.898 });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.top_p=Some 1.898; frequency_penalty=Some (-0.898); presence_penalty=Some 0.898 });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.seed=Some (-898); stop=Some ["b898"; "c898"] });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.reasoning_effort=Some "high898" });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.store=Some false });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.parallel_tool_calls=Some true });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex898"; verbosity=Some "high898" });
+  p898 "body opts" (body898 { (req898 [P898.User "u"]) with P898.stream_usage=false });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tools=[] });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tools=[tool898 "g898"; tool898 "f898"]; tool_choice=Some P898.Required });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tools=[tool898 "g898"]; tool_choice=Some P898.Auto });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tools=[tool898 "f898"; tool898 "g898"]; tool_choice=Some P898.None_choice });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tools=[tool898 "f898"]; tool_choice=Some (P898.Function "f898") });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tool_choice=Some P898.Required });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tool_choice=Some (P898.Function "z898") });
+  p898 "body tools" (body898 { (req898 [P898.User "u"]) with P898.tools=[P898.make_tool ~name:"n898" ~description:"d898" ~input_schema:(obj898 []) ()] });
+  p898 "body tools" (body898 { (req898 ~provider898:"groq" [P898.User "u"]) with P898.groq=false; tools=[tool898 "f898"] });
+  p898 "body msgs" (body898 (req898 [P898.User "u898"; asst898 ~text898:"a898" (); P898.System "s898"]));
+  p898 "body msgs" (body898 (req898 [P898.System_update "x898"; P898.User "u"]));
+  p898 "body msgs" (body898 (req898 [P898.System_update "x898"; P898.System "s898"; P898.User "u"]));
+  p898 "body msgs" (body898 (req898 [P898.System "s898"; P898.System ""; P898.User "u"]));
+  p898 "body msgs" (body898 { (req898 [P898.User "u"]) with P898.groq=true; reasoning_format=Some "parsed898"; include_reasoning=Some true; user=None });
+  p898 "body msgs" (body898 { (req898 ~model898:"gpt-oss-898" [P898.User "u"]) with P898.groq=true });
+  p898 "body msgs" (body898 { (req898 [asst898 ~reasoning898:"r898" ()]) with P898.groq=true });
+  p898 "body msgs" (body898 (req898 [P898.User "u898"; P898.Tool_result {id="1"; content="r898"}]));
+  p898 "classify" (err898 (P898.classify ~message:"" ()));
+  p898 "classify" (err898 (P898.classify ~message:"m898" ~status:0 ()));
+  p898 "classify" (err898 (P898.classify ~message:"rate_limit898" ~status:429 ()));
+  p898 "classify" (err898 (P898.classify ~message:"quota898" ~status:403 ()));
+  p898 "classify" (err898 (P898.classify ~message:"m" ~status:898 ~code:"invalid_api_key898" ()));
+  p898 "classify" (err898 (P898.classify ~message:"m" ~status:898 ~code:"model_not_found898" ()));
+  p898 "classify" (err898 (P898.classify ~message:"m" ~status:898 ~retry_after_ms:0 ()));
+  p898 "classify" (err898 (P898.classify ~message:"m" ~status:898 ~headers:[("Retry-After","898")] ~url:"https://api.openai.com/v898" ()));
+  p898 "classify" (err898 (P898.classify ~message:"context_length898" ~status:400 ()));
+  p898 "http ci" (err898 (P898.with_http (P898.classify ~message:"m898" ()) ~url:"https://c898/x" ~status:0 ~headers:[]));
+  p898 "http ci" (err898 (P898.with_http (P898.classify ~message:"m898b" ~status:898 ()) ~url:"https://d898" ~status:898 ~headers:[("Z898","w")]));
+  p898 "http ci" (b898 (P898.contains_ci "World898" "WOR"));
+  p898 "http ci" (b898 (P898.contains_ci "World898" "898x"));
+  p898 "http ci" (b898 (P898.contains_ci "a" "A"));
+  p898 "http ci" (b898 (P898.contains_ci "" ""));
+  p898 "finish stop" (fr898 "Stop");
+  p898 "finish length" (fr898 "LENGTH");
+  p898 "finish tool_calls" (fr898 "tool_calls898");
+  p898 "finish content_filter" (fr898 "content_filter898");
+  p898 "finish function_call" (fr898 "function_call898");
+  p898 "finish eos" (fr898 "eos");
+  p898 "finish end_turn" (fr898 "end_turn898");
+  p898 "finish max_tokens" (fr898 "max_tokens898");
+  p898 "finish refusal" (fr898 "refusal898");
+  p898 "usage" (fo898 (P898.sum_tokens [Some 8.98; Some 898.]));
+  p898 "usage" (fo898 (P898.sum_tokens [Some 898.; Some (-898.)]));
+  p898 "usage" (usage898 (P898.map_usage (Some (obj898 [("prompt_tokens",Message.Int 0)]))));
+  p898 "usage" (usage898 (P898.map_usage None));
+  p898 "usage" (usage898 (P898.map_usage (Some (obj898 [("prompt_tokens",Message.Int 1796);("completion_tokens",Message.Int 898);("total_tokens",Message.Int 898)]))));
+  p898 "usage" (usage898 (P898.map_usage (Some (obj898 [("prompt_tokens",Message.Int 898);("prompt_tokens_details",obj898 [("cached_tokens",Message.Int 1796)])]))));
+  p898 "usage" (usage898 (P898.map_usage (Some (obj898 [("completion_tokens",Message.Int 898);("completion_tokens_details",obj898 [("reasoning_tokens",Message.Int 0)])]))));
+  p898 "usage" (usage898 (P898.map_usage (Some (obj898 [("prompt_tokens",str898 "898");("completion_tokens",Message.Float 898.9)]))));
+  p898 "usage" (usage898 (P898.map_usage (Some (obj898 [("cost",Message.Float (-0.898))]))));
+  p898 "reasoning" ((match P898.reasoning_delta (obj898 [("reasoning_content",str898 "")]) with None->"None"|Some (k898,t898)->k898^"="^t898));
+  p898 "reasoning" ((match P898.reasoning_delta (obj898 [("reasoning_text",str898 "r898")]) with None->"None"|Some (k898,t898)->k898^"="^t898));
+  p898 "reasoning" ((match P898.reasoning_delta (obj898 [("reasoning",str898 "r898");("reasoning_text",str898 "r898b")]) with None->"None"|Some (k898,t898)->k898^"="^t898));
+  p898 "reasoning" ((match P898.reasoning_delta (obj898 [("reasoning",Message.Int 898)]) with None->"None"|Some (k898,t898)->k898^"="^t898));
+  p898 "reasoning" (so898 (P898.reasoning_detail_text (obj898 [("reasoning_details",Message.Array [obj898 [("type",str898 "reasoning.summary");("summary",str898 "S898")]])]) ~hide_summary:false));
+  p898 "reasoning" (so898 (P898.reasoning_detail_text (obj898 [("reasoning_details",Message.Array [obj898 [("type",str898 "reasoning.text");("text",str898 "T898")]])]) ~hide_summary:true));
+  p898 "reasoning" (so898 (P898.reasoning_detail_text (obj898 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p898 "reasoning" (so898 (P898.reasoning_detail_text (obj898 [("reasoning_details",Message.Array [obj898 [("type",str898 "reasoning.encrypted898")]])]) ~hide_summary:false));
+  p898 "step" (seq898 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c898\",\"function\":{\"name\":\"f898\",\"arguments\":\"{\\\"x\\\":898}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p898 "step" (seq898 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p898 "step" (seq898 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p898 "step" (seq898 ["{\"error\":{\"message\":\"boom898\",\"code\":898}}"]);
+  p898 "step" (seq898 ["898garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a898\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p898 "step" (seq898 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p898 "step" (seq898 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p898 "step" (seq898 ["{\"choices\":[{\"delta\":\"x898\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p898 "step" (seq898 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r898\",\"content\":\"a898\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p898 "step usage" (seq898 ["{\"usage\":{\"completion_tokens\":898,\"completion_tokens_details\":{\"reasoning_tokens\":898}}}"; "[DONE]"]);
+  p898 "step usage" (seq898 ["{\"choices\":[{\"delta\":{\"content\":\"a898\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":898}}"; "[DONE]"]);
+  p898 "step usage" (seq898 ~raw898:false ["{\"choices\":[{\"delta\":{\"content\":\"a898\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p898 "step usage" (seq898 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r898\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p898 "step usage" (seq898 ["{\"choices\":[{\"delta\":{\"content\":\"x898\"},\"finish_reason\":\"stop898\"}]}"; "[DONE]"]);
+  p898 "step usage" (seq898 ["{\"choices\":[{\"delta\":{\"content\":\"a898\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.898}}"; "[DONE]"]);
+  p898 "step tools" (seq898 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d898\",\"function\":{\"name\":\"g898\",\"arguments\":\"{\\\"y\\\":898}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p898 "step tools" (seq898 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c898\",\"function\":{\"name\":\"f898\",\"arguments\":\"[898\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"898\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p898 "step tools" (seq898 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c898\",\"function\":{\"name\":\"f898\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c898\",\"function\":{\"name\":\"f898\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p898 "step tools" (seq898 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c898\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p898 "step tools" (seq898 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f898\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p898 "step tools" (seq898 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c898\",\"function\":{\"name\":\"f898\",\"arguments\":\"[898\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p898 "sse" (sse898 "id:898\ndata: {\"choices\":[{\"delta\":{\"content\":\"a898\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p898 "sse" (sse898 "retry:898\ndata: {\"choices\":[{\"delta\":{\"content\":\"b898\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p898 "sse" (sse898 "data:[DONE]\n\n");
+  p898 "sse" (sse898 "\n\n");
+  p898 "sse" (sse898 ~require898:true "data: {\"choices\":[{\"delta\":{\"content\":\"a898\"},\"finish_reason\":\"length\"}]}\n\n");
+  p898 "sse" (sse898 "event:error898\ndata: {\"error\":{\"message\":\"boom898\"}}\n\n");
+  p898 "sse" (sse898 "data: {\"choices\":[{\"delta\":{\"content\":\"a898\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p898 "sse" (sse898 "data: {\"choices\":[{\"delta\":{\"content\":\"a898\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p898 "custom" (String.concat "," (List.map fst (P898.custom_tools [ff898 "f898"] ["grammar898"; "text"])));
+  p898 "custom" (String.concat "," (List.map fst (P898.custom_tools [ff898 "g898"] ["text"; "grammar898"])));
+  p898 "custom" (String.concat "," (List.map fst (P898.custom_tools [] ["text"])));
+  p898 "custom" (body898 { (req898 [P898.User "u"]) with P898.tools=[ff898 "f898"]; freeform_formats=["text"; "grammar898"] });
+  p898 "custom" (body898 { (req898 [P898.User "u"]) with P898.tools=[ff898 "f898"; tool898 "g898"]; freeform_formats=["grammar898"] });
+  p898 "custom" (body898 { (req898 [P898.User "u"; asst898 ~calls898:[call898 "c1" "f898" (obj898 [("input",str898 "bye898")])] ()]) with P898.tools=[ff898 "f898"]; freeform_formats=["text"] });
+  p898 "tail" (body898 (req898 ~provider898:"openrouter" ~base_url898:"https://example.org" ~model898:"m898" [P898.User "u"]));
+  p898 "tail" (js898 (Message.Array [Message.Object [("a898", Message.Int 1796)]; str898 "y898"]));
+  p898 "tail" (seq898 ["{\"choices\":[{\"delta\":{\"content\":\"a898\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1796\"}}"]);
+  p898 "tail" (usage898 (P898.map_usage (Some (obj898 [("cost",Message.Float 8.98);("completion_tokens",Message.Int 898)]))));
+  p898 "tail" (fr898 "stop898");
+  p898 "tail" (P898.audio_format "audio/ogg;codecs=opus");
+  p898 "tail" (try898 (fun () -> P898.lower_message (P898.User_content [text898 "cap898"; med898 (url898 "image/png" "http://i")])));
+  p898 "tail" (body898 { (req898 [P898.User "u"]) with P898.tools=[tool898 "f898"]; parallel_tool_calls=Some true; tool_choice=Some P898.Auto })
+   );
+   let all898 = List.rev !collected898 in
+   let slice898 a898 b898 =
+     List.filteri (fun i898 _ -> i898 >= a898 && i898 < b898) all898
+   in
+   check "D898 1 consts rev"
+     (slice898 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"898~Model?898&z=1796\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "898.875";
+        "-898.898";
+        "-8980000000000.0";
+        "17960000000000.0";
+        "1796.9";
+        "2.96439e-323" ])
+   ;
+   check "D898 2 js float 6"
+     (slice898 8 16 =
+      [
+        "-8.98e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "898";
+        "-898.5";
+        "0.898";
+        "898898";
+        "89.8";
+        "0.898" ])
+   ;
+   check "D898 3 mj '2e'"
+     (slice898 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "898.0";
+        "-0";
+        "8.98e+06";
+        "-8.98e+07";
+        "3.14159" ])
+   ;
+   check "D898 4 jom 5.491234898890123"
+     (slice898 24 32 =
+      [
+        "-nan";
+        "inf";
+        "898899";
+        "8.98899e+17";
+        "{\"yy898\":true,\"zz898\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D898 5 native header"
+     (slice898 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first898\"";
+        "None";
+        "wav898";
+        "wav898" ])
+   ;
+   check "D898 6 audio audio/xx-aac898"
+     (slice898 40 48 =
+      [
+        "vnd.wav898";
+        "Wav898";
+        "wav";
+        "wav";
+        "webm;codecs=898";
+        "898";
+        "898";
+        "" ])
+   ;
+   check "D898 7 media"
+     (slice898 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif898;base64,eno4OTg=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff898;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v898\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi898;base64,eno4OTg=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md898";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D898 8 media"
+     (slice898 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4OTg=\",\"format\":\"flac898\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac898\"}}";
+        "\"c898d898e898\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m898\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after898\"}]" ])
+   ;
+   check "D898 9 luc"
+     (slice898 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y898\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z898\"}]";
+        "[{\"type\":\"text\",\"text\":\"b898\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":898}}]";
+        "<system-update>\010&amp;amp;898;\010</system-update>";
+        "<system-update>\010'898' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;898&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n898\"}";
+        "{\"role\":\"user\",\"content\":\"  u898  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D898 10 wrap lower"
+     (slice898 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h898\"}";
+        "{\"role\":\"user\",\"content\":\"u898\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r898\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t898\",\"reasoning\":\"r898\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"898\",\"type\":\"function\",\"function\":{\"name\":\"f898\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D898 11 assistant"
+     (slice898 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw898\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.98\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":898}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t898\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y898\",\"content\":\"s898\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D898 12 toolcontent"
+     (slice898 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap898 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only898\\nmore898\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s898\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c898\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D898 13 cached"
+     (slice898 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u898\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b898\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a898\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t898\",\"reasoning_content\":\"r898\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r898\"}";
+        "[{\"role\":\"user\",\"content\":\"u898\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a898\\nb898\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx898\\n</system-update>\"}" ])
+   ;
+   check "D898 14 has tool"
+     (slice898 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D898 15 contains"
+     (slice898 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D898 16 detect"
+     (slice898 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D898 17 explicit"
+     (slice898 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a898+b898@2/0";
+        "@0/3";
+        "@0/2";
+        "d898@1/2";
+        "user:text" ])
+   ;
+   check "D898 18 abstract"
+     (slice898 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D898 19 cache"
+     (slice898 144 152 =
+      [
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.898,\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.898,\"frequency_penalty\":-0.898,\"presence_penalty\":0.898,\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-898,\"stop\":[\"b898\",\"c898\"],\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high898\",\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D898 20 body opts"
+     (slice898 152 160 =
+      [
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high898\",\"service_tier\":\"flex898\",\"metadata\":{}}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f898\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D898 21 body tools"
+     (slice898 160 168 =
+      [
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z898\", which is not one of the request's tools";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n898\",\"description\":\"d898\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u898\"},{\"role\":\"assistant\",\"content\":\"a898\"},{\"role\":\"system\",\"content\":\"s898\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx898\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx898\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s898\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"system\",\"content\":\"s898\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D898 22 body msgs"
+     (slice898 168 176 =
+      [
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed898\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r898\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u898\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r898\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m898 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit898 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota898 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D898 23 classify"
+     (slice898 176 184 =
+      [
+        "problem=internal msg=m status=Some 898 code=Some invalid_api_key898 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 898 code=Some model_not_found898 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 898 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 898 code=None body=None http=https://api.openai.com/v898/898/retry-after=898 retry=None cause=None";
+        "problem=invalid-request msg=context_length898 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m898 status=Some 0 code=None body=None http=https://c898/x/0/ retry=None cause=None";
+        "problem=internal msg=m898b status=Some 898 code=None body=None http=https://d898/898/z898=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D898 24 http ci"
+     (slice898 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D898 25 finish eos"
+     (slice898 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 906.98";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D898 26 usage"
+     (slice898 200 208 =
+      [
+        "in=Some 1796. out=Some 898. nonc=Some 1796. cr=None cw=None rs=None tot=Some 898. cost=None src=-";
+        "in=Some 898. out=None nonc=Some 0. cr=Some 1796. cw=None rs=None tot=Some 898. cost=None src=-";
+        "in=None out=Some 898. nonc=None cr=None cw=None rs=Some 0. tot=Some 898. cost=None src=-";
+        "in=None out=Some 898.9 nonc=None cr=None cw=None rs=None tot=Some 898.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r898";
+        "reasoning=r898" ])
+   ;
+   check "D898 27 reasoning"
+     (slice898 208 216 =
+      [
+        "None";
+        "Some S898";
+        "Some T898";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c898 f898 | Tool_input_delta c898 f898 {\"x\":898} ;; Ok[3] Tool_input_end c898 f898 | Tool_call c898 f898 {\"x\":898} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D898 28 step"
+     (slice898 216 224 =
+      [
+        "Error problem=internal msg=boom898 status=Some 898 code=None body=Some {\"error\":{\"message\":\"boom898\",\"code\":898}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a898 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r898 | Text_start text-0 | Text_delta text-0 a898 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a898 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 898. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 898. cost=None src=-" ])
+   ;
+   check "D898 29 step usage"
+     (slice898 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a898 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r898 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x898 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop898 usage=None ;; finish: Ok[1] Finish unknown raw=stop898 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a898 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.898 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.898 src=provider";
+        "Ok[2] Tool_input_start d898 g898 | Tool_input_delta d898 g898 {\"y\":898} ;; Ok[3] Tool_input_end d898 g898 | Tool_call d898 g898 {\"y\":898} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c898 f898 | Tool_input_delta c898 f898 {} | Tool_input_delta c898 f898 {} ;; Ok[3] Tool_input_end c898 f898 | Tool_input_error c898 f898 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D898 30 step tools"
+     (slice898 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c898 f898 | Tool_input_delta c898 f898 [898 ;; Ok[3] Tool_input_end c898 f898 | Tool_input_error c898 f898 raw=[898 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a898 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b898 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a898 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom898 status=None code=None body=Some {\"error\":{\"message\":\"boom898\"}} http=None retry=None cause=None" ])
+   ;
+   check "D898 31 sse"
+     (slice898 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a898 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a898 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f898";
+        "g898";
+        "";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f898\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f898\",\"input\":\"bye898\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f898\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D898 32 tail"
+     (slice898 248 256 =
+      [
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a898\":1796},\"y898\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a898 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1796 status=None code=None body=Some {\"error\":{\"message\":\"late1796\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 898. nonc=None cr=None cw=None rs=None tot=Some 898. cost=Some 8.98 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap898\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m898\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f898\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
