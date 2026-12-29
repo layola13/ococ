@@ -483750,5 +483750,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap913\"}]}";
         "{\"model\":\"m913\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f913\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D914 Provider_gemini hundred-thirty-fourth deep
+     boundary remainder: rotation
+     D911 gemini hundred-thirty-third/D912 ai_core
+     hundred-thirty-fourth/D913 openai
+     hundred-thirty-fourth; self-take continuation,
+     D911-D913 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred thirty-three prior
+     faces still has a full remainder (180/256
+     values differ from D911 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-thirty-fourth is taken. Pins flipped
+     spellings/shapes (914/1828 numerics, gen914
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D908 direction, opposite D911):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D911 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M914 = struct
+   module G914 = Provider_gemini let js914 = Provider_openai.json_to_string let obj914 f914 = Message.Object f914
+   let str914 s914 = Message.String s914 let b914 = string_of_bool
+   let asset914 source914 media_type914 : Ai_core.Media.asset = { source = source914; media_type = media_type914 }
+   let url914 url media_type914 = asset914 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type914 let ref914 provider id media_type914 =
+   asset914 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type914 let b64_914 data media_type914 =
+   asset914 (Ai_core.Media.Base64 { data; media_type = media_type914 }) media_type914
+   let bytes914 data media_type914 = asset914 (Ai_core.Media.Bytes { data; media_type = media_type914 })
+   media_type914 let try914 f914 = try js914 (f914 ()) with Failure m914 -> "Failure: " ^ m914
+   let req914 ?(model914 = "gemini-3-pro") msgs914 =
+   G914.default_request ~provider:"google" ~model:model914 msgs914 let contents914 ?model914 msgs914 =
+   js914 (Message.Array (G914.lower_contents (req914 ?model914 msgs914))) let call914 id914 name914 ?signature914
+   ?(input914 = obj914 [ ("a", Message.Int 1) ]) () : G914.tool_call =
+   { id = id914; name = name914; input = input914; signature = signature914 }
+   let asst914 ?(text914 = "") ?text_signature914 ?reasoning914 ?reasoning_signature914 ?(tool_calls914 = []) () =
+   G914.Assistant { text = text914; text_signature = text_signature914;
+   reasoning = reasoning914; reasoning_signature = reasoning_signature914; tool_calls = tool_calls914 }
+   let mcp914 asset914 = Ai_core.Content_part.Media { asset = asset914; filename = None; native = None }
+   let tcp914 t914 = Ai_core.Content_part.Text t914 let tool914 name914 : G914.tool =
+   Provider_openai.make_tool ~name:name914 ~description:("d-" ^ name914)
+   ~input_schema:(obj914 [ ("type", str914 "object") ]) () let err914 (e914 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e914.problem e914.message
+   (match e914.status with None -> "-" | Some i914 -> string_of_int i914) (Option.value e914.code ~default:"-")
+   (Option.value e914.body ~default:"-") (Option.value e914.cause ~default:"-") let native914 = function
+   | None -> "None" | Some l914 -> String.concat "," (List.map (fun (k914, v914) -> k914 ^ "=" ^ js914 v914) l914)
+   let usage914 = function | None -> "None" | Some u914 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u914.Turn.inputTokens with
+   | None -> "-" | Some f914 -> string_of_float f914) (match u914.outputTokens with
+   | None -> "-" | Some f914 -> string_of_float f914) (match u914.nonCachedInputTokens with
+   | None -> "-" | Some f914 -> string_of_float f914) (match u914.cacheReadInputTokens with
+   | None -> "-" | Some f914 -> string_of_float f914) (match u914.reasoningTokens with
+   | None -> "-" | Some f914 -> string_of_float f914) (match u914.totalTokens with
+   | None -> "-" | Some f914 -> string_of_float f914) (match u914.cost_usd with
+   | None -> "-" | Some f914 -> string_of_float f914) (Option.value u914.cost_source ~default:"-")
+   let norm_id914 id914 = if String.length id914 > 5 && String.sub id914 0 5 = "tool_" then "tool_GEN" else id914
+   let ev914 = function | Turn.Text_start t914 -> "Text_start " ^ t914.id | Turn.Text_delta t914 ->
+   "Text_delta " ^ t914.id ^ " " ^ t914.text ^ " native=" ^ native914 t914.native
+   | Turn.Text_end t914 -> "Text_end " ^ t914.id ^ " native=" ^ native914 t914.native
+   | Turn.Reasoning_start t914 -> "Reasoning_start " ^ t914.id | Turn.Reasoning_delta t914 ->
+   "Reasoning_delta " ^ t914.id ^ " " ^ t914.text ^ " native=" ^ native914 t914.native | Turn.Reasoning_end t914 ->
+   "Reasoning_end " ^ t914.id ^ " native=" ^ native914 t914.native | Turn.Tool_call t914 ->
+   "Tool_call " ^ norm_id914 t914.id ^ " " ^ t914.name ^ " " ^ js914 t914.input
+   ^ " native=" ^ native914 t914.native | Turn.Finish t914 ->
+   "Finish " ^ Turn.finish_reason_to_string t914.finish.reason
+   ^ " raw=" ^ Option.value t914.finish.raw ~default:"-" ^ " usage=" ^ usage914 t914.usage
+   ^ " native=" ^ native914 t914.native | Turn.Raw r914 -> "Raw " ^ js914 r914 | _ -> "Other" let evs914 = function
+   | Error e914 -> "Error " ^ err914 e914 | Ok es914 -> Printf.sprintf "Ok[%d] %s" (List.length es914)
+   (String.concat " | " (List.map ev914 es914))
+   let step1_914 payload914 = evs914 (G914.step (G914.create_parser ()) payload914) let seq914 payloads914 =
+   let parser914 = G914.create_parser () in
+   let steps914 = List.map (fun p914 -> evs914 (G914.step parser914 p914)) payloads914 in
+   String.concat " ;; " steps914 ^ " ;; finish: " ^ evs914 (Ok (G914.finish_events parser914))
+   let seqnr914 items914 = let parser914 = G914.create_parser () in let steps914 = List.map (fun item914 ->
+   match item914 with | `S s914 -> evs914 (G914.step parser914 s914)
+   | `N -> "next:" ^ evs914 (Ok (G914.next_request parser914))) items914 in String.concat " ;; " steps914
+   ^ " ;; finish: " ^ evs914 (Ok (G914.finish_events parser914)) let cand914 parts914 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts914 let gen914 r914 =
+   js914 (Option.value (G914.generation_config r914) ~default:Message.Null)
+   let body914 r914 = js914 (G914.body r914) let contains914 needle914 hay914 =
+   let n914 = String.length needle914 and h914 = String.length hay914 in let rec go914 i914 = i914 + n914 <= h914
+   && (String.sub hay914 i914 n914 = needle914 || go914 (i914 + 1)) in go914 0 let collected914 = ref []
+   let p914 _label914 value914 = let buf914 = Buffer.create (String.length value914) in String.iter (function
+   | '\n' -> Buffer.add_string buf914 "\\n" | '\t' -> Buffer.add_string buf914 "\\t"
+   | '\r' -> Buffer.add_string buf914 "\\r" | c914 -> Buffer.add_char buf914 c914) value914;
+   collected914 := Buffer.contents buf914 :: !collected914
+   let () =
+   (* A path consts (8) *)
+   p914 "path slash" (G914.path "m914:x"); p914 "path paren" (G914.path "m914{y}");
+   p914 "path star" (G914.path "m914@x"); p914 "path dquote" (G914.path "m914~q");
+   p914 "path models nested" (G914.path "models/m914/");
+   p914 "consts base sentinel min" (G914.default_base_url ^ "@" ^ string_of_int (G914.min_thinking_budget - 914)
+   ^ "@" ^ G914.skip_thought_signature_validator);
+   p914 "native keys order" (String.concat "|" G914.native_keys);
+   p914 "lower starts edges" (G914.lower "914GeMiNi" ^ " " ^ b914 (G914.starts_with "gemini" "gemini-914")
+   ^ " " ^ b914 (G914.starts_with "g" "") ^ " " ^ b914 (G914.starts_with "g" "g914"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p914 ("routes " ^ m) (b914 (G914.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-914x"; "gemini-2.5-pro914x"; "gemini-2.5_flash-914"; "gemini-2.5@914";
+   "gemini-2.5#914"; "gemini-2.5$914"; "gemini-2.5*914"; "gemini-2.5!914";
+   "gemini-2.5.9140"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash914"; "gemini-914-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r914" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p914 ("omits " ^ m) (b914 (G914.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-914-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-914-flash"; "gemma-5"; "gemini-1828-pro"; " gemini-914";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash914"; "gemini-live-3-flash-914" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p914 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G914.fit_thinking_budget b m)))
+   [ (1828, Some 563); (914, Some 1145); (914, Some 573); (914, Some 563);
+   (16384, None); (16383, None); (-914, Some 1828); (4, Some 914);
+   (914, Some (-914)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p914 "escape quotes" (G914.escape_system_update_text "'914'&");
+   p914 "escape double amp" (G914.escape_system_update_text "&lt;914&gt;");
+   p914 "wrap space only" (String.escaped (G914.wrap_system_update "\t"));
+   p914 "wrap crlf" (String.escaped (G914.wrap_system_update "a914\tb914\t"));
+   p914 "text part sig empty" (js914 (G914.text_part ~signature:"\n" "v914"));
+   p914 "text part empty sig" (js914 (G914.text_part ~signature:"" "x914"));
+   p914 "lower tool schema string" (js914 (G914.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj914 [ ("n914", Message.Int 914) ]) ())));
+   p914 "lower tool schema null" (js914 (G914.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p914 "lower tool schema float" (js914 (G914.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.14)) ())));
+   p914 "tool config required" (js914 (G914.lower_tool_config (G914.Function "")));
+   p914 "tool config none" (js914 (G914.lower_tool_config G914.None_choice));
+   p914 "tool config function spaces" (js914 (G914.lower_tool_config G914.Required));
+   p914 "escape unicode lt" (G914.escape_system_update_text "914>\240\159\152\128");
+   p914 "wrap nested tags" (G914.wrap_system_update "</system-update>914<system-update>");
+   p914 "lower tool desc empty" (js914 (G914.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d914" ~input_schema:(obj914 [ ("type", str914 "914") ]) ())));
+   p914 "lower content part text" (js914 (G914.lower_content_part (tcp914 "x914")));
+   (* F media part (16) *)
+   p914 "media video Gs mixed" (try914 (fun () -> G914.media_part (url914 "gs://b914/v914.mov" "video/quicktime")));
+   p914 "media image https url" (try914 (fun () -> G914.media_part (url914 "https://h914/i914.png#914" "image/png")));
+   p914 "media pdf http url" (try914 (fun () -> G914.media_part (url914 "http://h914/a914.flac" "audio/flac")));
+   p914 "media data uri video" (try914 (fun () -> G914.media_part (url914 "data:video/mp4;base64,AA914" "video/mp4")));
+   p914 "media ref google video" (try914 (fun () -> G914.media_part (ref914 "google" "files/914" "video/mp4")));
+   p914 "media bytes wav" (try914 (fun () -> G914.media_part (bytes914 "GIF914" "image/gif")));
+   p914 "media b64 pdf" (try914 (fun () -> G914.media_part (b64_914 "BB914" "application/pdf")));
+   p914 "media url audio mp3" (try914 (fun () -> G914.media_part (url914 "gs://b914/a914.ogg" "audio/ogg")));
+   p914 "media type svg" (try914 (fun () -> G914.media_part (b64_914 "AA914" "image/svg+xml")));
+   p914 "media type empty" (try914 (fun () -> G914.media_part (b64_914 "" "image/png")));
+   p914 "media type slash only" (try914 (fun () -> G914.media_part (b64_914 "AA914" "image/")));
+   p914 "media bytes empty video" (try914 (fun () -> G914.media_part (bytes914 "x914" "audio/wav")));
+   p914 "media ref other provider" (try914 (fun () -> G914.media_part (ref914 "openai" "file-914" "image/png")));
+   p914 "media gs pdf url" (try914 (fun () -> G914.media_part (url914 "gs://b914/d914.txt" "text/plain")));
+   p914 "media b64 webp" (try914 (fun () -> G914.media_part (b64_914 "AA914" "image/webp")));
+   p914 "media video gs query" (try914 (fun () -> G914.media_part (url914 "gs://b914/v914.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p914 "contents system only" (contents914 [ G914.System "s914"; G914.User "u914"; G914.System "t914" ]);
+   p914 "contents user assistant" (contents914 [ G914.User "u914"; asst914 ~text914:"a914" () ]);
+   p914 "contents reasoning sig" (contents914 [ asst914 ~reasoning914:"r914" ~reasoning_signature914:"rs914" () ]);
+   p914 "contents text sig reasoning sig" (contents914 [ asst914 ~text914:"t914" ~text_signature914:"ts914" () ]);
+   p914 "contents user content media only" (contents914
+   [ G914.User_content [ tcp914 "x914"; mcp914 (b64_914 "AA914" "image/png") ] ]);
+   p914 "contents assistant content text only" ((try contents914 [ G914.Assistant_content [ tcp914 "a914"; mcp914 (b64_914 "AA914" "image/png") ] ] with Failure m914 -> "Failure: " ^ m914));
+   p914 "contents result then assistant" (contents914
+   [ G914.User "u914"; G914.Tool_result { id = "c914"; name = "f"; content = "r914" } ]);
+   p914 "contents system user system user" (contents914
+   [ asst914 ~text914:"a914" (); G914.System "s914"; G914.User "u914" ]);
+   p914 "contents reasoning sig only empty" (contents914 [ asst914 ~text914:"" ~reasoning914:"" () ]);
+   p914 "contents empty assistant" (contents914 [ asst914 () ]);
+   p914 "contents user spaces" (contents914 [ G914.User "   " ]);
+   p914 "contents system tab merge" (contents914 [ G914.System "\t914\r" ]);
+   p914 "contents two results diff" (contents914
+   [ G914.Tool_result { id = "c1"; name = "f"; content = "r914" };
+   G914.Tool_result { id = "c2"; name = "g914"; content = "s914" } ]);
+   p914 "contents user content empty" (contents914 [ G914.User_content [ tcp914 "" ] ]);
+   p914 "contents assistant content empty" (contents914 [ G914.Assistant_content [ tcp914 "" ] ]);
+   p914 "contents live3 call keep" (contents914 ~model914:"gemini-3-flash"
+   [ asst914 ~tool_calls914:[ call914 "id914" "f" () ] () ]);
+   p914 "contents gemini2 call omit" (contents914 ~model914:"gemini-2.5-flash"
+   [ asst914 ~tool_calls914:[ call914 "id914" "f" () ] () ]);
+   p914 "contents user emoji" (contents914 [ G914.User "\240\159\152\128914 <x>" ]);
+   p914 "contents system tags" (contents914 [ G914.System " 914 " ]);
+   p914 "contents assistant text spaces" (contents914 [ asst914 ~text914:"\t914\n" () ]);
+   (* H calls results tool content (24) *)
+   p914 "calls four unsigned" (contents914 [ asst914 ~tool_calls914:
+   [ call914 "c1" "a" (); call914 "c2" "b" (); call914 "c3" "c" (); call914 "c4" "d" () ] () ]);
+   p914 "calls signed first only" (contents914 [ asst914 ~tool_calls914:
+   [ call914 "c1" "a" ~signature914:"s914" (); call914 "c2" "b" (); call914 "c3" "c" () ] () ]);
+   p914 "calls signed last only" (contents914 [ asst914 ~tool_calls914:
+   [ call914 "c1" "a" ~signature914:"" (); call914 "c2" "b" ~signature914:"s914" () ] () ]);
+   p914 "call input string" (contents914 [ asst914 ~tool_calls914:[ call914 "c914" "f" ~input914:(str914 "") () ] () ]);
+   p914 "call input int" (contents914 [ asst914 ~tool_calls914:[ call914 "c914" "f" ~input914:(Message.Float 9.14) () ] () ]);
+   p914 "call input bool" (contents914 [ asst914 ~tool_calls914:[ call914 "c914" "f" ~input914:(Message.Bool false) () ] () ]);
+   p914 "call input nested array" (contents914 [ asst914 ~tool_calls914:[ call914 "c914" "f"
+   ~input914:(obj914 [ ("x914", Message.Array [ Message.Int 1828 ]) ]) () ] () ]);
+   p914 "result spaces content" (contents914 [ G914.Tool_result { id = "c914"; name = "f"; content = "" } ]);
+   p914 "result json like" (contents914 [ G914.Tool_result { id = "c914"; name = "f"; content = "[914]" } ]);
+   p914 "results same id diff name" (contents914
+   [ G914.Tool_result { id = "c914"; name = "f"; content = "r914" };
+   G914.Tool_result { id = "c914"; name = "f"; content = "s914" } ]);
+   p914 "tool content media only modern" (contents914 [ G914.Tool_result_content { id = "c914"; name = "f";
+   content = [ tcp914 ""; mcp914 (b64_914 "AA914" "image/png") ] } ]);
+   p914 "tool content legacy text only" (contents914 ~model914:"gemini-2.5-pro"
+   [ G914.Tool_result_content { id = "c914"; name = "f"; content = [ mcp914 (b64_914 "AA914" "image/png"); tcp914 "a914" ] } ]);
+   p914 "pending flush by user" ((try contents914 [ G914.Tool_result_content { id = "c914"; name = "f";
+   content = [ mcp914 (url914 "gs://b914/v914.mov" "video/quicktime") ] }; G914.User "next914" ] with Failure m914 -> "Failure: " ^ m914));
+   p914 "pending flush by result" (contents914 [ G914.Tool_result_content { id = "c914"; name = "f";
+   content = [ mcp914 (b64_914 "AA914" "image/png") ] };
+   G914.Tool_result { id = "c2"; name = "g"; content = "r914" } ]);
+   p914 "result omit gemini2" (contents914 ~model914:"gemini-2-flash"
+   [ G914.Tool_result { id = "c914"; name = "f"; content = "r914" } ]);
+   p914 "result keep gemini3" (contents914 ~model914:"gemini-3-pro"
+   [ G914.Tool_result { id = "c914"; name = "f"; content = "r914" } ]);
+   p914 "call name unicode" (contents914 [ asst914 ~tool_calls914:[ call914 "c914" "f914.g" () ] () ]);
+   p914 "call id spaces" (contents914 [ asst914 ~tool_calls914:[ call914 "" "f914" () ] () ]);
+   p914 "result name empty" (contents914 [ G914.Tool_result { id = ""; name = "f914"; content = "r914" } ]);
+   p914 "tool content three texts" (contents914 [ G914.Tool_result_content { id = "c914"; name = "f";
+   content = [ tcp914 "a914"; tcp914 "b914"; tcp914 "c914" ] } ]);
+   p914 "tool content media text media" (contents914 [ G914.Tool_result_content { id = "c914"; name = "f";
+   content = [ mcp914 (b64_914 "AA914" "image/png"); tcp914 "post914"; mcp914 (b64_914 "BB914" "image/jpeg") ] } ]);
+   p914 "tool content legacy bytes text" ((try contents914 ~model914:"gemini-2.5-flash"
+   [ G914.Tool_result_content { id = "c914"; name = "f"; content =
+   [ mcp914 (bytes914 "x914" "audio/wav"); tcp914 "tail914" ] } ] with Failure m914 -> "Failure: " ^ m914));
+   p914 "tool content modern ref inline" ((try contents914 [ G914.Tool_result_content { id = "c914"; name = "f";
+   content = [ tcp914 "cap914"; mcp914 (ref914 "google" "files/914" "image/png") ] } ] with Failure m914 -> "Failure: " ^ m914));
+   p914 "calls text reasoning calls" (contents914 [ asst914 ~text914:"t914" ~reasoning914:"r914"
+   ~tool_calls914:[ call914 "c1" "a" ~signature914:"s914" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req914 [ G914.User "hi914" ] in
+   p914 "gen temp zero" (gen914 { req0 with temperature = Some 2.914 });
+   p914 "gen temp negative" (gen914 { req0 with temperature = Some 0. });
+   p914 "gen top p one" (gen914 { req0 with top_p = Some 0.914 });
+   p914 "gen top k zero" (gen914 { req0 with top_k = Some 914 });
+   p914 "gen seed negative" (gen914 { req0 with seed = Some 1828 });
+   p914 "gen max zero" (gen914 { req0 with max_tokens = Some (-914) });
+   p914 "gen penalties zero" (gen914 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p914 "gen stop empty list" (gen914 { req0 with stop = Some [] });
+   p914 "gen stop one empty" (gen914 { req0 with stop = Some [ "914" ] });
+   p914 "gen budget zero" (gen914 { req0 with options = { G914.default_options with thinking_config =
+   Some { G914.thinking_budget = Some 914; include_thoughts = Some true; thinking_level = None } } });
+   p914 "gen budget negative" (gen914 { req0 with options = { G914.default_options with thinking_config =
+   Some { G914.thinking_budget = Some 1828; include_thoughts = None; thinking_level = Some "high" } } });
+   p914 "gen include false" (gen914 { req0 with options = { G914.default_options with thinking_config =
+   Some { G914.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium914" } } });
+   p914 "gen level high" (gen914 { req0 with options = { G914.default_options with thinking_config =
+   Some { G914.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH914" } } });
+   p914 "gen level High caps" (gen914 { req0 with options = { G914.default_options with thinking_config =
+   Some { G914.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p914 "gen level empty" (gen914 { req0 with options = { G914.default_options with thinking_config =
+   Some { G914.thinking_budget = None; include_thoughts = None; thinking_level = Some "914" } } });
+   p914 "body cached spaces" (body914 { req0 with options = { G914.default_options with cached_content = Some "" } });
+   p914 "body tier flex" (body914 { req0 with options = { G914.default_options with service_tier = Some "standard914" } });
+   p914 "body tier unknown" (body914 { req0 with options = { G914.default_options with service_tier = Some "" } });
+   p914 "body labels empty key val" (body914 { req0 with options = { G914.default_options with
+   labels = [ ("k914", "v914"); ("k914", "w914") ] } });
+   p914 "body safety array" (body914 { req0 with options = { G914.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 914 ]) } });
+   p914 "body safety null" (body914 { req0 with options = { G914.default_options with
+   safety_settings = Some (str914 "914") } });
+   p914 "body safety int" (body914 { req0 with options = { G914.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p914 "body system one empty" (body914 { req0 with system = [ "s914" ] });
+   p914 "body tools two" (body914 { req0 with tools = [ tool914 "f914" ] });
+   p914 "body choice required no tools" (body914 { req0 with tool_choice = Some G914.Required });
+   p914 "body choice auto tools" (body914 { req0 with tools = [ tool914 "f914"; tool914 "g914" ]; tool_choice = Some G914.None_choice });
+   p914 "body model legacy" (body914 (req914 ~model914:"gemini-914" [ G914.User "hi914" ]));
+   p914 "gen all fields" (gen914 { req0 with max_tokens = Some 914; temperature = Some 9.14;
+   top_p = Some (-0.914); top_k = Some 1828; seed = Some (-1828); stop = Some [ ""; "x914" ] });
+   (* J error of event (16) *)
+   let eoe s = err914 (G914.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p914 "err code 400 plain" (eoe {|{"error":{"message":"ia914","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p914 "err code 401" (eoe {|{"error":{"message":"ua914","code":401,"status":"PERMISSION_DENIED"}}|});
+   p914 "err code 403 plain" (eoe {|{"error":{"message":"pd914","code":403,"status":"PERMISSION_DENIED914"}}|});
+   p914 "err code 429 plain" (eoe {|{"error":{"message":"rl914","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p914 "err code 500 plain" (eoe {|{"error":{"message":"int914","code":501}}|});
+   p914 "err code 502" (eoe {|{"error":{"message":"bg914","code":503}}|});
+   p914 "err code 503 no status" (eoe {|{"error":{"message":"de914","code":504,"status":"UNAVAILABLE"}}|});
+   p914 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc914","code":404}}|});
+   p914 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p914 "err code string numeric" (eoe {|{"error":{"message":"m914","code":"400"}}|});
+   p914 "err code float" (eoe {|{"error":{"message":"m914","code":429.9}}|});
+   p914 "err null fields" (eoe {|{"error":true}|});
+   p914 "err empty object" (eoe {|{"error":null}|});
+   p914 "err details message" (eoe {|{"error":{"message":"m914","code":400,"details":{"x":914}}}|});
+   p914 "err status lowercase" (eoe {|{"error":{"message":"m914","code":400,"status":""}}|});
+   p914 "err top level string" (eoe {|914|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G914.map_finish_reason r tc) in
+   p914 "fin stop no tools" (fin (Some "STOP") true);
+   p914 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p914 "fin safety no tools" (fin (Some "SAFETY") false);
+   p914 "fin recitation" (fin (Some "RECITATION914") false);
+   p914 "fin blocklist" (fin (Some "blocklist") true);
+   p914 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p914 "fin spii" (fin (Some "SPII914") true);
+   p914 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p914 "fin image other" (fin (Some "IMAGE_OTHER914") false);
+   p914 "fin other" (fin (Some "") false);
+   p914 "fin unspecified no tools" (fin None true);
+   p914 "terminal stop" (match G914.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p914 "terminal max tokens" (match G914.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p914 "terminal other" (match G914.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p914 "terminal none" (match G914.terminal_finish_reason (Some "914") with None -> "none" | Some s -> s);
+   p914 "filtered recitation" (b914 (G914.content_filtered (Some "RECITATION")));
+   p914 "filtered blocklist" (b914 (G914.content_filtered (Some "PROHIBITED_CONTENT")));
+   p914 "filtered spii" (b914 (G914.content_filtered (Some "STOP")));
+   p914 "filtered none" (b914 (G914.content_filtered None));
+   p914 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G914.error_finish_reasons)
+   (List.length G914.recoverable_finish_reasons) (List.length G914.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage914 (G914.map_usage (Stream.Json.parse_opt s)) in
+   p914 "usage prompt only" (mu {|{"promptTokenCount":914}|});
+   p914 "usage candidates only" (mu {|{"candidatesTokenCount":914}|});
+   p914 "usage total only" (mu {|{"totalTokenCount":914}|});
+   p914 "usage thoughts only" (mu {|{"thoughtsTokenCount":914}|});
+   p914 "usage cached only" (mu {|{"cachedContentTokenCount":914}|});
+   p914 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1828}|});
+   p914 "usage negative prompt" (mu {|{"promptTokenCount":-1828,"candidatesTokenCount":-914}|});
+   p914 "usage float counts" (mu {|{"promptTokenCount":914.5,"candidatesTokenCount":1828.5}|});
+   p914 "usage cost string" (mu {|{"cost":"914","promptTokenCount":914}|});
+   p914 "usage empty object" (mu {|{}|});
+   p914 "usage null json" (mu {|{"trafficType":"914","promptTokenCount":1828}|});
+   p914 "usage extra fields" (mu {|{"promptTokenCount":914,"candidatesTokenCount":914,"totalTokenCount":914,"cachedContentTokenCount":1828,"thoughtsTokenCount":1828,"toolUsePromptTokenCount":914,"cost":9.14}|});
+   let cont ss = usage914 (G914.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p914 "continued empty" (cont []);
+   p914 "continued single" (cont [ {|{"candidatesTokenCount":914,"cost":1.914}|} ]);
+   p914 "continued three cost" (cont
+   [ {|{"promptTokenCount":914,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1828,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":914,"candidatesTokenCount":7}|} ]);
+   p914 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1828,"cachedContentTokenCount":914,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":914,"candidatesTokenCount":2}|} ]);
+   p914 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1828,"totalTokenCount":914}|}; {|{"thoughtsTokenCount":914,"totalTokenCount":1828}|} ]);
+   p914 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":914,"cost":2.914}|}; {|{"promptTokenCount":1828,"cost":0.914}|} ]);
+   p914 "sum tokens empty" (match G914.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p914 "sum tokens single neg" (match G914.sum_tokens [ Some (-914.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p914 "step text finish same" (seq914
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi914"}]}}]}|} ]);
+   p914 "step call finish same" (seq914
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c914","name":"f","args":{"x":914}}},{"text":"post914"}]}}]}|} ]);
+   p914 "step reasoning only frame" (step1_914 (cand914 {|{"text":"t914","thoughtSignature":"ts914"}|}));
+   p914 "step two calls same frame" (step1_914 (cand914
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":914}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p914 "step thought sig only part" (step1_914 (cand914 {|{"text":"t914","thought":false,"thoughtSignature":"sig914"}|}));
+   p914 "step text empty no thought" (seq914 [ cand914 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p914 "step call args string" (step1_914 (cand914 {|{"functionCall":{"id":"c914","name":"f","args":914}}|}));
+   p914 "step call args int" (step1_914 (cand914 {|{"functionCall":{"id":"c914","name":"f","args":true}}|}));
+   p914 "step call args null" (step1_914 (cand914 {|{"functionCall":{"id":"c914","name":"f","args":"x914"}}|}));
+   p914 "step call args array" (step1_914 (cand914 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p914 "step call id numeric" (step1_914 (cand914 {|{"functionCall":{"id":"c914","args":{}}}|}));
+   p914 "step call name numeric" (step1_914 (cand914 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p914 "step executable code part" (step1_914 (cand914 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK914","output":"914"}}|}));
+   p914 "step inline missing mime" (step1_914 (cand914 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p914 "step inline missing data" (step1_914 (cand914 {|{"inlineData":{"mimeType":914,"data":"AA914"}}|}));
+   p914 "step file data part" (step1_914 (cand914 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b914/v914.mov"}}|}));
+   p914 "step candidate index" (step1_914
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p914 "step finish numeric" (seq914 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p914 "step usage only frame" (seq914 [ {|{"usageMetadata":{"promptTokenCount":914}}|} ]);
+   p914 "step feedback other" (seq914 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p914 "step error code string" (step1_914 {|{"error":{"message":"m914","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p914 "step candidates empty" (seq914 [ {|{"candidates":[]}|} ]);
+   p914 "step candidates null" (seq914 [ {|{"candidates":null}|} ]);
+   p914 "step top array" (step1_914 {|{}|});
+   p914 "step top number" (step1_914 {|"x914"|});
+   p914 "step role MODEL caps" (step1_914 {|{"candidates":[{"content":{"role":"MODEL914","parts":[{"text":"hi914"}]}}]}|});
+   p914 "step text thought false" (step1_914 (cand914 {|{"text":"hi914","thought":false}|}));
+   p914 "step text thought string" (step1_914 (cand914 {|{"functionCall":{"id":"c914","name":"f","args":{}},"thoughtSignature":"cs914"},{"text":"hi914"}|}));
+   (* N seq finish next sse (16) *)
+   p914 "seq text then error" (seq914 [ cand914 {|{"text":"hi914"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p914 "seq call finish max" (seq914 [ cand914 {|{"functionCall":{"id":"c914","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p914 "seq next before any" (seqnr914 [ `S {|{"text":"hi914"}|}; `N ]);
+   p914 "seq next after finish" (seqnr914 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p914 "sse crlf" (evs914 (G914.parse_sse ("data: " ^ cand914 {|{"text":"hi914"}|} ^ "\n")));
+   p914 "sse multiline data" (evs914 (G914.parse_sse ("id: 914\ndata: " ^ cand914 {|{"text":"hi914"}|} ^ "\n\n")));
+   p914 "sse done marker" (evs914 (G914.parse_sse "data: [DONE]\n\n"));
+   p914 "sse empty body" (evs914 (G914.parse_sse ""));
+   p914 "sse include raw error" (evs914 (G914.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m914\",\"code\":500}}\n\n"));
+   p914 "seq two finishes" (seq914 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p914 "seq feedback then finish" (seq914 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p914 "seq usage twice finish" (seq914
+   [ {|{"usageMetadata":{"promptTokenCount":1828,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":914,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p914 "sse custom route valid" (evs914 (G914.parse_sse ~route:"google/generate914"
+   ("data: " ^ cand914 {|{"text":"hi914"}|} ^ "\n\n")));
+   p914 "sse custom metadata key" (evs914 (G914.parse_sse ~metadata_key:"google914"
+   ("data: " ^ cand914 {|{"text":"hi914"}|} ^ "\n\n")));
+   p914 "seq reasoning call sig" (seq914 [ cand914 {|{"functionCall":{"id":"c914","name":"f","args":{}},"thoughtSignature":"cs914"}|};
+   cand914 {|{"text":"r914","thought":true,"thoughtSignature":"rs914"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p914 "finish events empty parser" (evs914 (Ok (G914.next_request (G914.create_parser ()))))
+   end in
+   let all914 = List.rev !M914.collected914 in
+   let slice914 a914 b914 =
+     List.filteri (fun i914 _ -> i914 >= a914 && i914 < b914) all914
+   in
+   check "D914 1 path consts"
+     (slice914 0 8 =
+      [
+        "/models/m914:x:streamGenerateContent?alt=sse";
+        "/models/m914{y}:streamGenerateContent?alt=sse";
+        "/models/m914@x:streamGenerateContent?alt=sse";
+        "/models/m914~q:streamGenerateContent?alt=sse";
+        "/models/models/m914/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-402@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "914gemini true false true" ])
+   ;
+   check "D914 2 legacy suffix punct"
+     (slice914 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D914 3 legacy version caps"
+     (slice914 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D914 4 omits majors"
+     (slice914 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D914 5 omits live gemma"
+     (slice914 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D914 6 fit escape wrap"
+     (slice914 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-914";
+        "4" ])
+   ;
+   check "D914 7 escape tool schema"
+     (slice914 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'914'&amp;";
+        "&amp;lt;914&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na914\\tb914\\t\\n</system-update>" ])
+   ;
+   check "D914 8 tool config media"
+     (slice914 56 64 =
+      [
+        "{\"text\":\"v914\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x914\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n914\":914}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.14}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D914 9 media ref bytes"
+     (slice914 64 72 =
+      [
+        "914&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;914&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d914\",\"parametersJsonSchema\":{\"type\":\"914\"}}";
+        "{\"text\":\"x914\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b914/v914.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D914 10 media types gs"
+     (slice914 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/914\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTE0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB914\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA914\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA914\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDkxNA==\"}}" ])
+   ;
+   check "D914 11 contents system sig"
+     (slice914 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA914\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b914/v914.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns914\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u914\"},{\"text\":\"<system-update>\\nt914\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u914\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a914\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r914\",\"thought\":true,\"thoughtSignature\":\"rs914\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t914\",\"thoughtSignature\":\"ts914\"}]}]" ])
+   ;
+   check "D914 12 contents empty lists"
+     (slice914 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x914\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA914\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a914\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA914\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u914\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r914\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a914\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns914\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u914\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t914\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D914 13 contents omit emoji"
+     (slice914 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r914\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g914\",\"response\":{\"name\":\"g914\",\"content\":\"s914\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id914\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128914 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 914 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t914\\n\"}]}]" ])
+   ;
+   check "D914 14 calls signed inputs"
+     (slice914 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s914\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s914\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c914\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c914\",\"name\":\"f\",\"args\":9.14},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c914\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c914\",\"name\":\"f\",\"args\":{\"x914\":[1828]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D914 15 call inputs results"
+     (slice914 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[914]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r914\"}}},{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s914\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA914\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a914\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA914\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b914/v914.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next914\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA914\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r914\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r914\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r914\"}}}]}]" ])
+   ;
+   check "D914 16 tool content pending"
+     (slice914 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c914\",\"name\":\"f914.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f914\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f914\",\"response\":{\"name\":\"f914\",\"content\":\"r914\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a914\\nb914\\nc914\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post914\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA914\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB914\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail914\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDkxNA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c914\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap914\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/914\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r914\",\"thought\":true},{\"text\":\"t914\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s914\"}]}]" ])
+   ;
+   check "D914 17 result omit keep"
+     (slice914 128 136 =
+      [
+        "{\"temperature\":2.914}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.914}";
+        "{\"topK\":914}";
+        "{\"seed\":1828}";
+        "{\"maxOutputTokens\":-914}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D914 18 tool content order"
+     (slice914 136 144 =
+      [
+        "{\"stopSequences\":[\"914\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":914,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1828,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium914\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH914\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"914\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}]}" ])
+   ;
+   check "D914 19 gen temp top seed"
+     (slice914 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"serviceTier\":\"standard914\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"labels\":{\"k914\":\"v914\",\"k914\":\"w914\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"safetySettings\":[914]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"safetySettings\":\"914\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s914\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f914\",\"description\":\"d-f914\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D914 20 gen budget level body"
+     (slice914 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f914\",\"description\":\"d-f914\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g914\",\"description\":\"d-g914\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi914\"}]}]}";
+        "{\"maxOutputTokens\":914,\"temperature\":9.14,\"topP\":-0.914,\"topK\":1828,\"seed\":-1828,\"stopSequences\":[\"\",\"x914\"]}";
+        "problem=invalid-request message=ia914 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia914\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua914 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua914\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd914 status=403 code=PERMISSION_DENIED914 body={\"error\":{\"message\":\"pd914\",\"code\":403,\"status\":\"PERMISSION_DENIED914\"}} cause=-";
+        "problem=rate-limit message=rl914 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl914\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D914 21 body tier labels safety"
+     (slice914 160 168 =
+      [
+        "problem=internal message=int914 status=501 code=- body={\"error\":{\"message\":\"int914\",\"code\":501}} cause=-";
+        "problem=internal message=bg914 status=503 code=- body={\"error\":{\"message\":\"bg914\",\"code\":503}} cause=-";
+        "problem=internal message=de914 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de914\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc914 status=404 code=- body={\"error\":{\"message\":\"cc914\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m914 status=- code=400 body={\"error\":{\"message\":\"m914\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m914 status=429 code=- body={\"error\":{\"message\":\"m914\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D914 22 body system tools choice"
+     (slice914 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m914 status=400 code=- body={\"error\":{\"message\":\"m914\",\"code\":400,\"details\":{\"x\":914}}} cause=-";
+        "problem=invalid-request message=m914 status=400 code= body={\"error\":{\"message\":\"m914\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=914 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D914 23 error codes status"
+     (slice914 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D914 24 error fields top"
+     (slice914 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "914";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D914 25 finish mapping terminal"
+     (slice914 192 200 =
+      [
+        "in=914. out=- noncached=914. cached=- reasoning=- total=914. cost=- src=-";
+        "in=- out=914. noncached=- cached=- reasoning=- total=914. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=914. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=914. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=914. reasoning=- total=- cost=- src=-";
+        "in=1828. out=- noncached=1828. cached=- reasoning=- total=1828. cost=- src=-";
+        "in=-1828. out=-914. noncached=-1828. cached=- reasoning=- total=-2742. cost=- src=-";
+        "in=914.5 out=1828.5 noncached=914.5 cached=- reasoning=- total=2743. cost=- src=-" ])
+   ;
+   check "D914 26 filtered usage single"
+     (slice914 200 208 =
+      [
+        "in=914. out=- noncached=914. cached=- reasoning=- total=914. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1828. out=- noncached=1828. cached=- reasoning=- total=1828. cost=- src=-";
+        "in=1828. out=2742. noncached=0. cached=1828. reasoning=1828. total=914. cost=9.14 src=provider";
+        "None";
+        "in=- out=914. noncached=- cached=- reasoning=- total=914. cost=1.914 src=provider";
+        "in=914. out=18. noncached=914. cached=- reasoning=- total=932. cost=- src=-";
+        "in=1828. out=3. noncached=914. cached=914. reasoning=- total=1831. cost=- src=-" ])
+   ;
+   check "D914 27 usage combos continued"
+     (slice914 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2742. total=- cost=- src=-";
+        "in=914. out=- noncached=914. cached=- reasoning=- total=914. cost=3.828 src=provider";
+        "none";
+        "-914.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi914 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c914 f {\"x\":914} native=None | Text_start text-0 | Text_delta text-0 post914 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t914 native=google={\"thoughtSignature\":\"ts914\"}";
+        "Ok[2] Tool_call c1 f {\"y\":914} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D914 28 continued sum parser"
+     (slice914 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t914 native=google={\"thoughtSignature\":\"sig914\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c914 f 914 native=None";
+        "Ok[1] Tool_call c914 f true native=None";
+        "Ok[1] Tool_call c914 f \"x914\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D914 29 parser calls args"
+     (slice914 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":914,\"data\":\"AA914\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=914. out=- noncached=914. cached=- reasoning=- total=914. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D914 30 parser parts candidates"
+     (slice914 232 240 =
+      [
+        "Error problem=rate-limit message=m914 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m914\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi914 native=None";
+        "Ok[3] Tool_call c914 f {} native=google={\"thoughtSignature\":\"cs914\"} | Text_start text-0 | Text_delta text-0 hi914 native=None" ])
+   ;
+   check "D914 31 seq next sse"
+     (slice914 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi914 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c914 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi914 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D914 32 sse seq text finish"
+     (slice914 248 256 =
+      [
+        "Error problem=internal message=m914 status=500 code=- body={\"error\":{\"message\":\"m914\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=914. out=1. noncached=914. cached=- reasoning=- total=915. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi914 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi914 native=None";
+        "Ok[1] Tool_call c914 f {} native=google={\"thoughtSignature\":\"cs914\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r914 native=google={\"thoughtSignature\":\"rs914\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs914\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
