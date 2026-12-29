@@ -1585,7 +1585,7 @@ ok(dq(dc, " q") === "\x1bP1$r5 q\x1b\\", "DECRQSS SP q: out-of-range set ignored
 feedTerm(dc, "\x1bc");
 ok(dq(dc, " q") === "\x1bP1$r0 q\x1b\\", "DECRQSS SP q: RIS resets");
 // untracked / unknown Pt: invalid reply, no Pt echoed
-for (const pt of ['"p', "t", "$|", "$}", "$~", "){", "*x", "*|",
+for (const pt of ['"p', "t", "$|", "$}", "$~", "){", "*|",
     "x", "", "mm", " m", "M", "1m", "q"]) {
   ok(dq(dc, pt) === "\x1bP0$r\x1b\\", `DECRQSS ${JSON.stringify(pt)}: invalid`);
 }
@@ -1996,7 +1996,7 @@ const spanOf = (t, txt) => termLines(t).flat().find((sp) => sp.text === txt);
 // DECCARA sets exactly the rectangle, rendered via styleCss,
 // text and cursor untouched
 const cara = rect();
-feedTerm(cara, 'abcd\r\nefgh\x1b[1;2;2;3;1;4$r');
+feedTerm(cara, 'abcd\r\nefgh\x1b[2*x\x1b[1;2;2;3;1;4$r');
 ok(spanOf(cara, "bc")?.style?.bold && spanOf(cara, "bc")?.style?.underline === 1
   && styleCss(spanOf(cara, "bc").style).fontWeight === 700
   && styleCss(spanOf(cara, "bc").style).textDecoration === "underline"
@@ -2121,7 +2121,7 @@ feedTerm(caraClamp, 'abcde\r\nfghij\x1b[99;99;99;99;1$r');
 ok(spanOf(caraClamp, "j")?.style?.bold && !spanOf(caraClamp, "fghi")?.style?.bold,
   "DECCARA: huge coords clamp to last cell");
 const caraInv = rect();
-feedTerm(caraInv, 'abcd\r\nefgh\x1b[2;1;1;3;1$r\x1b[1;4;2;2;1$t');
+feedTerm(caraInv, 'abcd\r\nefgh\x1b[2*x\x1b[2;1;1;3;1$r\x1b[1;4;2;2;1$t');
 ok(styleCss(spanOf(caraInv, "abcd").style) === undefined
   && styleCss(spanOf(caraInv, "efgh").style) === undefined,
   "DECCARA/DECRARA: inverted rectangle ignored whole");
@@ -2175,7 +2175,7 @@ ok(spanOf(raraW, "\u4e2d")?.style?.bold && raraW.rows[0][2].st?.bold,
 // empty area materialises (dense-grid caliber): inverse
 // blanks paint, and a second reversal sees the state
 const caraEmpty = rect();
-feedTerm(caraEmpty, 'ab\x1b[2;3;2;5;7$r');
+feedTerm(caraEmpty, 'ab\x1b[2*x\x1b[2;3;2;5;7$r');
 ok(termLines(caraEmpty)[1].some((sp) => sp.text === "   " && sp.style?.inverse
   && styleCss(sp.style).backgroundColor === TERM_FG),
   "DECCARA: inverse blanks materialise and paint");
@@ -2220,6 +2220,199 @@ feedTab(caraTabs, caraB.key, 'wxyz');
 ok(spanOf(caraA.term, "ab")?.style?.bold
   && styleCss(spanOf(caraB.term, "wxyz").style) === undefined,
   "DECCARA: per-tab isolated");
+
+// --- DECSACE attribute change extent (red probe first
+// 3/3 red: default/explicit stream still acted as the
+// exact rectangle and DECRQSS *x answered invalid, then
+// green; CSI Ps * x -- $ x is DECFRA -- VT510/xterm
+// ctlseqs caliber, see terminal.js). Ps 0 is the VT510
+// default, so a fresh terminal is in stream extent and
+// the rectangle cases above select 2 explicitly. ---
+const cellBold = (t, r, c) => !!t.rows[r]?.[c]?.st?.bold;
+// default stream: start..end wrapping, flanks included
+const saceDef = rect();
+feedTerm(saceDef, 'abcd\r\nefgh\x1b[1;2;2;3;1$r');
+ok(!cellBold(saceDef, 0, 0) && cellBold(saceDef, 0, 1)
+  && cellBold(saceDef, 0, 3) && cellBold(saceDef, 1, 0)
+  && cellBold(saceDef, 1, 2) && !cellBold(saceDef, 1, 3)
+  && termText(saceDef) === "abcd\nefgh",
+  "DECSACE: default extent is stream (VT510 Ps 0)");
+// explicit 0 and 1 are the same stream; 2 confines to
+// the exact rectangle; switching back reopens the stream
+for (const ps of [0, 1]) {
+  const t = rect();
+  feedTerm(t, `abcd\r\nefgh\x1b[2*x\x1b[${ps}*x\x1b[1;2;2;3;1$r`);
+  ok(cellBold(t, 0, 3) && cellBold(t, 1, 0),
+    `DECSACE: Ps ${ps} stream extent`);
+}
+const saceRect = rect();
+feedTerm(saceRect, 'abcd\r\nefgh\x1b[1*x\x1b[2*x\x1b[1;2;2;3;1$r');
+ok(cellBold(saceRect, 0, 1) && !cellBold(saceRect, 0, 3)
+  && !cellBold(saceRect, 1, 0) && cellBold(saceRect, 1, 2),
+  "DECSACE: Ps 2 exact rectangle");
+// omitted Ps selects the default 0 (stream)
+const saceOmit = rect();
+feedTerm(saceOmit, 'abcd\r\nefgh\x1b[2*x\x1b[*x\x1b[1;2;2;3;1$r');
+ok(cellBold(saceOmit, 0, 3) && cellBold(saceOmit, 1, 0),
+  "DECSACE: omitted Ps = 0 stream");
+// three rows: the middle row is whole
+const saceMid = rect();
+feedTerm(saceMid, 'abcd\r\nefgh\r\nijkl\x1b[1;3;3;2;1$r');
+ok(!cellBold(saceMid, 0, 1) && cellBold(saceMid, 0, 2)
+  && cellBold(saceMid, 1, 0) && cellBold(saceMid, 1, 3)
+  && cellBold(saceMid, 2, 1) && !cellBold(saceMid, 2, 2),
+  "DECSACE: stream middle row whole");
+// Pl > Pr across rows is a valid stream, not inverted
+const saceCross = rect();
+feedTerm(saceCross, 'abcd\r\nefgh\x1b[1;4;2;2;1$r');
+ok(cellBold(saceCross, 0, 3) && cellBold(saceCross, 1, 1)
+  && !cellBold(saceCross, 0, 2) && !cellBold(saceCross, 1, 2),
+  "DECSACE: stream left>right across rows valid");
+// end before start (same row, or bottom above top) is
+// ignored whole
+const saceInv = rect();
+feedTerm(saceInv, 'abcd\r\nefgh\x1b[1;3;1;2;1$r\x1b[2;1;1;3;1$t');
+ok(!cellBold(saceInv, 0, 1) && !cellBold(saceInv, 1, 0),
+  "DECSACE: stream end before start ignored");
+// single-row stream is just start..end
+const saceRow = rect();
+feedTerm(saceRow, 'abcd\x1b[1;2;1;3;1$r');
+ok(!cellBold(saceRow, 0, 0) && cellBold(saceRow, 0, 1)
+  && cellBold(saceRow, 0, 2) && !cellBold(saceRow, 0, 3),
+  "DECSACE: single-row stream start..end");
+// stream affects drawn cells only: undrawn positions
+// are not materialised (no new rows, no filled cells),
+// a drawn styled space does change
+const saceDrawn = rect();
+feedTerm(saceDrawn, 'ab\x1b[1;1;3;5;7$r');
+ok(saceDrawn.rows.length === 1 && saceDrawn.rows[0].length === 2
+  && saceDrawn.rows[0][0].st?.inverse,
+  "DECSACE: stream drawn cells only, nothing made");
+const saceSpace = rect();
+feedTerm(saceSpace, '\x1b[41m \x1b[0ma\x1b[1;1;1;2;1$r');
+ok(cellBold(saceSpace, 0, 0) && saceSpace.rows[0][0].st?.bg,
+  "DECSACE: drawn styled space changes in stream");
+// DECRARA stream reverses once per cell; twice restores
+const saceRara = rect();
+feedTerm(saceRara, 'abcd\r\nefgh\x1b[1;2;2;3;1$t');
+ok(cellBold(saceRara, 0, 3) && cellBold(saceRara, 1, 0)
+  && !cellBold(saceRara, 0, 0) && !cellBold(saceRara, 1, 3),
+  "DECRARA: stream extent reverses flanks");
+feedTerm(saceRara, '\x1b[1;2;2;3;1$t');
+ok(!cellBold(saceRara, 0, 3) && !cellBold(saceRara, 1, 0),
+  "DECRARA: stream second reversal restores");
+// invalid Ps / extra params / colon / private / doubled
+// intermediate leave the setting untouched
+const saceBad = rect();
+feedTerm(saceBad, 'abcd\r\nefgh\x1b[2*x\x1b[3*x\x1b[99*x'
+  + '\x1b[1;2*x\x1b[1:2*x\x1b[?1*x\x1b[1**x\x1b[1;2;2;3;1$r');
+ok(!cellBold(saceBad, 0, 3) && !cellBold(saceBad, 1, 0)
+  && cellBold(saceBad, 0, 1),
+  "DECSACE: invalid forms leave extent untouched");
+// origin mode: start/end count from region top + left
+// margin, but wrapping ignores origin (segments run to
+// the screen edges, outside the margins)
+const saceOrg = createTerm(10, 4);
+feedTerm(saceOrg, 'abcdefgh\r\nijklmnop\r\nqrstuvwx'
+  + '\x1b[2;3r\x1b[?69h\x1b[3;6s\x1b[?6h\x1b[?25l\x1b[1;2;2;2;1$r');
+ok(cellBold(saceOrg, 1, 3) && cellBold(saceOrg, 2, 0)
+  && cellBold(saceOrg, 2, 3) && !cellBold(saceOrg, 1, 2)
+  && !cellBold(saceOrg, 2, 4) && !cellBold(saceOrg, 0, 0),
+  "DECSACE: origin start/end, wrapping ignores origin");
+// extent is terminal-global across main/alt
+const saceAlt = rect();
+feedTerm(saceAlt, 'MAIN\x1b[2*x\x1b[?1049h\rabcd\r\nefgh'
+  + '\x1b[1;2;2;3;1$r');
+ok(!cellBold(saceAlt, 0, 3) && cellBold(saceAlt, 0, 1),
+  "DECSACE: rectangle extent shared into alt");
+feedTerm(saceAlt, '\x1b[0*x\x1b[?1049l\x1b[1;2;1;3;1$r');
+ok(cellBold(saceAlt, 0, 1) && cellBold(saceAlt, 0, 2),
+  "DECSACE: stream set in alt applies in main");
+// DECSTR preserves the extent (not in the VT510 DECSTR
+// table); RIS resets to the default stream
+const saceStr = rect();
+feedTerm(saceStr, 'abcd\r\nefgh\x1b[2*x\x1b[!p\x1b[1;2;2;3;1$r');
+ok(!cellBold(saceStr, 0, 3) && cellBold(saceStr, 0, 1),
+  "DECSACE: DECSTR preserves extent");
+const saceRis = rect();
+feedTerm(saceRis, '\x1b[2*x\x1bcabcd\r\nefgh\x1b[1;2;2;3;1$r');
+ok(cellBold(saceRis, 0, 3) && cellBold(saceRis, 1, 0),
+  "DECSACE: RIS resets to default stream");
+// DECSC/DECRC do not save/restore the extent
+const saceSave = rect();
+feedTerm(saceSave, 'abcd\r\nefgh\x1b[2*x\x1b7\x1b[0*x\x1b8'
+  + '\x1b[1;2;2;3;1$r');
+ok(cellBold(saceSave, 0, 3) && cellBold(saceSave, 1, 0),
+  "DECSACE: DECSC/DECRC do not save extent");
+// wide char at the stream edge: both halves, once only
+const saceWide = rect();
+feedTerm(saceWide, 'a\u4e2db\r\ncd\x1b[1;3;2;1;1$t');
+ok(cellBold(saceWide, 0, 1) && cellBold(saceWide, 0, 2)
+  && cellBold(saceWide, 1, 0) && !cellBold(saceWide, 0, 0),
+  "DECSACE: wide pair at stream start reverses once");
+// protected cells are not exempt in stream; pen, cursor
+// and wrap-pending survive DECSACE + stream DECCARA
+const saceProt = rect();
+feedTerm(saceProt, '\x1b[1"qP\x1b[0"qQ\x1b[1;1;1;2;1$r'
+  + '\x1b[1;1;1;1${');
+ok(termText(saceProt) === "PQ" && cellBold(saceProt, 0, 0),
+  "DECSACE: protected cell changes in stream");
+const sacePen = createTerm(10, 4);
+feedTerm(sacePen, '\x1b[1;31m0123456789\x1b[2*x\x1b[0*x'
+  + '\x1b[1;1;1;1;0$rX');
+ok(termText(sacePen) === "0123456789\nX"
+  && spanOf(sacePen, "X")?.style?.bold
+  && spanOf(sacePen, "X")?.style?.fg,
+  "DECSACE: pen and wrap-pending untouched");
+// wrapped rows stay joined under a stream change
+const saceWrap = createTerm(5, 4);
+feedTerm(saceWrap, 'abcdefgh\x1b[1;3;2;2;1$r');
+ok(saceWrap.rows[1].wrapped && cellBold(saceWrap, 0, 4)
+  && cellBold(saceWrap, 1, 0),
+  "DECSACE: stream change keeps wrapped");
+// main-buffer stream is visible-screen relative
+const saceSb = createTerm(10, 3);
+feedTerm(saceSb, 'l1\r\nl2\r\nl3\r\nl4\x1b[1;2;2;1;1$r');
+ok(!spanOf(saceSb, "l1")?.style?.bold
+  && cellBold(saceSb, 1, 1) && cellBold(saceSb, 2, 0)
+  && !cellBold(saceSb, 3, 0),
+  "DECSACE: stream visible-screen relative");
+// clamping and omitted coordinates, stream caliber
+const saceClamp = createTerm(5, 2);
+feedTerm(saceClamp, 'abcde\r\nfghij\x1b[99;99;99;99;1$r');
+ok(cellBold(saceClamp, 1, 4) && !cellBold(saceClamp, 1, 3),
+  "DECSACE: huge stream coords clamp to last cell");
+const saceAll = rect();
+feedTerm(saceAll, 'ab\r\ncd\x1b[$r');
+ok(!cellBold(saceAll, 0, 0),
+  "DECSACE: omitted stream coords, Ps 0 clears");
+// DECFRA ($ x) and DECERA stay exact rectangles even
+// in stream extent: extent governs DECCARA/DECRARA only
+const saceFra = rect();
+feedTerm(saceFra, 'abcd\r\nefgh\x1b[0*x\x1b[88;1;2;2;3$x');
+ok(termText(saceFra) === "aXXd\neXXh",
+  "DECSACE: DECFRA unaffected by stream extent");
+// DECRQSS *x reports the current extent verbatim
+const saceQ = rect();
+feedTerm(saceQ, '\x1bP$q*x\x1b\\');
+ok(takeTermReplies(saceQ) === "\x1bP1$r0*x\x1b\\",
+  "DECRQSS *x: default 0 stream");
+feedTerm(saceQ, '\x1b[2*x\x1bP$q*x\x1b\\\x1b[1*x\x1bP$q*x\x1b\\');
+ok(takeTermReplies(saceQ) === "\x1bP1$r2*x\x1b\\\x1bP1$r1*x\x1b\\",
+  "DECRQSS *x: reports 2 then 1 verbatim");
+// split across chunks; per-tab isolation
+const saceSplit = rect();
+feedTerm(saceSplit, 'abcd\r\nefgh\x1b[2*');
+feedTerm(saceSplit, 'x\x1b[1;2;2;3;1$r');
+ok(!cellBold(saceSplit, 0, 3) && cellBold(saceSplit, 0, 1),
+  "DECSACE: split across chunks");
+const saceTabs = createTermTabs();
+const saceA = addTermTab(saceTabs, { cols: 20, rows: 4 });
+const saceB = addTermTab(saceTabs, { cols: 20, rows: 4 });
+feedTab(saceTabs, saceA.key, 'abcd\r\nefgh\x1b[2*x\x1b[1;2;2;3;1$r');
+feedTab(saceTabs, saceB.key, 'abcd\r\nefgh\x1b[1;2;2;3;1$r');
+ok(!cellBold(saceA.term, 0, 3) && cellBold(saceB.term, 0, 3),
+  "DECSACE: per-tab isolated extent");
 
 // --- DECCRA copy rectangular area (red probe first 3/3
 // red: $ v was swallowed whole, nothing ever copied;

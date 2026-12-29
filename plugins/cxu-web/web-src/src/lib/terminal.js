@@ -383,6 +383,21 @@ export function createTerm(cols, screenRows) {
     // guarded until overwritten or erased by an op that
     // does not honour the bit.
     guarded: false,
+    // DECSACE attribute change extent (CSI Ps * x, VT420;
+    // note $ x is DECFRA, a different control): the
+    // current setting verbatim -- 0 or 1 = stream (the
+    // DECCARA/DECRARA positions run from the start cell
+    // to the end cell, wrapping), 2 = exact rectangle.
+    // VT510 marks Ps 0 "(default)", so a fresh terminal
+    // (and RIS, which rebuilds one) starts in stream
+    // extent, and an omitted Ps in CSI * x selects 0.
+    // Terminal-global across main/alt like DECSCA above
+    // (not per buffer), per term so per tab. DECSC does
+    // not save it (not in the VT510 DECSC list) and
+    // DECSTR does not reset it (not in the VT510 DECSTR
+    // table, which resets only the listed functions);
+    // reported as-is by DECRQSS *x. See applyRect.
+    attrExtent: 0,
     // XTSAVE one-level saved DEC private mode values
     // (terminal-global, like the modes themselves except
     // the per-buffer ones, which restore into whichever
@@ -801,7 +816,8 @@ function clearPairAt(line, c) {
 // DECSERA CSI Pt;Pl;Pb;Pr $ {, DECFRA CSI Pc;Pt;Pl;Pb;Pr
 // $ x, DECCARA CSI Pt;Pl;Pb;Pr;Ps... $ r, DECRARA
 // CSI Pt;Pl;Pb;Pr;Ps... $ t, DECCRA
-// CSI Pts;Pls;Pbs;Prs;Pps;Ptd;Pld;Ppd $ v;
+// CSI Pts;Pls;Pbs;Prs;Pps;Ptd;Pld;Ppd $ v, DECSACE
+// CSI Ps * x selecting the DECCARA/DECRARA extent;
 // VT400/VT420, xterm ctlseqs) ---
 // Coordinates are 1-based inclusive on the visible screen
 // (in the main buffer the last screenRows scrollback rows,
@@ -858,8 +874,34 @@ function clearPairAt(line, c) {
 // single, 5 toggles blink off (slow or fast) or to
 // slow; 22/24/25/27/28 do not reverse anything and are
 // ignored (VT510: all other values ignored). DECSACE
-// stream extent is not implemented, so both always act
-// on the exact rectangle (the DECSACE 2 caliber). A
+// (CSI Ps * x; $ x above is DECFRA) selects the extent
+// of DECCARA/DECRARA only -- DECERA/DECSERA/DECFRA/
+// DECCRA are always exact rectangles. Ps 0 (the VT510
+// default, so also the power-on/RIS state and the
+// omitted-Ps value) and Ps 1 are the stream extent:
+// Pt;Pl and Pb;Pr are the start and end cells and the
+// change runs from start to end wrapping at the screen
+// edges (first row start..right edge, middle rows
+// whole, last row left edge..end; a single row is just
+// start..end). Ps 2 is the exact rectangle. Any other
+// Ps, extra parameters, a private prefix, a doubled
+// intermediate or colon sub-parameters leave the
+// setting untouched. Coordinates default/clamp exactly
+// as the rectangle ones (origin mode counts the start
+// and end from the region top + left margin, clamped
+// inside), but the wrapping itself ignores origin mode
+// (ctlseqs): a stream row segment runs to the screen
+// edge, not to the margin, even under DECOM. A stream
+// whose end precedes its start in row-major order
+// (Pb < Pt, or same row Pr < Pl) is ignored whole;
+// Pl > Pr across rows is a valid stream, not an
+// inverted rectangle. In stream extent only cells
+// where a character was drawn are affected (ctlseqs):
+// here that is an existing sparse cell (a styled space
+// counts, it was drawn); undrawn positions are neither
+// changed nor materialised, and no rows are created.
+// In rectangle extent undrawn cells are first filled
+// with a space, as before (materialised below). A
 // wide char straddling the rectangle edge is never
 // split: erasing or filling one half takes the whole
 // char (blanking the far half outside the rectangle),
@@ -868,9 +910,11 @@ function clearPairAt(line, c) {
 // DECCARA/DECRARA apply to both halves exactly once
 // (never a double reversal). Erase ops never
 // materialise rows for empty area; DECFRA does, down to
-// its bottom row, and so do DECCARA/DECRARA (xterm's
-// grid is dense: inverse/underline blanks paint, and a
-// later reversal must see the toggled state). A row
+// its bottom row, and so do DECCARA/DECRARA in
+// rectangle extent (xterm's grid is dense:
+// inverse/underline blanks paint, and a later reversal
+// must see the toggled state) -- in stream extent they
+// materialise nothing (drawn cells only, above). A row
 // left all blank by erase/fill detaches from its wrap
 // predecessor (DECSEL caliber); a partial edit keeps
 // the wrapped flag, like ECH/ICH/DCH here, and an
@@ -917,7 +961,11 @@ function rectBounds(term) {
     rightBound: org ? m.right : term.cols - 1,
   };
 }
-function rectArea(term, params, at) {
+// The four coordinates with defaults/clamping/origin
+// counting applied, before any validity rule: rectangle
+// ops reject either inversion, a DECSACE stream rejects
+// only an end before its start in row-major order.
+function rectCoords(term, params, at) {
   const { topBound, bottomBound, leftBound, rightBound } =
     rectBounds(term);
   const coord = (v, dflt, origin, lo, hi) => Math.max(lo,
@@ -928,7 +976,11 @@ function rectArea(term, params, at) {
     topBound, topBound, bottomBound);
   const right = coord(params[at + 3], term.cols,
     leftBound, leftBound, rightBound);
-  return top > bottom || left > right ? null : { top, left, bottom, right };
+  return { top, left, bottom, right };
+}
+function rectArea(term, params, at) {
+  const r = rectCoords(term, params, at);
+  return r.top > r.bottom || r.left > r.right ? null : r;
 }
 // One cell's DECCARA (reverse=false) / DECRARA
 // (reverse=true) attribute list, in order; see the
@@ -990,15 +1042,36 @@ function applyRect(term, params, final) {
   } else if (final === "r" || final === "t") {
     // DECCARA ($ r) / DECRARA ($ t): attributes past Pr,
     // defaulting to [0] when the list is absent entirely.
-    r = rectArea(term, params, 0);
-    if (!r) return;
+    // DECSACE extent: 2 = exact rectangle (materialising
+    // undrawn cells), 0/1 = stream start..end wrapping
+    // at the screen edges, drawn cells only.
+    const stream = (term.attrExtent | 0) !== 2;
+    r = stream ? rectCoords(term, params, 0)
+      : rectArea(term, params, 0);
+    if (!r || (stream && (r.top > r.bottom
+        || (r.top === r.bottom && r.left > r.right)))) return;
     const attrs = params.length > 4 ? params.slice(4) : [0];
-    ensureRow(term, r.bottom);
+    if (!stream) ensureRow(term, r.bottom);
     const done = new Set(); // wide pair: apply once only
     for (let row = r.top; row <= r.bottom; row++) {
-      const line = term.rows[row];
-      while (line.length <= r.right) line.push({ ch: " ", st: null });
-      for (let c = r.left; c <= r.right; c++) {
+      // Stream row segment: wrapping ignores origin mode,
+      // so segments run to the screen edges; the start
+      // and end columns themselves were already counted
+      // and clamped by rectCoords. Rectangle: r.left..
+      // r.right on every row, as before.
+      const segLeft = !stream || row === r.top ? r.left : 0;
+      const segRight = !stream || row === r.bottom
+        ? r.right : term.cols - 1;
+      let line = term.rows[row];
+      if (!line) {
+        if (stream) continue; // undrawn row: never made
+        line = term.rows[row]; // ensureRow made it
+      }
+      if (!stream)
+        while (line.length <= segRight)
+          line.push({ ch: " ", st: null });
+      for (let c = segLeft; c <= segRight; c++) {
+        if (stream && !line[c]) continue; // undrawn cell
         const pair = isCont(line, c) ? c - 1
           : isWideHead(line, c) && isCont(line, c + 1) ? c + 1 : -1;
         for (const cc of pair >= 0 ? [c, pair] : [c]) {
@@ -2300,6 +2373,18 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       // (ghostty semantics; xterm has no kitty state to
       // reset, and the kitty spec only mandates the
       // per-screen stacks). RIS clears both stacks.
+    } else if (inter === "*" && final === "x" && !priv) { // DECSACE
+      // CSI Ps * x: 0/1 stream extent, 2 rectangle (see
+      // attrExtent). Omitted Ps selects the VT510 default
+      // 0; an out-of-range Ps, extra parameters or colon
+      // sub-parameters are ignored whole and leave the
+      // setting untouched. Never disturbs cursor or
+      // wrap-pending, like DECSCA. ($ x is DECFRA below.)
+      if (!(body || "").includes(":")
+          && (params.length === 0
+            || (params.length === 1 && params[0] != null
+              && params[0] >= 0 && params[0] <= 2)))
+        term.attrExtent = params.length === 0 ? 0 : params[0];
     } else if (inter === "$" && !priv
         && (final === "z" || final === "{" || final === "x"
           || final === "r" || final === "t" || final === "v")) {
@@ -2740,14 +2825,15 @@ function applyOsc(term, body, termSeq) {
 // is the invalid reply (current ctlseqs: DCS 0 $ r ST /
 // DCS 0 + r ST, the request Pt is not echoed back).
 // DECRQSS (DCS $ q Pt ST): valid Pt here are m (SGR),
-// r (DECSTBM), s (DECSLRM), SP q (DECSCUSR) and "q
-// (DECSCA, reported as the current 0/1/2 setting), answered
-// with the CSI string that would set the current value.
-// The other ctlseqs Pt values have no state here and are
-// answered invalid, never invented: "p DECSCL (conformance level
-// not settable), t DECSLPP, $ | DECSCPP, $ } DECSASD,
-// $ ~ DECSSDT, ) { DECSTGLT, * x DECSACE, * | DECSNLS,
-// and any unknown/malformed Pt.
+// r (DECSTBM), s (DECSLRM), SP q (DECSCUSR), "q
+// (DECSCA, reported as the current 0/1/2 setting) and
+// *x (DECSACE, likewise the current 0/1/2 extent),
+// answered with the CSI string that would set the
+// current value. The other ctlseqs Pt values have no
+// state here and are answered invalid, never invented:
+// "p DECSCL (conformance level not settable), t
+// DECSLPP, $ | DECSCPP, $ } DECSASD, $ ~ DECSSDT,
+// ) { DECSTGLT, * | DECSNLS, and any unknown/malformed Pt.
 function cssTriple(css) {
   if (!css) return null;
   let m = /^#([0-9a-f]{6})$/i.exec(css);
@@ -2875,6 +2961,8 @@ function applyDcs(term, body) {
       value = `${term.protect | 0}"q`;
     } else if (pt === " q") {
       value = `${Math.max(0, Math.min(6, term.cursorStyle | 0))} q`;
+    } else if (pt === "*x") { // DECSACE current extent, verbatim
+      value = `${term.attrExtent | 0}*x`;
     }
     reply(term, value === null ? "\x1bP0$r\x1b\\" : `\x1bP1$r${value}\x1b\\`);
     return;

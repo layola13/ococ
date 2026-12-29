@@ -1297,6 +1297,46 @@ DECSACE 属性变更范围（stream extent 未做，
 DECCARA/DECRARA 恒矩形即 DECSACE 2 口径）仍未做；
 ERM（ANSI mode 6）未实现，guarded 恒按 ERM reset
 口径受普通擦除保护，无法切到 ERM set 全擦。
+终端属性变更范围 DECSACE 真实现已做（2026-12-29，
+划掉上段残留 DECSACE stream extent 未做，红探针先行
+3/3 红：默认与显式 stream 仍恒矩形、DECRQSS *x 答
+无效，后转绿）：xterm ctlseqs/VT510 语义——DECSACE
+是 CSI Ps * x（$ x 是 DECFRA，勿混），只决定
+DECCARA/DECRARA 的作用域，DECERA/DECSERA/DECFRA/
+DECCRA 恒精确矩形。Ps 0/1=stream（Pt;Pl 为起点、
+Pb;Pr 为终点，逐行折行：首行起点到右缘、中间行整
+行、末行左缘到终点），Ps 2=精确矩形。VT510 明标
+Ps 0 为 default，故新终端/RIS 后默认 stream、缺省
+Ps 选 0（此前恒矩形即默认口径错误，本节纠正；旧
+矩形用例改显式选 2）；非法 Ps/多参/冒号/private/
+双中间字节整序忽略、设定不动。坐标缺省/0/钳制/
+origin 起算与矩形族完全一致（复用 rectCoords，
+main 只碰最后 screenRows 行、alt 只作用 alt），但
+折行本身忽略 origin（ctlseqs：段到屏缘、不止于边
+距）；stream 终点在起点之前（同行 Pr<Pl 或
+Pb<Pt）整序忽略，跨行 Pl>Pr 是合法 stream 不算倒
+置。stream 只改已画 cell（ctlseqs：未画位置不填
+空格、不物化行列，已画样式空格照改），矩形照旧物
+化；宽字跨边整字同改只改一次（DECRARA 不双反
+转），受保护格不豁免、保护位/当前 pen/光标/
+wrap-pending/wrapped 续行不动。设定终端全局
+（main/alt 共享、per-tab 隔离），DECSC 不保存
+（不在 VT510 DECSC 清单）、DECSTR 不复位（不在
+VT510 DECSTR 表）、RIS 回默认 stream；DECRQSS *x
+现答真状态（当前 0/1/2 原样），自无真状态答无效
+清单移除。web-src 测试 1396 项（净 +31，基线
+1365：新增 32、旧无效 Pt 清单移除 *x 一项），
+bundle 346,398B 重建两次字节一致（sha256
+cec4fe46…），serve 真起（127.0.0.1:4343、隔离
+HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204 后列表
+空，验完停进程。残留：浏览器真机未验（真程序
+DECSACE stream 帧呈现未亲验）；SPA/EPA guarded
+area 仍未做，保护位仍只由 DECSCA 产生；stream
+「已画」以稀疏 cell 存在近似（矩形物化的素空格
+此后算已画），与 xterm 密网格 drawn 标记的细微差
+异明示。
 
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
@@ -1477,12 +1517,12 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
   delta 累积），浏览器真机滚轮未验；
   终端矩形区域操作 DECERA/DECSERA/DECFRA、
-  DECCARA/DECRARA、DECCRA 与 SPA/EPA guarded
-  area 已做（见 §7），残留 DECSACE 未做、ERM
-  未实现、浏览器真机未验；
+  DECCARA/DECRARA、DECCRA、DECSACE stream/
+  rectangle 范围与 SPA/EPA guarded area 已做
+  （见 §7），残留 ERM 未实现、浏览器真机未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCL/DECSLPP/DECSCPP/DECSASD/
-  DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
+  DECSSDT/DECSTGLT/DECSNLS 无真状态答无效（DECSACE *x 已答真状态），
   XTGETTCAP 的 Ms（OSC 52 写入尽力而为、查询不答，
   无法一致兑现）/pairs 等未实现
   能力不报（答无效）；同步输出 ?2026 已做（见 §7：
