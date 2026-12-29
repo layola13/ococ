@@ -395,7 +395,15 @@ type slot_kind = Text_slot | Reasoning_slot
 
 type slot = {
   kind : slot_kind;
-  mutable chunks : string list;
+  (* Delta accumulation is O(1) per delta (Buffer append),
+     never O(accumulated): xhigh reasoning arrives as tens of
+     thousands of small deltas, and the old chunks @ [text]
+     list append made each delta O(chunks) -- quadratic over
+     the step (user 2026-12-29: incremental must be O(1)).
+     [cached_text] memoizes Buffer.contents so repeated
+     content folds within one frame share one copy. *)
+  buffer : Buffer.t;
+  mutable cached_text : string option;
   mutable final : string option;
   mutable native : native;
   mutable time_created : int64 option;
@@ -447,7 +455,8 @@ let ensure_slot state kind id native =
       let slot =
         {
           kind;
-          chunks = [];
+          buffer = Buffer.create 256;
+          cached_text = None;
           final = Some "";
           native;
           time_created = Some (Message.now_ms ());
@@ -463,11 +472,12 @@ let reduce_delta state kind id text native =
   if text <> "" then begin
     (match slot.final with
      | Some existing when existing <> "" ->
-         slot.chunks <- slot.chunks @ [ existing ];
+         Buffer.add_string slot.buffer existing;
          slot.final <- None
      | Some _ -> slot.final <- None
      | None -> ());
-    slot.chunks <- slot.chunks @ [ text ]
+    Buffer.add_string slot.buffer text;
+    slot.cached_text <- None
   end;
   if native <> None then slot.native <- native
 
@@ -487,7 +497,8 @@ let reduce_end state kind id text native =
   | Some slot ->
       (match text with
        | Some final ->
-           slot.chunks <- [];
+           Buffer.clear slot.buffer;
+           slot.cached_text <- None;
            slot.final <- Some final
        | None -> ());
       if native <> None then slot.native <- native;
@@ -496,7 +507,13 @@ let reduce_end state kind id text native =
 let slot_text slot =
   match slot.final with
   | Some text -> text
-  | None -> String.concat "" slot.chunks
+  | None -> (
+      match slot.cached_text with
+      | Some text -> text
+      | None ->
+          let text = Buffer.contents slot.buffer in
+          slot.cached_text <- Some text;
+          text)
 
 let input_record = function
   | Message.Object fields -> fields

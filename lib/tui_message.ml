@@ -6969,21 +6969,39 @@ let find_shown_count ?(theme = Tui_theme.default) ?(mode = Rendered)
         Some (Tui_find.count_in (String.concat "\n" lines) needle)
 
 (* message-parts.tsx reasoningContent *)
+(* Identity cache: the live reasoning text is one string per
+   frame (Turn slot cache), and this runs several times per
+   frame (group header, part lines, emptiness checks) over
+   the whole accumulated xhigh text. Same physical string,
+   same answer, O(1). *)
+let reasoning_content_cache : (string * string) option ref = ref None
+
 let reasoning_content text =
-  (* message-parts.tsx: only the first [REDACTED] is stripped *)
-  let pattern = "[REDACTED]" in
-  let plen = String.length pattern and tlen = String.length text in
-  let rec find i =
-    if i + plen > tlen then None
-    else if String.sub text i plen = pattern then Some i
-    else find (i + 1)
-  in
-  js_trim
-    (match find 0 with
-     | None -> text
-     | Some i ->
-         String.sub text 0 i
-         ^ String.sub text (i + plen) (tlen - i - plen))
+  match !reasoning_content_cache with
+  | Some (cached, result) when cached == text -> result
+  | _ ->
+      (* message-parts.tsx: only the first [REDACTED] is stripped *)
+      let pattern = "[REDACTED]" in
+      let plen = String.length pattern and tlen = String.length text in
+      let rec find i =
+        if i + plen > tlen then None
+        else if text.[i] = '[' then
+          let rec matches j =
+            j = plen || (text.[i + j] = pattern.[j] && matches (j + 1))
+          in
+          if matches 1 then Some i else find (i + 1)
+        else find (i + 1)
+      in
+      let result =
+        js_trim
+          (match find 0 with
+           | None -> text
+           | Some i ->
+               String.sub text 0 i
+               ^ String.sub text (i + plen) (tlen - i - plen))
+      in
+      reasoning_content_cache := Some (text, result);
+      result
 
 (* messages/reasoning.rs summary(): a leading **title** closed by
    a blank line (any \n/\r\n mix); the title may not itself hold
