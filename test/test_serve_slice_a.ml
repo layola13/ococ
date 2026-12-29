@@ -467785,5 +467785,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r893 native=google={\"thoughtSignature\":\"rs893\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs893\"} | Tool_call c893 f {} native=google={\"thoughtSignature\":\"cs893\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D894 Ai_core hundred-twenty-eighth deep
+     boundary remainder: rotation D891 Ai_core
+     hundred-twenty-seventh/D892 Provider_openai
+     hundred-twenty-seventh/D893 Provider_gemini
+     hundred-twenty-seventh, next Ai_core
+     hundred-twenty-eighth; self-take
+     continuation, D891-D893 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred twenty-seven prior faces still has
+     a full remainder (167/256 values differ
+     from D891 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D891 with
+     894/1788 values (gen894 flips 190/190
+     gen572 pairs reverse b->a, same as D888,
+     opposite D891 direction; pair142 forward
+     per D891 state, see gen894.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A894 = Ai_core in
+   let module M894 = Ai_core.Media in
+   let module C894 = Ai_core.Cache_policy in
+   let js894 = Json.to_string in
+   let parse894 s894 =
+     match Json.parse s894 with Ok j894 -> j894 | Error _ -> failwith s894
+   in
+   let b894 = string_of_bool in
+   let mjs894 =
+     let rec go894 = function
+       | Message.Null -> "null"
+       | Message.Bool x894 -> string_of_bool x894
+       | Message.Int i894 -> string_of_int i894
+       | Message.Float f894 -> string_of_float f894
+       | Message.String s894 -> "\"" ^ s894 ^ "\""
+       | Message.Array xs894 ->
+           "[" ^ String.concat "," (List.map go894 xs894) ^ "]"
+       | Message.Object fs894 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k894, v894) -> "\"" ^ k894 ^ "\":" ^ go894 v894) fs894)
+           ^ "}"
+     in
+     go894
+   in
+   let fo894 = function None -> "None" | Some f894 -> string_of_float f894 in
+   let hex894 s894 =
+     String.concat ""
+       (List.init (String.length s894)
+          (fun i894 -> Printf.sprintf "%02x" (Char.code s894.[i894])))
+   in
+   let collected894 = ref [] in
+   let p894 _label894 v894 = collected894 := v894 :: !collected894 in
+  (
+  (* token *)
+  p894 "sub zero neg" (fo894 (A894.subtract_tokens (Some (-894.)) (Some 894.)));
+  p894 "sub inf neginf" (fo894 (A894.subtract_tokens (Some infinity) (Some infinity)));
+  p894 "sub nan" (fo894 (A894.subtract_tokens (Some 894.) (Some nan)));
+  p894 "sub tiny" (fo894 (A894.subtract_tokens (Some 894.5) (Some 1788.)));
+  p894 "sum frac pair" (fo894 (A894.sum_tokens [Some 0.894; Some 0.431; Some (-1.)]));
+  p894 "sum big" (fo894 (A894.sum_tokens [Some 1e308; Some (-1e308)]));
+  p894 "sum two none" (fo894 (A894.sum_tokens [None; Some 894.; None]));
+  p894 "sum cancel" (fo894 (A894.sum_tokens [Some (-894.); Some 894.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p894 "visible neg o" (string_of_float (A894.visible_output_tokens (usage (Some 2682.) (Some 894.))));
+  p894 "visible r half" (string_of_float (A894.visible_output_tokens (usage (Some 0.) (Some (-894.)))));
+  p894 "visible neg pos r" (string_of_float (A894.visible_output_tokens (usage None (Some 894.))));
+  p894 "visible none r" (string_of_float (A894.visible_output_tokens (usage (Some (-1788.)) (Some (-894.)))));
+  (* tool result *)
+  p894 "trv text type" (js894 (A894.tool_result_value ~result_type:"json" (Json.Array [])));
+  p894 "trv default type" (js894 (A894.tool_result_value (Json.Object [("a894", Json.Bool true)])));
+  p894 "trv empty type" (js894 (A894.tool_result_value ~result_type:"content" (Json.String "x894")));
+  p894 "trv caps error" (js894 (A894.tool_result_value ~result_type:"Error" (Json.Number "894")));
+  List.iter (fun s -> p894 ("is_trv2 "^s) (b894 (A894.is_tool_result_value (parse894 s))))
+    [{|{"type":"error","value":894}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"894"}|}; {|{"type":"content","value":[{"type":"file","id":"f894"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":894}]}|};
+     {|{"type":894,"value":"x"}|};
+     {|[]|}; {|"x894"|}; {|{"value":894}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p894 ("san2 "^l) (hex894 (A894.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y894\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p894 "sanjson str top" (js894 (A894.sanitize_json (Json.String "\xed\xa0\x80b894")));
+  p894 "sanjson key surrogate" (js894 (A894.sanitize_json (Json.Object [("\xed\xb0\x80k894",Json.Number "1788")])));
+  p894 "sanjson nested arr" (js894 (A894.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b894",Json.Array [Json.Object [("c894",Json.String "894\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p894 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A894.Allow.all land lnot A894.Allow.atom) (A894.Allow.atom land A894.Allow.collection) (A894.Allow.special lor A894.Allow.bool) 894 (A894.Allow.neg_infinity lor A894.Allow.infinity) (A894.Allow.obj land A894.Allow.arr) (A894.Allow.str land A894.Allow.bool) (A894.Allow.num lor A894.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p894 ("repair2 "^String.escaped s) (String.escaped (A894.repair_json s)))
+    [{|{"j":[894,],}|}; "{'k':1788}"; {|"\ud800\udc00"|}; {|"\u894x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js894 (match allow with None -> A894.parse_partial s | Some a -> A894.parse_partial ~allow:a s)
+    with A894.Partial_json m -> "Partial:"^m | A894.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p894 ("pp2 "^String.escaped s) (pp s))
+    ["0b894"; "[894,1788}"; {|{"a":894]|}; "\"x894\"y"; "[894;1788]"; "nul894"; "tru894"; "fals894";
+     "[894.]"; "-.894"; "894e-"; "894."; "\"s894"; "[894,1788,]"; {|{a:894}|};
+     "[894e-999]"; "\n [ 894 ] \n"];
+  p894 "pp allow num str2" (pp ~allow:A894.Allow.num "\"s894\"");
+  p894 "pp allow str num2" (pp ~allow:A894.Allow.str "894");
+  p894 "pp allow arr obj2" (pp ~allow:A894.Allow.arr "true");
+  p894 "pp allow obj arr2" (pp ~allow:A894.Allow.obj "[894]");
+  p894 "pp allow inf neg2" (pp ~allow:A894.Allow.infinity "Infinity");
+  p894 "pp allow neginf pos2" (pp ~allow:A894.Allow.neg_infinity "-Infinity");
+  p894 "pp allow zero arr2" (pp ~allow:0 "894");
+  p894 "pp allow atom arr2" (pp ~allow:A894.Allow.atom "[894]");
+  (* merge *)
+  p894 "merge patch scalar over obj" (js894 (A894.merge_json (parse894 {|{"a":{"b":894,"c":1788}}|}) (parse894 {|{"a":1788}|})));
+  p894 "merge arr over arr" (js894 (A894.merge_json (parse894 {|{"a":[894,1788]}|}) (parse894 {|{"a":[1788]}|})));
+  p894 "merge empty obj patch" (js894 (A894.merge_json (parse894 {|{"a":894,"b":1788}|}) (parse894 {|{"c":2682}|})));
+  p894 "merge null base" (js894 (A894.merge_json (Json.Array [Json.Number "894"]) (parse894 {|{"a":894}|})));
+  p894 "merge deep keep sibling" (js894 (A894.merge_json (parse894 {|{"a":{"b":{"d":894},"c":1788}}|}) (parse894 {|{"a":{"b":{"d":1788}}}|})));
+  p894 "merge when in patch only" (js894 (A894.merge_json (parse894 {|{"a":894}|}) (parse894 {|{"when":{"x":894},"a":1788}|})));
+  p894 "merge num base obj patch" (js894 (A894.merge_json (Json.Number "894") (parse894 {|{"a":894}|})));
+  (* cost_matches *)
+  let cm w facts = match A894.cost_matches (parse894 w) facts with None -> "None" | Some v -> b894 v in
+  p894 "cm any empty2" (cm {|{"all":[]}|} []);
+  p894 "cm all both true" (cm {|{"all":[{"x":{"equals":894}},{"y":{"equals":1788}}]}|} [("x",A894.Fact_number 894.);("y",A894.Fact_number 1788.)]);
+  p894 "cm any missing fact" (cm {|{"any":[{"x":{"equals":894}},{"y":{"equals":1788}}]}|} [("x",A894.Fact_number 894.)]);
+  p894 "cm not missing" (cm {|{"not":{"x":{"equals":894}}}|} []);
+  p894 "cm not scalar" (cm {|{"not":894}|} []);
+  p894 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A894.Fact_number 894.)]);
+  p894 "cm equals num vs str" (cm {|{"x":{"equals":"s894"}}|} [("x",A894.Fact_number 894.)]);
+  p894 "cm in nums" (cm {|{"x":{"in":["a894","b894"]}}|} [("x",A894.Fact_string "c894")]);
+  p894 "cm lt str bound" (cm {|{"x":{"lt":"1788"}}|} [("x",A894.Fact_number 894.)]);
+  p894 "cm gte eq bound" (cm {|{"x":{"gte":1788}}|} [("x",A894.Fact_number 1788.)]);
+  p894 "cm lte over" (cm {|{"x":{"lte":894}}|} [("x",A894.Fact_number 1788.)]);
+  p894 "cm unknown key cond" (cm {|{"x":{"between":894}}|} [("x",A894.Fact_number 1788.)]);
+  (* override/factor *)
+  p894 "override overrides null" (js894 (A894.cost_override (parse894 {|{"price":894,"overrides":"x894"}|}) []));
+  p894 "override string item" (js894 (A894.cost_override (parse894 {|{"price":894,"overrides":[894]}|}) []));
+  p894 "override no when match" (js894 (A894.cost_override (parse894 {|{"price":894,"overrides":[{"price":1788},{"when":{},"price":2682}]}|}) []));
+  p894 "override when missing fact" (js894 (A894.cost_override (parse894 {|{"price":894,"overrides":[{"when":{"x":{"equals":894}},"price":1788},{"price":2682}]}|}) [("x",A894.Fact_number 894.)]));
+  let cf f path = string_of_float (A894.cost_factor_at (parse894 f) path) in
+  p894 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p894 "cf deep num" (cf {|{"a":{"b":1788}}|} ["a";"b";"c"]);
+  p894 "cf scalar mid path" (cf {|{"a":[894]}|} ["a";"b"]);
+  p894 "cf numeric string" (cf {|{"a":"894.5x"}|} ["a"]);
+  p894 "cf empty path obj" (cf {|{"a":894}|} []);
+  p894 "cf arr leaf" (cf {|{"a":[894,1788]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A894.estimate_cost (parse894 cost) u facts) in
+  let u = A894.empty_cost_usage in
+  p894 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1788.; cache_read_input_tokens=Some 894.} []);
+  p894 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-894.)} []);
+  p894 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1788.; reasoning_tokens=Some 894.} []);
+  p894 "est websearch zero" (est {|{"webSearch":{"price":894}}|} {u with web_searches=Some 0.} []);
+  p894 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":894}]}|}
+    {u with input_tokens=Some 894.} [("x",A894.Fact_number 2.)]);
+  p894 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":894}}}|} {u with media=[("audio","input",[("minutes",1788.)])]} []);
+  p894 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1788000.; input_tokens=Some 1788.} []);
+  p894 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A894.Fact_string s->s|A894.Fact_number n->string_of_float n|A894.Fact_bool x->b894 x))
+    (A894.cost_facts ~usage:usg ~body:(parse894 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p894 "facts tier string" (facts {|{"service_tier":"priority894","speed":"slow894"}|} Turn.empty_usage None);
+  p894 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "894h"));
+  p894 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1788.; cacheReadInputTokens=Some 894.} None);
+  p894 "trim no slash" (String.escaped (A894.trim_base_url "http://h894/api"));
+  p894 "trim empty" (String.escaped (A894.trim_base_url ""));
+  p894 "encode reserved" (A894.encode_uri_component "a/b?c#d");
+  p894 "encode tilde bang" (A894.encode_uri_component "~894._-");
+  p894 "encode space pct" (A894.encode_uri_component "x y%z894");
+  List.iter (fun s -> p894 ("valid2 "^s) (b894 (A894.valid_url s)))
+    ["https://h894:443/x"; "ws://h/x894"; "http://h/%zz"; "http://-h894";
+     "https://h/p?894"; "http://[::1]:894"; "http://h:894x"; "http://h..894"];
+  p894 "query append second" (A894.apply_query "http://h/p?x=894#frag" [("z",[""])]);
+  p894 "query empty val" (A894.apply_query "http://h/p" [("b",["v894"])]);
+  p894 "query dup keys list" (A894.apply_query "http://h/p?a=0&a=1" [("a",["894"]);("b",["1788"])]);
+  p894 "query multi vals2" (A894.apply_query "http://h/p" [("a",["894";"1788"]);("b",[])]);
+  p894 "render slash path" (match A894.endpoint_render ~base_url:"http://h/api" ~path:"/v894" () with Ok s->s|Error e->e);
+  p894 "render query list" (match A894.endpoint_render ~base_url:"http://h" ~path:"/v894/" ~query:[("a",["894";"1788"])] () with Ok s->s|Error e->e);
+  p894 "render no base path" (match A894.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A894.history_message = { role; content } in
+  let call id name ns pe = A894.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A894.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A894.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A894.History_text t -> "text:"^t | A894.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A894.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js894 r.result | A894.History_file j -> "file:"^js894 j) m.content)^"]") msgs) in
+  let txt v = parse894 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p894 "norm call result same msg" (show (A894.normalize_tool_history [msg "user" [A894.History_text "first894"]; msg "assistant" [call "c894" "f894" None false];
+    msg "tool" [res "c894" "f894" None false (txt "ok894")]]));
+  p894 "norm pe call only" (show (A894.normalize_tool_history [msg "assistant" [call "894" "h894" None true]; msg "tool" [res "894" "h894" None true (txt "ok894")]]));
+  p894 "norm dup result" (show (A894.normalize_tool_history [msg "assistant" [call "894" "f" None false; call "1788" "g" None false];
+    msg "tool" [res "894" "f" None false (txt "a894"); res "1788" "g" None false (txt "dup894")]]));
+  p894 "norm system only" (show (A894.normalize_tool_history [msg "developer" [A894.History_text "dev894"]]));
+  p894 "norm file part" (show (A894.normalize_tool_history [msg "user" [A894.History_file (parse894 {|{"uri":"u894.pdf","mime":"application/pdf"}|})]]));
+  p894 "norm ns mismatch" (show (A894.normalize_tool_history [msg "assistant" [call "894" "f" (Some "a894") false];
+    msg "tool" [res "894" "f" (Some "b894") false (txt "x894")]]));
+  p894 "norm assistant mid" (show (A894.normalize_tool_history [msg "user" [A894.History_text "mid894"]; msg "tool" [res "894" "f" None false (txt "x894")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A894.Fold_text t -> "T:"^t.text | A894.Fold_reasoning r -> "R:"^r.text
+    | A894.Fold_tool_call c -> "C:"^c.id^":"^c.name | A894.Fold_tool_result r -> "Res:"^r.id
+    | A894.Fold_compaction c -> "Comp:"^c.provider) (A894.fold_content st)) in
+  let fold evs = let st = A894.fold_empty () in List.iter (fun e -> ignore (A894.fold_reduce st e)) evs; st in
+  p894 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="894";text="a894";native=None};
+    Turn.Reasoning_delta{id="894";text="r894";native=None}; Turn.Text_delta{id="894";text="b894";native=None}]));
+  p894 "fold complete stop" (match A894.fold_complete (fold [Turn.Text_delta{id="1";text="yo894";native=None};
+    Turn.Text_delta{id="2";text="more894";native=None}]) with Some _ -> "some" | None -> "none");
+  p894 "fold partial reasoning" (match A894.partial_of_fold (fold [Turn.Text_delta{id="894";text="part894";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p894 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t894a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t894a";name="g894";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A894.fold_tool_call) -> c.id) (A894.fold_tool_calls st)));
+  p894 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost894";native=None}]));
+  p894 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin894";native=None}; Turn.Text_delta{id="1";text="b894";native=None}]));
+  p894 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r894";native=None}]));
+  (* secret/auth *)
+  let module Au894 = A894.Auth in
+  p894 "secret placeholder2" (b894 (A894.Secret.is_placeholder (A894.Secret.make "changeme894")) ^ b894 (A894.Secret.is_placeholder (A894.Secret.make "894"))
+    ^ A894.Secret.to_string (A894.Secret.make "sk-real") ^ js894 (A894.Secret.to_json (A894.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au894.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p894 "auth get header exact" (match Au894.get_header [("X-A","894");("x-a","1788")] "X-A" with Some v -> v | None -> "none");
+  p894 "auth set replace dup" (hdrs (Au894.set_header [("X-A","894");("x-a","1788")] "X-C" "2682"));
+  p894 "auth remove exact" (hdrs (Au894.remove_header [("X-A","894");("X-B","1788")] "X-A"));
+  p894 "auth bearer value" (apply (Au894.bearer " ") []);
+  p894 "auth header empty name" (apply (Au894.header "" "v894") []);
+  p894 "auth api_key env first" (apply (Au894.from_authentication ~env:(fun n -> if n="K1" then Some "v894" else None) (Au894.api_key ["K1";"K2"]) None) []);
+  p894 "auth api_key env none" (apply (Au894.from_authentication ~env:(fun _ -> Some "env894") (Au894.api_key ["K894"]) (Some None)) []);
+  p894 "auth api_key explicit none" (apply (Au894.from_authentication ~env:(fun _ -> Some "env894") (Au894.api_key ["K"]) (Some (Some ""))) []);
+  p894 "auth custom error" (apply (Au894.custom (fun _ -> Error (Au894.missing ""))) [("a894","b894")]);
+  p894 "auth and_then both ok" (apply (Au894.and_then (Au894.header "a" "894") (Au894.header "b" "1788")) []);
+  p894 "auth or_else second" (apply (Au894.or_else (Au894.header "b" "894") (Au894.header "c" "1788")) []);
+  p894 "auth to_ai_error named" (let (t,m) = Au894.to_ai_error (Au894.missing "") in t^":"^m);
+  p894 "auth config env set" (apply (Au894.credential_bearer (Au894.config ~env:(fun _ -> None) "K894")) []);
+  (* media *)
+  p894 "kind forms4" (String.concat "," (List.map M894.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p894 ("detect2 "^l) (match M894.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf894","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p894 ("ext2 "^s) (match M894.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p894 "filetype upper ext" (match M894.file_media_type "junk894" "photo894.JPG" with Some t -> t | None -> "none");
+  p894 "filetype dotfile" (match M894.file_media_type "junk894" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M894.media_type ^ "|" ^ (match a.M894.source with M894.Bytes r -> "bytes:"^hex894 r.data | M894.Base64 r -> "b64:"^r.data | M894.Url r -> "url:"^r.url | M894.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M894.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p894 ("dataurl4 "^s) (tryasset (fun () -> M894.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/894"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi894"];
+  p894 "parse data url b64" (match M894.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p894 ("isb64d "^String.escaped s) (b894 (M894.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p894 ("decodeheadd "^String.escaped s) (hex894 (M894.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p894 "b64 encode3" (String.concat "," (List.map M894.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "894"]));
+  p894 "make string url" (tryasset (fun () -> M894.make (M894.String_input "https://h/x894.png")));
+  p894 "make bytes png" (tryasset (fun () -> M894.make (M894.Bytes_input "\x89PNG894")));
+  p894 "image data url" (tryasset (fun () -> M894.image (M894.String_input "https://h/x894.gif")));
+  p894 "inline bytes2" (match M894.inline (M894.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p894 "inline url" (match M894.inline (M894.url ~media_type:"image/png" "https://h/i894.png") with Some _ -> "some" | None -> "none");
+  p894 "is_image forms2" (String.concat "," (List.map (fun mt -> b894 (M894.is_image_asset (M894.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p894 "source b64 json" (js894 (M894.source_to_json (M894.Bytes {data="";media_type="image/png"})));
+  p894 "source ref json" (js894 (M894.source_to_json (M894.Url {url="https://h/y894.png";media_type=None;expires_at=None})));
+  p894 "source of json ref" (match M894.source_of_json (parse894 {|{"type":"ref","provider":"google","id":"f894"}|}) with Some s -> js894 (M894.source_to_json s) | None -> "none");
+  p894 "asset json plain" (js894 (M894.asset_to_json (M894.url ~media_type:"image/png" "https://h/a894.png")));
+  p894 "local https ok" (match M894.local_file_rejection (M894.url "https://h/x894.png") with Some m -> m | None -> "none");
+  p894 "expires set" (fo894 (M894.expires_at (M894.url "https://h/x")));
+  p894 "from tool file https" (asset (M894.from_tool_file ~uri:"https://h/t894.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C894.No_explicit -> "none" | C894.Explicit_all -> "all" | C894.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p894 ("gateway4 "^s) (expl (C894.gateway_cache s)))
+    ["anthropic/claude-894"; "openai/gpt-894"; "google/gemini-894"; "mistral/x894"; "groq/x894"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C894.r_tools r.C894.r_system
+    (match r.C894.r_messages with None -> "none" | Some C894.Latest_user_message -> "user" | Some C894.Latest_assistant -> "asst" | Some (C894.Tail n) -> "tail"^string_of_int n) in
+  p894 "resolve object tail" (resolved (C894.resolve (Some (C894.Object {tools=Some true;system=Some true;messages=Some (Some (C894.Tail 3));ttl=Some "5m"}))));
+  p894 "resolve object none-msg" (resolved (C894.resolve (Some (C894.Object {tools=Some true;system=Some true;messages=Some (Some C894.Latest_user_message);ttl=Some "1h"}))));
+  p894 "resolve absent" (resolved (C894.resolve (Some (C894.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p894 "select no-explicit auto" (resolved (C894.select_policy C894.Explicit_all None));
+  p894 "select targets auto2" (resolved (C894.select_policy (C894.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C894.part = { kind; cache } in
+  let hint ttl : C894.hint = { ttl } in
+  let req tools system messages cache explicit : C894.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p894:C894.part) = p894.kind^(match p894.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C894.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C894.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C894.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C894.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C894.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C894.messages)^"]" in
+  let msgc role kinds : C894.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p894 "cache auto tools sys" (showreq (C894.apply (req [C894.Namespace{name="ns894";tools=[C894.Tool{name="a894";cache=None}]};C894.Tool{name="b894";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C894.Auto) C894.Explicit_all)));
+  p894 "cache manual tool hint2" (showreq (C894.with_manual (req [C894.Tool{name="t894";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C894.Explicit_all)
+    {C894.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p894 "cache manual mixed oob" (showreq (C894.with_manual (req [] [] [] None C894.Explicit_all)
+    {C894.tool_hints=[(894,hint None)];system_hints=[(-1,hint None)];message_hints=[((894,0),hint None)]}));
+  p894 "breakpoints cap0" (let bp = C894.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C894.max_breakpoints);
+  p894 "cache control hint5m" (let bp = C894.new_breakpoints () in
+    match C894.cache_control bp (Some (hint None)) with Some j -> mjs894 j | None -> "none");
+  p894 "cache control drain" (let bp = C894.new_breakpoints ~cap:1 () in
+    let first = C894.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C894.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p894 "places none policy" (b894 (C894.places_markers (req [] [] [] (Some C894.Auto) C894.Explicit_all)));
+  p894 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs894 v) (C894.openai_ttl_fields C894.Explicit_all (Some (C894.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p894 "manual of applied2" (let r = C894.apply (req [C894.Tool{name="t894";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C894.Auto) C894.Explicit_all) in
+    let m = C894.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p894 "partial to json2" (js894 (A894.partial_to_json {A894.text="hi894"}));
+  p894 "partial of json text" (match A894.partial_of_json (parse894 {|{"text":"","extra":894}|}) with Some x -> x.text | None -> "none");
+  p894 "partial of json scalar" (match A894.partial_of_json (parse894 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p894 "with partial set" (let e = {A894.reason_tag="Y894";message="m894";partial=None} in
+    match (A894.with_partial e (Some {A894.text="new894"})).partial with Some x -> x.text | None -> "none");
+  p894 "with partial keep" (let e = {A894.reason_tag="Y894";message="m894";partial=Some {A894.text="old894"}} in
+    match (A894.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E894 = A894.Extraction in
+  p894 "ext consts2" (E894.provider ^ "|" ^ E894.route_name ^ "|" ^ string_of_int (List.length E894.answer_types));
+  p894 "ext endpoint plain" (E894.endpoint_path "a/b/c894" ^ "|" ^ E894.endpoint_path "/");
+  p894 "ext body plain" (js894 (E894.body ~model_id:"m894" ~input:"input894" ~fields:[("h894", parse894 {|{"type":"text"}|});("i894", parse894 {|{"type":"list"}|})] ()));
+  p894 "ext validate bogus" (match E894.validate_fields [("f894", parse894 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p894 "ext is answer3" (String.concat "," (List.map (fun t -> b894 (E894.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E894.decode_answer t (parse894 s) with Ok j -> js894 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p894 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x894"}|}); ("number",{|{"value":894.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[894]}|});
+     ("estimate",{|{"value":894}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E894.decode_response ~fields (parse894 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js894 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo894 u.inputTokens^"/"^fo894 u.outputTokens^"/"^fo894 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p894 "ext resp two fields" (resp [("f",parse894 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b894"}},"usage":{"inputTokens":894,"outputTokens":1788,"totalTokens":2682}}}|});
+  p894 "ext resp extra answer" (resp [("f",parse894 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x894"}}}}|});
+  p894 "ext resp empty env" (resp [("f",parse894 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp894 = A894.Compaction in
+  p894 "comp part full" (match Cp894.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q894");("id",Message.String "i894");("encrypted",Message.String "enc894")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p894 "comp part summary only2" (match Cp894.part_of_json (Message.Object [("provider",Message.String "p894")]) with
+    Some c -> c.provider | None -> "none");
+  p894 "comp part null" (match Cp894.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p894 "comp resp with usage" (match Cp894.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1788)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b894 (u <> None) | None -> "none");
+  p894 "comp resp scalar" (match Cp894.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p894 "comp can forms2" (String.concat "," (List.map (fun m -> b894 (Cp894.can_compact ?mechanism:m Cp894.no_compact_api))
+    [Some "trigger"; Some "auto894"; None]));
+  p894 "comp unsupported trigger2" (match Cp894.unsupported_compaction ~provider:"p894" ~route:"r894" ~mechanism:"trigger894" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p894 "comp unsupported endpoint2" (match Cp894.unsupported_compaction ~provider:"p894" ~route:"r894" ~mechanism:"auto894" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re894 = A894.Request_encoding in
+  p894 "enc of valid2" (String.concat "," (List.map (fun s -> match Re894.of_string s with Some e -> Re894.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none894"]));
+  p894 "enc threshold2" (string_of_int (Re894.fast_gzip_threshold mod 894));
+  p894 "enc headers gzip" (let (hs, body) = Re894.headers ~encoding:Re894.Gzip "hi894" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p894 "enc compress small" (match Re894.compress "x894" (Some Re894.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p894 "enc compress none enc" (match Re894.compress "" (Some Re894.None_encoding) with Some _ -> "some" | None -> "none");
+  p894 "enc decompress plain" (match Re894.decompress Re894.Zstd "not-zstd894" with Some s -> s | None -> "none");
+  (* route *)
+  let module R894 = A894.Route_adapter in
+  let proto : (Json.t, string, int) R894.protocol = { id="p1788";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R894.http ~name:"n894" ~kind:"k894" ~protocol:proto ~path:"/v894/" in
+  let model = { R894.id="m894"; provider="prov894"; api } in
+  let reqh = R894.request ~model:{model with api=R894.with_base_url api "http://h"} ~prompt:"yo894" in
+  p894 "route compile slash" (match R894.compile reqh with Ok pr -> pr.url ^ " " ^ js894 pr.body | Error e -> e.message);
+  p894 "route terminal ok" (match R894.require_terminal ~route:"r894"
+      [Turn.Text_delta{id="1";text="only894";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p894 "route terminal no finish" (match R894.require_terminal ~route:"r894"
+      [Turn.Text_delta{id="1";text="hi894";native=None}; Turn.Text_delta{id="2";text="more894";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p894 "route stream empty" (match R894.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p894 "route generate finish2" (match R894.generate ~send:(fun ~url:_ ~body:_ -> "x894\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all894 = List.rev !collected894 in
+   let slice894 a894 b894 =
+     List.filteri (fun i894 _ -> i894 >= a894 && i894 < b894) all894
+   in
+   check "D894 1 token sub sum"
+     (slice894 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.325";
+        "0.";
+        "894.";
+        "0.5" ])
+   ;
+   check "D894 2 visible tool-result"
+     (slice894 8 16 =
+      [
+        "1788.";
+        "894.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a894\":true}}";
+        "{\"type\":\"content\",\"value\":\"x894\"}";
+        "{\"type\":\"Error\",\"value\":894}" ])
+   ;
+   check "D894 3 is-value sanitize"
+     (slice894 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D894 4 sanitize json allow repair"
+     (slice894 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D894 5 repair parse-partial"
+     (slice894 32 40 =
+      [
+        "79383934090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b894\"";
+        "{\"\239\191\189k894\":1788}";
+        "{\"a\":[{\"b894\":[{\"c894\":\"894\239\191\189\"}]}]}";
+        "12 0 496 894 384 0 0 10";
+        "{\\\"j\\\":[894,],}" ])
+   ;
+   check "D894 6 parse-partial shapes"
+     (slice894 40 48 =
+      [
+        "{'k':1788}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u894x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[894,1788]";
+        "{\"a\":894}" ])
+   ;
+   check "D894 7 parse-partial allow merge"
+     (slice894 48 56 =
+      [
+        "\"x894\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "894" ])
+   ;
+   check "D894 8 merge cost-matches"
+     (slice894 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s894\"";
+        "[894,1788]";
+        "{}";
+        "[894e-999]";
+        "[894]";
+        "\"s894\"";
+        "894" ])
+   ;
+   check "D894 9 cost-matches ops"
+     (slice894 64 72 =
+      [
+        "true";
+        "[894]";
+        "Infinity";
+        "-Infinity";
+        "894";
+        "[894]";
+        "{\"a\":1788}";
+        "{\"a\":[1788]}" ])
+   ;
+   check "D894 10 override factor"
+     (slice894 72 80 =
+      [
+        "{\"a\":894,\"b\":1788,\"c\":2682}";
+        "{\"a\":894}";
+        "{\"a\":{\"b\":{\"d\":1788},\"c\":1788}}";
+        "{\"a\":1788,\"when\":{\"x\":894}}";
+        "{\"a\":894}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D894 11 factor estimate"
+     (slice894 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D894 12 estimate facts trim encode"
+     (slice894 88 96 =
+      [
+        "false";
+        "{\"price\":894,\"overrides\":\"x894\"}";
+        "{\"price\":894,\"overrides\":[894]}";
+        "{\"price\":2682,\"overrides\":[{\"price\":1788},{\"when\":{},\"price\":2682}],\"when\":{}}";
+        "{\"price\":1788,\"overrides\":[{\"when\":{\"x\":{\"equals\":894}},\"price\":1788},{\"price\":2682}],\"when\":{\"x\":{\"equals\":894}}}";
+        "1.";
+        "1788.";
+        "1." ])
+   ;
+   check "D894 13 encode valid-url"
+     (slice894 96 104 =
+      [
+        "1.";
+        "894.";
+        "1.";
+        "894.";
+        "0.";
+        "1788.";
+        "0.";
+        "894." ])
+   ;
+   check "D894 14 valid-url query endpoint"
+     (slice894 104 112 =
+      [
+        "0.";
+        "1788.";
+        "nan";
+        "serviceTier=priority894,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=894h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1788.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h894/api";
+        "" ])
+   ;
+   check "D894 15 endpoint normalize"
+     (slice894 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~894._-";
+        "x%20y%25z894";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D894 16 normalize fold"
+     (slice894 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=894#frag&z=";
+        "http://h/p?b=v894";
+        "http://h/p?a=894&b=1788";
+        "http://h/p?a=894&a=1788";
+        "http://h/api/v894" ])
+   ;
+   check "D894 17 fold secret auth"
+     (slice894 128 136 =
+      [
+        "http://h/v894/?a=894&a=1788";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first894] | assistant:[call:c894/f894] | tool:[res:c894/f894={\"type\":\"text\",\"value\":\"ok894\"}]";
+        "assistant:[call:894/h894] | tool:[res:894/h894={\"type\":\"text\",\"value\":\"ok894\"}]";
+        "assistant:[call:894/f,call:1788/g] | tool:[res:894/f={\"type\":\"text\",\"value\":\"a894\"},res:1788/g={\"type\":\"text\",\"value\":\"dup894\"}]";
+        "developer:[text:dev894]";
+        "user:[file:{\"uri\":\"u894.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:894/f] | tool:[res:894/f={\"type\":\"text\",\"value\":\"x894\"}]" ])
+   ;
+   check "D894 18 auth headers api-key"
+     (slice894 136 144 =
+      [
+        "user:[text:mid894] | tool:[res:894/f={\"type\":\"text\",\"value\":\"x894\"}]";
+        "T:a894b894,R:r894";
+        "none";
+        "Some:part894";
+        "t894a,t894a";
+        "T:ghost894";
+        "T:fin894b894";
+        "R:r894" ])
+   ;
+   check "D894 19 auth custom media kind"
+     (slice894 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "894";
+        "X-A=894,x-a=1788,x-c=2682";
+        "X-B=1788";
+        "Ok authorization=Bearer  ";
+        "Ok =v894";
+        "Ok authorization=Bearer v894";
+        "Ok " ])
+   ;
+   check "D894 20 media detect extension"
+     (slice894 152 160 =
+      [
+        "Ok authorization=Bearer env894";
+        "Err :Missing auth credential: ";
+        "Ok a=894,b=1788";
+        "Ok b=894";
+        "Authentication:Missing auth credential: ";
+        "Err K894:K894 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D894 21 media data-url base64"
+     (slice894 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D894 22 base64 make inline"
+     (slice894 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/894";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D894 23 inline source asset"
+     (slice894 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D894 24 asset gateway resolve"
+     (slice894 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODk0";
+        "application/octet-stream|url:https://h/x894.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x894.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D894 25 resolve select cache"
+     (slice894 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y894.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f894\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a894.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t894.png";
+        "all" ])
+   ;
+   check "D894 26 cache manual breakpoints"
+     (slice894 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D894 27 breakpoints places partial"
+     (slice894 208 216 =
+      [
+        "true false none";
+        "tools[ns894(1),b894*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t894*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D894 28 partial extraction"
+     (slice894 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi894\"}";
+        "";
+        "none";
+        "new894";
+        "old894";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D894 29 extraction decode response"
+     (slice894 224 232 =
+      [
+        "/a/b/c894|//";
+        "{\"model\":\"m894\",\"state\":\"input894\",\"fields\":{\"h894\":{\"type\":\"text\"},\"i894\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x894\"}";
+        "{\"value\":894.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[894]}" ])
+   ;
+   check "D894 30 compaction encoding"
+     (slice894 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b894\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q894/i894";
+        "none";
+        "none" ])
+   ;
+   check "D894 31 encoding route"
+     (slice894 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger894";
+        "Unknown compaction mechanism: auto894";
+        "gzip,zstd,none,none";
+        "722";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D894 32 route terminal stream"
+     (slice894 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v894/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
