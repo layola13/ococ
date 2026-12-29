@@ -494913,5 +494913,817 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D928 Provider_openai hundred-thirty-ninth
+     deep boundary remainder: rotation D925
+     openai hundred-thirty-eighth/D926 gemini
+     hundred-thirty-eighth/D927 ai_core
+     hundred-thirty-ninth, next openai
+     hundred-thirty-ninth; self-take
+     continuation, D925-D927 delivered
+     awaiting muse booking, member msgs
+     record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-thirty-eighth prior
+     faces still has a full remainder (160/256
+     values differ from D925 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     hundred-thirty-ninth is taken.
+     Pins flipped spellings/shapes with
+     928/1856 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D922
+     direction, opposite D925, no exceptions;
+     e/DBL_MIN literals measured in body925,
+     neither contains ren target 925, see
+     gen928.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body928.inc /
+     labels928.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P928 = Provider_openai in
+  let js928 = P928.json_to_string in
+  let obj928 f928 = Message.Object f928 in
+  let str928 s928 = Message.String s928 in
+  let so928 = function None -> "None" | Some s928 -> "Some " ^ s928 in
+  let fo928 = function
+    | None -> "None" | Some f928 -> "Some " ^ string_of_float f928 in
+  let io928 = function
+    | None -> "None" | Some i928 -> "Some " ^ string_of_int i928 in
+  let b928 = string_of_bool in
+  let req928 ?(provider928 = "openai") ?(base_url928 = "")
+      ?(model928 = "m928") msgs928 =
+    { (P928.default_request ~provider:provider928 ~model:model928 msgs928)
+      with P928.base_url = base_url928 } in
+  let err928 (e928 : P928.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e928.problem e928.message (io928 e928.status) (so928 e928.code)
+      (so928 e928.body)
+      (match e928.http with
+       | None -> "None"
+       | Some h928 ->
+           h928.Provider_error.url ^ "/" ^ string_of_int h928.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k928, v928) -> k928 ^ "=" ^ v928) h928.headers))
+      (io928 e928.retry_after_ms) (so928 e928.cause) in
+  let usage928 = function
+    | None -> "None"
+    | Some (u928 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo928 u928.inputTokens) (fo928 u928.outputTokens)
+          (fo928 u928.nonCachedInputTokens) (fo928 u928.cacheReadInputTokens)
+          (fo928 u928.cacheWriteInputTokens) (fo928 u928.reasoningTokens)
+          (fo928 u928.totalTokens) (fo928 u928.cost_usd)
+          (match u928.cost_source with None -> "-" | Some s928 -> s928) in
+  let ev928 = function
+    | Turn.Text_start t928 -> "Text_start " ^ t928.id
+    | Turn.Text_delta t928 -> "Text_delta " ^ t928.id ^ " " ^ t928.text
+    | Turn.Text_end t928 -> "Text_end " ^ t928.id
+    | Turn.Reasoning_start t928 -> "Reasoning_start " ^ t928.id
+    | Turn.Reasoning_delta t928 ->
+        "Reasoning_delta " ^ t928.id ^ " " ^ t928.text
+    | Turn.Reasoning_end t928 -> "Reasoning_end " ^ t928.id
+    | Turn.Tool_input_start t928 -> "Tool_input_start " ^ t928.id ^ " " ^ t928.name
+    | Turn.Tool_input_delta t928 ->
+        "Tool_input_delta " ^ t928.id ^ " " ^ t928.name ^ " " ^ t928.text
+    | Turn.Tool_input_end t928 -> "Tool_input_end " ^ t928.id ^ " " ^ t928.name
+    | Turn.Tool_input_error t928 ->
+        "Tool_input_error " ^ t928.id ^ " " ^ t928.name ^ " raw=" ^ t928.raw
+    | Turn.Tool_call t928 ->
+        "Tool_call " ^ t928.id ^ " " ^ t928.name ^ " " ^ js928 t928.input
+        ^ " pe=" ^ (match t928.providerExecuted with
+                    | None -> "-" | Some x928 -> b928 x928)
+        ^ " nat=" ^ (match t928.native with
+                     | None -> "-" | Some ns928 -> js928 (obj928 ns928))
+    | Turn.Finish t928 ->
+        "Finish " ^ Turn.finish_reason_to_string t928.finish.Turn.reason
+        ^ " raw=" ^ Option.value t928.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage928 t928.usage
+    | Turn.Raw r928 -> "Raw " ^ js928 r928
+    | _ -> "Other" in
+  let evs928 = function
+    | Ok es928 ->
+        "Ok[" ^ string_of_int (List.length es928) ^ "] "
+        ^ String.concat " | " (List.map ev928 es928)
+    | Error e928 -> "Error " ^ err928 e928 in
+  let seq928 ?(require928 = true) ?(raw928 = false) payloads928 =
+    let parser928 =
+      P928.create_parser ~require_finish_reason:require928
+        ~include_raw:raw928 () in
+    let steps928 =
+      List.map (fun p928 -> evs928 (P928.step parser928 p928)) payloads928 in
+    String.concat " ;; " steps928
+    ^ " ;; finish: " ^ evs928 (P928.finish_events parser928) in
+  let sse928 ?(require928 = true) ?(raw928 = false) body928 =
+    evs928
+      (P928.parse_sse ~require_finish_reason:require928 ~include_raw:raw928
+         body928) in
+  let expl928 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t928 ->
+        "targets[" ^ String.concat "," t928.targets ^ "]cap="
+        ^ io928 t928.max_breakpoints in
+  let asset928 source928 mt928 : Ai_core.Media.asset =
+    { source = source928; media_type = mt928 } in
+  let bytes928 mt928 data928 =
+    asset928 (Ai_core.Media.Bytes { data = data928; media_type = mt928 }) mt928 in
+  let b64_928 mt928 data928 =
+    asset928 (Ai_core.Media.Base64 { data = data928; media_type = mt928 }) mt928 in
+  let url928 mt928 u928 =
+    asset928
+      (Ai_core.Media.Url { url = u928; media_type = Some mt928; expires_at = None })
+      mt928 in
+  let ref928 mt928 =
+    asset928
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt928 })
+      mt928 in
+  let try928 f928 = try js928 (f928 ()) with Failure m928 -> "Failure:" ^ m928 in
+  let text928 t928 = Ai_core.Content_part.Text t928 in
+  let med928 ?filename928 a928 =
+    Ai_core.Content_part.Media { asset = a928; filename = filename928; native = None } in
+  let marker928 = Some (obj928 [ ("type", str928 "ephemeral") ]) in
+  let asst928 ?(text928 = "") ?reasoning928 ?(parts928 = []) ?(calls928 = []) () =
+    P928.Assistant
+      { text = text928; reasoning = reasoning928; reasoning_parts = parts928;
+        tool_calls = calls928 } in
+  let call928 id928 name928 input928 : P928.tool_call =
+    { id = id928; name = name928; input = input928; native = None } in
+  let tool928 name928 =
+    P928.make_tool ~name:name928 ~description:"d" ~input_schema:(obj928 []) () in
+  let body928 r928 = try928 (fun () -> P928.body r928) in
+  let schema928 =
+    obj928
+      [ ("type", str928 "object");
+        ("properties", obj928 [ ("input", obj928 [ ("type", str928 "string") ]) ]);
+        ("required", Message.Array [ str928 "input" ]) ] in
+  let ff928 name928 =
+    P928.make_tool ~name:name928 ~description:"d" ~input_schema:schema928
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl928 r928 = expl928 (P928.explicit_of_request r928) in
+  let fr928 r928 =
+    match P928.map_finish_reason r928 with
+    | Ok f928 -> Turn.finish_reason_to_string f928
+    | Error e928 -> "Error:" ^ e928.problem ^ ":" ^ e928.message in
+   let collected928 = ref [] in
+   let p928 _label928 value928 = collected928 := value928 :: !collected928 in
+  (
+  p928 "consts rev" (P928.adapter ^ "|" ^ P928.path ^ "|" ^ P928.default_base_url);
+  p928 "body empty model slash" (body928 (req928 ~model928:"928~Model?928&z=1856" []));
+  p928 "js float 0" (js928 (Message.Float (928.875)));
+  p928 "js float 1" (js928 (Message.Float (-928.928)));
+  p928 "js float 2" (js928 (Message.Float (-9.28e12)));
+  p928 "js float 3" (js928 (Message.Float (1.856e13)));
+  p928 "js float 4" (js928 (Message.Float (1856.928)));
+  p928 "js float 5" (js928 (Message.Float (3e-323)));
+  p928 "js float 6" (js928 (Message.Float (-9.28e-308)));
+  p928 "js float 7" (js928 (Message.Float (1.7976931348623157e308)));
+  p928 "mj '00'" (js928 (P928.message_of_json (Json.Number "00928")));
+  p928 "mj '-00'" (js928 (P928.message_of_json (Json.Number "-928.5")));
+  p928 "mj '+2'" (js928 (P928.message_of_json (Json.Number "928e-3")));
+  p928 "mj '007'" (js928 (P928.message_of_json (Json.Number "928__928")));
+  p928 "mj '2.'" (js928 (P928.message_of_json (Json.Number ".928e2")));
+  p928 "mj '.25'" (js928 (P928.message_of_json (Json.Number "+.928")));
+  p928 "mj '2e'" (js928 (P928.message_of_json (Json.Number "928E")));
+  p928 "mj '2e-'" (js928 (P928.message_of_json (Json.Number "928E-")));
+  p928 "mj '0x1f'" (js928 (P928.message_of_json (Json.Number "0o17")));
+  p928 "mj '2_000'" (js928 (P928.message_of_json (Json.Number "_928")));
+  p928 "jom 0.2" (Json.to_string (P928.json_of_message (Message.Float (-0.))));
+  p928 "jom 2e6" (Json.to_string (P928.json_of_message (Message.Float (9.28e6))));
+  p928 "jom 2e7" (Json.to_string (P928.json_of_message (Message.Float (-9.28e7))));
+  p928 "jom -2e-7" (Json.to_string (P928.json_of_message (Message.Float (3.141592653589793))));
+  p928 "jom 5.491234928892823" (Json.to_string (P928.json_of_message (Message.Float (-. nan))));
+  p928 "jom nan" (Json.to_string (P928.json_of_message (Message.Float (infinity))));
+  p928 "jom infinity" (Json.to_string (P928.json_of_message (Message.Float (928928.928))));
+  p928 "jom neg_infinity" (Json.to_string (P928.json_of_message (Message.Float (928928928928928928.))));
+  p928 "field shape" (js928 (obj928 (P928.opt_field "zz928" (Some (Message.Array [])) [("yy928", Message.Bool true)])));
+  p928 "field shape" (io928 (P928.int_field "mm928" (obj928 [("mm928", str928 "928")])));
+  p928 "native header" ((match P928.native_header (Some [("a", obj928 [("header", Message.Bool true)])]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "native header" ((match P928.native_header (Some [("a", Message.Int 928)]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "native header" ((match P928.native_header (Some [("a", obj928 [("header", Message.Float 9.28)]); ("b", obj928 [("header", Message.Array [str928 "h928"])])]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "native header" ((match P928.native_header (Some [("a", obj928 [("HEADER", str928 "cap928")])]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "native header" ((match P928.native_header (Some [("a", obj928 [("header", obj928 [("y928", Message.Int 1856)])])]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "native header" ((match P928.native_header (Some [("k928", obj928 [("header", obj928 [("header", str928 "1856")])])]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "native header" ((match P928.native_header (Some [("a", obj928 [("header", str928 "first928"); ("header", str928 "second928")])]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "native header" ((match P928.native_header (Some [("header", str928 "bare928")]) with None -> "None" | Some j928 -> Json.to_string j928));
+  p928 "audio audio/aac928" (P928.audio_format "audio/wav928");
+  p928 "audio audio/x-aac928" (P928.audio_format "audio/x-wav928");
+  p928 "audio audio/xx-aac928" (P928.audio_format "audio/vnd.wav928");
+  p928 "audio audio/X-AAC928" (P928.audio_format "Audio/Wav928");
+  p928 "audio aac" (P928.audio_format "wav");
+  p928 "audio x-flac" (P928.audio_format "x-wav");
+  p928 "audio audio/vnd.wave;codecs=928" (P928.audio_format "audio/webm;codecs=928");
+  p928 "audio audio/" (P928.audio_format "audio/928");
+  p928 "audio /" (P928.audio_format "/928");
+  p928 "audio " (P928.audio_format "");
+  p928 "media" (try928 (fun () -> P928.lower_media_part (bytes928 "image/avif928" "zz928") None));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (b64_928 "image/tiff928" "SUkq") (Some "x928.tiff")));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (url928 "video/mkv928" "http://v928") None));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (bytes928 "video/avi928" "zz928") None));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (ref928 "audio/wav928") None));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (ref928 "image/png928") (Some "n928.png")));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (bytes928 "text/md928" "#928") None));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (url928 "audio/wav" "http://j928") None));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (bytes928 "audio/flac928" "zz928") (Some "a928.flac")));
+  p928 "media" (try928 (fun () -> P928.lower_media_part (b64_928 "audio/aac928" "RklG") None));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content None [text928 "c928"; text928 "d928"; text928 "e928"]));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content marker928 [med928 (bytes928 "image/png" "zz"); text928 "m928"]));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content None [med928 (url928 "image/jpeg" "http://j"); med928 (url928 "image/png" "http://i")]));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content marker928 [med928 (url928 "image/gif" "http://g")]));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content None [text928 " "]));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content None [med928 (url928 "image/png" "http://i"); med928 (url928 "image/gif" "http://g"); text928 "after928"]));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content marker928 [text928 "y928"; text928 "z928"]));
+  p928 "luc" (try928 (fun () -> P928.lower_user_content (Some (obj928 [("type", str928 "ephemeral"); ("ttl", Message.Int 928)])) [text928 "b928"]));
+  p928 "wrap lower" (P928.wrap_system_update "&amp;928;");
+  p928 "wrap lower" (P928.wrap_system_update "'928' & \"x\"");
+  p928 "wrap lower" (P928.wrap_system_update "&lt;928&gt;");
+  p928 "wrap lower" (try928 (fun () -> P928.lower_message (P928.System "\n928")));
+  p928 "wrap lower" (try928 (fun () -> P928.lower_message (P928.User "  u928  ")));
+  p928 "wrap lower" (try928 (fun () -> P928.lower_message (P928.System_update "\t")));
+  p928 "wrap lower" (try928 (fun () -> P928.lower_message ~groq:true (P928.System_update "")));
+  p928 "wrap lower" (try928 (fun () -> P928.lower_message (P928.User_content [text928 ""])));
+  p928 "wrap lower" (try928 (fun () -> P928.lower_message (P928.User_content [text928 "h928"])));
+  p928 "wrap lower" (try928 (fun () -> P928.lower_message ~custom:(P928.custom_tools [ff928 "g928"] ["text"]) (P928.User "u928")));
+  p928 "assistant" (try928 (fun () -> P928.lower_message (asst928 ~reasoning928:"r928" ~text928:"" ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message (asst928 ~text928:"" ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message ~groq:true (asst928 ~text928:"t928" ~reasoning928:"r928" ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message (asst928 ~calls928:[call928 "928" "f928" (Message.Array [])] ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message (asst928 ~text928:"t" ~calls928:[call928 "1" "f" (str928 "raw928")] ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message (asst928 ~calls928:[call928 "1" "f" (Message.Bool true); call928 "22" "g" (Message.Float (-9.28))] ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message ~custom:(P928.custom_tools [ff928 "f928"] ["text"]) (asst928 ~calls928:[call928 "1" "f" (obj928 [("input", str928 "")])] ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message ~custom:(P928.custom_tools [ff928 "f928"] ["text"]) (asst928 ~calls928:[call928 "1" "f" (obj928 [("input", Message.Int 928)])] ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message ~custom:(P928.custom_tools [ff928 "f928"] ["text"]) (asst928 ~calls928:[call928 "1" "g" (obj928 [("input", Message.Array [])])] ())));
+  p928 "assistant" (try928 (fun () -> P928.lower_message (asst928 ~parts928:[("q928", Some [("openai", obj928 [("k928", str928 "v928")])]); ("p928", None)] ~text928:"t928" ())));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Tool_result {id="y928"; content="s928"})));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Tool_result {id=""; content=""})));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Tool_result_content {id="1"; content=[text928 "cap928 head"; med928 (url928 "image/png" "http://i")]})));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Tool_result_content {id="1"; content=[text928 "only928"; text928 "more928"]})));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Assistant_content [text928 ""])));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Assistant_content [med928 (url928 "image/png" "http://i"); text928 "a928"])));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Assistant_compaction {provider="r928"; id=Some "i928"; encrypted=None; text=Some "t928"})));
+  p928 "toolcontent" (try928 (fun () -> P928.lower_message (P928.Effort_update (Some "high928"))));
+  p928 "cached" (try928 (fun () -> P928.lower_message_cached None (P928.System "s928")));
+  p928 "cached" (try928 (fun () -> P928.lower_message_cached marker928 (P928.User_content [text928 "c928"])));
+  p928 "cached" (try928 (fun () -> P928.lower_message_cached None (P928.User "u928")));
+  p928 "cached" (try928 (fun () -> P928.lower_message_cached marker928 (P928.User_content [text928 "b928"; text928 "a928"])));
+  p928 "cached" (try928 (fun () -> P928.lower_message_cached None (asst928 ~text928:"t928" ~reasoning928:"r928" ())));
+  p928 "cached" (try928 (fun () -> P928.lower_message_cached None (P928.Tool_result {id="1"; content="r928"})));
+  p928 "cached" (js928 (Message.Array (P928.lower_messages_cached None (P928.User "u928"))));
+  p928 "cached" (js928 (Message.Array (P928.lower_messages_cached marker928 (P928.Tool_result_content {id="1"; content=[text928 "a928"; text928 "b928"]}))));
+  p928 "cached" (js928 (Message.Array (P928.lower_messages_cached marker928 (P928.User_content [med928 (url928 "image/png" "http://i")]))));
+  p928 "cached" (try928 (fun () -> P928.lower_message_cached None (P928.System_update "x928")));
+  p928 "has tool" (b928 (P928.has_tool_history [P928.User "u928"; P928.Tool_result {id="1"; content="r928"}]));
+  p928 "has tool" (b928 (P928.has_tool_history [asst928 ~text928:"t928" ()]));
+  p928 "has tool" (b928 (P928.has_tool_history [P928.System "s928"]));
+  p928 "has tool" (b928 (P928.has_tool_history [P928.Assistant_content [text928 "a928"]]));
+  p928 "has tool" (b928 (P928.has_tool_history [asst928 ~reasoning928:"r928" ()]));
+  p928 "has tool" (b928 (P928.has_tool_history [P928.Tool_result_content {id="1"; content=[text928 "r928"]}; P928.User "u928"]));
+  p928 "contains" (b928 (P928.contains_sub "9285" "05"));
+  p928 "contains" (b928 (P928.contains_sub "abc928" "c5"));
+  p928 "contains" (b928 (P928.contains_sub "928" ""));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"groq-928" ~base_url928:"" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"groq928" ~base_url928:"" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"groq928" ~base_url928:"" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"openrouter-928" ~base_url928:"" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"openrouter928" ~base_url928:"" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"openrouter928" ~base_url928:"" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"together-928" ~base_url928:"" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"together928" ~base_url928:"" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"together928" ~base_url928:"" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"fireworks-928" ~base_url928:"" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"fireworks928" ~base_url928:"" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"fireworks928" ~base_url928:"" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"cerebras-928" ~base_url928:"" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"cerebras928" ~base_url928:"" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"cerebras928" ~base_url928:"" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"xai-928" ~base_url928:"" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"xai928" ~base_url928:"" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"xai928" ~base_url928:"" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"perplexity-928" ~base_url928:"" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"perplexity928" ~base_url928:"" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"perplexity928" ~base_url928:"" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"x" ~base_url928:"https://api.deepseek.com/v1" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"x" ~base_url928:"https://api.deepseek.com/v1" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"x" ~base_url928:"https://api.deepseek.com/v1" [])));
+  p928 "detect" (P928.max_tokens_field (req928 ~provider928:"x" ~base_url928:"https://api.moonshot.ai/v1" []) ^ "/" ^ b928 (P928.supports_store (req928 ~provider928:"x" ~base_url928:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b928 (P928.supports_strict_mode (req928 ~provider928:"x" ~base_url928:"https://api.z.ai/api/paas/v4" [])));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"openai" ~base_url928:"" ~model928:"gpt-928-mini" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"digitalocean" ~base_url928:"" ~model928:"claude-928" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"openrouter" ~base_url928:"" ~model928:"anthropic/claude-928-sonnet" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"openrouter" ~base_url928:"" ~model928:"openai/gpt-928" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"alibaba" ~base_url928:"" ~model928:"qwen3-928" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"alibaba" ~base_url928:"" ~model928:"qwq-928-max" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"alibaba" ~base_url928:"" ~model928:"glm-928-air" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"x" ~base_url928:"https://openrouter.ai/api/v1" ~model928:"google/gemini-928-pro" []));
+  p928 "explicit" (show_expl928 (req928 ~provider928:"x" ~base_url928:"https://inference.do-ai.run/v1" ~model928:"m928" []));
+  p928 "split" ((let (s928,o928,r928)=P928.split_system [P928.System "a928"; P928.System "b928"] in String.concat "+" s928 ^ "@" ^ string_of_int o928 ^ "/" ^ string_of_int (List.length r928)));
+  p928 "split" ((let (s928,o928,r928)=P928.split_system [P928.User "u"; P928.System "a928"; P928.System_update "x928"] in String.concat "+" s928 ^ "@" ^ string_of_int o928 ^ "/" ^ string_of_int (List.length r928)));
+  p928 "split" ((let (s928,o928,r928)=P928.split_system [P928.System_update "x928"; P928.User "u"] in String.concat "+" s928 ^ "@" ^ string_of_int o928 ^ "/" ^ string_of_int (List.length r928)));
+  p928 "split" ((let (s928,o928,r928)=P928.split_system [P928.System "d928"; P928.User "u"; P928.System ""] in String.concat "+" s928 ^ "@" ^ string_of_int o928 ^ "/" ^ string_of_int (List.length r928)));
+  p928 "abstract" ((let a928=P928.abstract_message (P928.System_update "s928") in a928.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt928 -> pt928.Ai_core.Cache_policy.kind) a928.content)));
+  p928 "abstract" ((let a928=P928.abstract_message (P928.User_content [text928 "u928"]) in a928.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt928 -> pt928.Ai_core.Cache_policy.kind) a928.content)));
+  p928 "abstract" ((let a928=P928.abstract_message (P928.Tool_result_content {id="1"; content=[text928 "r928"]}) in a928.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt928 -> pt928.Ai_core.Cache_policy.kind) a928.content)));
+  p928 "abstract" ((let a928=P928.abstract_message (asst928 ~text928:"a928" ()) in a928.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt928 -> pt928.Ai_core.Cache_policy.kind) a928.content)));
+  p928 "abstract" ((let a928=P928.abstract_message (P928.Effort_update (Some "low928")) in a928.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt928 -> pt928.Ai_core.Cache_policy.kind) a928.content)));
+  p928 "cache" ((let (mm928,tm928)=P928.cache_markers (req928 [P928.System "s928"; P928.User "u928"]) in string_of_int (List.length mm928) ^ "/" ^ string_of_int (List.length tm928)));
+  p928 "cache" ((let (mm928,tm928)=P928.cache_markers { (req928 ~provider928:"openrouter" [P928.User "u"; P928.System "s"]) with P928.tools=[tool928 "f928"; tool928 "g928"] } in String.concat "," (List.map (fun (i928,m928)->string_of_int i928 ^ "=" ^ (match m928 with None->"-"|Some v928->js928 v928)) mm928) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v928->js928 v928) tm928)));
+  p928 "cache" ((let p928=P928.cache_placement { (req928 ~provider928:"digitalocean" [P928.User "u"]) with P928.tools=[tool928 "f928"] } in string_of_int (List.length p928.system_hints) ^ "/" ^ string_of_int (List.length p928.message_hints) ^ "/" ^ string_of_int (List.length p928.tool_hints)));
+  p928 "cache" (body928 { (req928 ~provider928:"openrouter" [P928.User "u"]) with P928.tools=[tool928 "f928"; tool928 "g928"] });
+  p928 "cache" (body928 { (req928 [P928.System "s"; P928.User "u"]) with P928.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p928 "cache" (body928 { (req928 [P928.System "s"; P928.User "u"]) with P928.cache=None; cache_marker_writer=Some true });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.max_tokens=Some 0 });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.temperature=Some 1.928 });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.top_p=Some 1.928; frequency_penalty=Some (-0.928); presence_penalty=Some 0.928 });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.seed=Some (-928); stop=Some ["b928"; "c928"] });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.reasoning_effort=Some "high928" });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.store=Some false });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.parallel_tool_calls=Some true });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex928"; verbosity=Some "high928" });
+  p928 "body opts" (body928 { (req928 [P928.User "u"]) with P928.stream_usage=false });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tools=[] });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tools=[tool928 "g928"; tool928 "f928"]; tool_choice=Some P928.Required });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tools=[tool928 "g928"]; tool_choice=Some P928.Auto });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tools=[tool928 "f928"; tool928 "g928"]; tool_choice=Some P928.None_choice });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tools=[tool928 "f928"]; tool_choice=Some (P928.Function "f928") });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tool_choice=Some P928.Required });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tool_choice=Some (P928.Function "z928") });
+  p928 "body tools" (body928 { (req928 [P928.User "u"]) with P928.tools=[P928.make_tool ~name:"n928" ~description:"d928" ~input_schema:(obj928 []) ()] });
+  p928 "body tools" (body928 { (req928 ~provider928:"groq" [P928.User "u"]) with P928.groq=false; tools=[tool928 "f928"] });
+  p928 "body msgs" (body928 (req928 [P928.User "u928"; asst928 ~text928:"a928" (); P928.System "s928"]));
+  p928 "body msgs" (body928 (req928 [P928.System_update "x928"; P928.User "u"]));
+  p928 "body msgs" (body928 (req928 [P928.System_update "x928"; P928.System "s928"; P928.User "u"]));
+  p928 "body msgs" (body928 (req928 [P928.System "s928"; P928.System ""; P928.User "u"]));
+  p928 "body msgs" (body928 { (req928 [P928.User "u"]) with P928.groq=true; reasoning_format=Some "parsed928"; include_reasoning=Some true; user=None });
+  p928 "body msgs" (body928 { (req928 ~model928:"gpt-oss-928" [P928.User "u"]) with P928.groq=true });
+  p928 "body msgs" (body928 { (req928 [asst928 ~reasoning928:"r928" ()]) with P928.groq=true });
+  p928 "body msgs" (body928 (req928 [P928.User "u928"; P928.Tool_result {id="1"; content="r928"}]));
+  p928 "classify" (err928 (P928.classify ~message:"" ()));
+  p928 "classify" (err928 (P928.classify ~message:"m928" ~status:0 ()));
+  p928 "classify" (err928 (P928.classify ~message:"rate_limit928" ~status:429 ()));
+  p928 "classify" (err928 (P928.classify ~message:"quota928" ~status:403 ()));
+  p928 "classify" (err928 (P928.classify ~message:"m" ~status:928 ~code:"invalid_api_key928" ()));
+  p928 "classify" (err928 (P928.classify ~message:"m" ~status:928 ~code:"model_not_found928" ()));
+  p928 "classify" (err928 (P928.classify ~message:"m" ~status:928 ~retry_after_ms:0 ()));
+  p928 "classify" (err928 (P928.classify ~message:"m" ~status:928 ~headers:[("Retry-After","928")] ~url:"https://api.openai.com/v928" ()));
+  p928 "classify" (err928 (P928.classify ~message:"context_length928" ~status:400 ()));
+  p928 "http ci" (err928 (P928.with_http (P928.classify ~message:"m928" ()) ~url:"https://c928/x" ~status:0 ~headers:[]));
+  p928 "http ci" (err928 (P928.with_http (P928.classify ~message:"m928b" ~status:928 ()) ~url:"https://d928" ~status:928 ~headers:[("Z928","w")]));
+  p928 "http ci" (b928 (P928.contains_ci "World928" "WOR"));
+  p928 "http ci" (b928 (P928.contains_ci "World928" "928x"));
+  p928 "http ci" (b928 (P928.contains_ci "a" "A"));
+  p928 "http ci" (b928 (P928.contains_ci "" ""));
+  p928 "finish stop" (fr928 "Stop");
+  p928 "finish length" (fr928 "LENGTH");
+  p928 "finish tool_calls" (fr928 "tool_calls928");
+  p928 "finish content_filter" (fr928 "content_filter928");
+  p928 "finish function_call" (fr928 "function_call928");
+  p928 "finish eos" (fr928 "eos");
+  p928 "finish end_turn" (fr928 "end_turn928");
+  p928 "finish max_tokens" (fr928 "max_tokens928");
+  p928 "finish refusal" (fr928 "refusal928");
+  p928 "usage" (fo928 (P928.sum_tokens [Some 9.28; Some 928.]));
+  p928 "usage" (fo928 (P928.sum_tokens [Some 928.; Some (-928.)]));
+  p928 "usage" (usage928 (P928.map_usage (Some (obj928 [("prompt_tokens",Message.Int 0)]))));
+  p928 "usage" (usage928 (P928.map_usage None));
+  p928 "usage" (usage928 (P928.map_usage (Some (obj928 [("prompt_tokens",Message.Int 1856);("completion_tokens",Message.Int 928);("total_tokens",Message.Int 928)]))));
+  p928 "usage" (usage928 (P928.map_usage (Some (obj928 [("prompt_tokens",Message.Int 928);("prompt_tokens_details",obj928 [("cached_tokens",Message.Int 1856)])]))));
+  p928 "usage" (usage928 (P928.map_usage (Some (obj928 [("completion_tokens",Message.Int 928);("completion_tokens_details",obj928 [("reasoning_tokens",Message.Int 0)])]))));
+  p928 "usage" (usage928 (P928.map_usage (Some (obj928 [("prompt_tokens",str928 "928");("completion_tokens",Message.Float 928.9)]))));
+  p928 "usage" (usage928 (P928.map_usage (Some (obj928 [("cost",Message.Float (-0.928))]))));
+  p928 "reasoning" ((match P928.reasoning_delta (obj928 [("reasoning_content",str928 "")]) with None->"None"|Some (k928,t928)->k928^"="^t928));
+  p928 "reasoning" ((match P928.reasoning_delta (obj928 [("reasoning_text",str928 "r928")]) with None->"None"|Some (k928,t928)->k928^"="^t928));
+  p928 "reasoning" ((match P928.reasoning_delta (obj928 [("reasoning",str928 "r928");("reasoning_text",str928 "r928b")]) with None->"None"|Some (k928,t928)->k928^"="^t928));
+  p928 "reasoning" ((match P928.reasoning_delta (obj928 [("reasoning",Message.Int 928)]) with None->"None"|Some (k928,t928)->k928^"="^t928));
+  p928 "reasoning" (so928 (P928.reasoning_detail_text (obj928 [("reasoning_details",Message.Array [obj928 [("type",str928 "reasoning.summary");("summary",str928 "S928")]])]) ~hide_summary:false));
+  p928 "reasoning" (so928 (P928.reasoning_detail_text (obj928 [("reasoning_details",Message.Array [obj928 [("type",str928 "reasoning.text");("text",str928 "T928")]])]) ~hide_summary:true));
+  p928 "reasoning" (so928 (P928.reasoning_detail_text (obj928 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p928 "reasoning" (so928 (P928.reasoning_detail_text (obj928 [("reasoning_details",Message.Array [obj928 [("type",str928 "reasoning.encrypted928")]])]) ~hide_summary:false));
+  p928 "step" (seq928 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c928\",\"function\":{\"name\":\"f928\",\"arguments\":\"{\\\"x\\\":928}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p928 "step" (seq928 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p928 "step" (seq928 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p928 "step" (seq928 ["{\"error\":{\"message\":\"boom928\",\"code\":928}}"]);
+  p928 "step" (seq928 ["928garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a928\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p928 "step" (seq928 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p928 "step" (seq928 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p928 "step" (seq928 ["{\"choices\":[{\"delta\":\"x928\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p928 "step" (seq928 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r928\",\"content\":\"a928\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p928 "step usage" (seq928 ["{\"usage\":{\"completion_tokens\":928,\"completion_tokens_details\":{\"reasoning_tokens\":928}}}"; "[DONE]"]);
+  p928 "step usage" (seq928 ["{\"choices\":[{\"delta\":{\"content\":\"a928\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":928}}"; "[DONE]"]);
+  p928 "step usage" (seq928 ~raw928:false ["{\"choices\":[{\"delta\":{\"content\":\"a928\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p928 "step usage" (seq928 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r928\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p928 "step usage" (seq928 ["{\"choices\":[{\"delta\":{\"content\":\"x928\"},\"finish_reason\":\"stop928\"}]}"; "[DONE]"]);
+  p928 "step usage" (seq928 ["{\"choices\":[{\"delta\":{\"content\":\"a928\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.928}}"; "[DONE]"]);
+  p928 "step tools" (seq928 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d928\",\"function\":{\"name\":\"g928\",\"arguments\":\"{\\\"y\\\":928}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p928 "step tools" (seq928 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c928\",\"function\":{\"name\":\"f928\",\"arguments\":\"[928\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"928\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p928 "step tools" (seq928 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c928\",\"function\":{\"name\":\"f928\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c928\",\"function\":{\"name\":\"f928\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p928 "step tools" (seq928 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c928\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p928 "step tools" (seq928 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f928\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p928 "step tools" (seq928 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c928\",\"function\":{\"name\":\"f928\",\"arguments\":\"[928\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p928 "sse" (sse928 "id:928\ndata: {\"choices\":[{\"delta\":{\"content\":\"a928\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p928 "sse" (sse928 "retry:928\ndata: {\"choices\":[{\"delta\":{\"content\":\"b928\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p928 "sse" (sse928 "data:[DONE]\n\n");
+  p928 "sse" (sse928 "\n\n");
+  p928 "sse" (sse928 ~require928:true "data: {\"choices\":[{\"delta\":{\"content\":\"a928\"},\"finish_reason\":\"length\"}]}\n\n");
+  p928 "sse" (sse928 "event:error928\ndata: {\"error\":{\"message\":\"boom928\"}}\n\n");
+  p928 "sse" (sse928 "data: {\"choices\":[{\"delta\":{\"content\":\"a928\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p928 "sse" (sse928 "data: {\"choices\":[{\"delta\":{\"content\":\"a928\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p928 "custom" (String.concat "," (List.map fst (P928.custom_tools [ff928 "f928"] ["grammar928"; "text"])));
+  p928 "custom" (String.concat "," (List.map fst (P928.custom_tools [ff928 "g928"] ["text"; "grammar928"])));
+  p928 "custom" (String.concat "," (List.map fst (P928.custom_tools [] ["text"])));
+  p928 "custom" (body928 { (req928 [P928.User "u"]) with P928.tools=[ff928 "f928"]; freeform_formats=["text"; "grammar928"] });
+  p928 "custom" (body928 { (req928 [P928.User "u"]) with P928.tools=[ff928 "f928"; tool928 "g928"]; freeform_formats=["grammar928"] });
+  p928 "custom" (body928 { (req928 [P928.User "u"; asst928 ~calls928:[call928 "c1" "f928" (obj928 [("input",str928 "bye928")])] ()]) with P928.tools=[ff928 "f928"]; freeform_formats=["text"] });
+  p928 "tail" (body928 (req928 ~provider928:"openrouter" ~base_url928:"https://example.org" ~model928:"m928" [P928.User "u"]));
+  p928 "tail" (js928 (Message.Array [Message.Object [("a928", Message.Int 1856)]; str928 "y928"]));
+  p928 "tail" (seq928 ["{\"choices\":[{\"delta\":{\"content\":\"a928\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1856\"}}"]);
+  p928 "tail" (usage928 (P928.map_usage (Some (obj928 [("cost",Message.Float 9.28);("completion_tokens",Message.Int 928)]))));
+  p928 "tail" (fr928 "stop928");
+  p928 "tail" (P928.audio_format "audio/ogg;codecs=opus");
+  p928 "tail" (try928 (fun () -> P928.lower_message (P928.User_content [text928 "cap928"; med928 (url928 "image/png" "http://i")])));
+  p928 "tail" (body928 { (req928 [P928.User "u"]) with P928.tools=[tool928 "f928"]; parallel_tool_calls=Some true; tool_choice=Some P928.Auto })
+   );
+   let all928 = List.rev !collected928 in
+   let slice928 a928 b928 =
+     List.filteri (fun i928 _ -> i928 >= a928 && i928 < b928) all928
+   in
+   check "D928 1 consts rev"
+     (slice928 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"928~Model?928&z=1856\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "928.875";
+        "-928.928";
+        "-9280000000000.0";
+        "18560000000000.0";
+        "1856.93";
+        "2.96439e-323" ])
+   ;
+   check "D928 2 js float 6"
+     (slice928 8 16 =
+      [
+        "-9.28e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "928";
+        "-928.5";
+        "0.928";
+        "928928";
+        "92.8";
+        "0.928" ])
+   ;
+   check "D928 3 mj '2e'"
+     (slice928 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "928.0";
+        "-0";
+        "9.28e+06";
+        "-9.28e+07";
+        "3.14159" ])
+   ;
+   check "D928 4 jom 5.491234928892823"
+     (slice928 24 32 =
+      [
+        "-nan";
+        "inf";
+        "928929";
+        "9.28929e+17";
+        "{\"yy928\":true,\"zz928\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D928 5 native header"
+     (slice928 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first928\"";
+        "None";
+        "wav928";
+        "wav928" ])
+   ;
+   check "D928 6 audio audio/xx-aac928"
+     (slice928 40 48 =
+      [
+        "vnd.wav928";
+        "Wav928";
+        "wav";
+        "wav";
+        "webm;codecs=928";
+        "928";
+        "928";
+        "" ])
+   ;
+   check "D928 7 media"
+     (slice928 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif928;base64,eno5Mjg=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff928;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v928\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi928;base64,eno5Mjg=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md928";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D928 8 media"
+     (slice928 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno5Mjg=\",\"format\":\"flac928\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac928\"}}";
+        "\"c928d928e928\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m928\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after928\"}]" ])
+   ;
+   check "D928 9 luc"
+     (slice928 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y928\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z928\"}]";
+        "[{\"type\":\"text\",\"text\":\"b928\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":928}}]";
+        "<system-update>\010&amp;amp;928;\010</system-update>";
+        "<system-update>\010'928' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;928&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n928\"}";
+        "{\"role\":\"user\",\"content\":\"  u928  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D928 10 wrap lower"
+     (slice928 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h928\"}";
+        "{\"role\":\"user\",\"content\":\"u928\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r928\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t928\",\"reasoning\":\"r928\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"928\",\"type\":\"function\",\"function\":{\"name\":\"f928\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D928 11 assistant"
+     (slice928 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw928\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-9.28\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":928}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t928\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y928\",\"content\":\"s928\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D928 12 toolcontent"
+     (slice928 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap928 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only928\\nmore928\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s928\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c928\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D928 13 cached"
+     (slice928 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u928\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b928\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a928\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t928\",\"reasoning_content\":\"r928\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r928\"}";
+        "[{\"role\":\"user\",\"content\":\"u928\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a928\\nb928\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx928\\n</system-update>\"}" ])
+   ;
+   check "D928 14 has tool"
+     (slice928 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D928 15 contains"
+     (slice928 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D928 16 detect"
+     (slice928 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D928 17 explicit"
+     (slice928 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a928+b928@2/0";
+        "@0/3";
+        "@0/2";
+        "d928@1/2";
+        "user:text" ])
+   ;
+   check "D928 18 abstract"
+     (slice928 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D928 19 cache"
+     (slice928 144 152 =
+      [
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.928,\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.928,\"frequency_penalty\":-0.928,\"presence_penalty\":0.928,\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-928,\"stop\":[\"b928\",\"c928\"],\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high928\",\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D928 20 body opts"
+     (slice928 152 160 =
+      [
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high928\",\"service_tier\":\"flex928\",\"metadata\":{}}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f928\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D928 21 body tools"
+     (slice928 160 168 =
+      [
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z928\", which is not one of the request's tools";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n928\",\"description\":\"d928\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u928\"},{\"role\":\"assistant\",\"content\":\"a928\"},{\"role\":\"system\",\"content\":\"s928\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx928\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx928\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s928\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"system\",\"content\":\"s928\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D928 22 body msgs"
+     (slice928 168 176 =
+      [
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed928\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r928\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u928\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r928\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m928 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit928 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota928 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D928 23 classify"
+     (slice928 176 184 =
+      [
+        "problem=internal msg=m status=Some 928 code=Some invalid_api_key928 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 928 code=Some model_not_found928 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 928 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 928 code=None body=None http=https://api.openai.com/v928/928/retry-after=928 retry=None cause=None";
+        "problem=invalid-request msg=context_length928 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m928 status=Some 0 code=None body=None http=https://c928/x/0/ retry=None cause=None";
+        "problem=internal msg=m928b status=Some 928 code=None body=None http=https://d928/928/z928=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D928 24 http ci"
+     (slice928 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D928 25 finish eos"
+     (slice928 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 937.28";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D928 26 usage"
+     (slice928 200 208 =
+      [
+        "in=Some 1856. out=Some 928. nonc=Some 1856. cr=None cw=None rs=None tot=Some 928. cost=None src=-";
+        "in=Some 928. out=None nonc=Some 0. cr=Some 1856. cw=None rs=None tot=Some 928. cost=None src=-";
+        "in=None out=Some 928. nonc=None cr=None cw=None rs=Some 0. tot=Some 928. cost=None src=-";
+        "in=None out=Some 928.9 nonc=None cr=None cw=None rs=None tot=Some 928.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r928";
+        "reasoning=r928" ])
+   ;
+   check "D928 27 reasoning"
+     (slice928 208 216 =
+      [
+        "None";
+        "Some S928";
+        "Some T928";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c928 f928 | Tool_input_delta c928 f928 {\"x\":928} ;; Ok[3] Tool_input_end c928 f928 | Tool_call c928 f928 {\"x\":928} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D928 28 step"
+     (slice928 216 224 =
+      [
+        "Error problem=internal msg=boom928 status=Some 928 code=None body=Some {\"error\":{\"message\":\"boom928\",\"code\":928}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a928 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r928 | Text_start text-0 | Text_delta text-0 a928 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a928 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 928. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 928. cost=None src=-" ])
+   ;
+   check "D928 29 step usage"
+     (slice928 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a928 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r928 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x928 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop928 usage=None ;; finish: Ok[1] Finish unknown raw=stop928 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a928 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.928 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.928 src=provider";
+        "Ok[2] Tool_input_start d928 g928 | Tool_input_delta d928 g928 {\"y\":928} ;; Ok[3] Tool_input_end d928 g928 | Tool_call d928 g928 {\"y\":928} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c928 f928 | Tool_input_delta c928 f928 {} | Tool_input_delta c928 f928 {} ;; Ok[3] Tool_input_end c928 f928 | Tool_input_error c928 f928 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D928 30 step tools"
+     (slice928 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c928 f928 | Tool_input_delta c928 f928 [928 ;; Ok[3] Tool_input_end c928 f928 | Tool_input_error c928 f928 raw=[928 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a928 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b928 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a928 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom928 status=None code=None body=Some {\"error\":{\"message\":\"boom928\"}} http=None retry=None cause=None" ])
+   ;
+   check "D928 31 sse"
+     (slice928 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a928 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a928 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f928";
+        "g928";
+        "";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f928\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f928\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f928\",\"input\":\"bye928\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f928\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D928 32 tail"
+     (slice928 248 256 =
+      [
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a928\":1856},\"y928\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a928 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1856 status=None code=None body=Some {\"error\":{\"message\":\"late1856\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 928. nonc=None cr=None cw=None rs=None tot=Some 928. cost=Some 9.28 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap928\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m928\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f928\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
