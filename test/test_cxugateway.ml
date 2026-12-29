@@ -972,7 +972,10 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
              http://127.0.0.1:%d/cxu/relay/good/v1/chat/completions"
             gateway_port)
      in
-     check "GET chat 405" (status = "405");
+     (* original gateway has no 405: wrong method on an
+        original route is 404 only-accepts (see route-shape
+        block below) *)
+     check "GET chat 404 only-accepts" (status = "404");
      let status =
        curl
          (Printf.sprintf
@@ -981,7 +984,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
              http://127.0.0.1:%d/cxu/relay/good/v1/models"
             gateway_port)
      in
-     check "POST models 405" (status = "405");
+     check "POST models 404 only-accepts" (status = "404");
      let reply =
        curl
          (Printf.sprintf
@@ -992,6 +995,101 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
             gateway_port)
      in
      check "v2 normalized" (contains reply "\"prompt_tokens\"");
+     (* route-shape parity (original handleRelayGatewayRequest
+        + normalizeRelayGatewayParts): double version folds,
+        exact segment counts, trailing slash folds, wrong
+        method/unknown is 404 only-accepts, POST with a known
+        endpoint suffix but wrong segments is 404 malformed;
+        ococ-extra routes keep 405 + Allow *)
+     let only_accepts =
+       "Relay gateway only accepts GET /v1/models or POST \
+        /v1/messages, /v1/responses, /v1/responses/compact, \
+        /v1/chat/completions, /v1/jev/evaluate"
+     in
+     let route_status meth path =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' -X %s %s \
+             http://127.0.0.1:%d%s"
+            meth
+            (if meth = "POST" then
+               "-H 'Content-Type: application/json' \
+                --data-binary '{\"model\":\"m1\",\"messages\":[]}'"
+             else "")
+            gateway_port path)
+     in
+     let route_body meth path =
+       curl
+         (Printf.sprintf
+            "-X %s %s http://127.0.0.1:%d%s" meth
+            (if meth = "POST" then
+               "-H 'Content-Type: application/json' \
+                --data-binary '{\"model\":\"m1\",\"messages\":[]}'"
+             else "")
+            gateway_port path)
+     in
+     check "double v1 models folds"
+       (route_status "GET" "/cxu/relay/good/v1/v1/models"
+        = "200");
+     check "v2/v1 models folds"
+       (route_status "GET" "/cxu/relay/good/v2/v1/models"
+        = "200");
+     check "double v1 chat folds upstream path"
+       (contains
+          (route_body "POST"
+             "/cxu/relay/echo1/v1/v1/chat/completions")
+          "/echo/v1/chat/completions");
+     check "v1/chat/v1/completions folds"
+       (contains
+          (route_body "POST"
+             "/cxu/relay/echo1/v1/chat/v1/completions")
+          "/echo/v1/chat/completions");
+     check "missing version chat defaults v1"
+       (contains
+          (route_body "POST" "/cxu/relay/echo1/chat/completions")
+          "/echo/v1/chat/completions");
+     check "trailing slash chat folds"
+       (route_status "POST"
+          "/cxu/relay/good/v1/chat/completions/"
+        = "200");
+     check "extra prefix segment malformed"
+       (route_status "POST"
+          "/cxu/relay/good/v1/extra/chat/completions"
+        = "404"
+        && contains
+             (route_body "POST"
+                "/cxu/relay/good/v1/extra/chat/completions")
+             "Malformed relay gateway path");
+     check "chat/messages cross malformed"
+       (contains
+          (route_body "POST" "/cxu/relay/good/v1/chat/messages")
+          "Malformed relay gateway path");
+     check "extra suffix segment only-accepts"
+       (contains
+          (route_body "POST"
+             "/cxu/relay/good/v1/chat/completions/extra")
+          only_accepts);
+     check "models extra segments only-accepts"
+       (contains
+          (route_body "GET" "/cxu/relay/good/v1/models/a/b")
+          only_accepts);
+     check "GET chat only-accepts body"
+       (contains
+          (route_body "GET" "/cxu/relay/good/v1/chat/completions")
+          only_accepts);
+     check "HEAD models only-accepts"
+       (route_status "HEAD" "/cxu/relay/good/v1/models"
+        = "404");
+     check "unknown POST only-accepts"
+       (contains
+          (route_body "POST" "/cxu/relay/good/v1/unknown")
+          only_accepts);
+     check "extra route wrong method keeps 405"
+       (route_status "GET" "/cxu/relay/good/v1/embeddings"
+        = "405");
+     check "single model wrong method keeps 405"
+       (route_status "POST" "/cxu/relay/good/v1/models/m1"
+        = "405");
      (* image group: generations/edits served through the
         gateway with the group key, chat still refused,
         /models lists image models, auto image route picks

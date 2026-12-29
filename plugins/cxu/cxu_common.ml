@@ -22350,62 +22350,105 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                          ~group_name ~group ~token
                    | _ -> ()))
           | Some provider ->
+              (* Route shape parity with the original cxu
+                 gateway (handleRelayGatewayRequest +
+                 normalizeRelayGatewayParts): a missing version
+                 segment defaults to v1, and every v1/v2
+                 segment after provider/group collapses into
+                 the single canonical version, so /v1/v1/...,
+                 /v2/v1/... and /v1/chat/v1/completions all
+                 match the same handler and forward the
+                 folded path upstream. Empty segments (incl.
+                 a trailing slash) already folded while
+                 splitting. Ococ-extra shapes keep their own
+                 version spelling: Gemini native /v1beta/...
+                 and the single-segment Code Assist fixture
+                 /v1internal:<method>. *)
               let rest =
-                (* /v2/... normalizes to /v1/... *)
                 match rest with
-                | "v2" :: tail -> "v1" :: tail
-                | rest -> rest
+                | "v1beta" :: _ -> rest
+                | [ seg ]
+                  when String.length seg > 11
+                       && String.sub seg 0 11 = "v1internal:" ->
+                    rest
+                (* cohere native bare /chat is not a /v1
+                   endpoint: opencode's cohere provider posts
+                   baseURL + /chat and the upstream path must
+                   stay /chat (base may already end /v2) *)
+                | [ "chat" ] -> rest
+                | _ ->
+                    "v1"
+                    :: List.filter
+                         (fun seg -> seg <> "v1" && seg <> "v2")
+                         rest
               in
               let rest_path = "/" ^ String.concat "/" rest in
               (* model catalog sources agy may read: gateway
-                 discovery /v1/models (trailing slash folds in
-                 segment parsing), single-model
+                 discovery /v1/models, single-model
                  /v1/models/<id>, and the Code Assist fixture
                  routes original agyCompatibleProxy serves
                  (loadCodeAssist / fetchAvailableModels).
                  Every shape publishes positive token budgets. *)
               let single_model_id =
                 match rest with
-                | [ "v1"; "models"; id ] | [ "models"; id ]
+                | [ "v1"; "models"; id ]
                   when id <> ""
                        && not (contains_sub id ":") ->
                     Some id
                 | _ -> None
               in
               let is_code_assist_models =
-                Filename.check_suffix rest_path
-                  "fetchAvailableModels"
-                || Filename.check_suffix rest_path
-                     "loadCodeAssist"
-                || Filename.check_suffix rest_path "onboardUser"
+                match rest with
+                | [ "v1internal:fetchAvailableModels" ]
+                | [ "v1internal:loadCodeAssist" ]
+                | [ "v1internal:onboardUser" ] ->
+                    true
+                | _ -> false
               in
+              let is_models_list = rest = [ "v1"; "models" ] in
               let is_models =
-                rest_path = "/v1/models" || rest_path = "/models"
-                || single_model_id <> None
+                is_models_list || single_model_id <> None
                 || is_code_assist_models
               in
-              let route_suffixes =
-                [ "/chat/completions"; "/chat"; "/responses";
-                  "/responses/compact"; "/messages";
-                  ":generateContent"; ":streamGenerateContent";
-                  "/embeddings"; "/images/generations";
-                  "/images/edits" ]
+              (* Exact segment shapes only: the original
+                 gateway checks matchParts length per
+                 endpoint, so extra prefix/suffix segments
+                 never reach a handler. [original] marks the
+                 routes the original serves (models list,
+                 messages, responses, responses/compact,
+                 chat/completions); the rest are ococ-extra
+                 routes kept from earlier sections
+                 (embeddings, images, Gemini generateContent,
+                 cohere /chat). *)
+              let post_route_original, post_route_extra =
+                match rest with
+                | [ "v1"; "messages" ] | [ "v1"; "responses" ]
+                | [ "v1"; "responses"; "compact" ]
+                | [ "v1"; "chat"; "completions" ] ->
+                    (true, false)
+                | [ "chat" ] | [ "v1"; "chat" ]
+                | [ "v1"; "embeddings" ]
+                | [ "v1"; "images"; "generations" ]
+                | [ "v1"; "images"; "edits" ] ->
+                    (false, true)
+                | [ ("v1" | "v1beta"); "models"; seg ]
+                  when Filename.check_suffix seg
+                         ":generateContent"
+                       || Filename.check_suffix seg
+                            ":streamGenerateContent" ->
+                    (false, true)
+                | _ -> (false, false)
               in
               let is_route =
-                List.exists
-                  (fun suffix ->
-                    rest_path = suffix
-                    || Filename.check_suffix rest_path suffix)
-                  route_suffixes
+                post_route_original || post_route_extra
               in
               (* image endpoints are served by image groups
                  (kind=image / image capabilities) through the
                  same rotation/quota/mapping dispatch; chat
                  routes to an image group stay refused *)
               let is_image_route =
-                Filename.check_suffix rest_path
-                  "/images/generations"
-                || Filename.check_suffix rest_path "/images/edits"
+                rest = [ "v1"; "images"; "generations" ]
+                || rest = [ "v1"; "images"; "edits" ]
               in
               (* /responses/compact is a raw passthrough in
                  the reference gateway: no Responses request
@@ -22414,45 +22457,70 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                  unwrap, namespace restore); model mapping,
                  key rotation and usage logging still apply *)
               let is_compact_route =
-                Filename.check_suffix rest_path
-                  "/responses/compact"
+                rest = [ "v1"; "responses"; "compact" ]
               in
-              if
-                is_code_assist_models && meth <> "POST"
-              then begin
+              (* Rejection parity: the original gateway has
+                 no 405. A wrong method on an original route,
+                 or an unknown endpoint, is 404 with the
+                 only-accepts text; a POST whose path ends
+                 with a known endpoint but whose segment
+                 count/prefix is wrong is 404 "Malformed
+                 relay gateway path" (both as the original
+                 {"error": "<text>"} shape). Ococ-extra
+                 routes keep the existing 405 + Allow. *)
+              let reply_route_error text =
+                reply 404
+                  (Json.to_string
+                     (Json.Object
+                        [ ("error", Json.String text) ]))
+              in
+              let only_accepts () =
+                reply_route_error
+                  "Relay gateway only accepts GET /v1/models \
+                   or POST /v1/messages, /v1/responses, \
+                   /v1/responses/compact, \
+                   /v1/chat/completions, /v1/jev/evaluate"
+              in
+              let reply_405 allow =
+                log_status := Some 405;
+                send_all sock
+                  ("HTTP/1.1 405 Method Not Allowed\r\nAllow: "
+                   ^ allow
+                   ^ "\r\nContent-Type: \
+                      application/json\r\nContent-Length: \
+                      0\r\nConnection: close\r\n\r\n")
+              in
+              if is_code_assist_models && meth <> "POST" then
                 (* Code Assist fixture routes are POST-only
                    v1internal methods in the reference shape *)
-                log_status := Some 405;
-                send_all sock
-                  "HTTP/1.1 405 Method Not Allowed\r\nAllow: \
-                   POST\r\nContent-Type: \
-                   application/json\r\nContent-Length: 0\r\n\
-                   Connection: close\r\n\r\n"
-              end
+                reply_405 "POST"
               else if
-                is_models && not is_code_assist_models
-                && meth <> "GET" && meth <> "HEAD"
-              then begin
-                log_status := Some 405;
-                send_all sock
-                  "HTTP/1.1 405 Method Not Allowed\r\nAllow: \
-                   GET, HEAD\r\nContent-Type: \
-                   application/json\r\nContent-Length: 0\r\n\
-                   Connection: close\r\n\r\n"
-              end
-              else if is_route && meth <> "POST" then begin
-                log_status := Some 405;
-                send_all sock
-                  "HTTP/1.1 405 Method Not Allowed\r\nAllow: \
-                   POST\r\nContent-Type: \
-                   application/json\r\nContent-Length: 0\r\n\
-                   Connection: close\r\n\r\n"
-              end
+                single_model_id <> None && meth <> "GET"
+                && meth <> "HEAD"
+              then reply_405 "GET, HEAD"
+              else if post_route_extra && meth <> "POST" then
+                reply_405 "POST"
+              else if
+                (is_models_list && meth <> "GET")
+                || (post_route_original && meth <> "POST")
+              then only_accepts ()
               else if (not is_models) && not is_route then
-                reply 404
-                  (error_body
-                     ("cxu gateway: route not allowed: " ^ meth
-                      ^ " " ^ rest_path))
+                if
+                  meth = "POST"
+                  && List.exists
+                       (fun suffix ->
+                         Filename.check_suffix rest_path suffix)
+                       [ "/messages"; "/responses";
+                         "/responses/compact";
+                         "/chat/completions"; "/chat";
+                         ":generateContent";
+                         ":streamGenerateContent";
+                         "/embeddings"; "/images/generations";
+                         "/images/edits" ]
+                then
+                  reply_route_error
+                    "Malformed relay gateway path"
+                else only_accepts ()
               else if is_models then begin
                 (* local model list, no upstream spend *)
                 let groups =
