@@ -5372,3 +5372,420 @@ let access_panel () =
         access_apply preset;
         Ok [ "cxu access: " ^ label ]
       end)
+
+(* ---------- cxu-save (user 2026-12-29) ----------
+   Save mode: compaction (auto/manual/overflow, the existing
+   triggers -- no new threshold) summarizes with a cheap
+   model the user picks, instead of the chat model. Default
+   off, per session, never persisted: the choice lives in
+   this plugin process (mirror below, for the $ indicator)
+   and in the host's in-memory registry (dispatch_result
+   compactionModel), keyed by session id. Restart or a new
+   session starts off. The chat model never changes.
+
+   Custom provider/model typed by hand is a first-class
+   entry, any model name allowed (never a whitelist): the
+   provider must resolve somewhere -- cxu relay entry,
+   opencode.json provider, or the host catalog/config
+   (provider.exists) -- and enabling is gated on a real
+   minimal probe call through host routing (model.probe,
+   dialog_loading, Esc cancels). A failed probe refuses to
+   enable, error verbatim: a save model that cannot answer
+   would otherwise refuse compaction mid-session. A model
+   that vanishes after enabling hits the host's visible
+   compaction refusal asking to re-pick here. *)
+let pending_compaction_request : string option ref = ref None
+
+let save_by_session : (string, string) Hashtbl.t = Hashtbl.create 8
+
+let save_current () =
+  Hashtbl.find_opt save_by_session (current_session_id ())
+
+let save_indicator () =
+  match save_current () with Some _ -> "$" | None -> ""
+
+let save_status_text () =
+  match save_current () with
+  | Some model ->
+      "cxu save: on · $ " ^ model
+      ^ " (compaction only, this session; /cxu-save off to disable)"
+  | None ->
+      "cxu save: off (compaction uses the chat/compaction-agent \
+       model; /cxu-save on to pick a cheap summary model)"
+
+let save_parse text =
+  let text = String.trim text in
+  match String.index_opt text '/' with
+  | Some at when at > 0 && at < String.length text - 1 ->
+      let provider = String.sub text 0 at in
+      let model =
+        String.sub text (at + 1) (String.length text - at - 1)
+      in
+      if String.trim provider = "" || String.trim model = "" then None
+      else Some (provider, model)
+  | _ -> None
+
+let save_relay_entries () =
+  try
+    Cxu_common.active_providers (Cxu_common.load_store ())
+    |> List.concat_map (fun provider ->
+           Cxu_common.groups_of provider
+           |> List.map (fun group ->
+                  ( Cxu_common.entry_id provider group,
+                    provider,
+                    group )))
+  with _ -> []
+
+let save_config_providers () =
+  match
+    Cxu_common.read_json_file (Cxu_common.opencode_config_path ())
+  with
+  | Some config -> (
+      match Cxu_common.get "provider" config with
+      | Some (Json.Object fields) -> fields
+      | _ -> [])
+  | None -> []
+
+(* Where does this provider resolve? Relay entries sync into
+   opencode.json first so the host route exists; config and
+   host catalog/config are checked as-is. The model name is
+   never checked against a list. *)
+let save_provider_source provider =
+  if
+    List.exists
+      (fun (entry, _, _) -> entry = provider)
+      (save_relay_entries ())
+  then begin
+    ignore (Cxu_common.exec_args "cxu-sync" []);
+    Some "cxu relay"
+  end
+  else if List.mem_assoc provider (save_config_providers ()) then
+    Some "opencode.json"
+  else
+    match provider_exists ~provider_id:provider () with
+    | Ok json -> (
+        match Json.find "exists" json with
+        | Some (Json.Bool true) ->
+            Some
+              (match Json.find "source" json with
+               | Some (Json.String source) -> source
+               | _ -> "host")
+        | _ -> None)
+    | Error _ -> None
+
+type save_probe_result =
+  | Save_probe_ok of int (* latency ms *)
+  | Save_probe_failed of string
+
+(* Validate + probe. Runs inside dialog_loading: sync, the
+   provider.exists round-trip and the probe call are all
+   slow-path work that must not freeze the panel. *)
+let save_probe model_text =
+  match save_parse model_text with
+  | None ->
+      Save_probe_failed
+        ("expected provider/model (got '" ^ model_text ^ "')")
+  | Some (provider, model) -> (
+      match save_provider_source provider with
+      | None ->
+          Save_probe_failed
+            (Printf.sprintf
+               "provider '%s' not found in cxu relay, \
+                opencode.json, or the host catalog/config; \
+                refusing to enable save mode with %s. Check \
+                the provider id (the model name itself is \
+                unrestricted)."
+               provider model_text)
+      | Some _source -> (
+          match
+            model_probe ~provider_id:provider ~model_id:model
+              ~session_id:(current_session_id ()) ()
+          with
+          | Error message ->
+              Save_probe_failed ("probe failed: " ^ message)
+          | Ok json -> (
+              let latency =
+                match Json.find "latencyMs" json with
+                | Some (Json.Number raw) ->
+                    Option.value (int_of_string_opt raw) ~default:0
+                | _ -> 0
+              in
+              match Json.find "ok" json with
+              | Some (Json.Bool true) -> Save_probe_ok latency
+              | _ ->
+                  let error =
+                    match Json.find "error" json with
+                    | Some (Json.String message) -> message
+                    | _ -> "probe failed without an error message"
+                  in
+                  Save_probe_failed
+                    (Printf.sprintf
+                       "probe to %s failed after %dms:\n%s"
+                       model_text latency error))))
+
+let save_probe_loading model_text =
+  dialog_loading ~title:"cxu save · testing model"
+    ~message:
+      ("Probing " ^ model_text
+       ^ " with a minimal real call…\nEsc to cancel")
+    (fun () -> save_probe model_text)
+
+(* Test-only: report 通/不通 + latency + verbatim error,
+   change nothing. *)
+let save_test_only model_text =
+  match save_probe_loading model_text with
+  | None -> Ok [ "cxu save: test cancelled" ]
+  | Some (Save_probe_ok latency) ->
+      dialog_alert ~title:"cxu save · test passed"
+        ~message:
+          (Printf.sprintf
+             "%s answered the probe in %dms. Enabling will \
+              use it for compaction summaries only (chat \
+              model unchanged, this session only)."
+             model_text latency)
+        ();
+      Ok []
+  | Some (Save_probe_failed message) ->
+      dialog_alert ~title:"cxu save · test failed" ~message ();
+      Ok []
+
+(* Enable is probe-gated: failure refuses, verbatim. *)
+let save_enable model_text =
+  if current_session_id () = "" then begin
+    dialog_alert ~title:"cxu save"
+      ~message:
+        "Open a session first: save mode is set per session \
+         and is never persisted."
+      ();
+    Ok []
+  end
+  else
+    match save_probe_loading model_text with
+    | None -> Ok [ "cxu save: cancelled (not enabled)" ]
+    | Some (Save_probe_failed message) ->
+        dialog_alert ~title:"cxu save · not enabled"
+          ~message:
+            (message
+             ^ "\n\nSave mode stays off: a summary model that \
+                cannot answer would refuse compaction \
+                mid-session. Fix the model/provider and test \
+                again.")
+          ();
+        Ok []
+    | Some (Save_probe_ok latency) ->
+        Hashtbl.replace save_by_session (current_session_id ())
+          model_text;
+        pending_compaction_request := Some model_text;
+        Ok
+          [
+            Printf.sprintf
+              "cxu save: on · $ %s (probe %dms; compaction \
+               only, this session, not persisted)"
+              model_text latency;
+          ]
+
+let save_disable () =
+  Hashtbl.remove save_by_session (current_session_id ());
+  pending_compaction_request := Some "off";
+  Ok [ "cxu save: off (compaction back to the chat model)" ]
+
+let save_candidates () =
+  let relay =
+    save_relay_entries ()
+    |> List.concat_map (fun (entry, provider, group) ->
+           Cxu_common.get_strings "models" group
+           |> List.map (fun model ->
+                  ( entry ^ "/" ^ model,
+                    "cxu relay · "
+                    ^ Cxu_common.provider_id provider ^ "/"
+                    ^ Cxu_common.group_id group )))
+  in
+  let config =
+    save_config_providers ()
+    |> List.concat_map (fun (provider, entry) ->
+           match Cxu_common.get "models" entry with
+           | Some (Json.Object models) ->
+               List.map
+                 (fun (model, _) ->
+                   (provider ^ "/" ^ model, "opencode.json"))
+                 models
+           | _ -> [])
+  in
+  let seen = Hashtbl.create 64 in
+  List.filter
+    (fun (model, _) ->
+      if Hashtbl.mem seen model then false
+      else begin
+        Hashtbl.replace seen model ();
+        true
+      end)
+    (relay @ config)
+
+let save_about () =
+  dialog_alert ~title:"cxu save · about"
+    ~message:
+      "Save mode sends compaction summaries (auto, manual \
+       /compact, and overflow -- the existing triggers, no \
+       new threshold) to a cheap model you pick, instead of \
+       the chat model. The chat model never changes.\n\n\
+       Default off, per session, never persisted: set it \
+       again in each session you want it in; a restart \
+       clears it. The $ indicator shows while it is on, and \
+       the compaction divider names the model that \
+       summarized.\n\n\
+       Custom provider/model is unrestricted -- any model \
+       name, no whitelist -- as long as the provider \
+       resolves in cxu relay, opencode.json, or the host \
+       catalog/config. Enabling first probes the model with \
+       a minimal real call; a failed probe refuses to \
+       enable, error verbatim.\n\n\
+       Notes: a small-window cheap model shrinks the \
+       summary request by flattening older exchanges (the \
+       omission is marked in the request, history is not \
+       silently dropped). Free models judge prompt shape: \
+       the probe and the summary use the compaction shape, \
+       which a free gateway may reject -- that error is \
+       shown verbatim, never swallowed. If the model later \
+       disappears, compaction refuses visibly and asks you \
+       to re-pick here instead of silently billing the \
+       chat model."
+    ();
+  Ok []
+
+(* After picking/typing a model: test button + enable gate. *)
+let rec save_model_actions model_text =
+  match
+    dialog_select
+      ~title:("cxu save · " ^ model_text)
+      [
+        opt ~description:"probe first; a failed probe refuses"
+          "▶ Test & enable";
+        opt ~description:"probe only, change nothing" "Test only";
+        opt (back_label ());
+      ]
+  with
+  | Some 0 -> save_enable model_text
+  | Some 1 ->
+      ignore (save_test_only model_text);
+      save_model_actions model_text
+  | _ -> save_panel ()
+
+and save_panel () =
+  let current = save_current () in
+  let status =
+    match current with
+    | Some model -> "Status: on · $ " ^ model
+    | None -> "Status: off"
+  in
+  match
+    dialog_select ~title:"cxu save · cheap compaction model"
+      [
+        opt ~disabled:true
+          ~description:
+            "compaction only · this session · not persisted"
+          status;
+        opt
+          ~description:
+            "any provider/model, unrestricted model name"
+          "✎ Custom provider/model…";
+        opt
+          ~description:"cxu relay groups + opencode.json models"
+          "Choose from relay / config models…";
+        opt ~disabled:(current = None)
+          ~description:
+            (match current with
+             | Some model -> "probe " ^ model ^ " again"
+             | None -> "nothing enabled yet")
+          "Test current model";
+        opt ~disabled:(current = None)
+          ~description:"compaction back to the chat model"
+          "Turn off";
+        opt "About save mode";
+      ]
+  with
+  | Some 1 -> (
+      match
+        dialog_prompt ~title:"Custom provider/model"
+          ~description:
+            "Any provider/model. The provider must exist in \
+             cxu relay, opencode.json, or the host \
+             catalog/config; the model name is unrestricted. \
+             Enabling probes it first."
+          ~placeholder:"provider/model"
+          ?value:current ()
+        |> Option.map String.trim
+      with
+      | Some text when text <> "" -> (
+          match save_parse text with
+          | Some _ -> save_model_actions text
+          | None ->
+              dialog_alert ~title:"cxu save"
+                ~message:
+                  ("expected provider/model (got '" ^ text ^ "')")
+                ();
+              save_panel ())
+      | _ -> save_panel ())
+  | Some 2 -> (
+      let candidates = save_candidates () in
+      if candidates = [] then begin
+        dialog_alert ~title:"cxu save"
+          ~message:
+            "No relay or opencode.json models yet. Use \
+             Custom provider/model, or add a relay in \
+             /cxu-replay first."
+          ();
+        save_panel ()
+      end
+      else
+        match
+          dialog_select ~title:"cxu save · choose model"
+            ~placeholder:"filter models"
+            (List.map
+               (fun (model, source) ->
+                 opt ~description:source model)
+               candidates)
+        with
+        | Some index ->
+            save_model_actions (fst (List.nth candidates index))
+        | None -> save_panel ())
+  | Some 3 -> (
+      match current with
+      | Some model ->
+          ignore (save_test_only model);
+          save_panel ()
+      | None -> save_panel ())
+  | Some 4 -> save_disable ()
+  | Some 5 ->
+      ignore (save_about ());
+      save_panel ()
+  | _ -> Ok []
+
+(* /cxu-save [on [provider/model]|off|status|provider/model] *)
+let save_command input =
+  let raw = String.trim (Option.value input ~default:"") in
+  let word, rest =
+    match String.index_opt raw ' ' with
+    | Some at ->
+        ( String.lowercase_ascii (String.sub raw 0 at),
+          String.trim
+            (String.sub raw (at + 1) (String.length raw - at - 1)) )
+    | None -> (String.lowercase_ascii raw, "")
+  in
+  match word with
+  | "" | "on" when rest = "" -> save_panel ()
+  | "on" -> (
+      match save_parse rest with
+      | Some _ -> save_enable rest
+      | None ->
+          Error
+            ("usage: /cxu-save on provider/model (got '" ^ rest
+             ^ "')"))
+  | "off" -> save_disable ()
+  | "status" -> Ok [ save_status_text () ]
+  | _ -> (
+      match save_parse raw with
+      | Some _ -> save_enable raw
+      | None ->
+          Error
+            ("usage: /cxu-save on [provider/model]|off|status \
+              (got '" ^ raw ^ "')"))

@@ -106,6 +106,10 @@ type precomputed = {
   result : (held_result, Message.error) result option ref;
   cancelled : bool ref;
   thread : Thread.t option ref;
+  (* Model that produced (or is producing) the held summary:
+     a held summary must never pose as another model's output
+     when the selection changes under it (cxu save mode). *)
+  model : Message.model_ref option;
 }
 
 (* Result of a compaction, however produced (publish outcome). *)
@@ -163,6 +167,18 @@ type ops = {
   (* selectModel: the compaction agent's model when configured,
      else the session model (None keeps the session model). *)
   model_of : string -> Message.model_ref option;
+  (* Per-session compaction model override (cxu save mode,
+     user 2026-12-29): when set it beats the compaction agent
+     AND native compaction -- the user explicitly picked a
+     cheap summary model. In-memory only, never persisted;
+     None (the default for every new session) keeps the
+     original selection. *)
+  override_of : string -> Message.model_ref option;
+  (* Set when an override exists but its model is no longer
+     available (catalog and config both miss it): compaction
+     refuses visibly with this error instead of silently
+     falling back to the paid session/agent model. *)
+  override_error_of : string -> Message.error option;
   (* context.model.limit for the selected model. *)
   limit_of : Message.model_ref -> Compaction.limit;
   jobs : bool;
@@ -223,6 +239,8 @@ let default_ops ~summarize =
     clear_media = (fun _ -> ());
     settings = Compaction.default_settings;
     model_of = (fun _ -> None);
+    override_of = (fun _ -> None);
+    override_error_of = (fun _ -> None);
     limit_of =
       (fun _ -> { Compaction.context = 0; input = 0; output = 0 });
     jobs = false;
@@ -691,17 +709,25 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists ?(force = false
       let entries = entries_of session in
       (* native is the session model's compaction type; selectModel
          then skips the compaction agent. *)
+      (* cxu save-mode override wins over everything, native
+         included: the user explicitly chose the cheap model. *)
+      let override = ops.override_of session_id in
       let native =
+        override = None
+        &&
         match session.Session.model with
         | Some model -> ops.native_of model
         | None -> false
       in
       let model =
-        if native then session.Session.model
-        else
-          match ops.model_of session_id with
-          | Some _ as selected -> selected
-          | None -> session.Session.model
+        match override with
+        | Some _ as selected -> selected
+        | None ->
+            if native then session.Session.model
+            else
+              match ops.model_of session_id with
+              | Some _ as selected -> selected
+              | None -> session.Session.model
       in
       let model_ref =
         Option.value model
@@ -823,10 +849,13 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists ?(force = false
                  Compaction.window_history (Session.history session)
                in
                let acquired =
+                 match ops.override_error_of session_id with
+                 | Some error -> Error error
+                 | None ->
                  let from_held held =
                    let index = held_index held entries in
                    if
-                     native || index < 0
+                     native || held.model <> model || index < 0
                      || Compaction.tail_tokens entries index
                         > Compaction.tail_limit budget
                    then begin
@@ -904,7 +933,18 @@ let execute ops store ~session_id ~reason ~input_id ?held ?lists ?(force = false
                             ~default:[]
                         else []
                       in
-                      match merge_metadata listed acquired.metadata with
+                      let acquired_metadata =
+                        match override with
+                        | Some model ->
+                            merge_metadata acquired.metadata
+                              [
+                                ( "saveModel",
+                                  Message.String
+                                    (model.providerID ^ "/" ^ model.id) );
+                              ]
+                        | None -> acquired.metadata
+                      in
+                      match merge_metadata listed acquired_metadata with
                       | [] -> None
                       | fields -> Some fields
                     in
@@ -1391,7 +1431,10 @@ let idle_anchor t session entries =
     match session.Session.model with
     | None -> None
     | Some model ->
-        if t.ops.native_of model then None
+        if
+          t.ops.override_of session.Session.id = None
+          && t.ops.native_of model
+        then None
         else
           let last_assistant =
             List.fold_left
@@ -1432,11 +1475,24 @@ let idle_anchor t session entries =
    replaced (at most PRECOMPUTE_MAX_FAILURES failures). *)
 let start_summary t session entries ?window ?(idle = false) () =
   let session_id = session.Session.id in
+  if t.ops.override_error_of session_id <> None then ()
+  else
   match session.Session.model with
   | None -> ()
   | Some model -> (
       match anchor_of entries model with
       | Some (anchor_index, anchor) when anchor_index > 0 -> (
+          (* selectModel for the summary (override first): a held
+             summary from another selection is discarded, never
+             reused as this model's output. *)
+          let selected_model =
+            match t.ops.override_of session_id with
+            | Some _ as selected -> selected
+            | None -> (
+                match t.ops.model_of session_id with
+                | Some _ as selected -> selected
+                | None -> Some model)
+          in
           let existing = Hashtbl.find_opt t.precomputed session_id in
           let failed =
             match existing with
@@ -1453,7 +1509,12 @@ let start_summary t session entries ?window ?(idle = false) () =
             | None -> false
             | Some held ->
                 let index = held_index held entries in
-                if
+                if held.model <> selected_model then begin
+                  held.cancelled := true;
+                  Hashtbl.remove t.precomputed session_id;
+                  false
+                end
+                else if
                   index >= 0 && not failed
                   && Compaction.tail_tokens entries index <= held.tail_limit
                 then begin
@@ -1499,12 +1560,7 @@ let start_summary t session entries ?window ?(idle = false) () =
                       (Int64.of_int Compaction.cache_margin_ms)
                 then ()
                 else
-                  (* selectModel for the summary; cap is its ceiling. *)
-                  let summary_model =
-                    match t.ops.model_of session_id with
-                    | Some _ as selected -> selected
-                    | None -> Some model
-                  in
+                  let summary_model = selected_model in
                   let limit =
                     t.ops.limit_of
                       (Option.value summary_model ~default:model)
@@ -1533,6 +1589,7 @@ let start_summary t session entries ?window ?(idle = false) () =
                       result;
                       cancelled;
                       thread = ref None;
+                      model = summary_model;
                     }
                   in
                   let run () =
@@ -1569,11 +1626,17 @@ let start_summary t session entries ?window ?(idle = false) () =
                                    ~default:Session.default_agent)
                               ~entries:background_entries
                               ~window:window_messages ~keep_id ~prompt
-                              ~budget:cap ~limit ~model
+                              ~budget:cap ~limit
+                              ~model:
+                                (Option.value summary_model
+                                   ~default:model)
                               ~estimate:
                                 (Compaction.estimate_prompt
                                    ~system:(t.ops.system_of session_id)
-                                   ~tools:(t.ops.tools_of session_id) ~model
+                                   ~tools:(t.ops.tools_of session_id)
+                                   ~model:
+                                     (Option.value summary_model
+                                        ~default:model)
                                    background_entries)
                               ~trigger:Compaction.Auto_trigger
                               ~spend:(fun recorded ->
@@ -1650,7 +1713,11 @@ let precompute t ~session_id ?estimate_total ?idle () =
         match session.Session.model with
         | None -> ()
         | Some model ->
-            if t.ops.native_of model then ()
+            if
+              t.ops.override_error_of session_id <> None
+              || (t.ops.override_of session_id = None
+                  && t.ops.native_of model)
+            then ()
             else
               let entries = entries_of session in
               let limit = t.ops.limit_of model in
@@ -1736,8 +1803,16 @@ let resume t ~session_id =
                   if idle_anchor t session entries <> Some window.id then
                     false
                   else
+                    let selected_model =
+                      match t.ops.override_of session_id with
+                      | Some _ as selected -> selected
+                      | None -> (
+                          match t.ops.model_of session_id with
+                          | Some _ as selected -> selected
+                          | None -> session.Session.model)
+                    in
                     let cap =
-                      match session.Session.model with
+                      match selected_model with
                       | Some model ->
                           Compaction.cap
                             (t.ops.limit_of model)
@@ -1747,7 +1822,7 @@ let resume t ~session_id =
                     let index = held_index held entries in
                     ignore (take_held t session_id);
                     if
-                      index < 0
+                      held.model <> selected_model || index < 0
                       || Compaction.tail_tokens entries index
                          > Compaction.tail_limit cap
                     then false

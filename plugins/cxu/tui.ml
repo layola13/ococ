@@ -2,7 +2,7 @@
    in-TUI panel flow. No per-action commands. *)
 open Plugin_sdk
 
-let command ~slash ~title ~description ?run_theme ?run_layout ?run_model ?run_permission run =
+let command ~slash ~title ~description ?run_theme ?run_layout ?run_model ?run_permission ?run_compaction_model run =
   {
     (default_tui_command ~key:slash) with
     id = Some slash;
@@ -27,6 +27,36 @@ let command ~slash ~title ~description ?run_theme ?run_layout ?run_model ?run_pe
       Option.value run_model ~default:(fun _ -> None);
     run_permission =
       Option.value run_permission ~default:(fun _ -> None);
+    run_compaction_model =
+      Option.value run_compaction_model ~default:(fun _ -> None);
+  }
+
+(* /cxu-save on [provider/model]|off|status (user 2026-12-29):
+   cheap compaction model for this session only, default off,
+   never persisted; custom provider/model is a first-class
+   entry and enabling is probe-gated in the panel. *)
+let save_command_entry () =
+  {
+    (default_tui_command ~key:"cxu-save") with
+    id = Some "cxu-save";
+    title = Some "cxu save";
+    description =
+      Some
+        "Save mode: cheap compaction model on|off|status (custom provider/model, probe-gated, per session)";
+    slash_name = Some "cxu-save";
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try Cxu_panels.save_command input
+        with exn ->
+          dialog_alert ~title:"cxu save failed"
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
+    run_compaction_model =
+      (fun _ ->
+        let request = !Cxu_panels.pending_compaction_request in
+        Cxu_panels.pending_compaction_request := None;
+        request);
   }
 
 let tr key fallback =
@@ -516,7 +546,7 @@ let panel_commands () =
         request)
       Cxu_panels.access_panel;
   ]
-  @ [ logo_command (); tips_command (); share_command_entry () ]
+  @ [ save_command_entry (); logo_command (); tips_command (); share_command_entry () ]
   @ relay_client_commands ()
   @ [ relay_setall_command (); relay_restart_command () ]
   @ split_context_menu ()
@@ -650,7 +680,10 @@ let () =
       @ [
         ( "append",
           "prompt.footer.indicator",
-          Cxu_panels.access_indicator () );
+          Cxu_panels.access_indicator ()
+          ^ (match Cxu_panels.save_indicator () with
+             | "" -> ""
+             | icon -> " " ^ icon) );
       ]);
   set_indicator_meta_provider (fun () ->
       let current = Cxu_panels.access_current () in
@@ -673,6 +706,25 @@ let () =
         tier "⚠" "dangerBypass" "access: bypass"
           "Permission preset: bypass approvals (safeguards remain)";
       ]
+      @ [
+          {
+            icon = "$";
+            name = "cxu save";
+            meaning =
+              (match Cxu_panels.save_current () with
+               | Some model ->
+                   "Save mode on: compaction summaries use "
+                   ^ model
+                   ^ " (chat model unchanged, this session only)"
+               | None ->
+                   "Save mode: compaction summaries can use a                     cheap custom model, per session, off by                     default");
+            command = "/cxu-save";
+            state =
+              (match Cxu_panels.save_current () with
+               | Some model -> "on · " ^ model
+               | None -> "off");
+          };
+        ]
       @ List.map
           (fun client ->
             let on =
@@ -722,7 +774,10 @@ let () =
         @ [
           ( "append",
             "prompt.footer.indicator",
-            Cxu_panels.access_indicator () );
+            Cxu_panels.access_indicator ()
+          ^ (match Cxu_panels.save_indicator () with
+             | "" -> ""
+             | icon -> " " ^ icon) );
         ];
       on_cleanup = (fun () -> ());
     }

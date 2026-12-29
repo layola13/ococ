@@ -229,6 +229,31 @@ There are no per-action commands:
                Maps onto opencode permission rules +
                prompt/autoaccept mode; footer icon shows the
                current preset (🔒/📁/🔓/⚠)
+/cxu-save on [provider/model]|off|status
+               Save mode: compaction summaries (auto, manual
+               /compact, overflow -- existing triggers, no new
+               threshold) go to a cheap model you pick instead
+               of the chat model, which never changes. Default
+               OFF, per session, never persisted: set it again
+               in each session; restart clears it. The panel's
+               first entry is a custom provider/model typed by
+               hand -- any model name, no whitelist -- as long
+               as the provider resolves in cxu relay,
+               opencode.json, or the host catalog/config;
+               relay/config models can also be picked from a
+               list. Test & enable probes the model with a
+               minimal real call first (async, Esc cancels);
+               a failed probe refuses to enable and shows the
+               upstream error verbatim. While on, the info bar
+               shows $ and the compaction divider names the
+               summary model. Small-window models shrink by
+               flattening older exchanges (omission marked,
+               history not silently dropped). Free models
+               judge prompt shape, so a free summary model may
+               be rejected by its gateway -- shown verbatim.
+               If the model later disappears, compaction
+               refuses visibly and asks you to re-pick instead
+               of silently billing the chat model.
 /cxu-logo on|off|status|set TEXT
                Home first-screen wordmark: on = OPENFAST
                (or your DIY text), off = opencode (default),
