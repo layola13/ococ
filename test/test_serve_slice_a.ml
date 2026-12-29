@@ -606744,5 +606744,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1067 native=google={\"thoughtSignature\":\"rs1067\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1067\"} | Tool_call c1067 f {} native=google={\"thoughtSignature\":\"cs1067\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1068 Ai_core hundred-eighty-sixth deep
+     boundary remainder: rotation D1065 Ai_core
+     hundred-eighty-fifth/D1066 Provider_openai
+     hundred-eighty-fifth/D1067 Provider_gemini
+     hundred-eighty-fifth, next Ai_core
+     hundred-eighty-sixth; self-take
+     continuation, D1065-D1067 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred eighty-five prior faces still has
+     a full remainder (167/256 values differ
+     from D1065 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1065 with
+     1068/2136 values (gen1068 flips 190/190
+     gen572 pairs reverse b->a, same as D1062,
+     opposite D1065 direction; pair142 forward
+     per D1065 state, see gen1068.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1068 = Ai_core in
+   let module M1068 = Ai_core.Media in
+   let module C1068 = Ai_core.Cache_policy in
+   let js1068 = Json.to_string in
+   let parse1068 s1068 =
+     match Json.parse s1068 with Ok j1068 -> j1068 | Error _ -> failwith s1068
+   in
+   let b1068 = string_of_bool in
+   let mjs1068 =
+     let rec go1068 = function
+       | Message.Null -> "null"
+       | Message.Bool x1068 -> string_of_bool x1068
+       | Message.Int i1068 -> string_of_int i1068
+       | Message.Float f1068 -> string_of_float f1068
+       | Message.String s1068 -> "\"" ^ s1068 ^ "\""
+       | Message.Array xs1068 ->
+           "[" ^ String.concat "," (List.map go1068 xs1068) ^ "]"
+       | Message.Object fs1068 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1068, v1068) -> "\"" ^ k1068 ^ "\":" ^ go1068 v1068) fs1068)
+           ^ "}"
+     in
+     go1068
+   in
+   let fo1068 = function None -> "None" | Some f1068 -> string_of_float f1068 in
+   let hex1068 s1068 =
+     String.concat ""
+       (List.init (String.length s1068)
+          (fun i1068 -> Printf.sprintf "%02x" (Char.code s1068.[i1068])))
+   in
+   let collected1068 = ref [] in
+   let p1068 _label1068 v1068 = collected1068 := v1068 :: !collected1068 in
+  (
+  (* token *)
+  p1068 "sub zero neg" (fo1068 (A1068.subtract_tokens (Some (-1068.)) (Some 1068.)));
+  p1068 "sub inf neginf" (fo1068 (A1068.subtract_tokens (Some infinity) (Some infinity)));
+  p1068 "sub nan" (fo1068 (A1068.subtract_tokens (Some 1068.) (Some nan)));
+  p1068 "sub tiny" (fo1068 (A1068.subtract_tokens (Some 1068.5) (Some 2136.)));
+  p1068 "sum frac pair" (fo1068 (A1068.sum_tokens [Some 1.068; Some 0.431; Some (-1.)]));
+  p1068 "sum big" (fo1068 (A1068.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1068 "sum two none" (fo1068 (A1068.sum_tokens [None; Some 1068.; None]));
+  p1068 "sum cancel" (fo1068 (A1068.sum_tokens [Some (-1068.); Some 1068.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1068 "visible neg o" (string_of_float (A1068.visible_output_tokens (usage (Some 3204.) (Some 1068.))));
+  p1068 "visible r half" (string_of_float (A1068.visible_output_tokens (usage (Some 0.) (Some (-1068.)))));
+  p1068 "visible neg pos r" (string_of_float (A1068.visible_output_tokens (usage None (Some 1068.))));
+  p1068 "visible none r" (string_of_float (A1068.visible_output_tokens (usage (Some (-2136.)) (Some (-1068.)))));
+  (* tool result *)
+  p1068 "trv text type" (js1068 (A1068.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1068 "trv default type" (js1068 (A1068.tool_result_value (Json.Object [("a1068", Json.Bool true)])));
+  p1068 "trv empty type" (js1068 (A1068.tool_result_value ~result_type:"content" (Json.String "x1068")));
+  p1068 "trv caps error" (js1068 (A1068.tool_result_value ~result_type:"Error" (Json.Number "1068")));
+  List.iter (fun s -> p1068 ("is_trv2 "^s) (b1068 (A1068.is_tool_result_value (parse1068 s))))
+    [{|{"type":"error","value":1068}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1068"}|}; {|{"type":"content","value":[{"type":"file","id":"f1068"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1068}]}|};
+     {|{"type":1068,"value":"x"}|};
+     {|[]|}; {|"x1068"|}; {|{"value":1068}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1068 ("san2 "^l) (hex1068 (A1068.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1068\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1068 "sanjson str top" (js1068 (A1068.sanitize_json (Json.String "\xed\xa0\x80b1068")));
+  p1068 "sanjson key surrogate" (js1068 (A1068.sanitize_json (Json.Object [("\xed\xb0\x80k1068",Json.Number "2136")])));
+  p1068 "sanjson nested arr" (js1068 (A1068.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1068",Json.Array [Json.Object [("c1068",Json.String "1068\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1068 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1068.Allow.all land lnot A1068.Allow.atom) (A1068.Allow.atom land A1068.Allow.collection) (A1068.Allow.special lor A1068.Allow.bool) 1068 (A1068.Allow.neg_infinity lor A1068.Allow.infinity) (A1068.Allow.obj land A1068.Allow.arr) (A1068.Allow.str land A1068.Allow.bool) (A1068.Allow.num lor A1068.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1068 ("repair2 "^String.escaped s) (String.escaped (A1068.repair_json s)))
+    [{|{"j":[1068,],}|}; "{'k':2136}"; {|"\ud800\udc00"|}; {|"\u1068x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1068 (match allow with None -> A1068.parse_partial s | Some a -> A1068.parse_partial ~allow:a s)
+    with A1068.Partial_json m -> "Partial:"^m | A1068.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1068 ("pp2 "^String.escaped s) (pp s))
+    ["0b1068"; "[1068,2136}"; {|{"a":1068]|}; "\"x1068\"y"; "[1068;2136]"; "nul1068"; "tru1068"; "fals1068";
+     "[1068.]"; "-.1068"; "1068e-"; "1068."; "\"s1068"; "[1068,2136,]"; {|{a:1068}|};
+     "[1068e-999]"; "\n [ 1068 ] \n"];
+  p1068 "pp allow num str2" (pp ~allow:A1068.Allow.num "\"s1068\"");
+  p1068 "pp allow str num2" (pp ~allow:A1068.Allow.str "1068");
+  p1068 "pp allow arr obj2" (pp ~allow:A1068.Allow.arr "true");
+  p1068 "pp allow obj arr2" (pp ~allow:A1068.Allow.obj "[1068]");
+  p1068 "pp allow inf neg2" (pp ~allow:A1068.Allow.infinity "Infinity");
+  p1068 "pp allow neginf pos2" (pp ~allow:A1068.Allow.neg_infinity "-Infinity");
+  p1068 "pp allow zero arr2" (pp ~allow:0 "1068");
+  p1068 "pp allow atom arr2" (pp ~allow:A1068.Allow.atom "[1068]");
+  (* merge *)
+  p1068 "merge patch scalar over obj" (js1068 (A1068.merge_json (parse1068 {|{"a":{"b":1068,"c":2136}}|}) (parse1068 {|{"a":2136}|})));
+  p1068 "merge arr over arr" (js1068 (A1068.merge_json (parse1068 {|{"a":[1068,2136]}|}) (parse1068 {|{"a":[2136]}|})));
+  p1068 "merge empty obj patch" (js1068 (A1068.merge_json (parse1068 {|{"a":1068,"b":2136}|}) (parse1068 {|{"c":3204}|})));
+  p1068 "merge null base" (js1068 (A1068.merge_json (Json.Array [Json.Number "1068"]) (parse1068 {|{"a":1068}|})));
+  p1068 "merge deep keep sibling" (js1068 (A1068.merge_json (parse1068 {|{"a":{"b":{"d":1068},"c":2136}}|}) (parse1068 {|{"a":{"b":{"d":2136}}}|})));
+  p1068 "merge when in patch only" (js1068 (A1068.merge_json (parse1068 {|{"a":1068}|}) (parse1068 {|{"when":{"x":1068},"a":2136}|})));
+  p1068 "merge num base obj patch" (js1068 (A1068.merge_json (Json.Number "1068") (parse1068 {|{"a":1068}|})));
+  (* cost_matches *)
+  let cm w facts = match A1068.cost_matches (parse1068 w) facts with None -> "None" | Some v -> b1068 v in
+  p1068 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1068 "cm all both true" (cm {|{"all":[{"x":{"equals":1068}},{"y":{"equals":2136}}]}|} [("x",A1068.Fact_number 1068.);("y",A1068.Fact_number 2136.)]);
+  p1068 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1068}},{"y":{"equals":2136}}]}|} [("x",A1068.Fact_number 1068.)]);
+  p1068 "cm not missing" (cm {|{"not":{"x":{"equals":1068}}}|} []);
+  p1068 "cm not scalar" (cm {|{"not":1068}|} []);
+  p1068 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1068.Fact_number 1068.)]);
+  p1068 "cm equals num vs str" (cm {|{"x":{"equals":"s1068"}}|} [("x",A1068.Fact_number 1068.)]);
+  p1068 "cm in nums" (cm {|{"x":{"in":["a1068","b1068"]}}|} [("x",A1068.Fact_string "c1068")]);
+  p1068 "cm lt str bound" (cm {|{"x":{"lt":"2136"}}|} [("x",A1068.Fact_number 1068.)]);
+  p1068 "cm gte eq bound" (cm {|{"x":{"gte":2136}}|} [("x",A1068.Fact_number 2136.)]);
+  p1068 "cm lte over" (cm {|{"x":{"lte":1068}}|} [("x",A1068.Fact_number 2136.)]);
+  p1068 "cm unknown key cond" (cm {|{"x":{"between":1068}}|} [("x",A1068.Fact_number 2136.)]);
+  (* override/factor *)
+  p1068 "override overrides null" (js1068 (A1068.cost_override (parse1068 {|{"price":1068,"overrides":"x1068"}|}) []));
+  p1068 "override string item" (js1068 (A1068.cost_override (parse1068 {|{"price":1068,"overrides":[1068]}|}) []));
+  p1068 "override no when match" (js1068 (A1068.cost_override (parse1068 {|{"price":1068,"overrides":[{"price":2136},{"when":{},"price":3204}]}|}) []));
+  p1068 "override when missing fact" (js1068 (A1068.cost_override (parse1068 {|{"price":1068,"overrides":[{"when":{"x":{"equals":1068}},"price":2136},{"price":3204}]}|}) [("x",A1068.Fact_number 1068.)]));
+  let cf f path = string_of_float (A1068.cost_factor_at (parse1068 f) path) in
+  p1068 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1068 "cf deep num" (cf {|{"a":{"b":2136}}|} ["a";"b";"c"]);
+  p1068 "cf scalar mid path" (cf {|{"a":[1068]}|} ["a";"b"]);
+  p1068 "cf numeric string" (cf {|{"a":"1068.5x"}|} ["a"]);
+  p1068 "cf empty path obj" (cf {|{"a":1068}|} []);
+  p1068 "cf arr leaf" (cf {|{"a":[1068,2136]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1068.estimate_cost (parse1068 cost) u facts) in
+  let u = A1068.empty_cost_usage in
+  p1068 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2136.; cache_read_input_tokens=Some 1068.} []);
+  p1068 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1068.)} []);
+  p1068 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2136.; reasoning_tokens=Some 1068.} []);
+  p1068 "est websearch zero" (est {|{"webSearch":{"price":1068}}|} {u with web_searches=Some 0.} []);
+  p1068 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1068}]}|}
+    {u with input_tokens=Some 1068.} [("x",A1068.Fact_number 2.)]);
+  p1068 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1068}}}|} {u with media=[("audio","input",[("minutes",2136.)])]} []);
+  p1068 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2136000.; input_tokens=Some 2136.} []);
+  p1068 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1068.Fact_string s->s|A1068.Fact_number n->string_of_float n|A1068.Fact_bool x->b1068 x))
+    (A1068.cost_facts ~usage:usg ~body:(parse1068 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1068 "facts tier string" (facts {|{"service_tier":"priority1068","speed":"slow1068"}|} Turn.empty_usage None);
+  p1068 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1068h"));
+  p1068 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2136.; cacheReadInputTokens=Some 1068.} None);
+  p1068 "trim no slash" (String.escaped (A1068.trim_base_url "http://h1068/api"));
+  p1068 "trim empty" (String.escaped (A1068.trim_base_url ""));
+  p1068 "encode reserved" (A1068.encode_uri_component "a/b?c#d");
+  p1068 "encode tilde bang" (A1068.encode_uri_component "~1068._-");
+  p1068 "encode space pct" (A1068.encode_uri_component "x y%z1068");
+  List.iter (fun s -> p1068 ("valid2 "^s) (b1068 (A1068.valid_url s)))
+    ["https://h1068:443/x"; "ws://h/x1068"; "http://h/%zz"; "http://-h1068";
+     "https://h/p?1068"; "http://[::1]:1068"; "http://h:1068x"; "http://h..1068"];
+  p1068 "query append second" (A1068.apply_query "http://h/p?x=1068#frag" [("z",[""])]);
+  p1068 "query empty val" (A1068.apply_query "http://h/p" [("b",["v1068"])]);
+  p1068 "query dup keys list" (A1068.apply_query "http://h/p?a=0&a=1" [("a",["1068"]);("b",["2136"])]);
+  p1068 "query multi vals2" (A1068.apply_query "http://h/p" [("a",["1068";"2136"]);("b",[])]);
+  p1068 "render slash path" (match A1068.endpoint_render ~base_url:"http://h/api" ~path:"/v1068" () with Ok s->s|Error e->e);
+  p1068 "render query list" (match A1068.endpoint_render ~base_url:"http://h" ~path:"/v1068/" ~query:[("a",["1068";"2136"])] () with Ok s->s|Error e->e);
+  p1068 "render no base path" (match A1068.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1068.history_message = { role; content } in
+  let call id name ns pe = A1068.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1068.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1068.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1068.History_text t -> "text:"^t | A1068.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1068.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1068 r.result | A1068.History_file j -> "file:"^js1068 j) m.content)^"]") msgs) in
+  let txt v = parse1068 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1068 "norm call result same msg" (show (A1068.normalize_tool_history [msg "user" [A1068.History_text "first1068"]; msg "assistant" [call "c1068" "f1068" None false];
+    msg "tool" [res "c1068" "f1068" None false (txt "ok1068")]]));
+  p1068 "norm pe call only" (show (A1068.normalize_tool_history [msg "assistant" [call "1068" "h1068" None true]; msg "tool" [res "1068" "h1068" None true (txt "ok1068")]]));
+  p1068 "norm dup result" (show (A1068.normalize_tool_history [msg "assistant" [call "1068" "f" None false; call "2136" "g" None false];
+    msg "tool" [res "1068" "f" None false (txt "a1068"); res "2136" "g" None false (txt "dup1068")]]));
+  p1068 "norm system only" (show (A1068.normalize_tool_history [msg "developer" [A1068.History_text "dev1068"]]));
+  p1068 "norm file part" (show (A1068.normalize_tool_history [msg "user" [A1068.History_file (parse1068 {|{"uri":"u1068.pdf","mime":"application/pdf"}|})]]));
+  p1068 "norm ns mismatch" (show (A1068.normalize_tool_history [msg "assistant" [call "1068" "f" (Some "a1068") false];
+    msg "tool" [res "1068" "f" (Some "b1068") false (txt "x1068")]]));
+  p1068 "norm assistant mid" (show (A1068.normalize_tool_history [msg "user" [A1068.History_text "mid1068"]; msg "tool" [res "1068" "f" None false (txt "x1068")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1068.Fold_text t -> "T:"^t.text | A1068.Fold_reasoning r -> "R:"^r.text
+    | A1068.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1068.Fold_tool_result r -> "Res:"^r.id
+    | A1068.Fold_compaction c -> "Comp:"^c.provider) (A1068.fold_content st)) in
+  let fold evs = let st = A1068.fold_empty () in List.iter (fun e -> ignore (A1068.fold_reduce st e)) evs; st in
+  p1068 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1068";text="a1068";native=None};
+    Turn.Reasoning_delta{id="1068";text="r1068";native=None}; Turn.Text_delta{id="1068";text="b1068";native=None}]));
+  p1068 "fold complete stop" (match A1068.fold_complete (fold [Turn.Text_delta{id="1";text="yo1068";native=None};
+    Turn.Text_delta{id="2";text="more1068";native=None}]) with Some _ -> "some" | None -> "none");
+  p1068 "fold partial reasoning" (match A1068.partial_of_fold (fold [Turn.Text_delta{id="1068";text="part1068";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1068 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1068a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1068a";name="g1068";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1068.fold_tool_call) -> c.id) (A1068.fold_tool_calls st)));
+  p1068 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1068";native=None}]));
+  p1068 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1068";native=None}; Turn.Text_delta{id="1";text="b1068";native=None}]));
+  p1068 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1068";native=None}]));
+  (* secret/auth *)
+  let module Au1068 = A1068.Auth in
+  p1068 "secret placeholder2" (b1068 (A1068.Secret.is_placeholder (A1068.Secret.make "changeme1068")) ^ b1068 (A1068.Secret.is_placeholder (A1068.Secret.make "1068"))
+    ^ A1068.Secret.to_string (A1068.Secret.make "sk-real") ^ js1068 (A1068.Secret.to_json (A1068.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1068.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1068 "auth get header exact" (match Au1068.get_header [("X-A","1068");("x-a","2136")] "X-A" with Some v -> v | None -> "none");
+  p1068 "auth set replace dup" (hdrs (Au1068.set_header [("X-A","1068");("x-a","2136")] "X-C" "3204"));
+  p1068 "auth remove exact" (hdrs (Au1068.remove_header [("X-A","1068");("X-B","2136")] "X-A"));
+  p1068 "auth bearer value" (apply (Au1068.bearer " ") []);
+  p1068 "auth header empty name" (apply (Au1068.header "" "v1068") []);
+  p1068 "auth api_key env first" (apply (Au1068.from_authentication ~env:(fun n -> if n="K1" then Some "v1068" else None) (Au1068.api_key ["K1";"K2"]) None) []);
+  p1068 "auth api_key env none" (apply (Au1068.from_authentication ~env:(fun _ -> Some "env1068") (Au1068.api_key ["K1068"]) (Some None)) []);
+  p1068 "auth api_key explicit none" (apply (Au1068.from_authentication ~env:(fun _ -> Some "env1068") (Au1068.api_key ["K"]) (Some (Some ""))) []);
+  p1068 "auth custom error" (apply (Au1068.custom (fun _ -> Error (Au1068.missing ""))) [("a1068","b1068")]);
+  p1068 "auth and_then both ok" (apply (Au1068.and_then (Au1068.header "a" "1068") (Au1068.header "b" "2136")) []);
+  p1068 "auth or_else second" (apply (Au1068.or_else (Au1068.header "b" "1068") (Au1068.header "c" "2136")) []);
+  p1068 "auth to_ai_error named" (let (t,m) = Au1068.to_ai_error (Au1068.missing "") in t^":"^m);
+  p1068 "auth config env set" (apply (Au1068.credential_bearer (Au1068.config ~env:(fun _ -> None) "K1068")) []);
+  (* media *)
+  p1068 "kind forms4" (String.concat "," (List.map M1068.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1068 ("detect2 "^l) (match M1068.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1068","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1068 ("ext2 "^s) (match M1068.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1068 "filetype upper ext" (match M1068.file_media_type "junk1068" "photo1068.JPG" with Some t -> t | None -> "none");
+  p1068 "filetype dotfile" (match M1068.file_media_type "junk1068" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1068.media_type ^ "|" ^ (match a.M1068.source with M1068.Bytes r -> "bytes:"^hex1068 r.data | M1068.Base64 r -> "b64:"^r.data | M1068.Url r -> "url:"^r.url | M1068.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1068.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1068 ("dataurl4 "^s) (tryasset (fun () -> M1068.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1068"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1068"];
+  p1068 "parse data url b64" (match M1068.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1068 ("isb64d "^String.escaped s) (b1068 (M1068.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1068 ("decodeheadd "^String.escaped s) (hex1068 (M1068.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1068 "b64 encode3" (String.concat "," (List.map M1068.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1068"]));
+  p1068 "make string url" (tryasset (fun () -> M1068.make (M1068.String_input "https://h/x1068.png")));
+  p1068 "make bytes png" (tryasset (fun () -> M1068.make (M1068.Bytes_input "\x89PNG1068")));
+  p1068 "image data url" (tryasset (fun () -> M1068.image (M1068.String_input "https://h/x1068.gif")));
+  p1068 "inline bytes2" (match M1068.inline (M1068.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1068 "inline url" (match M1068.inline (M1068.url ~media_type:"image/png" "https://h/i1068.png") with Some _ -> "some" | None -> "none");
+  p1068 "is_image forms2" (String.concat "," (List.map (fun mt -> b1068 (M1068.is_image_asset (M1068.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1068 "source b64 json" (js1068 (M1068.source_to_json (M1068.Bytes {data="";media_type="image/png"})));
+  p1068 "source ref json" (js1068 (M1068.source_to_json (M1068.Url {url="https://h/y1068.png";media_type=None;expires_at=None})));
+  p1068 "source of json ref" (match M1068.source_of_json (parse1068 {|{"type":"ref","provider":"google","id":"f1068"}|}) with Some s -> js1068 (M1068.source_to_json s) | None -> "none");
+  p1068 "asset json plain" (js1068 (M1068.asset_to_json (M1068.url ~media_type:"image/png" "https://h/a1068.png")));
+  p1068 "local https ok" (match M1068.local_file_rejection (M1068.url "https://h/x1068.png") with Some m -> m | None -> "none");
+  p1068 "expires set" (fo1068 (M1068.expires_at (M1068.url "https://h/x")));
+  p1068 "from tool file https" (asset (M1068.from_tool_file ~uri:"https://h/t1068.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1068.No_explicit -> "none" | C1068.Explicit_all -> "all" | C1068.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1068 ("gateway4 "^s) (expl (C1068.gateway_cache s)))
+    ["anthropic/claude-1068"; "openai/gpt-1068"; "google/gemini-1068"; "mistral/x1068"; "groq/x1068"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1068.r_tools r.C1068.r_system
+    (match r.C1068.r_messages with None -> "none" | Some C1068.Latest_user_message -> "user" | Some C1068.Latest_assistant -> "asst" | Some (C1068.Tail n) -> "tail"^string_of_int n) in
+  p1068 "resolve object tail" (resolved (C1068.resolve (Some (C1068.Object {tools=Some true;system=Some true;messages=Some (Some (C1068.Tail 3));ttl=Some "5m"}))));
+  p1068 "resolve object none-msg" (resolved (C1068.resolve (Some (C1068.Object {tools=Some true;system=Some true;messages=Some (Some C1068.Latest_user_message);ttl=Some "1h"}))));
+  p1068 "resolve absent" (resolved (C1068.resolve (Some (C1068.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1068 "select no-explicit auto" (resolved (C1068.select_policy C1068.Explicit_all None));
+  p1068 "select targets auto2" (resolved (C1068.select_policy (C1068.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1068.part = { kind; cache } in
+  let hint ttl : C1068.hint = { ttl } in
+  let req tools system messages cache explicit : C1068.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1068:C1068.part) = p1068.kind^(match p1068.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1068.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1068.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1068.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1068.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1068.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1068.messages)^"]" in
+  let msgc role kinds : C1068.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1068 "cache auto tools sys" (showreq (C1068.apply (req [C1068.Namespace{name="ns1068";tools=[C1068.Tool{name="a1068";cache=None}]};C1068.Tool{name="b1068";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1068.Auto) C1068.Explicit_all)));
+  p1068 "cache manual tool hint2" (showreq (C1068.with_manual (req [C1068.Tool{name="t1068";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1068.Explicit_all)
+    {C1068.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1068 "cache manual mixed oob" (showreq (C1068.with_manual (req [] [] [] None C1068.Explicit_all)
+    {C1068.tool_hints=[(1068,hint None)];system_hints=[(-1,hint None)];message_hints=[((1068,0),hint None)]}));
+  p1068 "breakpoints cap0" (let bp = C1068.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1068.max_breakpoints);
+  p1068 "cache control hint5m" (let bp = C1068.new_breakpoints () in
+    match C1068.cache_control bp (Some (hint None)) with Some j -> mjs1068 j | None -> "none");
+  p1068 "cache control drain" (let bp = C1068.new_breakpoints ~cap:1 () in
+    let first = C1068.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1068.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1068 "places none policy" (b1068 (C1068.places_markers (req [] [] [] (Some C1068.Auto) C1068.Explicit_all)));
+  p1068 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1068 v) (C1068.openai_ttl_fields C1068.Explicit_all (Some (C1068.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1068 "manual of applied2" (let r = C1068.apply (req [C1068.Tool{name="t1068";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1068.Auto) C1068.Explicit_all) in
+    let m = C1068.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1068 "partial to json2" (js1068 (A1068.partial_to_json {A1068.text="hi1068"}));
+  p1068 "partial of json text" (match A1068.partial_of_json (parse1068 {|{"text":"","extra":1068}|}) with Some x -> x.text | None -> "none");
+  p1068 "partial of json scalar" (match A1068.partial_of_json (parse1068 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1068 "with partial set" (let e = {A1068.reason_tag="Y1068";message="m1068";partial=None} in
+    match (A1068.with_partial e (Some {A1068.text="new1068"})).partial with Some x -> x.text | None -> "none");
+  p1068 "with partial keep" (let e = {A1068.reason_tag="Y1068";message="m1068";partial=Some {A1068.text="old1068"}} in
+    match (A1068.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1068 = A1068.Extraction in
+  p1068 "ext consts2" (E1068.provider ^ "|" ^ E1068.route_name ^ "|" ^ string_of_int (List.length E1068.answer_types));
+  p1068 "ext endpoint plain" (E1068.endpoint_path "a/b/c1068" ^ "|" ^ E1068.endpoint_path "/");
+  p1068 "ext body plain" (js1068 (E1068.body ~model_id:"m1068" ~input:"input1068" ~fields:[("h1068", parse1068 {|{"type":"text"}|});("i1068", parse1068 {|{"type":"list"}|})] ()));
+  p1068 "ext validate bogus" (match E1068.validate_fields [("f1068", parse1068 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1068 "ext is answer3" (String.concat "," (List.map (fun t -> b1068 (E1068.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1068.decode_answer t (parse1068 s) with Ok j -> js1068 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1068 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1068"}|}); ("number",{|{"value":1068.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1068]}|});
+     ("estimate",{|{"value":1068}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1068.decode_response ~fields (parse1068 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1068 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1068 u.inputTokens^"/"^fo1068 u.outputTokens^"/"^fo1068 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1068 "ext resp two fields" (resp [("f",parse1068 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1068"}},"usage":{"inputTokens":1068,"outputTokens":2136,"totalTokens":3204}}}|});
+  p1068 "ext resp extra answer" (resp [("f",parse1068 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1068"}}}}|});
+  p1068 "ext resp empty env" (resp [("f",parse1068 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1068 = A1068.Compaction in
+  p1068 "comp part full" (match Cp1068.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1068");("id",Message.String "i1068");("encrypted",Message.String "enc1068")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1068 "comp part summary only2" (match Cp1068.part_of_json (Message.Object [("provider",Message.String "p1068")]) with
+    Some c -> c.provider | None -> "none");
+  p1068 "comp part null" (match Cp1068.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1068 "comp resp with usage" (match Cp1068.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2136)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1068 (u <> None) | None -> "none");
+  p1068 "comp resp scalar" (match Cp1068.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1068 "comp can forms2" (String.concat "," (List.map (fun m -> b1068 (Cp1068.can_compact ?mechanism:m Cp1068.no_compact_api))
+    [Some "trigger"; Some "auto1068"; None]));
+  p1068 "comp unsupported trigger2" (match Cp1068.unsupported_compaction ~provider:"p1068" ~route:"r1068" ~mechanism:"trigger1068" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1068 "comp unsupported endpoint2" (match Cp1068.unsupported_compaction ~provider:"p1068" ~route:"r1068" ~mechanism:"auto1068" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1068 = A1068.Request_encoding in
+  p1068 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1068.of_string s with Some e -> Re1068.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1068"]));
+  p1068 "enc threshold2" (string_of_int (Re1068.fast_gzip_threshold mod 1068));
+  p1068 "enc headers gzip" (let (hs, body) = Re1068.headers ~encoding:Re1068.Gzip "hi1068" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1068 "enc compress small" (match Re1068.compress "x1068" (Some Re1068.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1068 "enc compress none enc" (match Re1068.compress "" (Some Re1068.None_encoding) with Some _ -> "some" | None -> "none");
+  p1068 "enc decompress plain" (match Re1068.decompress Re1068.Zstd "not-zstd1068" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1068 = A1068.Route_adapter in
+  let proto : (Json.t, string, int) R1068.protocol = { id="p2136";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1068.http ~name:"n1068" ~kind:"k1068" ~protocol:proto ~path:"/v1068/" in
+  let model = { R1068.id="m1068"; provider="prov1068"; api } in
+  let reqh = R1068.request ~model:{model with api=R1068.with_base_url api "http://h"} ~prompt:"yo1068" in
+  p1068 "route compile slash" (match R1068.compile reqh with Ok pr -> pr.url ^ " " ^ js1068 pr.body | Error e -> e.message);
+  p1068 "route terminal ok" (match R1068.require_terminal ~route:"r1068"
+      [Turn.Text_delta{id="1";text="only1068";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1068 "route terminal no finish" (match R1068.require_terminal ~route:"r1068"
+      [Turn.Text_delta{id="1";text="hi1068";native=None}; Turn.Text_delta{id="2";text="more1068";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1068 "route stream empty" (match R1068.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1068 "route generate finish2" (match R1068.generate ~send:(fun ~url:_ ~body:_ -> "x1068\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1068 = List.rev !collected1068 in
+   let slice1068 a1068 b1068 =
+     List.filteri (fun i1068 _ -> i1068 >= a1068 && i1068 < b1068) all1068
+   in
+   check "D1068 1 token sub sum"
+     (slice1068 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.499";
+        "0.";
+        "1068.";
+        "0.5" ])
+   ;
+   check "D1068 2 visible tool-result"
+     (slice1068 8 16 =
+      [
+        "2136.";
+        "1068.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1068\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1068\"}";
+        "{\"type\":\"Error\",\"value\":1068}" ])
+   ;
+   check "D1068 3 is-value sanitize"
+     (slice1068 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1068 4 sanitize json allow repair"
+     (slice1068 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1068 5 repair parse-partial"
+     (slice1068 32 40 =
+      [
+        "7931303638090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1068\"";
+        "{\"\239\191\189k1068\":2136}";
+        "{\"a\":[{\"b1068\":[{\"c1068\":\"1068\239\191\189\"}]}]}";
+        "12 0 496 1068 384 0 0 10";
+        "{\\\"j\\\":[1068,],}" ])
+   ;
+   check "D1068 6 parse-partial shapes"
+     (slice1068 40 48 =
+      [
+        "{'k':2136}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1068x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1068,2136]";
+        "{\"a\":1068}" ])
+   ;
+   check "D1068 7 parse-partial allow merge"
+     (slice1068 48 56 =
+      [
+        "\"x1068\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1068" ])
+   ;
+   check "D1068 8 merge cost-matches"
+     (slice1068 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1068\"";
+        "[1068,2136]";
+        "{}";
+        "[1068e-999]";
+        "[1068]";
+        "\"s1068\"";
+        "1068" ])
+   ;
+   check "D1068 9 cost-matches ops"
+     (slice1068 64 72 =
+      [
+        "true";
+        "[1068]";
+        "Infinity";
+        "-Infinity";
+        "1068";
+        "[1068]";
+        "{\"a\":2136}";
+        "{\"a\":[2136]}" ])
+   ;
+   check "D1068 10 override factor"
+     (slice1068 72 80 =
+      [
+        "{\"a\":1068,\"b\":2136,\"c\":3204}";
+        "{\"a\":1068}";
+        "{\"a\":{\"b\":{\"d\":2136},\"c\":2136}}";
+        "{\"a\":2136,\"when\":{\"x\":1068}}";
+        "{\"a\":1068}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1068 11 factor estimate"
+     (slice1068 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1068 12 estimate facts trim encode"
+     (slice1068 88 96 =
+      [
+        "false";
+        "{\"price\":1068,\"overrides\":\"x1068\"}";
+        "{\"price\":1068,\"overrides\":[1068]}";
+        "{\"price\":3204,\"overrides\":[{\"price\":2136},{\"when\":{},\"price\":3204}],\"when\":{}}";
+        "{\"price\":2136,\"overrides\":[{\"when\":{\"x\":{\"equals\":1068}},\"price\":2136},{\"price\":3204}],\"when\":{\"x\":{\"equals\":1068}}}";
+        "1.";
+        "2136.";
+        "1." ])
+   ;
+   check "D1068 13 encode valid-url"
+     (slice1068 96 104 =
+      [
+        "1.";
+        "1068.";
+        "1.";
+        "1068.";
+        "0.";
+        "2136.";
+        "0.";
+        "1068." ])
+   ;
+   check "D1068 14 valid-url query endpoint"
+     (slice1068 104 112 =
+      [
+        "0.";
+        "2136.";
+        "nan";
+        "serviceTier=priority1068,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1068h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2136.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1068/api";
+        "" ])
+   ;
+   check "D1068 15 endpoint normalize"
+     (slice1068 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1068._-";
+        "x%20y%25z1068";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1068 16 normalize fold"
+     (slice1068 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1068#frag&z=";
+        "http://h/p?b=v1068";
+        "http://h/p?a=1068&b=2136";
+        "http://h/p?a=1068&a=2136";
+        "http://h/api/v1068" ])
+   ;
+   check "D1068 17 fold secret auth"
+     (slice1068 128 136 =
+      [
+        "http://h/v1068/?a=1068&a=2136";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1068] | assistant:[call:c1068/f1068] | tool:[res:c1068/f1068={\"type\":\"text\",\"value\":\"ok1068\"}]";
+        "assistant:[call:1068/h1068] | tool:[res:1068/h1068={\"type\":\"text\",\"value\":\"ok1068\"}]";
+        "assistant:[call:1068/f,call:2136/g] | tool:[res:1068/f={\"type\":\"text\",\"value\":\"a1068\"},res:2136/g={\"type\":\"text\",\"value\":\"dup1068\"}]";
+        "developer:[text:dev1068]";
+        "user:[file:{\"uri\":\"u1068.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1068/f] | tool:[res:1068/f={\"type\":\"text\",\"value\":\"x1068\"}]" ])
+   ;
+   check "D1068 18 auth headers api-key"
+     (slice1068 136 144 =
+      [
+        "user:[text:mid1068] | tool:[res:1068/f={\"type\":\"text\",\"value\":\"x1068\"}]";
+        "T:a1068b1068,R:r1068";
+        "none";
+        "Some:part1068";
+        "t1068a,t1068a";
+        "T:ghost1068";
+        "T:fin1068b1068";
+        "R:r1068" ])
+   ;
+   check "D1068 19 auth custom media kind"
+     (slice1068 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1068";
+        "X-A=1068,x-a=2136,x-c=3204";
+        "X-B=2136";
+        "Ok authorization=Bearer  ";
+        "Ok =v1068";
+        "Ok authorization=Bearer v1068";
+        "Ok " ])
+   ;
+   check "D1068 20 media detect extension"
+     (slice1068 152 160 =
+      [
+        "Ok authorization=Bearer env1068";
+        "Err :Missing auth credential: ";
+        "Ok a=1068,b=2136";
+        "Ok b=1068";
+        "Authentication:Missing auth credential: ";
+        "Err K1068:K1068 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1068 21 media data-url base64"
+     (slice1068 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1068 22 base64 make inline"
+     (slice1068 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1068";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1068 23 inline source asset"
+     (slice1068 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1068 24 asset gateway resolve"
+     (slice1068 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTA2OA==";
+        "application/octet-stream|url:https://h/x1068.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1068.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1068 25 resolve select cache"
+     (slice1068 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1068.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1068\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1068.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1068.png";
+        "all" ])
+   ;
+   check "D1068 26 cache manual breakpoints"
+     (slice1068 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1068 27 breakpoints places partial"
+     (slice1068 208 216 =
+      [
+        "true false none";
+        "tools[ns1068(1),b1068*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1068*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1068 28 partial extraction"
+     (slice1068 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1068\"}";
+        "";
+        "none";
+        "new1068";
+        "old1068";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1068 29 extraction decode response"
+     (slice1068 224 232 =
+      [
+        "/a/b/c1068|//";
+        "{\"model\":\"m1068\",\"state\":\"input1068\",\"fields\":{\"h1068\":{\"type\":\"text\"},\"i1068\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1068\"}";
+        "{\"value\":1068.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1068]}" ])
+   ;
+   check "D1068 30 compaction encoding"
+     (slice1068 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1068\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1068/i1068";
+        "none";
+        "none" ])
+   ;
+   check "D1068 31 encoding route"
+     (slice1068 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1068";
+        "Unknown compaction mechanism: auto1068";
+        "gzip,zstd,none,none";
+        "668";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1068 32 route terminal stream"
+     (slice1068 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1068/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
