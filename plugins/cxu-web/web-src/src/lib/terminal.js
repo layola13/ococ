@@ -326,10 +326,11 @@ export function createTerm(cols, screenRows) {
     // alternateScroll resource default). The tracking
     // flags are independent and reporting gates on their
     // union (1003 motion implies the 1002 drag and 1000
-    // press/release sets); the encoding flags are
-    // independent too and encodeMouse picks one by
-    // priority (see there); an encoding alone, with no
-    // tracking mode, reports nothing.
+    // press/release sets); the encoding flags are one
+    // mutually exclusive slot (setting one clears the
+    // others, last DECSET wins -- see applyDecMode); an
+    // encoding alone, with no tracking mode, reports
+    // nothing.
     modes: { appCursor: false, cursorVisible: true, appKeypad: false,
       backarrowBS: false, focus: false, bracketedPaste: false,
       savedCursor: false, mouse1000: false, mouse1002: false,
@@ -2105,11 +2106,27 @@ function applyDecMode(term, params, set, now) {
     else if (p === 1002) term.modes.mouse1002 = set; // button-event tracking
     else if (p === 1003) term.modes.mouse1003 = set; // any-event tracking
     else if (p === 1004) term.modes.focus = set; // focus events
-    else if (p === 1005) term.modes.mouseUtf8 = set; // UTF-8 mouse encoding
-    else if (p === 1006) term.modes.mouseSgr = set; // SGR mouse encoding
+    // Mouse encodings are mutually exclusive (ctlseqs
+    // "Extended coordinates"): xterm keeps one encoding
+    // slot, so setting one encoding clears the other
+    // three (last DECSET wins, also within one combined
+    // sequence, in parameter order) and DECRQM answers
+    // the superseded encodings reset. Resetting the
+    // current encoding leaves no encoding (X10/normal
+    // reports); it does not revive an earlier encoding,
+    // and resetting a non-current encoding is a no-op.
+    else if (p === 1005 || p === 1006 || p === 1015 || p === 1016) {
+      if (set) {
+        term.modes.mouseUtf8 = p === 1005;
+        term.modes.mouseSgr = p === 1006;
+        term.modes.mouseUrxvt = p === 1015;
+        term.modes.mouseSgrPixel = p === 1016;
+      } else if (p === 1005) term.modes.mouseUtf8 = false;
+      else if (p === 1006) term.modes.mouseSgr = false;
+      else if (p === 1015) term.modes.mouseUrxvt = false;
+      else term.modes.mouseSgrPixel = false;
+    }
     else if (p === 1007) term.modes.alternateScroll = set; // alternate scroll
-    else if (p === 1015) term.modes.mouseUrxvt = set; // urxvt mouse encoding
-    else if (p === 1016) term.modes.mouseSgrPixel = set; // SGR pixel encoding
     else if (p === 2004) term.modes.bracketedPaste = set;
     else if (p === 2026) { // synchronized output BSU/ESU
       if (set) beginSync(term, now); else endSync(term);
@@ -3622,16 +3639,18 @@ export function focusEvent(term, focused) {
 //   each value+32, release button code 3 (which button
 //   is not said), coordinates clamped to 1..223 so the
 //   byte stays <= 255.
-// Several encodings set at once: ctlseqs calls the
-// protocol encodings mutually exclusive (xterm keeps a
-// single encoding slot, last DECSET wins). Here the
-// flags stay independent like the tracking union above
-// (DECRQM/XTSAVE answer per flag), and the effective
-// encoding is picked by priority 1016 > 1006 > 1015 >
-// 1005 > X10: 1006 > 1015 > 1005 is the order
-// independent-flag terminals use (Konsole/VTE), and
-// 1016 sits above 1006 as its pixel superset, so a
-// program enabling both 1006 and 1016 gets pixels.
+// Encodings are mutually exclusive: ctlseqs calls the
+// protocol encodings mutually exclusive and xterm keeps
+// a single encoding slot, so applyDecMode clears the
+// other three flags when one encoding is set (last
+// DECSET wins, parameter order within a combined
+// sequence; a program enabling 1006 then 1016 gets
+// pixels, 1016 then 1006 gets SGR cells). Resetting
+// the current encoding leaves no encoding (X10/normal
+// below); no earlier encoding revives. DECRQM answers
+// only the current encoding set, the rest reset. The
+// branch order below is therefore just dispatch on the
+// one flag that can be set, not a priority.
 export const mouseTracking = (term) => !!(term && term.modes
   && (term.modes.mouse1000 || term.modes.mouse1002 || term.modes.mouse1003));
 export function encodeMouse(term, ev) {
