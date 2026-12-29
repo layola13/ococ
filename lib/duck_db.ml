@@ -24171,15 +24171,68 @@ let appendable_base db path =
    loaded state itself, not a change.  Saving to
    a different path, or a fresh db value with no
    base, is unaffected. *)
-let stale_base db path =
-  db.base_path = Some path && db.base_format >= 3
+(* Phase 301: the base file itself is gone -- deleted
+   or moved away under a live db value / daemon (rm /
+   mv of the data file or its directory while the
+   process runs, a cleanup cron, a logrotate-style
+   rename).  Before this, [stale_base] answered false
+   for a missing file, so the save fell into the
+   snapshot-rewrite branch: a fully resident db value
+   silently resurrected the deleted database at the
+   old path (split-brain against the moved copy, and
+   deleted data back from the dead), a lazy one failed
+   with a misleading [load: No such file] from the
+   descriptor reopen, and the daemon's failure reload
+   reset its in-memory state to an empty database
+   (acked tables gone from memory).  libsqlite rides
+   its open fd instead: reads/writes keep working on
+   the unlinked inode, the path stays absent, and the
+   acked writes vanish at close (oracle pinned in
+   phase301).  Duck refuses classified instead --
+   journal retained, restore the file (rename back /
+   identical copy, the phase-287 rebind) and retry
+   the same db value, or save to a different path
+   where the rows are resident.  Only ENOENT/ENOTDIR
+   count as vanished; other stat errors keep their
+   existing classification downstream.  A fresh db
+   value (no base) saving to a new path, and saving
+   to a different path, are unaffected.  The sealed
+   envelope keeps its phase-286 contract (a missing
+   sealed file reseals from the work file, which
+   carries the full state); this guard is the
+   plaintext base, whose lazy rows may exist only in
+   the vanished file. *)
+let base_vanished db path =
+  db.base_path = Some path && db.base_len > 0
   &&
-  match
-    try Some (Unix.stat path)
-    with Unix.Unix_error _ -> None
-  with
-  | None -> false
-  | Some st ->
+  match Unix.stat path with
+  | _ -> false
+  | exception
+      Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) ->
+      true
+  | exception Unix.Unix_error _ -> false
+
+let stale_base_error db path =
+  classified Other_error
+    (if base_vanished db path then
+       "save: base file vanished under us (deleted or \
+        moved away); journal retained, restore the file \
+        or reload and retry"
+     else
+       "save: base file replaced under us (concurrent \
+        writer changed it); journal retained, reload \
+        and retry")
+
+let stale_base db path =
+  base_vanished db path
+  || (db.base_path = Some path && db.base_format >= 3
+      &&
+      match
+        try Some (Unix.stat path)
+        with Unix.Unix_error _ -> None
+      with
+      | None -> false
+      | Some st ->
       (* Phase 287: an identical copy renamed over the
          base rebinds the lazy descriptors to the new
          inode (digest-proven through an fd) instead of
@@ -24204,7 +24257,7 @@ let stale_base db path =
         ((st.Unix.st_size = db.base_len
          || (db.base_torn
             && st.Unix.st_size > db.base_len))
-        && base_digest_matches db path st)
+        && base_digest_matches db path st))
 
 (* Phase 286: does the file at [path] still carry the
    exact base region [0, base_len) this db value was
@@ -24234,10 +24287,7 @@ let save_classified db path =
   match validate_write_path ~headroom:40 path with
   | Error _ as e -> e
   | Ok () ->
-  if stale_base db path then
-    Error
-      (classified Other_error
-         ("save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry"))
+  if stale_base db path then Error (stale_base_error db path)
   else if !txn_in_progress = 0 && txn_recovery_pending path then
     Error
       (classified Other_error
@@ -24331,9 +24381,7 @@ let compact_classified db path =
          message, journal retained; vacuum and
          checkpoint fold through here. *)
       if stale_base db path then
-        Error
-          (classified Other_error
-             "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry")
+        Error (stale_base_error db path)
       else if appendable_base db path then save_snapshot db path
       else save_classified db path
 
@@ -27540,9 +27588,7 @@ let checkpoint_db db path mode =
      the fold path through [compact_classified]. *)
   if stale_base db path then
     Error
-      (vacuum_reverb "checkpoint"
-         (classified Other_error
-            "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry"))
+      (vacuum_reverb "checkpoint" (stale_base_error db path))
   else
   let bytes_before = vacuum_file_size path in
   let frames_before, journal_bytes_before = journal_totals db in
@@ -30887,26 +30933,26 @@ let clear_journal db =
    or writing a temp / fresh destination whose path
    is not the base) keep the inner functions, so no
    hot path pays a second digest compare. *)
-let stale_refused () =
-  Error
-    (classified Other_error
-       "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry")
+let stale_refused db path = Error (stale_base_error db path)
+
+let base_vanished db a1 =
+  with_db_lock db (fun () -> base_vanished db a1)
 
 let save_snapshot ?follow_symlink db a1 =
   with_db_lock db (fun () ->
-      if stale_base db a1 then stale_refused ()
+      if stale_base db a1 then stale_refused db a1
       else save_snapshot ?follow_symlink db a1)
 
 
 let save_append_inner db a1 =
   with_db_lock db (fun () ->
-      if stale_base db a1 then stale_refused ()
+      if stale_base db a1 then stale_refused db a1
       else save_append_inner db a1)
 
 
 let save_append db a1 =
   with_db_lock db (fun () ->
-      if stale_base db a1 then stale_refused ()
+      if stale_base db a1 then stale_refused db a1
       else save_append db a1)
 
 

@@ -1977,10 +1977,17 @@ type session = {
   mutable s_journal_bytes : int;
   mutable s_max_journal_frames : int;
   mutable s_max_journal_bytes : int;
+  (* Phase 301: an attached mount session, set by
+     [attach_mount].  A vanished mount envelope is
+     an explicit io error and the mount drops
+     (phase 210/212), unlike the main sealed file
+     whose missing envelope reseals (phase 286). *)
+  mutable s_is_mount : bool;
 }
 
 let session_mode s = s.s_mode
 let session_work_path s = s.s_work_path
+let session_has_base s = s.s_has_base
 
 let session_journal_stats s =
   (s.s_journal_frames, s.s_journal_bytes)
@@ -2011,7 +2018,8 @@ let fresh_session ~mode ~passphrase ~machine_id ~tmp_dir =
     s_sealed_ino = None;
     s_journal_frames = 0; s_journal_bytes = 0;
     s_max_journal_frames = default_journal_max_frames;
-    s_max_journal_bytes = default_journal_max_bytes }
+    s_max_journal_bytes = default_journal_max_bytes;
+    s_is_mount = false }
 
 let make_tmp_dir db_path =
   let suffix =
@@ -2709,11 +2717,39 @@ let commit_work s db_path =
   try
     let st = Unix.stat s.s_work_path in
     let size = st.Unix.st_size in
+    (* Phase 301: the phase-286 contract above says a
+       missing sealed file under an established
+       session reseals (the work file carries the full
+       state; recreating is the recovery), but the
+       appendable arm below still tried to append a
+       journal frame to the absent file and failed
+       with a bare ENOENT, and a zero-growth commit
+       acked over the absence.  Route missing to the
+       whole reseal whatever the delta shape.  (The
+       plaintext base refuses instead -- phase 301 in
+       Duck_db -- because its lazy rows may exist only
+       in the vanished file.) *)
+    let sealed_missing =
+      s.s_has_base
+      &&
+      match Unix.stat db_path with
+      | _ -> false
+      | exception
+          Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) ->
+          true
+      | exception Unix.Unix_error _ -> false
+    in
     let appendable =
       s.s_has_base && s.s_work_ino = Some st.Unix.st_ino
       && size >= s.s_committed_len
     in
-    if not appendable then reseal_work s db_path
+    if sealed_missing && s.s_is_mount then
+      Error
+        (D.classified D.Io_error
+           ("attached sealed database file vanished: "
+            ^ db_path))
+    else if sealed_missing || not appendable then
+      reseal_work s db_path
     else
       let delta_len = size - s.s_committed_len in
       if delta_len = 0 then Ok ()
@@ -2777,6 +2813,7 @@ let attach_mount db ~factors ~name ~path ?(read_only = false) () =
          | Ok None ->
              D.attach_db_classified db ~name ~path ~read_only ()
          | Ok (Some session) ->
+             session.s_is_mount <- true;
              let work = session_work_path session in
              let loaded =
                if Sys.file_exists work then D.load_classified work

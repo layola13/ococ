@@ -30104,7 +30104,13 @@ fsync 语义未改。
   journal/sealed append 回滚、snapshot
   temp 清理、daemon 存活、抬限重试落地；
   sqlite 默认 disposition 同样被杀，
-  偏离明列；子进程继承 ignore 界明列）。
+  偏离明列；子进程继承 ignore 界明列）；
+  phase301 文件被删/移走（plaintext
+  base vanished 全入口分类拒绝不复活、
+  daemon reload 保留内存态、写帧预检
+  重试不重复；sealed 主文件缺失重封、
+  挂载缺失 io 掉落；sqlite fd 语义
+  偏离明列）。
 
 挂着（已知落后未清，如实列）：
 - resolve miss 双 hash（find_opt+add）：
@@ -34237,3 +34243,163 @@ OPENCODE_DUCK_DAEMON=off）：运行时
 超 600ms 门），隔离复跑 41/41 全绿
 （writer max 81ms），不冒充单次全量
 全过。TMPDIR 钉 .tmp300 并清理。
+
+## 第三百零一阶段（2026-12-29，lion 维护排序正确性维度：数据库文件在活进程下被删/移走；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段自选正确性维度：数据库文件在
+活 db 值/daemon 下被删除或移走（rm/mv
+数据文件或其目录、清理 cron、logrotate
+式改名，真实部署事故）。两真阻塞（真实
+opencode.db 本体差分、Win/mac CI 实跑）
+等用户裁定，不触发 CI、不碰真实库。
+合成数据；ack 前 fsync 语义未降。
+
+探针（合成小库）：stale_base 对缺失文件
+答 false，save 落入 snapshot 重写分支——
+全 resident 的 db 值把已删数据库在原路径
+静默复活（与移走副本 split-brain、已删
+数据复活）；lazy db 值报误导的
+load: No such file；daemon 写失败后的
+reload 把内存态重置为空库（一次拒绝写
+后 get 报 no such table，acked 表从内存
+消失，新建表可 ack 空库覆盖损失）；
+sealed 信封被删后 append 臂裸 ENOENT、
+零增长 commit 在缺失上 ack（与 phase286
+明定「缺失重封」合同不符）。对照 sqlite：
+骑打开的 fd，删后读写照常走已 unlink
+inode、路径保持缺失、acked 写在 close
+后消失、重开为空库（python oracle 亲测）。
+
+修复：plaintext base_vanished（base 已
+建立且 stat ENOENT/ENOTDIR）入 stale_base，
+save/compact/checkpoint/snapshot/append
+全入口分类拒绝「base file vanished under
+us」，journal 保留，恢复文件（改名回/
+identical 副本 phase287 重绑）同 db 值
+重试落地，resident 行可 save-as 恢复；
+fresh db 值与异路径 save 不受影响。
+daemon reload 在 base 已建立而文件缺失
+时拒绝并保留内存态（不 drop 挂载），
+写帧在 dispatch 预检拒绝（拒绝 op 不进
+journal，恢复后重试不造重复行；已持有
+applied 写的事务仍在 commit 拒绝、
+journal 保留，恢复后重放其 op 可能
+重复，界明列）。sealed 主文件缺失按
+phase286 整文件重封（append/零增长臂
+补齐，work 文件持全态）；sealed 挂载
+缺失保持 phase210/212 io 报错+挂载
+可见掉落（session 挂载标志区分）；
+fresh pinned-mode sealed 会话无 base
+时文件不存在为正常首封。相对 sqlite
+fd 语义，plaintext 分类拒绝为明列偏离
+（优于 ack 后 close 消失；lazy 行只在
+已消失文件里，删后 lazy 读/save-as io
+拒绝为界，resident 读照常）。
+
+亲测：loaded 删/改名/目录改名+新空目录/
+resident 删全分类拒绝、原路径不复活、
+移走副本不动、恢复重试落地；snapshot/
+compact/checkpoint/no-op save 同拒；
+fresh save 正常；daemon 改名移走写拒绝
+vanished、ping 存活、状态不清空（get
+非 no such table）、改名回重试落地且
+不重复、acked 行完整；sealed daemon
+删信封下一次写重封、acked 行完整；
+CLI vacuum/checkpoint 缺失文件 exit 1。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25938KiB（约 25.3MiB），create 中位
+136.6ms、first 约 5.5ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB
+（loadavg 约 1.3）。fts_create 委托中位
+136.6ms 对 sqlite external-content FTS5
+rebuild 中位 144.4ms（WAL+synchronous=
+FULL 含 commit fsync）：本轮 duck 低，
+历轮互有高低，不报稳定反超，口径差异
+明记，挂着不摘。checkpoint 尾界默认
+倍数单 rep：8x50 写 p50/p95/max
+25.3/79.5/385.6ms、checkpoints 14、
+file 5413596B、reload 2.7ms，默认 16
+不变（单 rep 不作趋势）。CJK 小样本同
+phase279-300：含 CJK 叶查询 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.33ms / on 4.34ms（20MiB 一次性约
++4.0ms），append save off 35.68 / on
+30.72ms（fsync 方差内）。指纹失配比对
+O(base) 界不变。hardlink 界复钉
+（append 共享、snapshot 断链）。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变；
+文件删/移 vanished 拒绝与 daemon 状态
+保留、sealed 主文件缺失重封/挂载缺失
+io 入守成耐久行；lion 维护模式不开新
+性能 phase；热态峰幅度、checkpoint
+16x、含 CJK 叶查询超集、fts_create/
+build 口径仍挂；其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.3MiB、历轮至约
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 25.3ms）；
+含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮
+136.6 对 144.4、历轮互有高低不报稳定
+反超）；大 base load 全区哈希约
++4.0ms/20MiB、指纹失配比对 O(base)；
+plaintext vanished 拒绝相对 sqlite fd
+语义偏离明列，lazy 读删后 io 界明列，
+事务内 applied 写 vanished 后重放可能
+重复界明列；SIGXFSZ ignore 子进程继承
+界与宿主 handler 界明列；新文件 0600
+对 sqlite umask 0644 偏离明列；只读
+目录 append 落地对 sqlite 拒绝偏离
+明列；sealed complete-invalid 无截断
+入口明列；ACL/xattr rename 丢失界
+明列；零字节文件拒绝（sqlite 开空库）
+偏离明列；hardlink snapshot 断链界
+明列；identical rename 重绑定界（off
+臂/torn/表级内部 fold）明列；其余
+挂着项同 phase275 清单。真阻塞仍在，
+先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（删/移语义为 POSIX，Windows 打开文件
+删除/改名语义未验）；粗粒度时间戳 fs
+真机未验；真断电介质未验（kill-9 与
+fault injection 亲测，ack 前 fsync
+未改）；geopoly 无 oracle；全量 runtest
+未跑（本地只跑 test_duck_*）；多机共享
+同一库文件不支持；不声称 lion 合并
+门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase301 22/22
+（docs/PIE、loaded/改名/目录/resident
+vanished 拒绝与恢复重试、全入口拒绝、
+fresh/lazy 界、daemon 移走拒绝存活重试
+不重复、sealed 删信封重封、CLI 缺失、
+sqlite fd oracle、hardlink 复钉、热峰/
+fts_create 对照/checkpoint/CJK/大 base
+load 守成）。相关 phase292 45/45、293
+57/57、294 76/76、295 78/78、296
+58/58、297 33/33、298 50/50、299
+72/72、300 34/34。顺序全量 test_duck_*
+284 文件（非并行、
+OPENCODE_DUCK_DAEMON=off）：283 pass/
+1 fail，运行时重启中断后分两段顺序
+续跑披露（前段 151 文件、续跑 133
+文件）；唯一 fail 为 phase192 daemon
+respawn 计时项（29/30），隔离复跑
+30/30 全绿，不冒充单次全量全过。
+首轮全量另抓 phase197/212 两处 sealed
+缺失语义回归（fresh pinned-mode 会话
+与挂载 vanished），修复后隔离复跑
+40/40、64/64 并入最终全量全绿。TMPDIR 钉 .tmp301 并清理。

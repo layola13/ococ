@@ -701,7 +701,42 @@ let reload_with srv core =
   Mutex.unlock srv.mounts_m;
   result
 
-let reload srv = reload_with srv reload_core
+(* Phase 301: a database file deleted / moved away
+   under a live daemon must not reset memory to an
+   empty database.  [reload_core]'s missing-file arm
+   is the fresh-daemon start (no base established
+   yet, nothing acked); once a base is established
+   (plaintext [base_vanished], or a sealed session
+   with a base) the same arm silently wiped every
+   acked table
+   from memory after the first refused write, so
+   later ops answered [no such table] and a fresh
+   create could ack an empty database over the
+   loss.  Refuse the reload instead and keep serving
+   the retained state: writes refuse classified at
+   [save] (plaintext) or reseal from the work file
+   (sealed, phase 286), and restoring the file lets
+   the retry land.  Checked here, before
+   [reload_with] drops attachments, so a vanished
+   main file drops nothing. *)
+let reload srv =
+  let vanished =
+    match srv.sealed with
+    | Some session ->
+        (* a fresh pinned-mode session has no base yet:
+           the file legitimately does not exist until
+           the first commit seals it *)
+        Duck_sealed.session_has_base session
+        && not (Sys.file_exists srv.db_path)
+    | None -> D.base_vanished srv.db srv.db_path
+  in
+  if vanished then
+    err D.Io_error
+      ("database file vanished under the daemon: "
+       ^ srv.db_path
+       ^ "; in-memory state retained, restore the file \
+          and retry")
+  else reload_with srv reload_core
 
 (* Phase 229: sealed checkpoint eviction without
    reseal.  The work file already holds every acked
@@ -4778,7 +4813,34 @@ let is_fts_helper_op = function
 (* [fts_helper_hook] is defined above [commit_gen] (phase 277). *)
 
 
-let dispatch srv session op args =
+(* Phase 301: refuse a write frame before applying it
+   when the plaintext base file has vanished.  The
+   commit-time [save] refusal alone left the refused
+   op in the retained journal, so the client's
+   natural retry after restoring the file applied it
+   a second time (duplicate row from one acked
+   retry).  Pre-checking here keeps the refused
+   frame out of memory entirely; reads, ping and
+   transaction control still run, and the sealed
+   daemon is exempt (missing envelope reseals).
+   A transaction that already holds applied writes
+   when the file vanishes still refuses at commit
+   with the journal retained (embedded contract);
+   retrying its ops after restore can duplicate,
+   stated in docs. *)
+let vanished_write_refusal srv =
+  match srv.sealed with
+  | Some _ -> None
+  | None ->
+      if D.base_vanished srv.db srv.db_path then
+        Some
+          (err D.Other_error
+             "save: base file vanished under us (deleted \
+              or moved away); journal retained, restore \
+              the file or reload and retry")
+      else None
+
+let dispatch_body srv session op args =
   (* Phase 255: FTS ops carry the daemon's memory
      peak; idle snapshot generations past the first
      are dropped before one runs. *)
@@ -5576,6 +5638,16 @@ let snapshot_list_spool srv id stream qualified name =
                            | `Retry -> attempt (retries - 1)))
              in
              attempt 3)
+
+let dispatch srv session op args =
+  if
+    op = "batch" || op = "idem" || is_write_op op
+    || is_group_write_op op
+  then
+    match vanished_write_refusal srv with
+    | Some e -> e
+    | None -> dispatch_body srv session op args
+  else dispatch_body srv session op args
 
 (* Dispatch one list op straight to the socket under the
    lock discipline; [true] when the op was a list op and
