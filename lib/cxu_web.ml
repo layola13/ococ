@@ -8,7 +8,9 @@
    serving the plugin's self-made front-end asset on the same
    serve port under /cxu-web. Gated by the plugin state file
    written by /cxu-web on|off; absent/off means 404, zero
-   presence. Auth is the serve auth (checked by caller for
+   presence, and a corrupt enabled value leaves only
+   status/settings reachable for repair. Auth is the serve
+   auth (checked by caller for
    /cxu-web/api/*; the shell itself follows the original
    web-ui shape and is served before auth). *)
 
@@ -49,15 +51,67 @@ let state () =
       | Error _ -> Json.Object [])
   | None -> Json.Object []
 
-let enabled () =
-  match Json.find "enabled" (state ()) with
-  | Some (Json.Bool true) -> true
+let state_fields () =
+  match state () with Json.Object fields -> fields | _ -> []
+
+(* Settings field contract, shared by write validation and
+   read-side cleanup: theme/lang/tab are short identifier
+   strings, splitview/rightPanel/enabled booleans, port a
+   TCP port number. Anything else is invalid and must never
+   be persisted (scan 2026-12-29 P1: POST {"enabled":"yes"}
+   used to persist verbatim and lock the whole web surface,
+   settings route included, into 404). *)
+let settings_field_names =
+  [ "theme"; "lang"; "splitview"; "enabled"; "port"; "rightPanel";
+    "tab" ]
+
+let valid_settings_field name value =
+  match (name, value) with
+  | "enabled", Json.Bool _ -> true
+  | ("splitview" | "rightPanel"), Json.Bool _ -> true
+  | ("theme" | "lang" | "tab"), Json.String text ->
+      String.length text <= 64
+  | "port", value -> (
+      match Json.as_int value with
+      | Some port -> port >= 1 && port <= 65535
+      | None -> false)
   | _ -> false
+
+(* Only contract-valid fields survive a read, first occurrence
+   wins (matching Json.find). A state file carrying bad types
+   or oversized strings therefore reads back as defaults for
+   those fields instead of echoing or re-persisting them. *)
+let clean_settings fields =
+  let rec go seen = function
+    | [] -> []
+    | (name, value) :: rest ->
+        if List.mem name seen then go seen rest
+        else if valid_settings_field name value then
+          (name, value) :: go (name :: seen) rest
+        else go (name :: seen) rest
+  in
+  go [] fields
+
+(* `Off is a genuine off (enabled:false, or no enabled field
+   at all: plugin not turned on) and keeps zero presence.
+   `Corrupt is an enabled field of the wrong type already on
+   disk (written before validation existed, or by hand): the
+   surface stays gated, but status/settings remain reachable
+   behind serve auth so the state can be repaired from the
+   web side instead of only by editing the file or the TUI. *)
+let enabled_state () =
+  match Json.find "enabled" (state ()) with
+  | Some (Json.Bool true) -> `On
+  | Some (Json.Bool false) | None -> `Off
+  | Some _ -> `Corrupt
+
+let enabled () = enabled_state () = `On
 
 let port () =
   match Json.find "port" (state ()) with
-  | Some value -> Option.value (Json.as_int value) ~default:4096
-  | None -> 4096
+  | Some value when valid_settings_field "port" value ->
+      Option.value (Json.as_int value) ~default:4096
+  | _ -> 4096
 
 let asset_path () =
   match Sys.getenv_opt "CXU_WEB_ASSET" with
@@ -67,30 +121,97 @@ let asset_path () =
         "plugins/cxu-web/assets/index.html"
 
 (* Strip secret-bearing fields recursively before the relay
-   store leaves the process. *)
+   store leaves the process. Field names are normalized
+   (lowercased, separators dropped) so apiKey / api_key /
+   API-KEY and accessToken / access_token collapse to one
+   spelling, then matched against exact credential names
+   plus credential-shaped patterns (…token, …apiKey, …key,
+   anything containing secret/password/credential/cookie/
+   authorization). The old exact-name blacklist missed the
+   OAuth fields the store really carries (auth.accessToken /
+   refreshToken, client_secret, keyValue) and leaked them to
+   anyone holding the serve password (scan 2026-12-29 P1).
+   Known non-secret metadata that merely mentions a
+   credential (keyMode, authType, credentialMode, maxTokens,
+   sortKey, …) is excepted by exact name. Container fields
+   that hold credentials wholesale (auth, credentials) are
+   dropped entire: unknown subfields there are likelier
+   secrets than display data, and the front-end reads none
+   of them. *)
+let normalize_field_name name =
+  let buf = Buffer.create (String.length name) in
+  String.iter
+    (fun c ->
+      let c = Char.lowercase_ascii c in
+      if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') then
+        Buffer.add_char buf c)
+    name;
+  Buffer.contents buf
+
+let contains_sub haystack needle =
+  let lh = String.length haystack and ln = String.length needle in
+  let rec go i =
+    i + ln <= lh && (String.sub haystack i ln = needle || go (i + 1))
+  in
+  ln > 0 && go 0
+
+let ends_with text suffix =
+  let lt = String.length text and ls = String.length suffix in
+  lt >= ls && String.sub text (lt - ls) ls = suffix
+
+let secret_field name =
+  let n = normalize_field_name name in
+  if
+    List.mem n
+      [ (* display metadata, not credentials *)
+        "keymode"; "authtype"; "authmode"; "credentialmode";
+        "credentialsource"; "credentialtype"; "haskey"; "keyset";
+        "sortkey"; "cachekey"; "partitionkey"; "primarykey";
+        "foreignkey"; "monkey" ]
+  then false
+  else if
+    List.mem n
+      [ "key"; "keys"; "apikey"; "apikeys"; "keyvalue"; "token";
+        "tokens"; "tokenvalue"; "secret"; "secrets"; "password";
+        "passwd"; "pwd"; "authorization"; "cookie"; "cookies";
+        "setcookie"; "credential"; "credentials"; "auth";
+        "authentication"; "bearer"; "jwt"; "sessionid" ]
+  then true
+  else
+    contains_sub n "secret" || contains_sub n "password"
+    || contains_sub n "passwd" || contains_sub n "privatekey"
+    || contains_sub n "credential" || contains_sub n "authorization"
+    || contains_sub n "cookie" || ends_with n "token"
+    || ends_with n "apikey" || ends_with n "keyvalue"
+    || (ends_with n "key" && String.length n > 3)
+    || (String.length n >= 6 && String.sub n 0 6 = "bearer")
+
 let rec sanitize = function
   | Json.Object fields ->
       let has_key =
         List.exists
           (fun (name, value) ->
-            List.mem (String.lowercase_ascii name)
-              [ "apikey"; "api_key"; "key"; "keys" ]
-            && value <> Json.Null && value <> Json.String ""
-            && value <> Json.Array [])
+            secret_field name
+            &&
+            match value with
+            | Json.Null | Json.String "" | Json.Array []
+            | Json.Object [] | Json.Bool false ->
+                false
+            | _ -> true)
+          fields
+      in
+      let kept =
+        List.filter_map
+          (fun (name, value) ->
+            if secret_field name then None
+            else Some (name, sanitize value))
           fields
       in
       Json.Object
-        ((if has_key then [ ("hasKey", Json.Bool true) ] else [])
-        @ List.filter_map
-           (fun (name, value) ->
-             let lower = String.lowercase_ascii name in
-             if
-               List.mem lower
-                 [ "apikey"; "api_key"; "key"; "keys"; "secret";
-                   "token"; "password"; "authorization" ]
-             then None
-             else Some (name, sanitize value))
-           fields)
+        (if has_key then
+           ("hasKey", Json.Bool true)
+           :: List.filter (fun (name, _) -> name <> "hasKey") kept
+         else kept)
   | Json.Array items -> Json.Array (List.map sanitize items)
   | other -> other
 
@@ -162,43 +283,53 @@ let git_json () =
 
 let git_diff () = run_capture [| "git"; "diff" |]
 
-let settings_json () = state ()
+let settings_json () = Json.Object (clean_settings (state_fields ()))
 
+(* Returns (status, json). The whole write is rejected with
+   400, and nothing touches disk, when the body is not a JSON
+   object or any known field carries the wrong type or an
+   oversized string; unknown fields keep being dropped for
+   front-end compatibility. The merge base is the cleaned
+   current state, so a successful write also repairs a
+   previously corrupt file instead of re-persisting its bad
+   fields. *)
 let save_settings body =
-  try
-    let incoming =
-      match Json.parse body with Ok json -> json | Error _ -> Json.Null
-    in
-    let current =
-      match state () with Json.Object f -> f | _ -> []
-    in
-    let merged =
-      match incoming with
-      | Json.Object fields ->
-          let allowed =
-            List.filter
-              (fun (name, _) ->
-                List.mem name
-                  [ "theme"; "lang"; "splitview"; "enabled"; "port";
-                    "rightPanel"; "tab" ])
-              fields
+  let error status message =
+    (status, Json.Object [ ("error", Json.String message) ])
+  in
+  match Json.parse body with
+  | Error _ -> error 400 "settings body must be a JSON object"
+  | Ok (Json.Object fields) -> (
+      let incoming =
+        List.filter
+          (fun (name, _) -> List.mem name settings_field_names)
+          fields
+      in
+      match
+        List.find_opt
+          (fun (name, value) -> not (valid_settings_field name value))
+          incoming
+      with
+      | Some (name, _) ->
+          error 400 ("invalid settings field: " ^ name)
+      | None -> (
+          let incoming = clean_settings incoming in
+          let merged =
+            Json.Object
+              (List.filter
+                 (fun (name, _) -> not (List.mem_assoc name incoming))
+                 (clean_settings (state_fields ()))
+              @ incoming)
           in
-          Json.Object
-            (List.filter
-               (fun (name, _) ->
-                 not (List.mem_assoc name allowed))
-               current
-            @ allowed)
-      | _ -> Json.Object current
-    in
-    let dir = config_dir () in
-    (try Unix.mkdir dir 0o755 with _ -> ());
-    let oc = open_out_bin (state_path ()) in
-    output_string oc (Json.to_string merged);
-    close_out oc;
-    merged
-  with exn ->
-    Json.Object [ ("error", Json.String (Printexc.to_string exn)) ]
+          try
+            let dir = config_dir () in
+            (try Unix.mkdir dir 0o755 with _ -> ());
+            let oc = open_out_bin (state_path ()) in
+            output_string oc (Json.to_string merged);
+            close_out oc;
+            (200, merged)
+          with exn -> error 500 (Printexc.to_string exn)))
+  | Ok _ -> error 400 "settings body must be a JSON object"
 
 (* Terminal image-paste / file-drop upload (cxu web F27).
    The existing /api/experimental/fs/write is not reusable
@@ -431,11 +562,38 @@ let upload_json ~query ~body =
   | Error (status, msg) ->
       (status, Json.Object [ ("error", Json.String msg) ])
 
+let status_json ~enabled ~recovery =
+  Json.Object
+    [ ("enabled", Json.Bool enabled);
+      ("port", Json.Number (string_of_int (port ())));
+      ("recovery", Json.Bool recovery);
+      ( "webContainer",
+        Json.Bool (Image_web_preview.is_web_container ()) ) ]
+
 (* Returns (status, content_type, body). Caller checks serve
-   auth for api paths before calling. *)
+   auth for api paths before calling. Off is zero presence
+   (None everywhere, settings included: re-enabling is the
+   TUI's /cxu-web on). A corrupt enabled value keeps the
+   shell and every other api gated, but status/settings stay
+   reachable so the state can be repaired over the web. *)
 let handle ~method_ ~path ~query ~body =
-  if not (enabled ()) then None
-  else if path = "/cxu-web" || path = "/cxu-web/" then
+  match enabled_state () with
+  | `Off -> None
+  | `Corrupt ->
+      if path = "/cxu-web/api/status" && method_ = "GET" then
+        Some
+          ( 200,
+            "application/json",
+            Json.to_string (status_json ~enabled:false ~recovery:true)
+          )
+      else if path = "/cxu-web/api/settings" && method_ = "GET" then
+        Some (200, "application/json", Json.to_string (settings_json ()))
+      else if path = "/cxu-web/api/settings" && method_ = "POST" then
+        let status, json = save_settings body in
+        Some (status, "application/json", Json.to_string json)
+      else None
+  | `On ->
+  if path = "/cxu-web" || path = "/cxu-web/" then
     match read_file (asset_path ()) with
     | Some html -> Some (200, "text/html; charset=utf-8", html)
     | None ->
@@ -454,8 +612,8 @@ let handle ~method_ ~path ~query ~body =
   else if path = "/cxu-web/api/settings" && method_ = "GET" then
     Some (200, "application/json", Json.to_string (settings_json ()))
   else if path = "/cxu-web/api/settings" && method_ = "POST" then
-    Some
-      (200, "application/json", Json.to_string (save_settings body))
+    let status, json = save_settings body in
+    Some (status, "application/json", Json.to_string json)
   else if path = "/cxu-web/api/terminal/upload" && method_ = "POST"
   then
     let status, json = upload_json ~query ~body in
@@ -464,13 +622,7 @@ let handle ~method_ ~path ~query ~body =
     Some
       ( 200,
         "application/json",
-        Json.to_string
-          (Json.Object
-             [ ("enabled", Json.Bool true);
-               ("port", Json.Number (string_of_int (port ())));
-               ( "webContainer",
-                 Json.Bool (Image_web_preview.is_web_container ()) ) ])
-      )
+        Json.to_string (status_json ~enabled:true ~recovery:false) )
   else None
 
 let is_api_path path =

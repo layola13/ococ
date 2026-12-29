@@ -44,7 +44,10 @@ let load () =
          | _ -> false);
       port =
         (match Json.find "port" json with
-         | Some value -> Option.value (Json.as_int value) ~default:4096
+         | Some value -> (
+             match Json.as_int value with
+             | Some port when port >= 1 && port <= 65535 -> port
+             | _ -> 4096)
          | None -> 4096) }
   with _ -> { enabled = false; port = 4096 }
 
@@ -64,10 +67,22 @@ let save state =
         | _ -> []
       with _ -> []
     in
-    let fields =
+    (* Keep only contract-valid web-UI fields (same contract
+       as lib/cxu_web.ml settings): a corrupt or oversized
+       value already on disk is dropped here instead of being
+       preserved forever. *)
+    let preserved =
       List.filter
-        (fun (name, _) -> name <> "enabled" && name <> "port")
+        (fun (name, value) ->
+          match (name, value) with
+          | ("theme" | "lang" | "tab"), Json.String text ->
+              String.length text <= 64
+          | ("splitview" | "rightPanel"), Json.Bool _ -> true
+          | _ -> false)
         existing
+    in
+    let fields =
+      preserved
       @ [ ("enabled", Json.Bool state.enabled);
           ("port", Json.Number (string_of_int state.port)) ]
     in
