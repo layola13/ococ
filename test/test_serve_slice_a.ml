@@ -548424,5 +548424,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap994\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m994\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f994\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D995 Provider_gemini hundred-sixty-first
+     deep boundary remainder: rotation
+     D992 gemini hundred-sixtieth/D993 ai_core
+     hundred-sixty-first/D994 openai
+     hundred-sixty-first; self-take continuation,
+     D992-D994 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred sixty prior
+     faces still has a full remainder (180/256
+     values differ from D992 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-sixty-first is taken. Pins flipped
+     spellings/shapes (995/1990 numerics, gen995
+     flips 215/215 gen574 pairs forward a->b,
+     same as D989 direction, opposite D992):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D992 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M995 = struct
+   module G995 = Provider_gemini let js995 = Provider_openai.json_to_string let obj995 f995 = Message.Object f995
+   let str995 s995 = Message.String s995 let b995 = string_of_bool
+   let asset995 source995 media_type995 : Ai_core.Media.asset = { source = source995; media_type = media_type995 }
+   let url995 url media_type995 = asset995 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type995 let ref995 provider id media_type995 =
+   asset995 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type995 let b64_995 data media_type995 =
+   asset995 (Ai_core.Media.Base64 { data; media_type = media_type995 }) media_type995
+   let bytes995 data media_type995 = asset995 (Ai_core.Media.Bytes { data; media_type = media_type995 })
+   media_type995 let try995 f995 = try js995 (f995 ()) with Failure m995 -> "Failure: " ^ m995
+   let req995 ?(model995 = "gemini-3-pro") msgs995 =
+   G995.default_request ~provider:"google" ~model:model995 msgs995 let contents995 ?model995 msgs995 =
+   js995 (Message.Array (G995.lower_contents (req995 ?model995 msgs995))) let call995 id995 name995 ?signature995
+   ?(input995 = obj995 [ ("a", Message.Int 1) ]) () : G995.tool_call =
+   { id = id995; name = name995; input = input995; signature = signature995 }
+   let asst995 ?(text995 = "") ?text_signature995 ?reasoning995 ?reasoning_signature995 ?(tool_calls995 = []) () =
+   G995.Assistant { text = text995; text_signature = text_signature995;
+   reasoning = reasoning995; reasoning_signature = reasoning_signature995; tool_calls = tool_calls995 }
+   let mcp995 asset995 = Ai_core.Content_part.Media { asset = asset995; filename = None; native = None }
+   let tcp995 t995 = Ai_core.Content_part.Text t995 let tool995 name995 : G995.tool =
+   Provider_openai.make_tool ~name:name995 ~description:("d-" ^ name995)
+   ~input_schema:(obj995 [ ("type", str995 "object") ]) () let err995 (e995 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e995.problem e995.message
+   (match e995.status with None -> "-" | Some i995 -> string_of_int i995) (Option.value e995.code ~default:"-")
+   (Option.value e995.body ~default:"-") (Option.value e995.cause ~default:"-") let native995 = function
+   | None -> "None" | Some l995 -> String.concat "," (List.map (fun (k995, v995) -> k995 ^ "=" ^ js995 v995) l995)
+   let usage995 = function | None -> "None" | Some u995 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u995.Turn.inputTokens with
+   | None -> "-" | Some f995 -> string_of_float f995) (match u995.outputTokens with
+   | None -> "-" | Some f995 -> string_of_float f995) (match u995.nonCachedInputTokens with
+   | None -> "-" | Some f995 -> string_of_float f995) (match u995.cacheReadInputTokens with
+   | None -> "-" | Some f995 -> string_of_float f995) (match u995.reasoningTokens with
+   | None -> "-" | Some f995 -> string_of_float f995) (match u995.totalTokens with
+   | None -> "-" | Some f995 -> string_of_float f995) (match u995.cost_usd with
+   | None -> "-" | Some f995 -> string_of_float f995) (Option.value u995.cost_source ~default:"-")
+   let norm_id995 id995 = if String.length id995 > 5 && String.sub id995 0 5 = "tool_" then "tool_GEN" else id995
+   let ev995 = function | Turn.Text_start t995 -> "Text_start " ^ t995.id | Turn.Text_delta t995 ->
+   "Text_delta " ^ t995.id ^ " " ^ t995.text ^ " native=" ^ native995 t995.native
+   | Turn.Text_end t995 -> "Text_end " ^ t995.id ^ " native=" ^ native995 t995.native
+   | Turn.Reasoning_start t995 -> "Reasoning_start " ^ t995.id | Turn.Reasoning_delta t995 ->
+   "Reasoning_delta " ^ t995.id ^ " " ^ t995.text ^ " native=" ^ native995 t995.native | Turn.Reasoning_end t995 ->
+   "Reasoning_end " ^ t995.id ^ " native=" ^ native995 t995.native | Turn.Tool_call t995 ->
+   "Tool_call " ^ norm_id995 t995.id ^ " " ^ t995.name ^ " " ^ js995 t995.input
+   ^ " native=" ^ native995 t995.native | Turn.Finish t995 ->
+   "Finish " ^ Turn.finish_reason_to_string t995.finish.reason
+   ^ " raw=" ^ Option.value t995.finish.raw ~default:"-" ^ " usage=" ^ usage995 t995.usage
+   ^ " native=" ^ native995 t995.native | Turn.Raw r995 -> "Raw " ^ js995 r995 | _ -> "Other" let evs995 = function
+   | Error e995 -> "Error " ^ err995 e995 | Ok es995 -> Printf.sprintf "Ok[%d] %s" (List.length es995)
+   (String.concat " | " (List.map ev995 es995))
+   let step1_995 payload995 = evs995 (G995.step (G995.create_parser ()) payload995) let seq995 payloads995 =
+   let parser995 = G995.create_parser () in
+   let steps995 = List.map (fun p995 -> evs995 (G995.step parser995 p995)) payloads995 in
+   String.concat " ;; " steps995 ^ " ;; finish: " ^ evs995 (Ok (G995.finish_events parser995))
+   let seqnr995 items995 = let parser995 = G995.create_parser () in let steps995 = List.map (fun item995 ->
+   match item995 with | `S s995 -> evs995 (G995.step parser995 s995)
+   | `N -> "next:" ^ evs995 (Ok (G995.next_request parser995))) items995 in String.concat " ;; " steps995
+   ^ " ;; finish: " ^ evs995 (Ok (G995.finish_events parser995)) let cand995 parts995 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts995 let gen995 r995 =
+   js995 (Option.value (G995.generation_config r995) ~default:Message.Null)
+   let body995 r995 = js995 (G995.body r995) let contains995 needle995 hay995 =
+   let n995 = String.length needle995 and h995 = String.length hay995 in let rec go995 i995 = i995 + n995 <= h995
+   && (String.sub hay995 i995 n995 = needle995 || go995 (i995 + 1)) in go995 0 let collected995 = ref []
+   let p995 _label995 value995 = let buf995 = Buffer.create (String.length value995) in String.iter (function
+   | '\n' -> Buffer.add_string buf995 "\\n" | '\t' -> Buffer.add_string buf995 "\\t"
+   | '\r' -> Buffer.add_string buf995 "\\r" | c995 -> Buffer.add_char buf995 c995) value995;
+   collected995 := Buffer.contents buf995 :: !collected995
+   let () =
+   (* A path consts (8) *)
+   p995 "path slash" (G995.path "m995;x"); p995 "path paren" (G995.path "m995(y)");
+   p995 "path star" (G995.path "m995&x"); p995 "path dquote" (G995.path "m995%q");
+   p995 "path models nested" (G995.path "models//m995");
+   p995 "consts base sentinel min" (G995.skip_thought_signature_validator ^ "|" ^ string_of_int (G995.min_thinking_budget + 1990)
+   ^ "|" ^ G995.default_base_url);
+   p995 "native keys order" (String.concat ";" (List.rev G995.native_keys));
+   p995 "lower starts edges" (G995.lower "GeMiNi995" ^ " " ^ b995 (G995.starts_with "gemini-995" "gemini")
+   ^ " " ^ b995 (G995.starts_with "" "") ^ " " ^ b995 (G995.starts_with "g995" "g995x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p995 ("routes " ^ m) (b995 (G995.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.995"; "gemini-2.5-pro-995x"; "gemini-2.5-flash_995"; "gemini-2.5;995";
+   "gemini-2.5,995"; "gemini-2.5(995)"; "gemini-2.5[995]"; "gemini-2.5<995>";
+   "gemini-2.5.9951"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash995"; "gemini-live995-2.5"; "Gemini-2.5-Pro995"; "gemini-2.5\t995" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p995 ("omits " ^ m) (b995 (G995.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-995x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-995-pro"; "gemma-6"; "gemini-1990"; "gemini-995 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro995"; "gemini-live-3-pro-995" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p995 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G995.fit_thinking_budget b m)))
+   [ (1990, Some 995); (995, Some 1990); (995, Some 576); (995, Some 566);
+   (32768, None); (32767, None); (-995, Some 995); (5, Some 995);
+   (995, Some (-1990)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p995 "escape quotes" (G995.escape_system_update_text "\"995\"&<>");
+   p995 "escape double amp" (G995.escape_system_update_text "&quot;995&quot;");
+   p995 "wrap space only" (String.escaped (G995.wrap_system_update " \t "));
+   p995 "wrap crlf" (String.escaped (G995.wrap_system_update "\ra995\nb995"));
+   p995 "text part sig empty" (js995 (G995.text_part ~signature:" " "v995 "));
+   p995 "text part empty sig" (js995 (G995.text_part ~signature:"s995" ""));
+   p995 "lower tool schema string" (js995 (G995.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str995 "995" ]) ())));
+   p995 "lower tool schema null" (js995 (G995.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p995 "lower tool schema float" (js995 (G995.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str995 "995") ())));
+   p995 "tool config required" (js995 (G995.lower_tool_config (G995.Function "f995 ")));
+   p995 "tool config none" (js995 (G995.lower_tool_config G995.Auto));
+   p995 "tool config function spaces" (js995 (G995.lower_tool_config (G995.Function " f995")));
+   p995 "escape unicode lt" (G995.escape_system_update_text "\240\159\152\128&995");
+   p995 "wrap nested tags" (G995.wrap_system_update "<<995>>");
+   p995 "lower tool desc empty" (js995 (G995.lower_tool
+   (Provider_openai.make_tool ~name:"f995" ~description:"" ~input_schema:(obj995 [ ("type", str995 "string995") ]) ())));
+   p995 "lower content part text" (js995 (G995.lower_content_part (tcp995 " ")));
+   (* F media part (16) *)
+   p995 "media video Gs mixed" (try995 (fun () -> G995.media_part (url995 "gs://b995/v995.avi" "video/x-msvideo")));
+   p995 "media image https url" (try995 (fun () -> G995.media_part (url995 "https://h995/i995.gif?x=995" "image/gif")));
+   p995 "media pdf http url" (try995 (fun () -> G995.media_part (url995 "http://h995/a995.wav" "audio/wav")));
+   p995 "media data uri video" (try995 (fun () -> G995.media_part (url995 "data:audio/mpeg;base64,AA995" "audio/mpeg")));
+   p995 "media ref google video" (try995 (fun () -> G995.media_part (ref995 "google" "files/995" "image/png")));
+   p995 "media bytes wav" (try995 (fun () -> G995.media_part (bytes995 "\137PNG995" "image/png")));
+   p995 "media b64 pdf" (try995 (fun () -> G995.media_part (b64_995 "AA995" "application/json")));
+   p995 "media url audio mp3" (try995 (fun () -> G995.media_part (url995 "gs://b995/a995.mp3" "audio/mpeg")));
+   p995 "media type svg" (try995 (fun () -> G995.media_part (b64_995 "AA995" "image/bmp")));
+   p995 "media type empty" (try995 (fun () -> G995.media_part (b64_995 "====" "image/png")));
+   p995 "media type slash only" (try995 (fun () -> G995.media_part (b64_995 "AA995" "/png")));
+   p995 "media bytes empty video" (try995 (fun () -> G995.media_part (bytes995 "" "audio/ogg")));
+   p995 "media ref other provider" (try995 (fun () -> G995.media_part (ref995 "anthropic" "file-995" "application/pdf")));
+   p995 "media gs pdf url" (try995 (fun () -> G995.media_part (url995 "gs://b995/d995.csv" "text/csv")));
+   p995 "media b64 webp" (try995 (fun () -> G995.media_part (b64_995 "AA995" "image/x-icon")));
+   p995 "media video gs query" (try995 (fun () -> G995.media_part (url995 "gs://b995/v995.mp4?x=995#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p995 "contents system only" (contents995 [ G995.System "s995"; G995.System "t995"; G995.System "u995" ]);
+   p995 "contents user assistant" (contents995 [ G995.User "u995"; G995.User "v995" ]);
+   p995 "contents reasoning sig" (contents995 [ asst995 ~reasoning995:"r995" () ]);
+   p995 "contents text sig reasoning sig" (contents995 [ asst995 ~text995:"t995" ~reasoning995:"r995" () ]);
+   p995 "contents user content media only" (contents995
+   [ G995.User_content [ mcp995 (b64_995 "AA995" "image/png"); tcp995 "x995" ] ]);
+   p995 "contents assistant content text only" ((try contents995 [ G995.Assistant_content [ mcp995 (b64_995 "AA995" "image/png") ] ] with Failure m995 -> "Failure: " ^ m995));
+   p995 "contents result then assistant" (contents995
+   [ G995.Tool_result { id = "c995"; name = "f"; content = "r995" }; asst995 ~text995:"a995" () ]);
+   p995 "contents system user system user" (contents995
+   [ G995.System "s995"; asst995 ~text995:"a995" (); G995.System "t995" ]);
+   p995 "contents reasoning sig only empty" (contents995 [ asst995 ~text_signature995:"ts995" ~reasoning_signature995:"rs995" () ]);
+   p995 "contents empty assistant" (contents995 [ G995.User "" ]);
+   p995 "contents user spaces" (contents995 [ G995.System "" ]);
+   p995 "contents system tab merge" (contents995 [ G995.User "\r995\t" ]);
+   p995 "contents two results diff" (contents995
+   [ G995.Tool_result { id = "c1"; name = "f"; content = "r995" };
+   G995.Tool_result { id = "c2"; name = "f"; content = "s995" } ]);
+   p995 "contents user content empty" (contents995 [ G995.User_content [] ]);
+   p995 "contents assistant content empty" (contents995 [ G995.Assistant_content [] ]);
+   p995 "contents live3 call keep" (contents995 ~model995:"gemini-4-pro"
+   [ asst995 ~tool_calls995:[ call995 "id995" "f" () ] () ]);
+   p995 "contents gemini2 call omit" (contents995 ~model995:"gemini-2-flash"
+   [ asst995 ~tool_calls995:[ call995 "id995" "f" () ] () ]);
+   p995 "contents user emoji" (contents995 [ G995.System "\240\159\152\128995 & \"q\"" ]);
+   p995 "contents system tags" (contents995 [ G995.User " 995 " ]);
+   p995 "contents assistant text spaces" (contents995 [ asst995 ~reasoning995:"\n995\t" () ]);
+   (* H calls results tool content (24) *)
+   p995 "calls four unsigned" (contents995 [ asst995 ~tool_calls995:
+   [ call995 "c1" "a" ~signature995:"s1" (); call995 "c2" "b" ~signature995:"s2" () ] () ]);
+   p995 "calls signed first only" (contents995 [ asst995 ~tool_calls995:
+   [ call995 "c1" "a" (); call995 "c2" "b" (); call995 "c3" "c" ~signature995:"s995" () ] () ]);
+   p995 "calls signed last only" (contents995 [ asst995 ~tool_calls995:
+   [ call995 "c1" "a" ~signature995:" " (); call995 "c2" "b" ~signature995:"\t" () ] () ]);
+   p995 "call input string" (contents995 [ asst995 ~tool_calls995:[ call995 "c995" "f" ~input995:(str995 "995") () ] () ]);
+   p995 "call input int" (contents995 [ asst995 ~tool_calls995:[ call995 "c995" "f" ~input995:(Message.Int 995) () ] () ]);
+   p995 "call input bool" (contents995 [ asst995 ~tool_calls995:[ call995 "c995" "f" ~input995:(Message.Bool true) () ] () ]);
+   p995 "call input nested array" (contents995 [ asst995 ~tool_calls995:[ call995 "c995" "f"
+   ~input995:(Message.Array [ Message.Int 995; str995 "x995" ]) () ] () ]);
+   p995 "result spaces content" (contents995 [ G995.Tool_result { id = "c995"; name = "f"; content = " " } ]);
+   p995 "result json like" (contents995 [ G995.Tool_result { id = "c995"; name = "f"; content = "{\"x\":995}" } ]);
+   p995 "results same id diff name" (contents995
+   [ G995.Tool_result { id = "c995"; name = "f"; content = "r995" };
+   G995.Tool_result { id = "c995"; name = "g"; content = "r995" } ]);
+   p995 "tool content media only modern" (contents995 [ G995.Tool_result_content { id = "c995"; name = "f";
+   content = [ mcp995 (b64_995 "AA995" "image/png") ] } ]);
+   p995 "tool content legacy text only" (contents995 ~model995:"gemini-2.5-pro"
+   [ G995.Tool_result_content { id = "c995"; name = "f"; content = [ tcp995 "a995"; mcp995 (b64_995 "AA995" "image/png") ] } ]);
+   p995 "pending flush by user" ((try contents995 [ G995.Tool_result_content { id = "c995"; name = "f";
+   content = [ mcp995 (url995 "gs://b995/v995.mp4" "video/mp4") ] }; asst995 ~text995:"next995" () ] with Failure m995 -> "Failure: " ^ m995));
+   p995 "pending flush by result" (contents995 [ G995.Tool_result_content { id = "c995"; name = "f";
+   content = [ mcp995 (b64_995 "AA995" "image/png") ] };
+   G995.User "u995" ]);
+   p995 "result omit gemini2" (contents995 ~model995:"gemini-2.5-flash"
+   [ G995.Tool_result { id = "c995"; name = "f"; content = "r995" } ]);
+   p995 "result keep gemini3" (contents995 ~model995:"gemini-4-pro"
+   [ G995.Tool_result { id = "c995"; name = "f"; content = "r995" } ]);
+   p995 "call name unicode" (contents995 [ asst995 ~tool_calls995:[ call995 "c995" "f995/g" () ] () ]);
+   p995 "call id spaces" (contents995 [ asst995 ~tool_calls995:[ call995 " c995 " "f995" () ] () ]);
+   p995 "result name empty" (contents995 [ G995.Tool_result { id = "c995"; name = ""; content = "r995" } ]);
+   p995 "tool content three texts" (contents995 [ G995.Tool_result_content { id = "c995"; name = "f";
+   content = [ mcp995 (b64_995 "AA995" "image/png"); mcp995 (b64_995 "BB995" "image/jpeg") ] } ]);
+   p995 "tool content media text media" (contents995 [ G995.Tool_result_content { id = "c995"; name = "f";
+   content = [ tcp995 "pre995"; mcp995 (b64_995 "AA995" "image/png") ] } ]);
+   p995 "tool content legacy bytes text" ((try contents995 ~model995:"gemini-2.5-flash"
+   [ G995.Tool_result_content { id = "c995"; name = "f"; content =
+   [ tcp995 "head995"; mcp995 (url995 "gs://b995/a995.mp3" "audio/mpeg") ] } ] with Failure m995 -> "Failure: " ^ m995));
+   p995 "tool content modern ref inline" ((try contents995 [ G995.Tool_result_content { id = "c995"; name = "f";
+   content = [ mcp995 (ref995 "google" "files/995" "image/png"); tcp995 "cap995" ] } ] with Failure m995 -> "Failure: " ^ m995));
+   p995 "calls text reasoning calls" (contents995 [ asst995 ~text995:"t995"
+   ~tool_calls995:[ call995 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req995 [ G995.User "hi995" ] in
+   p995 "gen temp zero" (gen995 { req0 with temperature = Some 0.995 });
+   p995 "gen temp negative" (gen995 { req0 with temperature = Some (-1.) });
+   p995 "gen top p one" (gen995 { req0 with top_p = Some 1. });
+   p995 "gen top k zero" (gen995 { req0 with top_k = Some 0 });
+   p995 "gen seed negative" (gen995 { req0 with seed = Some (-995) });
+   p995 "gen max zero" (gen995 { req0 with max_tokens = Some 0 });
+   p995 "gen penalties zero" (gen995 { req0 with frequency_penalty = Some (-0.995); presence_penalty = Some 0.995 });
+   p995 "gen stop empty list" (gen995 { req0 with stop = Some [ ""; "" ] });
+   p995 "gen stop one empty" (gen995 { req0 with stop = Some [ "a995"; "a995"; "b995" ] });
+   p995 "gen budget zero" (gen995 { req0 with options = { G995.default_options with thinking_config =
+   Some { G995.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p995 "gen budget negative" (gen995 { req0 with options = { G995.default_options with thinking_config =
+   Some { G995.thinking_budget = Some (-995); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p995 "gen include false" (gen995 { req0 with options = { G995.default_options with thinking_config =
+   Some { G995.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p995 "gen level high" (gen995 { req0 with options = { G995.default_options with thinking_config =
+   Some { G995.thinking_budget = None; include_thoughts = None; thinking_level = Some "low995" } } });
+   p995 "gen level High caps" (gen995 { req0 with options = { G995.default_options with thinking_config =
+   Some { G995.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p995 "gen level empty" (gen995 { req0 with options = { G995.default_options with thinking_config =
+   Some { G995.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p995 "body cached spaces" (body995 { req0 with options = { G995.default_options with cached_content = Some "cachedContents/abc995" } });
+   p995 "body tier flex" (body995 { req0 with options = { G995.default_options with service_tier = Some "flex995" } });
+   p995 "body tier unknown" (body995 { req0 with options = { G995.default_options with service_tier = Some "priority" } });
+   p995 "body labels empty key val" (body995 { req0 with options = { G995.default_options with
+   labels = [ ("", "v995"); ("k995", "") ] } });
+   p995 "body safety array" (body995 { req0 with options = { G995.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p995 "body safety null" (body995 { req0 with options = { G995.default_options with
+   safety_settings = Some Message.Null } });
+   p995 "body safety int" (body995 { req0 with options = { G995.default_options with
+   safety_settings = Some (Message.Int 995) } });
+   p995 "body system one empty" (body995 { req0 with system = [ ""; "" ] });
+   p995 "body tools two" (body995 { req0 with tools = [ tool995 "f995"; tool995 "g995" ] });
+   p995 "body choice required no tools" (body995 { req0 with tool_choice = Some G995.Auto });
+   p995 "body choice auto tools" (body995 { req0 with tools = [ tool995 "f995" ]; tool_choice = Some (G995.Function "f995") });
+   p995 "body model legacy" (body995 (req995 ~model995:"gemini-2.0-flash" [ G995.User "hi995" ]));
+   p995 "gen all fields" (gen995 { req0 with max_tokens = Some 1990; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 995; stop = Some [ "x995" ] });
+   (* J error of event (16) *)
+   let eoe s = err995 (G995.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p995 "err code 400 plain" (eoe {|{"error":{"message":"ia995","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p995 "err code 401" (eoe {|{"error":{"message":"ua995","code":401,"status":"UNAUTHENTICATED"}}|});
+   p995 "err code 403 plain" (eoe {|{"error":{"message":"pd995","code":403}}|});
+   p995 "err code 429 plain" (eoe {|{"error":{"message":"rl995","code":429}}|});
+   p995 "err code 500 plain" (eoe {|{"error":{"message":"int995","code":500}}|});
+   p995 "err code 502" (eoe {|{"error":{"message":"bg995","code":502}}|});
+   p995 "err code 503 no status" (eoe {|{"error":{"message":"de995","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p995 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc995","code":499}}|});
+   p995 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p995 "err code string numeric" (eoe {|{"error":{"message":"m995","code":"429"}}|});
+   p995 "err code float" (eoe {|{"error":{"message":"m995","code":400.5}}|});
+   p995 "err null fields" (eoe {|{"error":[]}|});
+   p995 "err empty object" (eoe {|{"error":995}|});
+   p995 "err details message" (eoe {|{"error":{"message":"m995","code":400,"details":[{"x":995}]}}|});
+   p995 "err status lowercase" (eoe {|{"error":{"message":"m995","code":400,"status":"invalid_argument"}}|});
+   p995 "err top level string" (eoe {|"e995"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G995.map_finish_reason r tc) in
+   p995 "fin stop no tools" (fin (Some "STOP") false);
+   p995 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p995 "fin safety no tools" (fin (Some "SAFETY") true);
+   p995 "fin recitation" (fin (Some "RECITATION") false);
+   p995 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p995 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p995 "fin spii" (fin (Some "SPII") false);
+   p995 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p995 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p995 "fin other" (fin (Some "OTHER") false);
+   p995 "fin unspecified no tools" (fin None false);
+   p995 "terminal stop" (match G995.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p995 "terminal max tokens" (match G995.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p995 "terminal other" (match G995.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p995 "terminal none" (match G995.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p995 "filtered recitation" (b995 (G995.content_filtered (Some "IMAGE_SAFETY")));
+   p995 "filtered blocklist" (b995 (G995.content_filtered (Some "SPII")));
+   p995 "filtered spii" (b995 (G995.content_filtered (Some "BLOCKLIST")));
+   p995 "filtered none" (b995 (G995.content_filtered (Some "MAX_TOKENS")));
+   p995 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G995.content_filter_reasons)
+   (List.length G995.error_finish_reasons) (List.length G995.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage995 (G995.map_usage (Stream.Json.parse_opt s)) in
+   p995 "usage prompt only" (mu {|{"promptTokenCount":1990,"candidatesTokenCount":995}|});
+   p995 "usage candidates only" (mu {|{"candidatesTokenCount":1990,"thoughtsTokenCount":995}|});
+   p995 "usage total only" (mu {|{"totalTokenCount":1990,"promptTokenCount":995}|});
+   p995 "usage thoughts only" (mu {|{"promptTokenCount":995,"cachedContentTokenCount":1990,"thoughtsTokenCount":995}|});
+   p995 "usage cached only" (mu {|{"toolUsePromptTokenCount":995,"thoughtsTokenCount":995,"candidatesTokenCount":995}|});
+   p995 "usage tooluse only" (mu {|{"promptTokenCount":-995,"candidatesTokenCount":995}|});
+   p995 "usage negative prompt" (mu {|{"totalTokenCount":995.9,"promptTokenCount":1990.5}|});
+   p995 "usage float counts" (mu {|{"promptTokenCount":995,"cost":995}|});
+   p995 "usage cost string" (mu {|{"trafficType":"ON_DEMAND995","promptTokenCount":995}|});
+   p995 "usage empty object" (mu {|null|});
+   p995 "usage null json" (mu {|{"promptTokenCount":995,"candidatesTokenCount":995,"totalTokenCount":1990,"cachedContentTokenCount":995,"thoughtsTokenCount":995,"toolUsePromptTokenCount":995,"cost":0.995}|});
+   p995 "usage extra fields" (mu {|{"candidatesTokenCount":995,"totalTokenCount":995}|});
+   let cont ss = usage995 (G995.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p995 "continued empty" (cont [ {|{"candidatesTokenCount":995,"cost":1.995}|} ]);
+   p995 "continued single" (cont [ {|{"promptTokenCount":995,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1990,"candidatesTokenCount":6}|}; {|{"promptTokenCount":995,"candidatesTokenCount":7}|} ]);
+   p995 "continued three cost" (cont
+   [ {|{"promptTokenCount":995,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p995 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":995,"totalTokenCount":1990}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":995}|} ]);
+   p995 "continued cached sum" (cont
+   [ {|{"promptTokenCount":995,"cost":0.995}|}; {|{"promptTokenCount":1990,"cost":0.444}|} ]);
+   p995 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":995}|}; {|{"candidatesTokenCount":1990}|} ]);
+   p995 "sum tokens empty" (match G995.sum_tokens [ Some 1990.; Some (-995.) ] with None -> "none" | Some f -> string_of_float f);
+   p995 "sum tokens single neg" (match G995.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p995 "step text finish same" (seq995
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi995","thought":true}]}}]}|} ]);
+   p995 "step call finish same" (seq995
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre995"},{"functionCall":{"id":"c995","name":"f","args":{"x":995}}}]}}]}|} ]);
+   p995 "step reasoning only frame" (step1_995 (cand995 {|{"thoughtSignature":"ts995"}|}));
+   p995 "step two calls same frame" (step1_995 (cand995
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":995}}}|}));
+   p995 "step thought sig only part" (step1_995 (cand995 {|{"text":"t995","thought":true,"thoughtSignature":"sig995"}|}));
+   p995 "step text empty no thought" (seq995 [ cand995 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p995 "step call args string" (step1_995 (cand995 {|{"functionCall":{"id":"c995","name":"f","args":"995"}}|}));
+   p995 "step call args int" (step1_995 (cand995 {|{"functionCall":{"id":"c995","name":"f","args":[995]}}|}));
+   p995 "step call args null" (step1_995 (cand995 {|{"functionCall":{"id":"c995","name":"f","args":null}}|}));
+   p995 "step call args array" (step1_995 (cand995 {|{"functionCall":{"id":995,"name":"f","args":{}}}|}));
+   p995 "step call id numeric" (step1_995 (cand995 {|{"functionCall":{"id":"c995","name":995,"args":{}}}|}));
+   p995 "step call name numeric" (step1_995 (cand995 {|{"functionCall":{"id":"c995","name":"f"}}|}));
+   p995 "step executable code part" (step1_995 (cand995 {|{"executableCode":{"language":"PYTHON","code":"x=995"}}|}));
+   p995 "step inline missing mime" (step1_995 (cand995 {|{"inlineData":{"data":"AA995"}}|}));
+   p995 "step inline missing data" (step1_995 (cand995 {|{"inlineData":{"mimeType":"image/png","data":995}}|}));
+   p995 "step file data part" (step1_995 (cand995 {|{"fileData":{"fileUri":"gs://b995/v995.mp4"}}|}));
+   p995 "step candidate index" (step1_995
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p995 "step finish numeric" (seq995 [ {|{"candidates":[{"finishReason":995}]}|} ]);
+   p995 "step usage only frame" (seq995 [ {|{"usageMetadata":"u995"}|} ]);
+   p995 "step feedback other" (seq995 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p995 "step error code string" (step1_995 {|{"error":{"message":"m995","code":503,"status":"UNAVAILABLE"}}|});
+   p995 "step candidates empty" (seq995 [ {|{"candidates":[{}]}|} ]);
+   p995 "step candidates null" (seq995 [ {|{"candidates":[995]}|} ]);
+   p995 "step top array" (step1_995 {|[]|});
+   p995 "step top number" (step1_995 {|995|});
+   p995 "step role MODEL caps" (step1_995 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi995"}]}}]}|});
+   p995 "step text thought false" (step1_995 (cand995 {|{"text":"hi995","thought":"true"}|}));
+   p995 "step text thought string" (step1_995 (cand995 {|{"text":"hi995"},{"functionCall":{"id":"c995","name":"f","args":{}},"thoughtSignature":"cs995"}|}));
+   (* N seq finish next sse (16) *)
+   p995 "seq text then error" (seq995 [ cand995 {|{"text":"hi995","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p995 "seq call finish max" (seq995 [ cand995 {|{"functionCall":{"id":"c995","name":"f","args":{}}}|};
+   {|{"error":{"message":"m995","code":500}}|} ]);
+   p995 "seq next before any" (seqnr995 [ `N; `S {|{"text":"hi995"}|}; `N ]);
+   p995 "seq next after finish" (seqnr995 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late995"}|} ]);
+   p995 "sse crlf" (evs995 (G995.parse_sse ("data: " ^ cand995 {|{"text":"hi995"}|} ^ "\r\n\r\n")));
+   p995 "sse multiline data" (evs995 (G995.parse_sse ("event: message995\ndata: " ^ cand995 {|{"text":"hi995"}|} ^ "\n\n")));
+   p995 "sse done marker" (evs995 (G995.parse_sse "data: [DONE] \n\n"));
+   p995 "sse empty body" (evs995 (G995.parse_sse ": only995\n\n"));
+   p995 "sse include raw error" (evs995 (G995.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m995\",\"code\":503}}\n\n"));
+   p995 "seq two finishes" (seq995 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p995 "seq feedback then finish" (seq995 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p995 "seq usage twice finish" (seq995
+   [ {|{"usageMetadata":{"promptTokenCount":995,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1990,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p995 "sse custom route valid" (evs995 (G995.parse_sse ~route:"vertex/generate995"
+   ("data: " ^ cand995 {|{"text":"hi995"}|} ^ "\n\n")));
+   p995 "sse custom metadata key" (evs995 (G995.parse_sse ~metadata_key:"vertex995"
+   ("data: " ^ cand995 {|{"text":"hi995"}|} ^ "\n\n")));
+   p995 "seq reasoning call sig" (seq995 [ cand995 {|{"text":"r995","thought":true,"thoughtSignature":"rs995"}|};
+   cand995 {|{"functionCall":{"id":"c995","name":"f","args":{}},"thoughtSignature":"cs995"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p995 "finish events empty parser" (evs995 (Ok (G995.finish_events (G995.create_parser ()))))
+   end in
+   let all995 = List.rev !M995.collected995 in
+   let slice995 a995 b995 =
+     List.filteri (fun i995 _ -> i995 >= a995 && i995 < b995) all995
+   in
+   check "D995 1 path consts"
+     (slice995 0 8 =
+      [
+        "/models/m995;x:streamGenerateContent?alt=sse";
+        "/models/m995(y):streamGenerateContent?alt=sse";
+        "/models/m995&x:streamGenerateContent?alt=sse";
+        "/models/m995%q:streamGenerateContent?alt=sse";
+        "/models/models//m995:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2502|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini995 false true true" ])
+   ;
+   check "D995 2 legacy suffix punct"
+     (slice995 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D995 3 legacy version caps"
+     (slice995 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D995 4 omits majors"
+     (slice995 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D995 5 omits live gemma"
+     (slice995 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D995 6 fit escape wrap"
+     (slice995 40 48 =
+      [
+        "512";
+        "995";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-995";
+        "5" ])
+   ;
+   check "D995 7 escape tool schema"
+     (slice995 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"995\"&amp;&lt;&gt;";
+        "&amp;quot;995&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra995\\nb995\\n</system-update>" ])
+   ;
+   check "D995 8 tool config media"
+     (slice995 56 64 =
+      [
+        "{\"text\":\"v995 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s995\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"995\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"995\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f995 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f995\"]}}" ])
+   ;
+   check "D995 9 media ref bytes"
+     (slice995 64 72 =
+      [
+        "\240\159\152\128&amp;995";
+        "<system-update>\\n&lt;&lt;995&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f995\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string995\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b995/v995.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D995 10 media types gs"
+     (slice995 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/995\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzk5NQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA995\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA995\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA995\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D995 11 contents system sig"
+     (slice995 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA995\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b995/v995.mp4?x=995#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns995\\n</system-update>\"},{\"text\":\"<system-update>\\nt995\\n</system-update>\"},{\"text\":\"<system-update>\\nu995\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u995\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v995\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r995\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r995\",\"thought\":true},{\"text\":\"t995\"}]}]" ])
+   ;
+   check "D995 12 contents empty lists"
+     (slice995 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA995\"}},{\"text\":\"x995\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA995\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r995\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a995\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns995\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a995\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt995\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r995\\t\"}]}]" ])
+   ;
+   check "D995 13 contents omit emoji"
+     (slice995 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r995\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s995\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id995\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128995 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 995 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n995\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D995 14 calls signed inputs"
+     (slice995 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s995\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c995\",\"name\":\"f\",\"args\":\"995\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c995\",\"name\":\"f\",\"args\":995},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c995\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c995\",\"name\":\"f\",\"args\":[995,\"x995\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D995 15 call inputs results"
+     (slice995 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":995}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r995\"}}},{\"functionResponse\":{\"id\":\"c995\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r995\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA995\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a995\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA995\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b995/v995.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next995\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA995\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u995\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r995\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r995\"}}}]}]" ])
+   ;
+   check "D995 16 tool content pending"
+     (slice995 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c995\",\"name\":\"f995/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c995 \",\"name\":\"f995\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r995\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA995\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB995\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre995\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA995\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c995\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap995\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/995\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t995\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D995 17 result omit keep"
+     (slice995 128 136 =
+      [
+        "{\"temperature\":0.995}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-995}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.995,\"presencePenalty\":0.995}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D995 18 tool content order"
+     (slice995 136 144 =
+      [
+        "{\"stopSequences\":[\"a995\",\"a995\",\"b995\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-995,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low995\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc995\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}]}" ])
+   ;
+   check "D995 19 gen temp top seed"
+     (slice995 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"serviceTier\":\"flex995\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"labels\":{\"\":\"v995\",\"k995\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"safetySettings\":995}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f995\",\"description\":\"d-f995\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g995\",\"description\":\"d-g995\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D995 20 gen budget level body"
+     (slice995 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f995\",\"description\":\"d-f995\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f995\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi995\"}]}]}";
+        "{\"maxOutputTokens\":1990,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":995,\"stopSequences\":[\"x995\"]}";
+        "problem=invalid-request message=ia995 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia995\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua995 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua995\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd995 status=403 code=- body={\"error\":{\"message\":\"pd995\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl995 status=429 code=- body={\"error\":{\"message\":\"rl995\",\"code\":429}} cause=-" ])
+   ;
+   check "D995 21 body tier labels safety"
+     (slice995 160 168 =
+      [
+        "problem=internal message=int995 status=500 code=- body={\"error\":{\"message\":\"int995\",\"code\":500}} cause=-";
+        "problem=internal message=bg995 status=502 code=- body={\"error\":{\"message\":\"bg995\",\"code\":502}} cause=-";
+        "problem=internal message=de995 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de995\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc995 status=499 code=- body={\"error\":{\"message\":\"cc995\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m995 status=- code=429 body={\"error\":{\"message\":\"m995\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m995 status=400 code=- body={\"error\":{\"message\":\"m995\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D995 22 body system tools choice"
+     (slice995 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":995} cause=-";
+        "problem=invalid-request message=m995 status=400 code=- body={\"error\":{\"message\":\"m995\",\"code\":400,\"details\":[{\"x\":995}]}} cause=-";
+        "problem=invalid-request message=m995 status=400 code=invalid_argument body={\"error\":{\"message\":\"m995\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e995\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D995 23 error codes status"
+     (slice995 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D995 24 error fields top"
+     (slice995 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D995 25 finish mapping terminal"
+     (slice995 192 200 =
+      [
+        "in=1990. out=995. noncached=1990. cached=- reasoning=- total=2985. cost=- src=-";
+        "in=- out=2985. noncached=- cached=- reasoning=995. total=2985. cost=- src=-";
+        "in=995. out=- noncached=995. cached=- reasoning=- total=1990. cost=- src=-";
+        "in=995. out=- noncached=0. cached=1990. reasoning=995. total=995. cost=- src=-";
+        "in=995. out=1990. noncached=995. cached=- reasoning=995. total=2985. cost=- src=-";
+        "in=-995. out=995. noncached=-995. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1990.5 out=- noncached=1990.5 cached=- reasoning=- total=995.9 cost=- src=-";
+        "in=995. out=- noncached=995. cached=- reasoning=- total=995. cost=995. src=provider" ])
+   ;
+   check "D995 26 filtered usage single"
+     (slice995 200 208 =
+      [
+        "in=995. out=- noncached=995. cached=- reasoning=- total=995. cost=- src=-";
+        "None";
+        "in=1990. out=1990. noncached=995. cached=995. reasoning=995. total=1990. cost=0.995 src=provider";
+        "in=- out=995. noncached=- cached=- reasoning=- total=995. cost=- src=-";
+        "in=- out=995. noncached=- cached=- reasoning=- total=995. cost=1.995 src=provider";
+        "in=995. out=18. noncached=995. cached=- reasoning=- total=1013. cost=- src=-";
+        "in=995. out=3. noncached=895. cached=100. reasoning=- total=998. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1045. total=- cost=- src=-" ])
+   ;
+   check "D995 27 usage combos continued"
+     (slice995 208 216 =
+      [
+        "in=995. out=- noncached=995. cached=- reasoning=- total=995. cost=1.439 src=provider";
+        "in=- out=2985. noncached=- cached=- reasoning=- total=2985. cost=- src=-";
+        "995.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi995 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre995 native=None | Text_end text-0 native=None | Tool_call c995 f {\"x\":995} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":995} native=None" ])
+   ;
+   check "D995 28 continued sum parser"
+     (slice995 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t995 native=google={\"thoughtSignature\":\"sig995\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c995 f \"995\" native=None";
+        "Ok[1] Tool_call c995 f [995] native=None";
+        "Ok[1] Tool_call c995 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c995 f {} native=None" ])
+   ;
+   check "D995 29 parser calls args"
+     (slice995 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA995\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":995}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D995 30 parser parts candidates"
+     (slice995 232 240 =
+      [
+        "Error problem=internal message=m995 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m995\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi995 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi995 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi995 native=None | Text_end text-0 native=None | Tool_call c995 f {} native=google={\"thoughtSignature\":\"cs995\"}" ])
+   ;
+   check "D995 31 seq next sse"
+     (slice995 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi995 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c995 f {} native=None ;; Error problem=internal message=m995 status=500 code=- body={\"error\":{\"message\":\"m995\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi995 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi995 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D995 32 sse seq text finish"
+     (slice995 248 256 =
+      [
+        "Error problem=internal message=m995 status=503 code=- body={\"error\":{\"message\":\"m995\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1990. out=2. noncached=1990. cached=- reasoning=- total=1992. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi995 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi995 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r995 native=google={\"thoughtSignature\":\"rs995\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs995\"} | Tool_call c995 f {} native=google={\"thoughtSignature\":\"cs995\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
