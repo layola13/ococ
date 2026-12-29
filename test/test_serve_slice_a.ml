@@ -476567,5 +476567,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap904\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m904\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f904\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D905 Provider_gemini hundred-thirty-first deep
+     boundary remainder: rotation
+     D902 gemini hundred-thirtieth/D903 ai_core
+     hundred-thirty-first/D904 openai
+     hundred-thirty-first; self-take continuation,
+     D902-D904 delivered awaiting muse booking,
+     no pause. explore measured Provider_gemini
+     1117 lines with one hundred thirty prior
+     faces still has a full remainder (180/256
+     values differ from D902 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-thirty-first is taken. Pins flipped
+     spellings/shapes (905/1810 numerics, gen905
+     flips 215/215 gen574 pairs forward a->b,
+     same as D899 direction, opposite D902):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D902 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M905 = struct
+   module G905 = Provider_gemini let js905 = Provider_openai.json_to_string let obj905 f905 = Message.Object f905
+   let str905 s905 = Message.String s905 let b905 = string_of_bool
+   let asset905 source905 media_type905 : Ai_core.Media.asset = { source = source905; media_type = media_type905 }
+   let url905 url media_type905 = asset905 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type905 let ref905 provider id media_type905 =
+   asset905 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type905 let b64_905 data media_type905 =
+   asset905 (Ai_core.Media.Base64 { data; media_type = media_type905 }) media_type905
+   let bytes905 data media_type905 = asset905 (Ai_core.Media.Bytes { data; media_type = media_type905 })
+   media_type905 let try905 f905 = try js905 (f905 ()) with Failure m905 -> "Failure: " ^ m905
+   let req905 ?(model905 = "gemini-3-pro") msgs905 =
+   G905.default_request ~provider:"google" ~model:model905 msgs905 let contents905 ?model905 msgs905 =
+   js905 (Message.Array (G905.lower_contents (req905 ?model905 msgs905))) let call905 id905 name905 ?signature905
+   ?(input905 = obj905 [ ("a", Message.Int 1) ]) () : G905.tool_call =
+   { id = id905; name = name905; input = input905; signature = signature905 }
+   let asst905 ?(text905 = "") ?text_signature905 ?reasoning905 ?reasoning_signature905 ?(tool_calls905 = []) () =
+   G905.Assistant { text = text905; text_signature = text_signature905;
+   reasoning = reasoning905; reasoning_signature = reasoning_signature905; tool_calls = tool_calls905 }
+   let mcp905 asset905 = Ai_core.Content_part.Media { asset = asset905; filename = None; native = None }
+   let tcp905 t905 = Ai_core.Content_part.Text t905 let tool905 name905 : G905.tool =
+   Provider_openai.make_tool ~name:name905 ~description:("d-" ^ name905)
+   ~input_schema:(obj905 [ ("type", str905 "object") ]) () let err905 (e905 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e905.problem e905.message
+   (match e905.status with None -> "-" | Some i905 -> string_of_int i905) (Option.value e905.code ~default:"-")
+   (Option.value e905.body ~default:"-") (Option.value e905.cause ~default:"-") let native905 = function
+   | None -> "None" | Some l905 -> String.concat "," (List.map (fun (k905, v905) -> k905 ^ "=" ^ js905 v905) l905)
+   let usage905 = function | None -> "None" | Some u905 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u905.Turn.inputTokens with
+   | None -> "-" | Some f905 -> string_of_float f905) (match u905.outputTokens with
+   | None -> "-" | Some f905 -> string_of_float f905) (match u905.nonCachedInputTokens with
+   | None -> "-" | Some f905 -> string_of_float f905) (match u905.cacheReadInputTokens with
+   | None -> "-" | Some f905 -> string_of_float f905) (match u905.reasoningTokens with
+   | None -> "-" | Some f905 -> string_of_float f905) (match u905.totalTokens with
+   | None -> "-" | Some f905 -> string_of_float f905) (match u905.cost_usd with
+   | None -> "-" | Some f905 -> string_of_float f905) (Option.value u905.cost_source ~default:"-")
+   let norm_id905 id905 = if String.length id905 > 5 && String.sub id905 0 5 = "tool_" then "tool_GEN" else id905
+   let ev905 = function | Turn.Text_start t905 -> "Text_start " ^ t905.id | Turn.Text_delta t905 ->
+   "Text_delta " ^ t905.id ^ " " ^ t905.text ^ " native=" ^ native905 t905.native
+   | Turn.Text_end t905 -> "Text_end " ^ t905.id ^ " native=" ^ native905 t905.native
+   | Turn.Reasoning_start t905 -> "Reasoning_start " ^ t905.id | Turn.Reasoning_delta t905 ->
+   "Reasoning_delta " ^ t905.id ^ " " ^ t905.text ^ " native=" ^ native905 t905.native | Turn.Reasoning_end t905 ->
+   "Reasoning_end " ^ t905.id ^ " native=" ^ native905 t905.native | Turn.Tool_call t905 ->
+   "Tool_call " ^ norm_id905 t905.id ^ " " ^ t905.name ^ " " ^ js905 t905.input
+   ^ " native=" ^ native905 t905.native | Turn.Finish t905 ->
+   "Finish " ^ Turn.finish_reason_to_string t905.finish.reason
+   ^ " raw=" ^ Option.value t905.finish.raw ~default:"-" ^ " usage=" ^ usage905 t905.usage
+   ^ " native=" ^ native905 t905.native | Turn.Raw r905 -> "Raw " ^ js905 r905 | _ -> "Other" let evs905 = function
+   | Error e905 -> "Error " ^ err905 e905 | Ok es905 -> Printf.sprintf "Ok[%d] %s" (List.length es905)
+   (String.concat " | " (List.map ev905 es905))
+   let step1_905 payload905 = evs905 (G905.step (G905.create_parser ()) payload905) let seq905 payloads905 =
+   let parser905 = G905.create_parser () in
+   let steps905 = List.map (fun p905 -> evs905 (G905.step parser905 p905)) payloads905 in
+   String.concat " ;; " steps905 ^ " ;; finish: " ^ evs905 (Ok (G905.finish_events parser905))
+   let seqnr905 items905 = let parser905 = G905.create_parser () in let steps905 = List.map (fun item905 ->
+   match item905 with | `S s905 -> evs905 (G905.step parser905 s905)
+   | `N -> "next:" ^ evs905 (Ok (G905.next_request parser905))) items905 in String.concat " ;; " steps905
+   ^ " ;; finish: " ^ evs905 (Ok (G905.finish_events parser905)) let cand905 parts905 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts905 let gen905 r905 =
+   js905 (Option.value (G905.generation_config r905) ~default:Message.Null)
+   let body905 r905 = js905 (G905.body r905) let contains905 needle905 hay905 =
+   let n905 = String.length needle905 and h905 = String.length hay905 in let rec go905 i905 = i905 + n905 <= h905
+   && (String.sub hay905 i905 n905 = needle905 || go905 (i905 + 1)) in go905 0 let collected905 = ref []
+   let p905 _label905 value905 = let buf905 = Buffer.create (String.length value905) in String.iter (function
+   | '\n' -> Buffer.add_string buf905 "\\n" | '\t' -> Buffer.add_string buf905 "\\t"
+   | '\r' -> Buffer.add_string buf905 "\\r" | c905 -> Buffer.add_char buf905 c905) value905;
+   collected905 := Buffer.contents buf905 :: !collected905
+   let () =
+   (* A path consts (8) *)
+   p905 "path slash" (G905.path "m905;x"); p905 "path paren" (G905.path "m905(y)");
+   p905 "path star" (G905.path "m905&x"); p905 "path dquote" (G905.path "m905%q");
+   p905 "path models nested" (G905.path "models//m905");
+   p905 "consts base sentinel min" (G905.skip_thought_signature_validator ^ "|" ^ string_of_int (G905.min_thinking_budget + 1810)
+   ^ "|" ^ G905.default_base_url);
+   p905 "native keys order" (String.concat ";" (List.rev G905.native_keys));
+   p905 "lower starts edges" (G905.lower "GeMiNi905" ^ " " ^ b905 (G905.starts_with "gemini-905" "gemini")
+   ^ " " ^ b905 (G905.starts_with "" "") ^ " " ^ b905 (G905.starts_with "g905" "g905x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p905 ("routes " ^ m) (b905 (G905.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.905"; "gemini-2.5-pro-905x"; "gemini-2.5-flash_905"; "gemini-2.5;905";
+   "gemini-2.5,905"; "gemini-2.5(905)"; "gemini-2.5[905]"; "gemini-2.5<905>";
+   "gemini-2.5.9051"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash905"; "gemini-live905-2.5"; "Gemini-2.5-Pro905"; "gemini-2.5\t905" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p905 ("omits " ^ m) (b905 (G905.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-905x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-905-pro"; "gemma-6"; "gemini-1810"; "gemini-905 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro905"; "gemini-live-3-pro-905" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p905 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G905.fit_thinking_budget b m)))
+   [ (1810, Some 905); (905, Some 1810); (905, Some 576); (905, Some 566);
+   (32768, None); (32767, None); (-905, Some 905); (5, Some 905);
+   (905, Some (-1810)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p905 "escape quotes" (G905.escape_system_update_text "\"905\"&<>");
+   p905 "escape double amp" (G905.escape_system_update_text "&quot;905&quot;");
+   p905 "wrap space only" (String.escaped (G905.wrap_system_update " \t "));
+   p905 "wrap crlf" (String.escaped (G905.wrap_system_update "\ra905\nb905"));
+   p905 "text part sig empty" (js905 (G905.text_part ~signature:" " "v905 "));
+   p905 "text part empty sig" (js905 (G905.text_part ~signature:"s905" ""));
+   p905 "lower tool schema string" (js905 (G905.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str905 "905" ]) ())));
+   p905 "lower tool schema null" (js905 (G905.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p905 "lower tool schema float" (js905 (G905.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str905 "905") ())));
+   p905 "tool config required" (js905 (G905.lower_tool_config (G905.Function "f905 ")));
+   p905 "tool config none" (js905 (G905.lower_tool_config G905.Auto));
+   p905 "tool config function spaces" (js905 (G905.lower_tool_config (G905.Function " f905")));
+   p905 "escape unicode lt" (G905.escape_system_update_text "\240\159\152\128&905");
+   p905 "wrap nested tags" (G905.wrap_system_update "<<905>>");
+   p905 "lower tool desc empty" (js905 (G905.lower_tool
+   (Provider_openai.make_tool ~name:"f905" ~description:"" ~input_schema:(obj905 [ ("type", str905 "string905") ]) ())));
+   p905 "lower content part text" (js905 (G905.lower_content_part (tcp905 " ")));
+   (* F media part (16) *)
+   p905 "media video Gs mixed" (try905 (fun () -> G905.media_part (url905 "gs://b905/v905.avi" "video/x-msvideo")));
+   p905 "media image https url" (try905 (fun () -> G905.media_part (url905 "https://h905/i905.gif?x=905" "image/gif")));
+   p905 "media pdf http url" (try905 (fun () -> G905.media_part (url905 "http://h905/a905.wav" "audio/wav")));
+   p905 "media data uri video" (try905 (fun () -> G905.media_part (url905 "data:audio/mpeg;base64,AA905" "audio/mpeg")));
+   p905 "media ref google video" (try905 (fun () -> G905.media_part (ref905 "google" "files/905" "image/png")));
+   p905 "media bytes wav" (try905 (fun () -> G905.media_part (bytes905 "\137PNG905" "image/png")));
+   p905 "media b64 pdf" (try905 (fun () -> G905.media_part (b64_905 "AA905" "application/json")));
+   p905 "media url audio mp3" (try905 (fun () -> G905.media_part (url905 "gs://b905/a905.mp3" "audio/mpeg")));
+   p905 "media type svg" (try905 (fun () -> G905.media_part (b64_905 "AA905" "image/bmp")));
+   p905 "media type empty" (try905 (fun () -> G905.media_part (b64_905 "====" "image/png")));
+   p905 "media type slash only" (try905 (fun () -> G905.media_part (b64_905 "AA905" "/png")));
+   p905 "media bytes empty video" (try905 (fun () -> G905.media_part (bytes905 "" "audio/ogg")));
+   p905 "media ref other provider" (try905 (fun () -> G905.media_part (ref905 "anthropic" "file-905" "application/pdf")));
+   p905 "media gs pdf url" (try905 (fun () -> G905.media_part (url905 "gs://b905/d905.csv" "text/csv")));
+   p905 "media b64 webp" (try905 (fun () -> G905.media_part (b64_905 "AA905" "image/x-icon")));
+   p905 "media video gs query" (try905 (fun () -> G905.media_part (url905 "gs://b905/v905.mp4?x=905#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p905 "contents system only" (contents905 [ G905.System "s905"; G905.System "t905"; G905.System "u905" ]);
+   p905 "contents user assistant" (contents905 [ G905.User "u905"; G905.User "v905" ]);
+   p905 "contents reasoning sig" (contents905 [ asst905 ~reasoning905:"r905" () ]);
+   p905 "contents text sig reasoning sig" (contents905 [ asst905 ~text905:"t905" ~reasoning905:"r905" () ]);
+   p905 "contents user content media only" (contents905
+   [ G905.User_content [ mcp905 (b64_905 "AA905" "image/png"); tcp905 "x905" ] ]);
+   p905 "contents assistant content text only" ((try contents905 [ G905.Assistant_content [ mcp905 (b64_905 "AA905" "image/png") ] ] with Failure m905 -> "Failure: " ^ m905));
+   p905 "contents result then assistant" (contents905
+   [ G905.Tool_result { id = "c905"; name = "f"; content = "r905" }; asst905 ~text905:"a905" () ]);
+   p905 "contents system user system user" (contents905
+   [ G905.System "s905"; asst905 ~text905:"a905" (); G905.System "t905" ]);
+   p905 "contents reasoning sig only empty" (contents905 [ asst905 ~text_signature905:"ts905" ~reasoning_signature905:"rs905" () ]);
+   p905 "contents empty assistant" (contents905 [ G905.User "" ]);
+   p905 "contents user spaces" (contents905 [ G905.System "" ]);
+   p905 "contents system tab merge" (contents905 [ G905.User "\r905\t" ]);
+   p905 "contents two results diff" (contents905
+   [ G905.Tool_result { id = "c1"; name = "f"; content = "r905" };
+   G905.Tool_result { id = "c2"; name = "f"; content = "s905" } ]);
+   p905 "contents user content empty" (contents905 [ G905.User_content [] ]);
+   p905 "contents assistant content empty" (contents905 [ G905.Assistant_content [] ]);
+   p905 "contents live3 call keep" (contents905 ~model905:"gemini-4-pro"
+   [ asst905 ~tool_calls905:[ call905 "id905" "f" () ] () ]);
+   p905 "contents gemini2 call omit" (contents905 ~model905:"gemini-2-flash"
+   [ asst905 ~tool_calls905:[ call905 "id905" "f" () ] () ]);
+   p905 "contents user emoji" (contents905 [ G905.System "\240\159\152\128905 & \"q\"" ]);
+   p905 "contents system tags" (contents905 [ G905.User " 905 " ]);
+   p905 "contents assistant text spaces" (contents905 [ asst905 ~reasoning905:"\n905\t" () ]);
+   (* H calls results tool content (24) *)
+   p905 "calls four unsigned" (contents905 [ asst905 ~tool_calls905:
+   [ call905 "c1" "a" ~signature905:"s1" (); call905 "c2" "b" ~signature905:"s2" () ] () ]);
+   p905 "calls signed first only" (contents905 [ asst905 ~tool_calls905:
+   [ call905 "c1" "a" (); call905 "c2" "b" (); call905 "c3" "c" ~signature905:"s905" () ] () ]);
+   p905 "calls signed last only" (contents905 [ asst905 ~tool_calls905:
+   [ call905 "c1" "a" ~signature905:" " (); call905 "c2" "b" ~signature905:"\t" () ] () ]);
+   p905 "call input string" (contents905 [ asst905 ~tool_calls905:[ call905 "c905" "f" ~input905:(str905 "905") () ] () ]);
+   p905 "call input int" (contents905 [ asst905 ~tool_calls905:[ call905 "c905" "f" ~input905:(Message.Int 905) () ] () ]);
+   p905 "call input bool" (contents905 [ asst905 ~tool_calls905:[ call905 "c905" "f" ~input905:(Message.Bool true) () ] () ]);
+   p905 "call input nested array" (contents905 [ asst905 ~tool_calls905:[ call905 "c905" "f"
+   ~input905:(Message.Array [ Message.Int 905; str905 "x905" ]) () ] () ]);
+   p905 "result spaces content" (contents905 [ G905.Tool_result { id = "c905"; name = "f"; content = " " } ]);
+   p905 "result json like" (contents905 [ G905.Tool_result { id = "c905"; name = "f"; content = "{\"x\":905}" } ]);
+   p905 "results same id diff name" (contents905
+   [ G905.Tool_result { id = "c905"; name = "f"; content = "r905" };
+   G905.Tool_result { id = "c905"; name = "g"; content = "r905" } ]);
+   p905 "tool content media only modern" (contents905 [ G905.Tool_result_content { id = "c905"; name = "f";
+   content = [ mcp905 (b64_905 "AA905" "image/png") ] } ]);
+   p905 "tool content legacy text only" (contents905 ~model905:"gemini-2.5-pro"
+   [ G905.Tool_result_content { id = "c905"; name = "f"; content = [ tcp905 "a905"; mcp905 (b64_905 "AA905" "image/png") ] } ]);
+   p905 "pending flush by user" ((try contents905 [ G905.Tool_result_content { id = "c905"; name = "f";
+   content = [ mcp905 (url905 "gs://b905/v905.mp4" "video/mp4") ] }; asst905 ~text905:"next905" () ] with Failure m905 -> "Failure: " ^ m905));
+   p905 "pending flush by result" (contents905 [ G905.Tool_result_content { id = "c905"; name = "f";
+   content = [ mcp905 (b64_905 "AA905" "image/png") ] };
+   G905.User "u905" ]);
+   p905 "result omit gemini2" (contents905 ~model905:"gemini-2.5-flash"
+   [ G905.Tool_result { id = "c905"; name = "f"; content = "r905" } ]);
+   p905 "result keep gemini3" (contents905 ~model905:"gemini-4-pro"
+   [ G905.Tool_result { id = "c905"; name = "f"; content = "r905" } ]);
+   p905 "call name unicode" (contents905 [ asst905 ~tool_calls905:[ call905 "c905" "f905/g" () ] () ]);
+   p905 "call id spaces" (contents905 [ asst905 ~tool_calls905:[ call905 " c905 " "f905" () ] () ]);
+   p905 "result name empty" (contents905 [ G905.Tool_result { id = "c905"; name = ""; content = "r905" } ]);
+   p905 "tool content three texts" (contents905 [ G905.Tool_result_content { id = "c905"; name = "f";
+   content = [ mcp905 (b64_905 "AA905" "image/png"); mcp905 (b64_905 "BB905" "image/jpeg") ] } ]);
+   p905 "tool content media text media" (contents905 [ G905.Tool_result_content { id = "c905"; name = "f";
+   content = [ tcp905 "pre905"; mcp905 (b64_905 "AA905" "image/png") ] } ]);
+   p905 "tool content legacy bytes text" ((try contents905 ~model905:"gemini-2.5-flash"
+   [ G905.Tool_result_content { id = "c905"; name = "f"; content =
+   [ tcp905 "head905"; mcp905 (url905 "gs://b905/a905.mp3" "audio/mpeg") ] } ] with Failure m905 -> "Failure: " ^ m905));
+   p905 "tool content modern ref inline" ((try contents905 [ G905.Tool_result_content { id = "c905"; name = "f";
+   content = [ mcp905 (ref905 "google" "files/905" "image/png"); tcp905 "cap905" ] } ] with Failure m905 -> "Failure: " ^ m905));
+   p905 "calls text reasoning calls" (contents905 [ asst905 ~text905:"t905"
+   ~tool_calls905:[ call905 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req905 [ G905.User "hi905" ] in
+   p905 "gen temp zero" (gen905 { req0 with temperature = Some 0.905 });
+   p905 "gen temp negative" (gen905 { req0 with temperature = Some (-1.) });
+   p905 "gen top p one" (gen905 { req0 with top_p = Some 1. });
+   p905 "gen top k zero" (gen905 { req0 with top_k = Some 0 });
+   p905 "gen seed negative" (gen905 { req0 with seed = Some (-905) });
+   p905 "gen max zero" (gen905 { req0 with max_tokens = Some 0 });
+   p905 "gen penalties zero" (gen905 { req0 with frequency_penalty = Some (-0.905); presence_penalty = Some 0.905 });
+   p905 "gen stop empty list" (gen905 { req0 with stop = Some [ ""; "" ] });
+   p905 "gen stop one empty" (gen905 { req0 with stop = Some [ "a905"; "a905"; "b905" ] });
+   p905 "gen budget zero" (gen905 { req0 with options = { G905.default_options with thinking_config =
+   Some { G905.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p905 "gen budget negative" (gen905 { req0 with options = { G905.default_options with thinking_config =
+   Some { G905.thinking_budget = Some (-905); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p905 "gen include false" (gen905 { req0 with options = { G905.default_options with thinking_config =
+   Some { G905.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p905 "gen level high" (gen905 { req0 with options = { G905.default_options with thinking_config =
+   Some { G905.thinking_budget = None; include_thoughts = None; thinking_level = Some "low905" } } });
+   p905 "gen level High caps" (gen905 { req0 with options = { G905.default_options with thinking_config =
+   Some { G905.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p905 "gen level empty" (gen905 { req0 with options = { G905.default_options with thinking_config =
+   Some { G905.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p905 "body cached spaces" (body905 { req0 with options = { G905.default_options with cached_content = Some "cachedContents/abc905" } });
+   p905 "body tier flex" (body905 { req0 with options = { G905.default_options with service_tier = Some "flex905" } });
+   p905 "body tier unknown" (body905 { req0 with options = { G905.default_options with service_tier = Some "priority" } });
+   p905 "body labels empty key val" (body905 { req0 with options = { G905.default_options with
+   labels = [ ("", "v905"); ("k905", "") ] } });
+   p905 "body safety array" (body905 { req0 with options = { G905.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p905 "body safety null" (body905 { req0 with options = { G905.default_options with
+   safety_settings = Some Message.Null } });
+   p905 "body safety int" (body905 { req0 with options = { G905.default_options with
+   safety_settings = Some (Message.Int 905) } });
+   p905 "body system one empty" (body905 { req0 with system = [ ""; "" ] });
+   p905 "body tools two" (body905 { req0 with tools = [ tool905 "f905"; tool905 "g905" ] });
+   p905 "body choice required no tools" (body905 { req0 with tool_choice = Some G905.Auto });
+   p905 "body choice auto tools" (body905 { req0 with tools = [ tool905 "f905" ]; tool_choice = Some (G905.Function "f905") });
+   p905 "body model legacy" (body905 (req905 ~model905:"gemini-2.0-flash" [ G905.User "hi905" ]));
+   p905 "gen all fields" (gen905 { req0 with max_tokens = Some 1810; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 905; stop = Some [ "x905" ] });
+   (* J error of event (16) *)
+   let eoe s = err905 (G905.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p905 "err code 400 plain" (eoe {|{"error":{"message":"ia905","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p905 "err code 401" (eoe {|{"error":{"message":"ua905","code":401,"status":"UNAUTHENTICATED"}}|});
+   p905 "err code 403 plain" (eoe {|{"error":{"message":"pd905","code":403}}|});
+   p905 "err code 429 plain" (eoe {|{"error":{"message":"rl905","code":429}}|});
+   p905 "err code 500 plain" (eoe {|{"error":{"message":"int905","code":500}}|});
+   p905 "err code 502" (eoe {|{"error":{"message":"bg905","code":502}}|});
+   p905 "err code 503 no status" (eoe {|{"error":{"message":"de905","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p905 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc905","code":499}}|});
+   p905 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p905 "err code string numeric" (eoe {|{"error":{"message":"m905","code":"429"}}|});
+   p905 "err code float" (eoe {|{"error":{"message":"m905","code":400.5}}|});
+   p905 "err null fields" (eoe {|{"error":[]}|});
+   p905 "err empty object" (eoe {|{"error":905}|});
+   p905 "err details message" (eoe {|{"error":{"message":"m905","code":400,"details":[{"x":905}]}}|});
+   p905 "err status lowercase" (eoe {|{"error":{"message":"m905","code":400,"status":"invalid_argument"}}|});
+   p905 "err top level string" (eoe {|"e905"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G905.map_finish_reason r tc) in
+   p905 "fin stop no tools" (fin (Some "STOP") false);
+   p905 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p905 "fin safety no tools" (fin (Some "SAFETY") true);
+   p905 "fin recitation" (fin (Some "RECITATION") false);
+   p905 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p905 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p905 "fin spii" (fin (Some "SPII") false);
+   p905 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p905 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p905 "fin other" (fin (Some "OTHER") false);
+   p905 "fin unspecified no tools" (fin None false);
+   p905 "terminal stop" (match G905.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p905 "terminal max tokens" (match G905.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p905 "terminal other" (match G905.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p905 "terminal none" (match G905.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p905 "filtered recitation" (b905 (G905.content_filtered (Some "IMAGE_SAFETY")));
+   p905 "filtered blocklist" (b905 (G905.content_filtered (Some "SPII")));
+   p905 "filtered spii" (b905 (G905.content_filtered (Some "BLOCKLIST")));
+   p905 "filtered none" (b905 (G905.content_filtered (Some "MAX_TOKENS")));
+   p905 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G905.content_filter_reasons)
+   (List.length G905.error_finish_reasons) (List.length G905.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage905 (G905.map_usage (Stream.Json.parse_opt s)) in
+   p905 "usage prompt only" (mu {|{"promptTokenCount":1810,"candidatesTokenCount":905}|});
+   p905 "usage candidates only" (mu {|{"candidatesTokenCount":1810,"thoughtsTokenCount":905}|});
+   p905 "usage total only" (mu {|{"totalTokenCount":1810,"promptTokenCount":905}|});
+   p905 "usage thoughts only" (mu {|{"promptTokenCount":905,"cachedContentTokenCount":1810,"thoughtsTokenCount":905}|});
+   p905 "usage cached only" (mu {|{"toolUsePromptTokenCount":905,"thoughtsTokenCount":905,"candidatesTokenCount":905}|});
+   p905 "usage tooluse only" (mu {|{"promptTokenCount":-905,"candidatesTokenCount":905}|});
+   p905 "usage negative prompt" (mu {|{"totalTokenCount":905.9,"promptTokenCount":1810.5}|});
+   p905 "usage float counts" (mu {|{"promptTokenCount":905,"cost":905}|});
+   p905 "usage cost string" (mu {|{"trafficType":"ON_DEMAND905","promptTokenCount":905}|});
+   p905 "usage empty object" (mu {|null|});
+   p905 "usage null json" (mu {|{"promptTokenCount":905,"candidatesTokenCount":905,"totalTokenCount":1810,"cachedContentTokenCount":905,"thoughtsTokenCount":905,"toolUsePromptTokenCount":905,"cost":0.905}|});
+   p905 "usage extra fields" (mu {|{"candidatesTokenCount":905,"totalTokenCount":905}|});
+   let cont ss = usage905 (G905.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p905 "continued empty" (cont [ {|{"candidatesTokenCount":905,"cost":1.905}|} ]);
+   p905 "continued single" (cont [ {|{"promptTokenCount":905,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1810,"candidatesTokenCount":6}|}; {|{"promptTokenCount":905,"candidatesTokenCount":7}|} ]);
+   p905 "continued three cost" (cont
+   [ {|{"promptTokenCount":905,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p905 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":905,"totalTokenCount":1810}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":905}|} ]);
+   p905 "continued cached sum" (cont
+   [ {|{"promptTokenCount":905,"cost":0.905}|}; {|{"promptTokenCount":1810,"cost":0.444}|} ]);
+   p905 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":905}|}; {|{"candidatesTokenCount":1810}|} ]);
+   p905 "sum tokens empty" (match G905.sum_tokens [ Some 1810.; Some (-905.) ] with None -> "none" | Some f -> string_of_float f);
+   p905 "sum tokens single neg" (match G905.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p905 "step text finish same" (seq905
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi905","thought":true}]}}]}|} ]);
+   p905 "step call finish same" (seq905
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre905"},{"functionCall":{"id":"c905","name":"f","args":{"x":905}}}]}}]}|} ]);
+   p905 "step reasoning only frame" (step1_905 (cand905 {|{"thoughtSignature":"ts905"}|}));
+   p905 "step two calls same frame" (step1_905 (cand905
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":905}}}|}));
+   p905 "step thought sig only part" (step1_905 (cand905 {|{"text":"t905","thought":true,"thoughtSignature":"sig905"}|}));
+   p905 "step text empty no thought" (seq905 [ cand905 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p905 "step call args string" (step1_905 (cand905 {|{"functionCall":{"id":"c905","name":"f","args":"905"}}|}));
+   p905 "step call args int" (step1_905 (cand905 {|{"functionCall":{"id":"c905","name":"f","args":[905]}}|}));
+   p905 "step call args null" (step1_905 (cand905 {|{"functionCall":{"id":"c905","name":"f","args":null}}|}));
+   p905 "step call args array" (step1_905 (cand905 {|{"functionCall":{"id":905,"name":"f","args":{}}}|}));
+   p905 "step call id numeric" (step1_905 (cand905 {|{"functionCall":{"id":"c905","name":905,"args":{}}}|}));
+   p905 "step call name numeric" (step1_905 (cand905 {|{"functionCall":{"id":"c905","name":"f"}}|}));
+   p905 "step executable code part" (step1_905 (cand905 {|{"executableCode":{"language":"PYTHON","code":"x=905"}}|}));
+   p905 "step inline missing mime" (step1_905 (cand905 {|{"inlineData":{"data":"AA905"}}|}));
+   p905 "step inline missing data" (step1_905 (cand905 {|{"inlineData":{"mimeType":"image/png","data":905}}|}));
+   p905 "step file data part" (step1_905 (cand905 {|{"fileData":{"fileUri":"gs://b905/v905.mp4"}}|}));
+   p905 "step candidate index" (step1_905
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p905 "step finish numeric" (seq905 [ {|{"candidates":[{"finishReason":905}]}|} ]);
+   p905 "step usage only frame" (seq905 [ {|{"usageMetadata":"u905"}|} ]);
+   p905 "step feedback other" (seq905 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p905 "step error code string" (step1_905 {|{"error":{"message":"m905","code":503,"status":"UNAVAILABLE"}}|});
+   p905 "step candidates empty" (seq905 [ {|{"candidates":[{}]}|} ]);
+   p905 "step candidates null" (seq905 [ {|{"candidates":[905]}|} ]);
+   p905 "step top array" (step1_905 {|[]|});
+   p905 "step top number" (step1_905 {|905|});
+   p905 "step role MODEL caps" (step1_905 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi905"}]}}]}|});
+   p905 "step text thought false" (step1_905 (cand905 {|{"text":"hi905","thought":"true"}|}));
+   p905 "step text thought string" (step1_905 (cand905 {|{"text":"hi905"},{"functionCall":{"id":"c905","name":"f","args":{}},"thoughtSignature":"cs905"}|}));
+   (* N seq finish next sse (16) *)
+   p905 "seq text then error" (seq905 [ cand905 {|{"text":"hi905","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p905 "seq call finish max" (seq905 [ cand905 {|{"functionCall":{"id":"c905","name":"f","args":{}}}|};
+   {|{"error":{"message":"m905","code":500}}|} ]);
+   p905 "seq next before any" (seqnr905 [ `N; `S {|{"text":"hi905"}|}; `N ]);
+   p905 "seq next after finish" (seqnr905 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late905"}|} ]);
+   p905 "sse crlf" (evs905 (G905.parse_sse ("data: " ^ cand905 {|{"text":"hi905"}|} ^ "\r\n\r\n")));
+   p905 "sse multiline data" (evs905 (G905.parse_sse ("event: message905\ndata: " ^ cand905 {|{"text":"hi905"}|} ^ "\n\n")));
+   p905 "sse done marker" (evs905 (G905.parse_sse "data: [DONE] \n\n"));
+   p905 "sse empty body" (evs905 (G905.parse_sse ": only905\n\n"));
+   p905 "sse include raw error" (evs905 (G905.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m905\",\"code\":503}}\n\n"));
+   p905 "seq two finishes" (seq905 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p905 "seq feedback then finish" (seq905 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p905 "seq usage twice finish" (seq905
+   [ {|{"usageMetadata":{"promptTokenCount":905,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1810,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p905 "sse custom route valid" (evs905 (G905.parse_sse ~route:"vertex/generate905"
+   ("data: " ^ cand905 {|{"text":"hi905"}|} ^ "\n\n")));
+   p905 "sse custom metadata key" (evs905 (G905.parse_sse ~metadata_key:"vertex905"
+   ("data: " ^ cand905 {|{"text":"hi905"}|} ^ "\n\n")));
+   p905 "seq reasoning call sig" (seq905 [ cand905 {|{"text":"r905","thought":true,"thoughtSignature":"rs905"}|};
+   cand905 {|{"functionCall":{"id":"c905","name":"f","args":{}},"thoughtSignature":"cs905"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p905 "finish events empty parser" (evs905 (Ok (G905.finish_events (G905.create_parser ()))))
+   end in
+   let all905 = List.rev !M905.collected905 in
+   let slice905 a905 b905 =
+     List.filteri (fun i905 _ -> i905 >= a905 && i905 < b905) all905
+   in
+   check "D905 1 path consts"
+     (slice905 0 8 =
+      [
+        "/models/m905;x:streamGenerateContent?alt=sse";
+        "/models/m905(y):streamGenerateContent?alt=sse";
+        "/models/m905&x:streamGenerateContent?alt=sse";
+        "/models/m905%q:streamGenerateContent?alt=sse";
+        "/models/models//m905:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2322|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini905 false true true" ])
+   ;
+   check "D905 2 legacy suffix punct"
+     (slice905 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D905 3 legacy version caps"
+     (slice905 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D905 4 omits majors"
+     (slice905 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D905 5 omits live gemma"
+     (slice905 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D905 6 fit escape wrap"
+     (slice905 40 48 =
+      [
+        "512";
+        "905";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-905";
+        "5" ])
+   ;
+   check "D905 7 escape tool schema"
+     (slice905 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"905\"&amp;&lt;&gt;";
+        "&amp;quot;905&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra905\\nb905\\n</system-update>" ])
+   ;
+   check "D905 8 tool config media"
+     (slice905 56 64 =
+      [
+        "{\"text\":\"v905 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s905\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"905\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"905\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f905 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f905\"]}}" ])
+   ;
+   check "D905 9 media ref bytes"
+     (slice905 64 72 =
+      [
+        "\240\159\152\128&amp;905";
+        "<system-update>\\n&lt;&lt;905&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f905\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string905\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b905/v905.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D905 10 media types gs"
+     (slice905 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/905\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzkwNQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA905\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA905\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA905\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D905 11 contents system sig"
+     (slice905 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA905\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b905/v905.mp4?x=905#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns905\\n</system-update>\"},{\"text\":\"<system-update>\\nt905\\n</system-update>\"},{\"text\":\"<system-update>\\nu905\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u905\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v905\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r905\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r905\",\"thought\":true},{\"text\":\"t905\"}]}]" ])
+   ;
+   check "D905 12 contents empty lists"
+     (slice905 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA905\"}},{\"text\":\"x905\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA905\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r905\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a905\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns905\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a905\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt905\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r905\\t\"}]}]" ])
+   ;
+   check "D905 13 contents omit emoji"
+     (slice905 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r905\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s905\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id905\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128905 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 905 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n905\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D905 14 calls signed inputs"
+     (slice905 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s905\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c905\",\"name\":\"f\",\"args\":\"905\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c905\",\"name\":\"f\",\"args\":905},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c905\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c905\",\"name\":\"f\",\"args\":[905,\"x905\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D905 15 call inputs results"
+     (slice905 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":905}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r905\"}}},{\"functionResponse\":{\"id\":\"c905\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r905\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA905\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a905\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA905\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b905/v905.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next905\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA905\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u905\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r905\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r905\"}}}]}]" ])
+   ;
+   check "D905 16 tool content pending"
+     (slice905 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c905\",\"name\":\"f905/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c905 \",\"name\":\"f905\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r905\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA905\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB905\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre905\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA905\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c905\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap905\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/905\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t905\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D905 17 result omit keep"
+     (slice905 128 136 =
+      [
+        "{\"temperature\":0.905}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-905}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.905,\"presencePenalty\":0.905}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D905 18 tool content order"
+     (slice905 136 144 =
+      [
+        "{\"stopSequences\":[\"a905\",\"a905\",\"b905\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-905,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low905\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc905\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}]}" ])
+   ;
+   check "D905 19 gen temp top seed"
+     (slice905 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"serviceTier\":\"flex905\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"labels\":{\"\":\"v905\",\"k905\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"safetySettings\":905}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f905\",\"description\":\"d-f905\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g905\",\"description\":\"d-g905\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D905 20 gen budget level body"
+     (slice905 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f905\",\"description\":\"d-f905\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f905\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi905\"}]}]}";
+        "{\"maxOutputTokens\":1810,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":905,\"stopSequences\":[\"x905\"]}";
+        "problem=invalid-request message=ia905 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia905\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua905 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua905\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd905 status=403 code=- body={\"error\":{\"message\":\"pd905\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl905 status=429 code=- body={\"error\":{\"message\":\"rl905\",\"code\":429}} cause=-" ])
+   ;
+   check "D905 21 body tier labels safety"
+     (slice905 160 168 =
+      [
+        "problem=internal message=int905 status=500 code=- body={\"error\":{\"message\":\"int905\",\"code\":500}} cause=-";
+        "problem=internal message=bg905 status=502 code=- body={\"error\":{\"message\":\"bg905\",\"code\":502}} cause=-";
+        "problem=internal message=de905 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de905\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc905 status=499 code=- body={\"error\":{\"message\":\"cc905\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m905 status=- code=429 body={\"error\":{\"message\":\"m905\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m905 status=400 code=- body={\"error\":{\"message\":\"m905\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D905 22 body system tools choice"
+     (slice905 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":905} cause=-";
+        "problem=invalid-request message=m905 status=400 code=- body={\"error\":{\"message\":\"m905\",\"code\":400,\"details\":[{\"x\":905}]}} cause=-";
+        "problem=invalid-request message=m905 status=400 code=invalid_argument body={\"error\":{\"message\":\"m905\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e905\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D905 23 error codes status"
+     (slice905 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D905 24 error fields top"
+     (slice905 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D905 25 finish mapping terminal"
+     (slice905 192 200 =
+      [
+        "in=1810. out=905. noncached=1810. cached=- reasoning=- total=2715. cost=- src=-";
+        "in=- out=2715. noncached=- cached=- reasoning=905. total=2715. cost=- src=-";
+        "in=905. out=- noncached=905. cached=- reasoning=- total=1810. cost=- src=-";
+        "in=905. out=- noncached=0. cached=1810. reasoning=905. total=905. cost=- src=-";
+        "in=905. out=1810. noncached=905. cached=- reasoning=905. total=2715. cost=- src=-";
+        "in=-905. out=905. noncached=-905. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1810.5 out=- noncached=1810.5 cached=- reasoning=- total=905.9 cost=- src=-";
+        "in=905. out=- noncached=905. cached=- reasoning=- total=905. cost=905. src=provider" ])
+   ;
+   check "D905 26 filtered usage single"
+     (slice905 200 208 =
+      [
+        "in=905. out=- noncached=905. cached=- reasoning=- total=905. cost=- src=-";
+        "None";
+        "in=1810. out=1810. noncached=905. cached=905. reasoning=905. total=1810. cost=0.905 src=provider";
+        "in=- out=905. noncached=- cached=- reasoning=- total=905. cost=- src=-";
+        "in=- out=905. noncached=- cached=- reasoning=- total=905. cost=1.905 src=provider";
+        "in=905. out=18. noncached=905. cached=- reasoning=- total=923. cost=- src=-";
+        "in=905. out=3. noncached=805. cached=100. reasoning=- total=908. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=955. total=- cost=- src=-" ])
+   ;
+   check "D905 27 usage combos continued"
+     (slice905 208 216 =
+      [
+        "in=905. out=- noncached=905. cached=- reasoning=- total=905. cost=1.349 src=provider";
+        "in=- out=2715. noncached=- cached=- reasoning=- total=2715. cost=- src=-";
+        "905.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi905 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre905 native=None | Text_end text-0 native=None | Tool_call c905 f {\"x\":905} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":905} native=None" ])
+   ;
+   check "D905 28 continued sum parser"
+     (slice905 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t905 native=google={\"thoughtSignature\":\"sig905\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c905 f \"905\" native=None";
+        "Ok[1] Tool_call c905 f [905] native=None";
+        "Ok[1] Tool_call c905 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c905 f {} native=None" ])
+   ;
+   check "D905 29 parser calls args"
+     (slice905 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA905\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":905}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D905 30 parser parts candidates"
+     (slice905 232 240 =
+      [
+        "Error problem=internal message=m905 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m905\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi905 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi905 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi905 native=None | Text_end text-0 native=None | Tool_call c905 f {} native=google={\"thoughtSignature\":\"cs905\"}" ])
+   ;
+   check "D905 31 seq next sse"
+     (slice905 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi905 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c905 f {} native=None ;; Error problem=internal message=m905 status=500 code=- body={\"error\":{\"message\":\"m905\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi905 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi905 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D905 32 sse seq text finish"
+     (slice905 248 256 =
+      [
+        "Error problem=internal message=m905 status=503 code=- body={\"error\":{\"message\":\"m905\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1810. out=2. noncached=1810. cached=- reasoning=- total=1812. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi905 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi905 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r905 native=google={\"thoughtSignature\":\"rs905\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs905\"} | Tool_call c905 f {} native=google={\"thoughtSignature\":\"cs905\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
