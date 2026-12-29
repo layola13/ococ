@@ -1702,6 +1702,14 @@ let replay_group_menu provider group =
             "Endpoint path override";
           opt
             ~description:
+              (match Cxu_common.get_int "contextWindow" group with
+               | Some value when value >= 1024 ->
+                   string_of_int value
+               | _ -> "empty/0 · model default")
+            (tr "settings.relay.groupContextWindow"
+               "Context window");
+          opt
+            ~description:
               (Printf.sprintf "%d keys · mode %s%s"
                  (List.length keys)
                  (Cxu_common.get_string_default "keyMode" "polling"
@@ -1731,7 +1739,7 @@ let replay_group_menu provider group =
           opt (back_label ());
         ]
     with
-    | None | Some 16 -> Ok []
+    | None | Some 17 -> Ok []
     | Some 1 -> (
         (* protocol: set + sync (cxu-group-set syncs, host
            hot-loads the new npm entry) + fetch to validate
@@ -1851,6 +1859,48 @@ let replay_group_menu provider group =
                     "endpointPathOverride=" ^ path ])
             |> ignore;
             loop ())
+    | Some 6 -> (
+        (* cxu original group contextWindow: empty/0 (or
+           <1024, dropped on save) = model default; sync
+           writes limit.context so /model and the compaction
+           ceiling follow *)
+        match
+          dialog_prompt
+            ~title:
+              (tr "settings.relay.groupContextWindow"
+                 "Context window")
+            ~description:
+              "Leave empty or use 0 for the model default;                for example, use 200000 for NVIDIA."
+            ~value:
+              (match
+                 Cxu_common.get_int "contextWindow" group
+               with
+               | Some value when value >= 1024 ->
+                   string_of_int value
+               | _ -> "")
+            ~placeholder:"258000" ()
+          |> Option.map String.trim
+        with
+        | None -> loop ()
+        | Some value -> (
+            match
+              if value = "" then Some 0
+              else int_of_string_opt value
+            with
+            | Some n when n >= 0 ->
+                show_result_async "Context window"
+                  (fun () ->
+                    Cxu_common.exec_args "cxu-group-set"
+                      [ pid; !gid;
+                        "contextWindow=" ^ string_of_int n ])
+                |> ignore;
+                loop ()
+            | _ ->
+                dialog_alert ~title:"Context window"
+                  ~message:
+                    "Enter a whole number of tokens, or empty/0                      for the model default."
+                  ();
+                loop ()))
     | Some 0 -> (
         match
           dialog_select ~title:(tr "settings.relay.models" "Models")
@@ -1882,7 +1932,7 @@ let replay_group_menu provider group =
                 |> ignore;
                 loop ())
         | Some _ -> loop ())
-    | Some 6 -> (
+    | Some 7 -> (
         (* key rotation pool: list (masked), add, remove,
            clear, rotate preview, test each, keyMode.
            Single key = no rotation (pick_key). *)
@@ -2001,10 +2051,10 @@ let replay_group_menu provider group =
                 loop ()
             | _ -> loop ())
         | None -> loop ())
-    | Some 7 ->
+    | Some 8 ->
         ignore (fetch_models_panel pid !gid);
         loop ()
-    | Some 8 ->
+    | Some 9 ->
         ignore
           (edit_fields_panel ~provider:false
              ~title:(Printf.sprintf "Edit group %s / %s" pid !gid)
@@ -2089,7 +2139,7 @@ let replay_group_menu provider group =
                then ignore (fetch_models_panel pid !gid))
              ());
         loop ()
-    | Some 9 -> (
+    | Some 10 -> (
         (* Rename group: first-level row, reuses the Edit
            group fields name= logic (cxu-group-set) *)
         match
@@ -2120,7 +2170,7 @@ let replay_group_menu provider group =
                 ignore (show_result "Rename group" result);
                 loop ()
             | None -> loop ()))
-    | Some 10 -> (
+    | Some 11 -> (
         (* model mapping: from -> to rules, panel list/add/remove *)
         let rules =
           match Cxu_common.get "modelMapping" group with
@@ -2179,7 +2229,7 @@ let replay_group_menu provider group =
                     |> ignore;
                     loop ()))
         | _ -> loop ())
-    | Some 11 -> (
+    | Some 12 -> (
         match
           dialog_select ~title:(tr "settings.relay.commandBlacklist" "Dangerous command blacklist")
             [ opt "Rules"; opt "Check a command…"; opt (back_label ()) ]
@@ -2201,12 +2251,12 @@ let replay_group_menu provider group =
                 |> ignore;
                 loop ())
         | _ -> loop ())
-    | Some 12 ->
+    | Some 13 ->
         show_result_async "Test channel"
           (fun () -> (Cxu_common.exec_args "cxu-test" [ pid; !gid ]))
         |> ignore;
         loop ()
-    | Some 13 -> (
+    | Some 14 -> (
         (* export this group to an external CLI: preview the
            exact config write (token masked), confirm, then
            on; off restores the pre-on backup *)
@@ -2274,7 +2324,7 @@ let replay_group_menu provider group =
                 loop ()
             | _ -> loop ())
         | _ -> loop ())
-    | Some 14 -> (
+    | Some 15 -> (
         match
           prompt_required ~title:"Clone group as"
             ~placeholder:(!gid ^ "-copy") ()
@@ -2286,7 +2336,7 @@ let replay_group_menu provider group =
                  [ pid; !gid; new_name ]))
             |> ignore;
             loop ())
-    | Some 15 ->
+    | Some 16 ->
         if
           dialog_confirm ~title:"Remove group"
             ~message:(Printf.sprintf "Remove %s / %s?" pid !gid)
