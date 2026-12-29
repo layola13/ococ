@@ -454213,5 +454213,816 @@ finish") reqh with
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D877 Provider_openai hundred-twenty-second deep
+     boundary remainder: rotation D874 openai
+     hundred-twenty-first/D875 gemini
+     hundred-twenty-first/D876 ai_core
+     hundred-twenty-second, next openai
+     hundred-twenty-second; self-take continuation,
+     D874-D876 delivered, member msgs record-only,
+     no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twenty-first prior faces
+     still has a full remainder (159/256 values
+     differ from D874 after rotation numeric
+     normalization, generic-numeric 136/256),
+     so Provider_openai hundred-twenty-second
+     is taken.
+     Pins flipped spellings/shapes with
+     877/1754 values (255/255 gen573 shapes
+     flipped forward a->b, same as D871
+     direction, opposite D874, no exceptions;
+     pi/DBL_MAX invariant literals measured,
+     neither contains ren target 874, see
+     gen877.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body877.inc /
+     labels877.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P877 = Provider_openai in
+  let js877 = P877.json_to_string in
+  let obj877 f877 = Message.Object f877 in
+  let str877 s877 = Message.String s877 in
+  let so877 = function None -> "None" | Some s877 -> "Some " ^ s877 in
+  let fo877 = function
+    | None -> "None" | Some f877 -> "Some " ^ string_of_float f877 in
+  let io877 = function
+    | None -> "None" | Some i877 -> "Some " ^ string_of_int i877 in
+  let b877 = string_of_bool in
+  let req877 ?(provider877 = "openai") ?(base_url877 = "")
+      ?(model877 = "m877") msgs877 =
+    { (P877.default_request ~provider:provider877 ~model:model877 msgs877)
+      with P877.base_url = base_url877 } in
+  let err877 (e877 : P877.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e877.problem e877.message (io877 e877.status) (so877 e877.code)
+      (so877 e877.body)
+      (match e877.http with
+       | None -> "None"
+       | Some h877 ->
+           h877.Provider_error.url ^ "/" ^ string_of_int h877.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k877, v877) -> k877 ^ "=" ^ v877) h877.headers))
+      (io877 e877.retry_after_ms) (so877 e877.cause) in
+  let usage877 = function
+    | None -> "None"
+    | Some (u877 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo877 u877.inputTokens) (fo877 u877.outputTokens)
+          (fo877 u877.nonCachedInputTokens) (fo877 u877.cacheReadInputTokens)
+          (fo877 u877.cacheWriteInputTokens) (fo877 u877.reasoningTokens)
+          (fo877 u877.totalTokens) (fo877 u877.cost_usd)
+          (match u877.cost_source with None -> "-" | Some s877 -> s877) in
+  let ev877 = function
+    | Turn.Text_start t877 -> "Text_start " ^ t877.id
+    | Turn.Text_delta t877 -> "Text_delta " ^ t877.id ^ " " ^ t877.text
+    | Turn.Text_end t877 -> "Text_end " ^ t877.id
+    | Turn.Reasoning_start t877 -> "Reasoning_start " ^ t877.id
+    | Turn.Reasoning_delta t877 ->
+        "Reasoning_delta " ^ t877.id ^ " " ^ t877.text
+    | Turn.Reasoning_end t877 -> "Reasoning_end " ^ t877.id
+    | Turn.Tool_input_start t877 -> "Tool_input_start " ^ t877.id ^ " " ^ t877.name
+    | Turn.Tool_input_delta t877 ->
+        "Tool_input_delta " ^ t877.id ^ " " ^ t877.name ^ " " ^ t877.text
+    | Turn.Tool_input_end t877 -> "Tool_input_end " ^ t877.id ^ " " ^ t877.name
+    | Turn.Tool_input_error t877 ->
+        "Tool_input_error " ^ t877.id ^ " " ^ t877.name ^ " raw=" ^ t877.raw
+    | Turn.Tool_call t877 ->
+        "Tool_call " ^ t877.id ^ " " ^ t877.name ^ " " ^ js877 t877.input
+        ^ " pe=" ^ (match t877.providerExecuted with
+                    | None -> "-" | Some x877 -> b877 x877)
+        ^ " nat=" ^ (match t877.native with
+                     | None -> "-" | Some ns877 -> js877 (obj877 ns877))
+    | Turn.Finish t877 ->
+        "Finish " ^ Turn.finish_reason_to_string t877.finish.Turn.reason
+        ^ " raw=" ^ Option.value t877.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage877 t877.usage
+    | Turn.Raw r877 -> "Raw " ^ js877 r877
+    | _ -> "Other" in
+  let evs877 = function
+    | Ok es877 ->
+        "Ok[" ^ string_of_int (List.length es877) ^ "] "
+        ^ String.concat " | " (List.map ev877 es877)
+    | Error e877 -> "Error " ^ err877 e877 in
+  let seq877 ?(require877 = true) ?(raw877 = false) payloads877 =
+    let parser877 =
+      P877.create_parser ~require_finish_reason:require877
+        ~include_raw:raw877 () in
+    let steps877 =
+      List.map (fun p877 -> evs877 (P877.step parser877 p877)) payloads877 in
+    String.concat " ;; " steps877
+    ^ " ;; finish: " ^ evs877 (P877.finish_events parser877) in
+  let sse877 ?(require877 = true) ?(raw877 = false) body877 =
+    evs877
+      (P877.parse_sse ~require_finish_reason:require877 ~include_raw:raw877
+         body877) in
+  let expl877 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t877 ->
+        "targets[" ^ String.concat "," t877.targets ^ "]cap="
+        ^ io877 t877.max_breakpoints in
+  let asset877 source877 mt877 : Ai_core.Media.asset =
+    { source = source877; media_type = mt877 } in
+  let bytes877 mt877 data877 =
+    asset877 (Ai_core.Media.Bytes { data = data877; media_type = mt877 }) mt877 in
+  let b64_877 mt877 data877 =
+    asset877 (Ai_core.Media.Base64 { data = data877; media_type = mt877 }) mt877 in
+  let url877 mt877 u877 =
+    asset877
+      (Ai_core.Media.Url { url = u877; media_type = Some mt877; expires_at = None })
+      mt877 in
+  let ref877 mt877 =
+    asset877
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt877 })
+      mt877 in
+  let try877 f877 = try js877 (f877 ()) with Failure m877 -> "Failure:" ^ m877 in
+  let text877 t877 = Ai_core.Content_part.Text t877 in
+  let med877 ?filename877 a877 =
+    Ai_core.Content_part.Media { asset = a877; filename = filename877; native = None } in
+  let marker877 = Some (obj877 [ ("type", str877 "ephemeral") ]) in
+  let asst877 ?(text877 = "") ?reasoning877 ?(parts877 = []) ?(calls877 = []) () =
+    P877.Assistant
+      { text = text877; reasoning = reasoning877; reasoning_parts = parts877;
+        tool_calls = calls877 } in
+  let call877 id877 name877 input877 : P877.tool_call =
+    { id = id877; name = name877; input = input877; native = None } in
+  let tool877 name877 =
+    P877.make_tool ~name:name877 ~description:"d" ~input_schema:(obj877 []) () in
+  let body877 r877 = try877 (fun () -> P877.body r877) in
+  let schema877 =
+    obj877
+      [ ("type", str877 "object");
+        ("properties", obj877 [ ("input", obj877 [ ("type", str877 "string") ]) ]);
+        ("required", Message.Array [ str877 "input" ]) ] in
+  let ff877 name877 =
+    P877.make_tool ~name:name877 ~description:"d" ~input_schema:schema877
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl877 r877 = expl877 (P877.explicit_of_request r877) in
+  let fr877 r877 =
+    match P877.map_finish_reason r877 with
+    | Ok f877 -> Turn.finish_reason_to_string f877
+    | Error e877 -> "Error:" ^ e877.problem ^ ":" ^ e877.message in
+   let collected877 = ref [] in
+   let p877 _label877 value877 = collected877 := value877 :: !collected877 in
+  (
+  p877 "consts rev" (P877.path ^ "|" ^ P877.default_base_url ^ "|" ^ P877.adapter);
+  p877 "body empty model slash" (body877 (req877 ~model877:"877@Model:877;z=1754" []));
+  p877 "js float 0" (js877 (Message.Float (877.375)));
+  p877 "js float 1" (js877 (Message.Float (-0.877)));
+  p877 "js float 2" (js877 (Message.Float (8.77e11)));
+  p877 "js float 3" (js877 (Message.Float (-1.754e14)));
+  p877 "js float 4" (js877 (Message.Float (877.1754)));
+  p877 "js float 5" (js877 (Message.Float (2e-323)));
+  p877 "js float 6" (js877 (Message.Float (8.77e-308)));
+  p877 "js float 7" (js877 (Message.Float (2.2250738585072014e-308)));
+  p877 "mj '00'" (js877 (P877.message_of_json (Json.Number "87700")));
+  p877 "mj '-00'" (js877 (P877.message_of_json (Json.Number "+877.5")));
+  p877 "mj '+2'" (js877 (P877.message_of_json (Json.Number "877E3")));
+  p877 "mj '007'" (js877 (P877.message_of_json (Json.Number "877_000_877")));
+  p877 "mj '2.'" (js877 (P877.message_of_json (Json.Number "877.e2")));
+  p877 "mj '.25'" (js877 (P877.message_of_json (Json.Number "-.877")));
+  p877 "mj '2e'" (js877 (P877.message_of_json (Json.Number "877e")));
+  p877 "mj '2e-'" (js877 (P877.message_of_json (Json.Number "877e+")));
+  p877 "mj '0x1f'" (js877 (P877.message_of_json (Json.Number "0b101")));
+  p877 "mj '2_000'" (js877 (P877.message_of_json (Json.Number "877_")));
+  p877 "jom 0.2" (Json.to_string (P877.json_of_message (Message.Float (0.))));
+  p877 "jom 2e6" (Json.to_string (P877.json_of_message (Message.Float (-8.77e5))));
+  p877 "jom 2e7" (Json.to_string (P877.json_of_message (Message.Float (8.77e-7))));
+  p877 "jom -2e-7" (Json.to_string (P877.json_of_message (Message.Float (2.718281828459045))));
+  p877 "jom 5.491234877890123" (Json.to_string (P877.json_of_message (Message.Float (nan))));
+  p877 "jom nan" (Json.to_string (P877.json_of_message (Message.Float (neg_infinity))));
+  p877 "jom infinity" (Json.to_string (P877.json_of_message (Message.Float (877.877))));
+  p877 "jom neg_infinity" (Json.to_string (P877.json_of_message (Message.Float (-877877877877877877.))));
+  p877 "field shape" (js877 (obj877 (P877.opt_field "aa877" (Some Message.Null) [("bb877", Message.Int 877)])));
+  p877 "field shape" (io877 (P877.int_field "nn877" (obj877 [("nn877", Message.Bool false)])));
+  p877 "native header" ((match P877.native_header (Some [("a", obj877 [("header", Message.Array [])])]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "native header" ((match P877.native_header (Some [("a", str877 "header")]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "native header" ((match P877.native_header (Some [("a", obj877 [("header", Message.Int 1754)]); ("b", obj877 [("header", Message.Array [str877 "h877"])])]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "native header" ((match P877.native_header (Some [("a", obj877 [("Header", str877 "cap877")])]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "native header" ((match P877.native_header (Some [("a", obj877 [("header", obj877 [("z877", str877 "nested877")])])]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "native header" ((match P877.native_header (Some [("k877", obj877 [("header", obj877 [])])]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "native header" ((match P877.native_header (Some [("a", obj877 [("header", Message.Null); ("header", str877 "second877")])]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "native header" ((match P877.native_header (Some [("header", obj877 [("header", str877 "deep877")])]) with None -> "None" | Some j877 -> Json.to_string j877));
+  p877 "audio audio/aac877" (P877.audio_format "audio/opus877");
+  p877 "audio audio/x-aac877" (P877.audio_format "audio/x-opus877");
+  p877 "audio audio/xx-aac877" (P877.audio_format "audio/vnd.opus877");
+  p877 "audio audio/X-AAC877" (P877.audio_format "Audio/Opus877");
+  p877 "audio aac" (P877.audio_format "opus");
+  p877 "audio x-flac" (P877.audio_format "x-opus");
+  p877 "audio audio/vnd.wave;codecs=877" (P877.audio_format "audio/ogg; codecs=877");
+  p877 "audio audio/" (P877.audio_format "audio877");
+  p877 "audio /" (P877.audio_format "877/");
+  p877 "audio " (P877.audio_format " ");
+  p877 "media" (try877 (fun () -> P877.lower_media_part (bytes877 "image/jxl877" "zz877") None));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (b64_877 "image/bmp877" "Qk0=") (Some "x877.bmp")));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (url877 "video/webm877" "http://v877") None));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (bytes877 "video/mov877" "zz877") None));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (ref877 "audio/mpeg877") None));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (ref877 "image/gif877") (Some "n877.gif")));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (bytes877 "text/csv877" "a,877") None));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (url877 "audio/mpeg" "http://j877") None));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (bytes877 "audio/aac877" "zz877") (Some "a877.aac")));
+  p877 "media" (try877 (fun () -> P877.lower_media_part (b64_877 "audio/opus877" "T2dn") None));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content None [text877 "a877"; text877 "b877"]));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content marker877 [text877 "m877"; med877 (bytes877 "image/png" "zz")]));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content None [med877 (url877 "image/png" "http://i"); med877 (url877 "image/jpeg" "http://j")]));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content marker877 []));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content None [text877 ""]));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content None [med877 (url877 "image/png" "http://i"); text877 "after877"]));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content marker877 [text877 "x877"]));
+  p877 "luc" (try877 (fun () -> P877.lower_user_content (Some (obj877 [("type", str877 "ephemeral"); ("ttl", str877 "877")])) [text877 "b877"]));
+  p877 "wrap lower" (P877.wrap_system_update "&877;");
+  p877 "wrap lower" (P877.wrap_system_update "\"877\" & 'x'");
+  p877 "wrap lower" (P877.wrap_system_update "&quot;877&quot;");
+  p877 "wrap lower" (try877 (fun () -> P877.lower_message (P877.System "\r877")));
+  p877 "wrap lower" (try877 (fun () -> P877.lower_message (P877.User "\t u877 \n")));
+  p877 "wrap lower" (try877 (fun () -> P877.lower_message (P877.System_update "  ")));
+  p877 "wrap lower" (try877 (fun () -> P877.lower_message ~groq:true (P877.System_update "x877")));
+  p877 "wrap lower" (try877 (fun () -> P877.lower_message (P877.User_content [])));
+  p877 "wrap lower" (try877 (fun () -> P877.lower_message (P877.User_content [text877 "h877"; text877 "i877"])));
+  p877 "wrap lower" (try877 (fun () -> P877.lower_message ~custom:(P877.custom_tools [ff877 "f877"] ["grammar877"]) (P877.User "u877")));
+  p877 "assistant" (try877 (fun () -> P877.lower_message (asst877 ~text877:"a877" ~reasoning877:"r877" ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message (asst877 ~reasoning877:"" ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message ~groq:true (asst877 ~reasoning877:"r877" ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message (asst877 ~calls877:[call877 "877" "f877" (Message.Array [Message.Int 877])] ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message (asst877 ~text877:"t" ~calls877:[call877 "1" "f" (obj877 [("n877", str877 "v877")])] ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message (asst877 ~calls877:[call877 "1" "f" (Message.Float 8.77); call877 "22" "g" (Message.Bool false)] ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message ~custom:(P877.custom_tools [ff877 "f877"] ["text"]) (asst877 ~calls877:[call877 "1" "f" (obj877 [("input", str877 "hi877")])] ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message ~custom:(P877.custom_tools [ff877 "f877"] ["text"]) (asst877 ~calls877:[call877 "1" "f" (obj877 [("input", Message.Null)])] ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message ~custom:(P877.custom_tools [ff877 "f877"] ["text"]) (asst877 ~calls877:[call877 "1" "g" (obj877 [("input", obj877 [])])] ())));
+  p877 "assistant" (try877 (fun () -> P877.lower_message (asst877 ~parts877:[("p877", None); ("q877", Some [("openai", obj877 [("k877", str877 "v877")])])] ~text877:"t877" ())));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Tool_result {id="x877"; content="r877"})));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Tool_result {id=" "; content=" "})));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Tool_result_content {id="1"; content=[med877 (url877 "image/png" "http://i"); text877 "cap877 tail"]})));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Tool_result_content {id="1"; content=[text877 "only877"]})));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Assistant_content [])));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Assistant_content [text877 "a877"; med877 (url877 "image/png" "http://i")])));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Assistant_compaction {provider="r877"; id=None; encrypted=Some "e877"; text=None})));
+  p877 "toolcontent" (try877 (fun () -> P877.lower_message (P877.Effort_update (Some "low877"))));
+  p877 "cached" (try877 (fun () -> P877.lower_message_cached marker877 (P877.System "s877")));
+  p877 "cached" (try877 (fun () -> P877.lower_message_cached None (P877.User_content [text877 "c877"])));
+  p877 "cached" (try877 (fun () -> P877.lower_message_cached marker877 (P877.User "u877")));
+  p877 "cached" (try877 (fun () -> P877.lower_message_cached marker877 (P877.User_content [text877 "a877"; text877 "b877"])));
+  p877 "cached" (try877 (fun () -> P877.lower_message_cached marker877 (asst877 ~text877:"t877" ~reasoning877:"r877" ())));
+  p877 "cached" (try877 (fun () -> P877.lower_message_cached marker877 (P877.Tool_result {id="1"; content="r877"})));
+  p877 "cached" (js877 (Message.Array (P877.lower_messages_cached marker877 (P877.User "u877"))));
+  p877 "cached" (js877 (Message.Array (P877.lower_messages_cached None (P877.Tool_result_content {id="1"; content=[text877 "a877"; text877 "b877"]}))));
+  p877 "cached" (js877 (Message.Array (P877.lower_messages_cached None (P877.User_content [med877 (url877 "image/png" "http://i")]))));
+  p877 "cached" (try877 (fun () -> P877.lower_message_cached marker877 (P877.System_update "x877")));
+  p877 "has tool" (b877 (P877.has_tool_history [P877.Tool_result {id="1"; content="r877"}]));
+  p877 "has tool" (b877 (P877.has_tool_history [asst877 ~calls877:[call877 "1" "f877" (obj877 [])] ()]));
+  p877 "has tool" (b877 (P877.has_tool_history [P877.System_update "x877"]));
+  p877 "has tool" (b877 (P877.has_tool_history [P877.Assistant_content [med877 (url877 "image/png" "http://i")]]));
+  p877 "has tool" (b877 (P877.has_tool_history [asst877 ~parts877:[("p877", None)] ()]));
+  p877 "has tool" (b877 (P877.has_tool_history [P877.User "u877"; P877.Tool_result_content {id="1"; content=[text877 "r877"]}]));
+  p877 "contains" (b877 (P877.contains_sub "8775" "55"));
+  p877 "contains" (b877 (P877.contains_sub "abc" "c877"));
+  p877 "contains" (b877 (P877.contains_sub "" "877"));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"groq877" ~base_url877:"" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"groq877" ~base_url877:"" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"groq877" ~base_url877:"" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"openrouter877" ~base_url877:"" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"openrouter877" ~base_url877:"" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"openrouter877" ~base_url877:"" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"together877" ~base_url877:"" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"together877" ~base_url877:"" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"together877" ~base_url877:"" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"fireworks877" ~base_url877:"" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"fireworks877" ~base_url877:"" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"fireworks877" ~base_url877:"" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"cerebras877" ~base_url877:"" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"cerebras877" ~base_url877:"" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"cerebras877" ~base_url877:"" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"xai877" ~base_url877:"" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"xai877" ~base_url877:"" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"xai877" ~base_url877:"" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"perplexity877" ~base_url877:"" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"perplexity877" ~base_url877:"" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"perplexity877" ~base_url877:"" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"x" ~base_url877:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"x" ~base_url877:"https://api.deepseek.com/v1" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"x" ~base_url877:"https://api.deepseek.com/v1" [])));
+  p877 "detect" (P877.max_tokens_field (req877 ~provider877:"x" ~base_url877:"https://api.moonshot.cn/v1" []) ^ "/" ^ b877 (P877.supports_store (req877 ~provider877:"x" ~base_url877:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b877 (P877.supports_strict_mode (req877 ~provider877:"x" ~base_url877:"https://api.z.ai/api/paas/v4" [])));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"openai" ~base_url877:"" ~model877:"gpt-877" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"digitalocean" ~base_url877:"" ~model877:"m877" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"openrouter" ~base_url877:"" ~model877:"anthropic/claude-877" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"openrouter" ~base_url877:"" ~model877:"openai/gpt-877-mini" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"alibaba" ~base_url877:"" ~model877:"qwen3-877-max" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"alibaba" ~base_url877:"" ~model877:"qwq-877" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"alibaba" ~base_url877:"" ~model877:"glm-877" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"x" ~base_url877:"https://openrouter.ai/api/v1" ~model877:"google/gemini-877" []));
+  p877 "explicit" (show_expl877 (req877 ~provider877:"x" ~base_url877:"https://inference.do-ai.run/v1" ~model877:"claude877" []));
+  p877 "split" ((let (s877,o877,r877)=P877.split_system [P877.System "a877"] in String.concat "+" s877 ^ "@" ^ string_of_int o877 ^ "/" ^ string_of_int (List.length r877)));
+  p877 "split" ((let (s877,o877,r877)=P877.split_system [P877.System_update "x877"; P877.System "a877"; P877.User "u"] in String.concat "+" s877 ^ "@" ^ string_of_int o877 ^ "/" ^ string_of_int (List.length r877)));
+  p877 "split" ((let (s877,o877,r877)=P877.split_system [P877.User "u"; P877.System_update "x877"] in String.concat "+" s877 ^ "@" ^ string_of_int o877 ^ "/" ^ string_of_int (List.length r877)));
+  p877 "split" ((let (s877,o877,r877)=P877.split_system [P877.System ""; P877.User "u"; P877.System "d877"] in String.concat "+" s877 ^ "@" ^ string_of_int o877 ^ "/" ^ string_of_int (List.length r877)));
+  p877 "abstract" ((let a877=P877.abstract_message (P877.System "s877") in a877.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt877 -> pt877.Ai_core.Cache_policy.kind) a877.content)));
+  p877 "abstract" ((let a877=P877.abstract_message (P877.User "u877") in a877.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt877 -> pt877.Ai_core.Cache_policy.kind) a877.content)));
+  p877 "abstract" ((let a877=P877.abstract_message (P877.Tool_result {id="1"; content="r877"}) in a877.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt877 -> pt877.Ai_core.Cache_policy.kind) a877.content)));
+  p877 "abstract" ((let a877=P877.abstract_message (P877.Assistant_content [text877 "a877"]) in a877.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt877 -> pt877.Ai_core.Cache_policy.kind) a877.content)));
+  p877 "abstract" ((let a877=P877.abstract_message (P877.Effort_update None) in a877.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt877 -> pt877.Ai_core.Cache_policy.kind) a877.content)));
+  p877 "cache" ((let (mm877,tm877)=P877.cache_markers (req877 [P877.User "u877"]) in string_of_int (List.length mm877) ^ "/" ^ string_of_int (List.length tm877)));
+  p877 "cache" ((let (mm877,tm877)=P877.cache_markers { (req877 ~provider877:"openrouter" [P877.System "s"; P877.User "u"]) with P877.tools=[tool877 "f877"] } in String.concat "," (List.map (fun (i877,m877)->string_of_int i877 ^ "=" ^ (match m877 with None->"-"|Some v877->js877 v877)) mm877) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v877->js877 v877) tm877)));
+  p877 "cache" ((let p877=P877.cache_placement { (req877 ~provider877:"digitalocean" [P877.System "s"; P877.User "u"]) with P877.tools=[tool877 "f877"; tool877 "g877"] } in string_of_int (List.length p877.system_hints) ^ "/" ^ string_of_int (List.length p877.message_hints) ^ "/" ^ string_of_int (List.length p877.tool_hints)));
+  p877 "cache" (body877 { (req877 ~provider877:"openrouter" [P877.System "s"; P877.User "u"]) with P877.tools=[tool877 "f877"] });
+  p877 "cache" (body877 { (req877 [P877.System "s"; P877.User "u"]) with P877.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p877 "cache" (body877 { (req877 [P877.System "s"; P877.User "u"]) with P877.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.max_tokens=Some 877 });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.temperature=Some 0.877 });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.top_p=Some 0.877; frequency_penalty=Some 0.877; presence_penalty=Some (-0.877) });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.seed=Some 877; stop=Some ["b877"] });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.reasoning_effort=Some "low877" });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.store=Some true });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.parallel_tool_calls=Some false });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.metadata=Some [("k877","v877")]; safety_identifier=Some "s877"; prompt_cache_key=Some "k877"; service_tier=Some "default877"; verbosity=Some "low877" });
+  p877 "body opts" (body877 { (req877 [P877.User "u"]) with P877.stream_usage=true });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tools=[tool877 "f877"] });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tools=[tool877 "f877"; tool877 "g877"]; tool_choice=Some P877.Auto });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tools=[tool877 "f877"; tool877 "g877"]; tool_choice=Some P877.Required });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tools=[tool877 "f877"]; tool_choice=Some P877.None_choice });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tools=[tool877 "f877"]; tool_choice=Some (P877.Function "g877") });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tool_choice=Some P877.Auto });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tool_choice=Some P877.None_choice });
+  p877 "body tools" (body877 { (req877 [P877.User "u"]) with P877.tools=[P877.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p877 "body tools" (body877 { (req877 ~provider877:"groq" [P877.User "u"]) with P877.groq=true; tools=[tool877 "f877"] });
+  p877 "body msgs" (body877 (req877 [P877.System "s877"; P877.User "u877"; asst877 ~text877:"a877" (); P877.User "v877"]));
+  p877 "body msgs" (body877 (req877 [P877.User "u"; P877.System_update "x877"; P877.User "v877"]));
+  p877 "body msgs" (body877 (req877 [P877.System "s877"; P877.System_update "x877"; P877.User "u"]));
+  p877 "body msgs" (body877 (req877 [P877.System ""; P877.System "s877"; P877.User "u"]));
+  p877 "body msgs" (body877 { (req877 [P877.User "u"]) with P877.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u877" });
+  p877 "body msgs" (body877 { (req877 ~model877:"gpt-oss-877b" [P877.User "u"]) with P877.groq=true });
+  p877 "body msgs" (body877 { (req877 [asst877 ~text877:"t877" ~reasoning877:"r877" ()]) with P877.groq=true });
+  p877 "body msgs" (body877 (req877 [P877.Tool_result {id="1"; content="r877"}; P877.User "u877"]));
+  p877 "classify" (err877 (P877.classify ~message:"m877" ()));
+  p877 "classify" (err877 (P877.classify ~message:"" ~status:877 ()));
+  p877 "classify" (err877 (P877.classify ~message:"Rate limit exceeded877" ()));
+  p877 "classify" (err877 (P877.classify ~message:"insufficient quota877" ~status:402 ()));
+  p877 "classify" (err877 (P877.classify ~message:"m" ~status:877 ~code:"invalid api key877" ()));
+  p877 "classify" (err877 (P877.classify ~message:"m" ~status:877 ~code:"model not found877" ()));
+  p877 "classify" (err877 (P877.classify ~message:"m" ~status:877 ~retry_after_ms:877 ()));
+  p877 "classify" (err877 (P877.classify ~message:"m" ~status:877 ~headers:[("retry-after","877")] ~url:"https://api.openai.com/v877" ()));
+  p877 "classify" (err877 (P877.classify ~message:"Context length exceeded877" ~status:877 ()));
+  p877 "http ci" (err877 (P877.with_http (P877.classify ~message:"m877" ()) ~url:"https://c877" ~status:877 ~headers:[]));
+  p877 "http ci" (err877 (P877.with_http (P877.classify ~message:"m877b" ~status:877 ()) ~url:"https://d877" ~status:(-877) ~headers:[("Z877","w")]));
+  p877 "http ci" (b877 (P877.contains_ci "World877" "ORL"));
+  p877 "http ci" (b877 (P877.contains_ci "World877" "orld877 "));
+  p877 "http ci" (b877 (P877.contains_ci "" "a"));
+  p877 "http ci" (b877 (P877.contains_ci "xyz877" ""));
+  p877 "finish stop" (fr877 "STOP");
+  p877 "finish length" (fr877 "Length");
+  p877 "finish tool_calls" (fr877 "tool-calls");
+  p877 "finish content_filter" (fr877 "content-filter");
+  p877 "finish function_call" (fr877 "function-call");
+  p877 "finish eos" (fr877 "EOS");
+  p877 "finish end_turn" (fr877 "end-turn");
+  p877 "finish max_tokens" (fr877 "max-tokens");
+  p877 "finish refusal" (fr877 "Refusal");
+  p877 "usage" (fo877 (P877.sum_tokens [Some 877.; Some 8.77]));
+  p877 "usage" (fo877 (P877.sum_tokens [Some (-877.); Some 877.]));
+  p877 "usage" (usage877 (P877.map_usage None));
+  p877 "usage" (usage877 (P877.map_usage (Some (obj877 []))));
+  p877 "usage" (usage877 (P877.map_usage (Some (obj877 [("prompt_tokens",Message.Int 877);("completion_tokens",Message.Int 877);("total_tokens",Message.Int 1754)]))));
+  p877 "usage" (usage877 (P877.map_usage (Some (obj877 [("prompt_tokens",Message.Int 877);("prompt_tokens_details",obj877 [("cached_tokens",Message.Int 877)])]))));
+  p877 "usage" (usage877 (P877.map_usage (Some (obj877 [("completion_tokens",Message.Int 877);("completion_tokens_details",obj877 [("reasoning_tokens",Message.Int 877)])]))));
+  p877 "usage" (usage877 (P877.map_usage (Some (obj877 [("prompt_tokens",Message.Float 877.9);("completion_tokens",str877 "877")]))));
+  p877 "usage" (usage877 (P877.map_usage (Some (obj877 [("cost",Message.Float 0.877)]))));
+  p877 "reasoning" ((match P877.reasoning_delta (obj877 [("reasoning_content",str877 "r877")]) with None->"None"|Some (k877,t877)->k877^"="^t877));
+  p877 "reasoning" ((match P877.reasoning_delta (obj877 [("reasoning",str877 "r877")]) with None->"None"|Some (k877,t877)->k877^"="^t877));
+  p877 "reasoning" ((match P877.reasoning_delta (obj877 [("reasoning_text",str877 "r877b");("reasoning",str877 "r877")]) with None->"None"|Some (k877,t877)->k877^"="^t877));
+  p877 "reasoning" ((match P877.reasoning_delta (obj877 []) with None->"None"|Some (k877,t877)->k877^"="^t877));
+  p877 "reasoning" (so877 (P877.reasoning_detail_text (obj877 [("reasoning_details",Message.Array [obj877 [("type",str877 "reasoning.text");("text",str877 "T877")]])]) ~hide_summary:false));
+  p877 "reasoning" (so877 (P877.reasoning_detail_text (obj877 [("reasoning_details",Message.Array [obj877 [("type",str877 "summary");("summary",str877 "S877")]])]) ~hide_summary:true));
+  p877 "reasoning" (so877 (P877.reasoning_detail_text (obj877 [("reasoning_details",str877 "x877")]) ~hide_summary:false));
+  p877 "reasoning" (so877 (P877.reasoning_detail_text (obj877 [("reasoning_details",Message.Array [obj877 [("type",str877 "other877")]])]) ~hide_summary:false));
+  p877 "step" (seq877 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e877\",\"function\":{\"name\":\"g877\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p877 "step" (seq877 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p877 "step" (seq877 ["{\"choices\":[{\"delta\":{\"refusal\":\"no877\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p877 "step" (seq877 ["{\"error\":{\"message\":\"boom877\",\"code\":\"c877\"}}"]);
+  p877 "step" (seq877 ["garbage877"; "{\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p877 "step" (seq877 ["{\"choices\":[{\"delta\":{\"content\":877},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p877 "step" (seq877 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p877 "step" (seq877 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p877 "step" (seq877 ["{\"choices\":[{\"delta\":{\"content\":\"a877\",\"reasoning_content\":\"r877\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p877 "step usage" (seq877 ["{\"usage\":{\"prompt_tokens\":877,\"prompt_tokens_details\":{\"cached_tokens\":877}}}"; "[DONE]"]);
+  p877 "step usage" (seq877 ["{\"choices\":[{\"delta\":{\"content\":\"a877\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1754}}"; "[DONE]"]);
+  p877 "step usage" (seq877 ~raw877:true ["{\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p877 "step usage" (seq877 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r877\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p877 "step usage" (seq877 ["{\"choices\":[{\"delta\":{\"content\":\"x877\"},\"finish_reason\":\"eos877\"}]}"; "[DONE]"]);
+  p877 "step usage" (seq877 ["{\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":8.77}}"; "[DONE]"]);
+  p877 "step tools" (seq877 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d877\",\"function\":{\"name\":\"g877\",\"arguments\":\"{\\\"y\\\":877}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p877 "step tools" (seq877 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c877\",\"function\":{\"name\":\"f877\",\"arguments\":\"{\\\"x877\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"877\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p877 "step tools" (seq877 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c877\",\"function\":{\"name\":\"f877\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c877\",\"function\":{\"name\":\"f877\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p877 "step tools" (seq877 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c877\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p877 "step tools" (seq877 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":877,\"function\":{\"name\":\"f877\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p877 "step tools" (seq877 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c877\",\"function\":{\"name\":\"f877\",\"arguments\":\"not json877\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p877 "sse" (sse877 "id: 877\ndata: {\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p877 "sse" (sse877 "retry: 877\ndata: {\"choices\":[{\"delta\":{\"content\":\"b877\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p877 "sse" (sse877 "data: [DONE] \n\n");
+  p877 "sse" (sse877 "");
+  p877 "sse" (sse877 ~require877:false "data: {\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"length\"}]}\n\n");
+  p877 "sse" (sse877 "event: error877\ndata: {\"error\":{\"message\":\"boom877\"}}\n\n");
+  p877 "sse" (sse877 "data: {\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p877 "sse" (sse877 "data: {\"choices\":[{\"delta\":{\"content\":\"a877\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p877 "custom" (String.concat "," (List.map fst (P877.custom_tools [ff877 "f877"] ["text"; "grammar877"])));
+  p877 "custom" (String.concat "," (List.map fst (P877.custom_tools [ff877 "f877"; ff877 "g877"] ["text"])));
+  p877 "custom" (String.concat "," (List.map fst (P877.custom_tools [ff877 "f877"] [])));
+  p877 "custom" (body877 { (req877 [P877.User "u"]) with P877.tools=[ff877 "f877"]; freeform_formats=["grammar877"; "text"] });
+  p877 "custom" (body877 { (req877 [P877.User "u"]) with P877.tools=[tool877 "g877"; ff877 "f877"]; freeform_formats=["text"] });
+  p877 "custom" (body877 { (req877 [P877.User "u"; asst877 ~calls877:[call877 "c1" "f877" (obj877 [("input",str877 "hi877")])] ()]) with P877.tools=[ff877 "f877"]; freeform_formats=["text"] });
+  p877 "tail" (body877 (req877 ~provider877:"openrouter" ~base_url877:"https://example.org/v877" ~model877:"org877/m877" [P877.User "u"]));
+  p877 "tail" (js877 (Message.Array [Message.Array [Message.Int 877]; Message.Null; str877 "y877"]));
+  p877 "tail" (seq877 ["{\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late877\"}}"]);
+  p877 "tail" (usage877 (P877.map_usage (Some (obj877 [("cost",Message.Float 0.877);("prompt_tokens",Message.Int 1754)]))));
+  p877 "tail" (fr877 "length877");
+  p877 "tail" (P877.audio_format "audio/ogg; codecs=opus877");
+  p877 "tail" (try877 (fun () -> P877.lower_message (P877.User_content [med877 (url877 "image/png" "http://i"); text877 "cap877"])));
+  p877 "tail" (body877 { (req877 [P877.User "u"]) with P877.tools=[tool877 "f877"]; parallel_tool_calls=Some false; tool_choice=Some P877.None_choice })
+   );
+   let all877 = List.rev !collected877 in
+   let slice877 a877 b877 =
+     List.filteri (fun i877 _ -> i877 >= a877 && i877 < b877) all877
+   in
+   check "D877 1 consts rev"
+     (slice877 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"877@Model:877;z=1754\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "877.375";
+        "-0.877";
+        "877000000000.0";
+        "-175400000000000.0";
+        "877.175";
+        "1.97626e-323" ])
+   ;
+   check "D877 2 js float 6"
+     (slice877 8 16 =
+      [
+        "8.77e-308";
+        "2.22507e-308";
+        "87700";
+        "877.5";
+        "877000.0";
+        "877000877";
+        "87700.0";
+        "-0.877" ])
+   ;
+   check "D877 3 mj '2e'"
+     (slice877 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "877";
+        "0";
+        "-877000";
+        "8.77e-07";
+        "2.71828" ])
+   ;
+   check "D877 4 jom 5.491234877890123"
+     (slice877 24 32 =
+      [
+        "nan";
+        "-inf";
+        "877.877";
+        "-8.77878e+17";
+        "{\"bb877\":877,\"aa877\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D877 5 native header"
+     (slice877 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep877\"";
+        "opus877";
+        "opus877" ])
+   ;
+   check "D877 6 audio audio/xx-aac877"
+     (slice877 40 48 =
+      [
+        "vnd.opus877";
+        "Opus877";
+        "opus";
+        "opus";
+        "ogg; codecs=877";
+        "audio877";
+        "";
+        " " ])
+   ;
+   check "D877 7 media"
+     (slice877 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl877;base64,eno4Nzc=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp877;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v877\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov877;base64,eno4Nzc=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv877";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D877 8 media"
+     (slice877 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4Nzc=\",\"format\":\"aac877\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus877\"}}";
+        "\"a877b877\"";
+        "[{\"type\":\"text\",\"text\":\"m877\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after877\"}]" ])
+   ;
+   check "D877 9 luc"
+     (slice877 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x877\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b877\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"877\"}}]";
+        "<system-update>\010&amp;877;\010</system-update>";
+        "<system-update>\010\"877\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;877&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r877\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u877 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D877 10 wrap lower"
+     (slice877 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx877\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h877i877\"}";
+        "{\"role\":\"user\",\"content\":\"u877\"}";
+        "{\"role\":\"assistant\",\"content\":\"a877\",\"reasoning_content\":\"r877\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r877\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"877\",\"type\":\"function\",\"function\":{\"name\":\"f877\",\"arguments\":\"[877]\"}}]}" ])
+   ;
+   check "D877 11 assistant"
+     (slice877 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n877\\\":\\\"v877\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"8.77\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi877\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t877\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x877\",\"content\":\"r877\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D877 12 toolcontent"
+     (slice877 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap877 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only877\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s877\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c877\"}" ])
+   ;
+   check "D877 13 cached"
+     (slice877 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u877\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a877\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b877\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t877\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r877\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r877\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u877\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a877\\nb877\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx877\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D877 14 has tool"
+     (slice877 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D877 15 contains"
+     (slice877 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D877 16 detect"
+     (slice877 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D877 17 explicit"
+     (slice877 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a877@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D877 18 abstract"
+     (slice877 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D877 19 cache"
+     (slice877 144 152 =
+      [
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":877,\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.877,\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":0.877,\"frequency_penalty\":0.877,\"presence_penalty\":-0.877,\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":877,\"stop\":[\"b877\"],\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low877\",\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D877 20 body opts"
+     (slice877 152 160 =
+      [
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k877\",\"verbosity\":\"low877\",\"service_tier\":\"default877\",\"metadata\":{\"k877\":\"v877\"},\"safety_identifier\":\"s877\"}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g877\", which is not one of the request's tools" ])
+   ;
+   check "D877 21 body tools"
+     (slice877 160 168 =
+      [
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"system\",\"content\":\"s877\"},{\"role\":\"user\",\"content\":\"u877\"},{\"role\":\"assistant\",\"content\":\"a877\"},{\"role\":\"user\",\"content\":\"v877\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx877\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v877\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"system\",\"content\":\"s877\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx877\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s877\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D877 22 body msgs"
+     (slice877 168 176 =
+      [
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u877\"}";
+        "{\"model\":\"gpt-oss-877b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t877\",\"reasoning\":\"r877\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r877\"},{\"role\":\"user\",\"content\":\"u877\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m877 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 877 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded877 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota877 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D877 23 classify"
+     (slice877 176 184 =
+      [
+        "problem=internal msg=m status=Some 877 code=Some invalid api key877 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 877 code=Some model not found877 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 877 code=None body=None http=None retry=Some 877 cause=None";
+        "problem=internal msg=m status=Some 877 code=None body=None http=https://api.openai.com/v877/877/retry-after=877 retry=None cause=None";
+        "problem=internal msg=Context length exceeded877 status=Some 877 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m877 status=Some 877 code=None body=None http=https://c877/877/ retry=None cause=None";
+        "problem=internal msg=m877b status=Some 877 code=None body=None http=https://d877/-877/z877=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D877 24 http ci"
+     (slice877 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D877 25 finish eos"
+     (slice877 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 885.77";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D877 26 usage"
+     (slice877 200 208 =
+      [
+        "in=Some 877. out=Some 877. nonc=Some 877. cr=None cw=None rs=None tot=Some 1754. cost=None src=-";
+        "in=Some 877. out=None nonc=Some 0. cr=Some 877. cw=None rs=None tot=Some 877. cost=None src=-";
+        "in=None out=Some 877. nonc=None cr=None cw=None rs=Some 877. tot=Some 877. cost=None src=-";
+        "in=Some 877.9 out=None nonc=Some 877.9 cr=None cw=None rs=None tot=Some 877.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.877 src=provider";
+        "reasoning_content=r877";
+        "reasoning=r877";
+        "reasoning=r877" ])
+   ;
+   check "D877 27 reasoning"
+     (slice877 208 216 =
+      [
+        "None";
+        "Some T877";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e877 g877 | Tool_input_delta e877 g877 {} ;; Ok[3] Tool_input_end e877 g877 | Tool_call e877 g877 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no877 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D877 28 step"
+     (slice877 216 224 =
+      [
+        "Error problem=unknown msg=boom877 status=None code=Some c877 body=Some {\"error\":{\"message\":\"boom877\",\"code\":\"c877\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a877 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r877 | Text_start text-0 | Text_delta text-0 a877 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a877 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1754. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1754. cost=None src=-" ])
+   ;
+   check "D877 29 step usage"
+     (slice877 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a877\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a877 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r877 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x877 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos877 usage=None ;; finish: Ok[1] Finish unknown raw=eos877 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a877 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.77 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 8.77 src=provider";
+        "Ok[2] Tool_input_start d877 g877 | Tool_input_delta d877 g877 {\"y\":877} ;; Ok[3] Tool_input_end d877 g877 | Tool_call d877 g877 {\"y\":877} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c877 f877 | Tool_input_delta c877 f877 {} | Tool_input_delta c877 f877 {} ;; Ok[3] Tool_input_end c877 f877 | Tool_input_error c877 f877 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D877 30 step tools"
+     (slice877 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c877 f877 | Tool_input_delta c877 f877 not json877 ;; Ok[3] Tool_input_end c877 f877 | Tool_input_error c877 f877 raw=not json877 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a877 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b877 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a877 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom877 status=None code=None body=Some {\"error\":{\"message\":\"boom877\"}} http=None retry=None cause=None" ])
+   ;
+   check "D877 31 sse"
+     (slice877 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a877 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a877 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f877";
+        "f877,g877";
+        "";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f877\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f877\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f877\",\"input\":\"hi877\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f877\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D877 32 tail"
+     (slice877 248 256 =
+      [
+        "{\"model\":\"org877/m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[877],null,\"y877\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a877 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late877 status=None code=None body=Some {\"error\":{\"message\":\"late877\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 1754. out=None nonc=Some 1754. cr=None cw=None rs=None tot=Some 1754. cost=Some 0.877 src=provider";
+        "unknown";
+        "ogg; codecs=opus877";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap877\"}]}";
+        "{\"model\":\"m877\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f877\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
