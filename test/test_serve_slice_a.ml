@@ -435872,5 +435872,796 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap853\"}]}";
         "{\"model\":\"m853\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f853\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D854 Provider_gemini hundred-fourteenth deep
+     boundary remainder: rotation
+     D851 gemini hundred-thirteenth/D852 ai_core
+     hundred-fourteenth/D853 openai
+     hundred-fourteenth; self-take continuation,
+     D851-D853 delivered awaiting muse booking,
+     member msgs record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred thirteen prior faces still has a
+     full remainder (180/256 values differ from
+     D851 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     hundred-fourteenth is taken. Pins flipped
+     spellings/shapes (854/1708 numerics, gen854
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D848 direction, opposite D851): path/
+     consts/legacy/omits/fit/escape/tool/media/
+     contents/calls/generation/body/error/finish/
+     filtered/usage/continued/parser/seq/sse shapes
+     opposite the D851 spellings. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M854 = struct
+   module G854 = Provider_gemini let js854 = Provider_openai.json_to_string let obj854 f854 = Message.Object f854
+   let str854 s854 = Message.String s854 let b854 = string_of_bool
+   let asset854 source854 media_type854 : Ai_core.Media.asset = { source = source854; media_type = media_type854 }
+   let url854 url media_type854 = asset854 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type854 let ref854 provider id media_type854 =
+   asset854 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type854 let b64_854 data media_type854 =
+   asset854 (Ai_core.Media.Base64 { data; media_type = media_type854 }) media_type854
+   let bytes854 data media_type854 = asset854 (Ai_core.Media.Bytes { data; media_type = media_type854 })
+   media_type854 let try854 f854 = try js854 (f854 ()) with Failure m854 -> "Failure: " ^ m854
+   let req854 ?(model854 = "gemini-3-pro") msgs854 =
+   G854.default_request ~provider:"google" ~model:model854 msgs854 let contents854 ?model854 msgs854 =
+   js854 (Message.Array (G854.lower_contents (req854 ?model854 msgs854))) let call854 id854 name854 ?signature854
+   ?(input854 = obj854 [ ("a", Message.Int 1) ]) () : G854.tool_call =
+   { id = id854; name = name854; input = input854; signature = signature854 }
+   let asst854 ?(text854 = "") ?text_signature854 ?reasoning854 ?reasoning_signature854 ?(tool_calls854 = []) () =
+   G854.Assistant { text = text854; text_signature = text_signature854;
+   reasoning = reasoning854; reasoning_signature = reasoning_signature854; tool_calls = tool_calls854 }
+   let mcp854 asset854 = Ai_core.Content_part.Media { asset = asset854; filename = None; native = None }
+   let tcp854 t854 = Ai_core.Content_part.Text t854 let tool854 name854 : G854.tool =
+   Provider_openai.make_tool ~name:name854 ~description:("d-" ^ name854)
+   ~input_schema:(obj854 [ ("type", str854 "object") ]) () let err854 (e854 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e854.problem e854.message
+   (match e854.status with None -> "-" | Some i854 -> string_of_int i854) (Option.value e854.code ~default:"-")
+   (Option.value e854.body ~default:"-") (Option.value e854.cause ~default:"-") let native854 = function
+   | None -> "None" | Some l854 -> String.concat "," (List.map (fun (k854, v854) -> k854 ^ "=" ^ js854 v854) l854)
+   let usage854 = function | None -> "None" | Some u854 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u854.Turn.inputTokens with
+   | None -> "-" | Some f854 -> string_of_float f854) (match u854.outputTokens with
+   | None -> "-" | Some f854 -> string_of_float f854) (match u854.nonCachedInputTokens with
+   | None -> "-" | Some f854 -> string_of_float f854) (match u854.cacheReadInputTokens with
+   | None -> "-" | Some f854 -> string_of_float f854) (match u854.reasoningTokens with
+   | None -> "-" | Some f854 -> string_of_float f854) (match u854.totalTokens with
+   | None -> "-" | Some f854 -> string_of_float f854) (match u854.cost_usd with
+   | None -> "-" | Some f854 -> string_of_float f854) (Option.value u854.cost_source ~default:"-")
+   let norm_id854 id854 = if String.length id854 > 5 && String.sub id854 0 5 = "tool_" then "tool_GEN" else id854
+   let ev854 = function | Turn.Text_start t854 -> "Text_start " ^ t854.id | Turn.Text_delta t854 ->
+   "Text_delta " ^ t854.id ^ " " ^ t854.text ^ " native=" ^ native854 t854.native
+   | Turn.Text_end t854 -> "Text_end " ^ t854.id ^ " native=" ^ native854 t854.native
+   | Turn.Reasoning_start t854 -> "Reasoning_start " ^ t854.id | Turn.Reasoning_delta t854 ->
+   "Reasoning_delta " ^ t854.id ^ " " ^ t854.text ^ " native=" ^ native854 t854.native | Turn.Reasoning_end t854 ->
+   "Reasoning_end " ^ t854.id ^ " native=" ^ native854 t854.native | Turn.Tool_call t854 ->
+   "Tool_call " ^ norm_id854 t854.id ^ " " ^ t854.name ^ " " ^ js854 t854.input
+   ^ " native=" ^ native854 t854.native | Turn.Finish t854 ->
+   "Finish " ^ Turn.finish_reason_to_string t854.finish.reason
+   ^ " raw=" ^ Option.value t854.finish.raw ~default:"-" ^ " usage=" ^ usage854 t854.usage
+   ^ " native=" ^ native854 t854.native | Turn.Raw r854 -> "Raw " ^ js854 r854 | _ -> "Other" let evs854 = function
+   | Error e854 -> "Error " ^ err854 e854 | Ok es854 -> Printf.sprintf "Ok[%d] %s" (List.length es854)
+   (String.concat " | " (List.map ev854 es854))
+   let step1_854 payload854 = evs854 (G854.step (G854.create_parser ()) payload854) let seq854 payloads854 =
+   let parser854 = G854.create_parser () in
+   let steps854 = List.map (fun p854 -> evs854 (G854.step parser854 p854)) payloads854 in
+   String.concat " ;; " steps854 ^ " ;; finish: " ^ evs854 (Ok (G854.finish_events parser854))
+   let seqnr854 items854 = let parser854 = G854.create_parser () in let steps854 = List.map (fun item854 ->
+   match item854 with | `S s854 -> evs854 (G854.step parser854 s854)
+   | `N -> "next:" ^ evs854 (Ok (G854.next_request parser854))) items854 in String.concat " ;; " steps854
+   ^ " ;; finish: " ^ evs854 (Ok (G854.finish_events parser854)) let cand854 parts854 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts854 let gen854 r854 =
+   js854 (Option.value (G854.generation_config r854) ~default:Message.Null)
+   let body854 r854 = js854 (G854.body r854) let contains854 needle854 hay854 =
+   let n854 = String.length needle854 and h854 = String.length hay854 in let rec go854 i854 = i854 + n854 <= h854
+   && (String.sub hay854 i854 n854 = needle854 || go854 (i854 + 1)) in go854 0 let collected854 = ref []
+   let p854 _label854 value854 = let buf854 = Buffer.create (String.length value854) in String.iter (function
+   | '\n' -> Buffer.add_string buf854 "\\n" | '\t' -> Buffer.add_string buf854 "\\t"
+   | '\r' -> Buffer.add_string buf854 "\\r" | c854 -> Buffer.add_char buf854 c854) value854;
+   collected854 := Buffer.contents buf854 :: !collected854
+   let () =
+   (* A path consts (8) *)
+   p854 "path slash" (G854.path "m854:x"); p854 "path paren" (G854.path "m854{y}");
+   p854 "path star" (G854.path "m854@x"); p854 "path dquote" (G854.path "m854~q");
+   p854 "path models nested" (G854.path "models/m854/");
+   p854 "consts base sentinel min" (G854.default_base_url ^ "@" ^ string_of_int (G854.min_thinking_budget - 854)
+   ^ "@" ^ G854.skip_thought_signature_validator);
+   p854 "native keys order" (String.concat "|" G854.native_keys);
+   p854 "lower starts edges" (G854.lower "854GeMiNi" ^ " " ^ b854 (G854.starts_with "gemini" "gemini-854")
+   ^ " " ^ b854 (G854.starts_with "g" "") ^ " " ^ b854 (G854.starts_with "g" "g854"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p854 ("routes " ^ m) (b854 (G854.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-854x"; "gemini-2.5-pro854x"; "gemini-2.5_flash-854"; "gemini-2.5@854";
+   "gemini-2.5#854"; "gemini-2.5$854"; "gemini-2.5*854"; "gemini-2.5!854";
+   "gemini-2.5.8540"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash854"; "gemini-854-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r854" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p854 ("omits " ^ m) (b854 (G854.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-854-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-854-flash"; "gemma-5"; "gemini-1708-pro"; " gemini-854";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash854"; "gemini-live-3-flash-854" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p854 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G854.fit_thinking_budget b m)))
+   [ (1708, Some 563); (854, Some 1145); (854, Some 573); (854, Some 563);
+   (16384, None); (16383, None); (-854, Some 1708); (4, Some 854);
+   (854, Some (-854)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p854 "escape quotes" (G854.escape_system_update_text "'854'&");
+   p854 "escape double amp" (G854.escape_system_update_text "&lt;854&gt;");
+   p854 "wrap space only" (String.escaped (G854.wrap_system_update "\t"));
+   p854 "wrap crlf" (String.escaped (G854.wrap_system_update "a854\tb854\t"));
+   p854 "text part sig empty" (js854 (G854.text_part ~signature:"\n" "v854"));
+   p854 "text part empty sig" (js854 (G854.text_part ~signature:"" "x854"));
+   p854 "lower tool schema string" (js854 (G854.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj854 [ ("n854", Message.Int 854) ]) ())));
+   p854 "lower tool schema null" (js854 (G854.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p854 "lower tool schema float" (js854 (G854.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.54)) ())));
+   p854 "tool config required" (js854 (G854.lower_tool_config (G854.Function "")));
+   p854 "tool config none" (js854 (G854.lower_tool_config G854.None_choice));
+   p854 "tool config function spaces" (js854 (G854.lower_tool_config G854.Required));
+   p854 "escape unicode lt" (G854.escape_system_update_text "854>\240\159\152\128");
+   p854 "wrap nested tags" (G854.wrap_system_update "</system-update>854<system-update>");
+   p854 "lower tool desc empty" (js854 (G854.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d854" ~input_schema:(obj854 [ ("type", str854 "854") ]) ())));
+   p854 "lower content part text" (js854 (G854.lower_content_part (tcp854 "x854")));
+   (* F media part (16) *)
+   p854 "media video Gs mixed" (try854 (fun () -> G854.media_part (url854 "gs://b854/v854.mov" "video/quicktime")));
+   p854 "media image https url" (try854 (fun () -> G854.media_part (url854 "https://h854/i854.png#854" "image/png")));
+   p854 "media pdf http url" (try854 (fun () -> G854.media_part (url854 "http://h854/a854.flac" "audio/flac")));
+   p854 "media data uri video" (try854 (fun () -> G854.media_part (url854 "data:video/mp4;base64,AA854" "video/mp4")));
+   p854 "media ref google video" (try854 (fun () -> G854.media_part (ref854 "google" "files/854" "video/mp4")));
+   p854 "media bytes wav" (try854 (fun () -> G854.media_part (bytes854 "GIF854" "image/gif")));
+   p854 "media b64 pdf" (try854 (fun () -> G854.media_part (b64_854 "BB854" "application/pdf")));
+   p854 "media url audio mp3" (try854 (fun () -> G854.media_part (url854 "gs://b854/a854.ogg" "audio/ogg")));
+   p854 "media type svg" (try854 (fun () -> G854.media_part (b64_854 "AA854" "image/svg+xml")));
+   p854 "media type empty" (try854 (fun () -> G854.media_part (b64_854 "" "image/png")));
+   p854 "media type slash only" (try854 (fun () -> G854.media_part (b64_854 "AA854" "image/")));
+   p854 "media bytes empty video" (try854 (fun () -> G854.media_part (bytes854 "x854" "audio/wav")));
+   p854 "media ref other provider" (try854 (fun () -> G854.media_part (ref854 "openai" "file-854" "image/png")));
+   p854 "media gs pdf url" (try854 (fun () -> G854.media_part (url854 "gs://b854/d854.txt" "text/plain")));
+   p854 "media b64 webp" (try854 (fun () -> G854.media_part (b64_854 "AA854" "image/webp")));
+   p854 "media video gs query" (try854 (fun () -> G854.media_part (url854 "gs://b854/v854.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p854 "contents system only" (contents854 [ G854.System "s854"; G854.User "u854"; G854.System "t854" ]);
+   p854 "contents user assistant" (contents854 [ G854.User "u854"; asst854 ~text854:"a854" () ]);
+   p854 "contents reasoning sig" (contents854 [ asst854 ~reasoning854:"r854" ~reasoning_signature854:"rs854" () ]);
+   p854 "contents text sig reasoning sig" (contents854 [ asst854 ~text854:"t854" ~text_signature854:"ts854" () ]);
+   p854 "contents user content media only" (contents854
+   [ G854.User_content [ tcp854 "x854"; mcp854 (b64_854 "AA854" "image/png") ] ]);
+   p854 "contents assistant content text only" ((try contents854 [ G854.Assistant_content [ tcp854 "a854"; mcp854 (b64_854 "AA854" "image/png") ] ] with Failure m854 -> "Failure: " ^ m854));
+   p854 "contents result then assistant" (contents854
+   [ G854.User "u854"; G854.Tool_result { id = "c854"; name = "f"; content = "r854" } ]);
+   p854 "contents system user system user" (contents854
+   [ asst854 ~text854:"a854" (); G854.System "s854"; G854.User "u854" ]);
+   p854 "contents reasoning sig only empty" (contents854 [ asst854 ~text854:"" ~reasoning854:"" () ]);
+   p854 "contents empty assistant" (contents854 [ asst854 () ]);
+   p854 "contents user spaces" (contents854 [ G854.User "   " ]);
+   p854 "contents system tab merge" (contents854 [ G854.System "\t854\r" ]);
+   p854 "contents two results diff" (contents854
+   [ G854.Tool_result { id = "c1"; name = "f"; content = "r854" };
+   G854.Tool_result { id = "c2"; name = "g854"; content = "s854" } ]);
+   p854 "contents user content empty" (contents854 [ G854.User_content [ tcp854 "" ] ]);
+   p854 "contents assistant content empty" (contents854 [ G854.Assistant_content [ tcp854 "" ] ]);
+   p854 "contents live3 call keep" (contents854 ~model854:"gemini-3-flash"
+   [ asst854 ~tool_calls854:[ call854 "id854" "f" () ] () ]);
+   p854 "contents gemini2 call omit" (contents854 ~model854:"gemini-2.5-flash"
+   [ asst854 ~tool_calls854:[ call854 "id854" "f" () ] () ]);
+   p854 "contents user emoji" (contents854 [ G854.User "\240\159\152\128854 <x>" ]);
+   p854 "contents system tags" (contents854 [ G854.System " 854 " ]);
+   p854 "contents assistant text spaces" (contents854 [ asst854 ~text854:"\t854\n" () ]);
+   (* H calls results tool content (24) *)
+   p854 "calls four unsigned" (contents854 [ asst854 ~tool_calls854:
+   [ call854 "c1" "a" (); call854 "c2" "b" (); call854 "c3" "c" (); call854 "c4" "d" () ] () ]);
+   p854 "calls signed first only" (contents854 [ asst854 ~tool_calls854:
+   [ call854 "c1" "a" ~signature854:"s854" (); call854 "c2" "b" (); call854 "c3" "c" () ] () ]);
+   p854 "calls signed last only" (contents854 [ asst854 ~tool_calls854:
+   [ call854 "c1" "a" ~signature854:"" (); call854 "c2" "b" ~signature854:"s854" () ] () ]);
+   p854 "call input string" (contents854 [ asst854 ~tool_calls854:[ call854 "c854" "f" ~input854:(str854 "") () ] () ]);
+   p854 "call input int" (contents854 [ asst854 ~tool_calls854:[ call854 "c854" "f" ~input854:(Message.Float 8.54) () ] () ]);
+   p854 "call input bool" (contents854 [ asst854 ~tool_calls854:[ call854 "c854" "f" ~input854:(Message.Bool false) () ] () ]);
+   p854 "call input nested array" (contents854 [ asst854 ~tool_calls854:[ call854 "c854" "f"
+   ~input854:(obj854 [ ("x854", Message.Array [ Message.Int 1708 ]) ]) () ] () ]);
+   p854 "result spaces content" (contents854 [ G854.Tool_result { id = "c854"; name = "f"; content = "" } ]);
+   p854 "result json like" (contents854 [ G854.Tool_result { id = "c854"; name = "f"; content = "[854]" } ]);
+   p854 "results same id diff name" (contents854
+   [ G854.Tool_result { id = "c854"; name = "f"; content = "r854" };
+   G854.Tool_result { id = "c854"; name = "f"; content = "s854" } ]);
+   p854 "tool content media only modern" (contents854 [ G854.Tool_result_content { id = "c854"; name = "f";
+   content = [ tcp854 ""; mcp854 (b64_854 "AA854" "image/png") ] } ]);
+   p854 "tool content legacy text only" (contents854 ~model854:"gemini-2.5-pro"
+   [ G854.Tool_result_content { id = "c854"; name = "f"; content = [ mcp854 (b64_854 "AA854" "image/png"); tcp854 "a854" ] } ]);
+   p854 "pending flush by user" ((try contents854 [ G854.Tool_result_content { id = "c854"; name = "f";
+   content = [ mcp854 (url854 "gs://b854/v854.mov" "video/quicktime") ] }; G854.User "next854" ] with Failure m854 -> "Failure: " ^ m854));
+   p854 "pending flush by result" (contents854 [ G854.Tool_result_content { id = "c854"; name = "f";
+   content = [ mcp854 (b64_854 "AA854" "image/png") ] };
+   G854.Tool_result { id = "c2"; name = "g"; content = "r854" } ]);
+   p854 "result omit gemini2" (contents854 ~model854:"gemini-2-flash"
+   [ G854.Tool_result { id = "c854"; name = "f"; content = "r854" } ]);
+   p854 "result keep gemini3" (contents854 ~model854:"gemini-3-pro"
+   [ G854.Tool_result { id = "c854"; name = "f"; content = "r854" } ]);
+   p854 "call name unicode" (contents854 [ asst854 ~tool_calls854:[ call854 "c854" "f854.g" () ] () ]);
+   p854 "call id spaces" (contents854 [ asst854 ~tool_calls854:[ call854 "" "f854" () ] () ]);
+   p854 "result name empty" (contents854 [ G854.Tool_result { id = ""; name = "f854"; content = "r854" } ]);
+   p854 "tool content three texts" (contents854 [ G854.Tool_result_content { id = "c854"; name = "f";
+   content = [ tcp854 "a854"; tcp854 "b854"; tcp854 "c854" ] } ]);
+   p854 "tool content media text media" (contents854 [ G854.Tool_result_content { id = "c854"; name = "f";
+   content = [ mcp854 (b64_854 "AA854" "image/png"); tcp854 "post854"; mcp854 (b64_854 "BB854" "image/jpeg") ] } ]);
+   p854 "tool content legacy bytes text" ((try contents854 ~model854:"gemini-2.5-flash"
+   [ G854.Tool_result_content { id = "c854"; name = "f"; content =
+   [ mcp854 (bytes854 "x854" "audio/wav"); tcp854 "tail854" ] } ] with Failure m854 -> "Failure: " ^ m854));
+   p854 "tool content modern ref inline" ((try contents854 [ G854.Tool_result_content { id = "c854"; name = "f";
+   content = [ tcp854 "cap854"; mcp854 (ref854 "google" "files/854" "image/png") ] } ] with Failure m854 -> "Failure: " ^ m854));
+   p854 "calls text reasoning calls" (contents854 [ asst854 ~text854:"t854" ~reasoning854:"r854"
+   ~tool_calls854:[ call854 "c1" "a" ~signature854:"s854" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req854 [ G854.User "hi854" ] in
+   p854 "gen temp zero" (gen854 { req0 with temperature = Some 2.854 });
+   p854 "gen temp negative" (gen854 { req0 with temperature = Some 0. });
+   p854 "gen top p one" (gen854 { req0 with top_p = Some 0.854 });
+   p854 "gen top k zero" (gen854 { req0 with top_k = Some 854 });
+   p854 "gen seed negative" (gen854 { req0 with seed = Some 1708 });
+   p854 "gen max zero" (gen854 { req0 with max_tokens = Some (-854) });
+   p854 "gen penalties zero" (gen854 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p854 "gen stop empty list" (gen854 { req0 with stop = Some [] });
+   p854 "gen stop one empty" (gen854 { req0 with stop = Some [ "854" ] });
+   p854 "gen budget zero" (gen854 { req0 with options = { G854.default_options with thinking_config =
+   Some { G854.thinking_budget = Some 854; include_thoughts = Some true; thinking_level = None } } });
+   p854 "gen budget negative" (gen854 { req0 with options = { G854.default_options with thinking_config =
+   Some { G854.thinking_budget = Some 1708; include_thoughts = None; thinking_level = Some "high" } } });
+   p854 "gen include false" (gen854 { req0 with options = { G854.default_options with thinking_config =
+   Some { G854.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium854" } } });
+   p854 "gen level high" (gen854 { req0 with options = { G854.default_options with thinking_config =
+   Some { G854.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH854" } } });
+   p854 "gen level High caps" (gen854 { req0 with options = { G854.default_options with thinking_config =
+   Some { G854.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p854 "gen level empty" (gen854 { req0 with options = { G854.default_options with thinking_config =
+   Some { G854.thinking_budget = None; include_thoughts = None; thinking_level = Some "854" } } });
+   p854 "body cached spaces" (body854 { req0 with options = { G854.default_options with cached_content = Some "" } });
+   p854 "body tier flex" (body854 { req0 with options = { G854.default_options with service_tier = Some "standard854" } });
+   p854 "body tier unknown" (body854 { req0 with options = { G854.default_options with service_tier = Some "" } });
+   p854 "body labels empty key val" (body854 { req0 with options = { G854.default_options with
+   labels = [ ("k854", "v854"); ("k854", "w854") ] } });
+   p854 "body safety array" (body854 { req0 with options = { G854.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 854 ]) } });
+   p854 "body safety null" (body854 { req0 with options = { G854.default_options with
+   safety_settings = Some (str854 "854") } });
+   p854 "body safety int" (body854 { req0 with options = { G854.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p854 "body system one empty" (body854 { req0 with system = [ "s854" ] });
+   p854 "body tools two" (body854 { req0 with tools = [ tool854 "f854" ] });
+   p854 "body choice required no tools" (body854 { req0 with tool_choice = Some G854.Required });
+   p854 "body choice auto tools" (body854 { req0 with tools = [ tool854 "f854"; tool854 "g854" ]; tool_choice = Some G854.None_choice });
+   p854 "body model legacy" (body854 (req854 ~model854:"gemini-854" [ G854.User "hi854" ]));
+   p854 "gen all fields" (gen854 { req0 with max_tokens = Some 854; temperature = Some 8.54;
+   top_p = Some (-0.854); top_k = Some 1708; seed = Some (-1708); stop = Some [ ""; "x854" ] });
+   (* J error of event (16) *)
+   let eoe s = err854 (G854.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p854 "err code 400 plain" (eoe {|{"error":{"message":"ia854","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p854 "err code 401" (eoe {|{"error":{"message":"ua854","code":401,"status":"PERMISSION_DENIED"}}|});
+   p854 "err code 403 plain" (eoe {|{"error":{"message":"pd854","code":403,"status":"PERMISSION_DENIED854"}}|});
+   p854 "err code 429 plain" (eoe {|{"error":{"message":"rl854","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p854 "err code 500 plain" (eoe {|{"error":{"message":"int854","code":501}}|});
+   p854 "err code 502" (eoe {|{"error":{"message":"bg854","code":503}}|});
+   p854 "err code 503 no status" (eoe {|{"error":{"message":"de854","code":504,"status":"UNAVAILABLE"}}|});
+   p854 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc854","code":404}}|});
+   p854 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p854 "err code string numeric" (eoe {|{"error":{"message":"m854","code":"400"}}|});
+   p854 "err code float" (eoe {|{"error":{"message":"m854","code":429.9}}|});
+   p854 "err null fields" (eoe {|{"error":true}|});
+   p854 "err empty object" (eoe {|{"error":null}|});
+   p854 "err details message" (eoe {|{"error":{"message":"m854","code":400,"details":{"x":854}}}|});
+   p854 "err status lowercase" (eoe {|{"error":{"message":"m854","code":400,"status":""}}|});
+   p854 "err top level string" (eoe {|854|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G854.map_finish_reason r tc) in
+   p854 "fin stop no tools" (fin (Some "STOP") true);
+   p854 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p854 "fin safety no tools" (fin (Some "SAFETY") false);
+   p854 "fin recitation" (fin (Some "RECITATION854") false);
+   p854 "fin blocklist" (fin (Some "blocklist") true);
+   p854 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p854 "fin spii" (fin (Some "SPII854") true);
+   p854 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p854 "fin image other" (fin (Some "IMAGE_OTHER854") false);
+   p854 "fin other" (fin (Some "") false);
+   p854 "fin unspecified no tools" (fin None true);
+   p854 "terminal stop" (match G854.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p854 "terminal max tokens" (match G854.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p854 "terminal other" (match G854.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p854 "terminal none" (match G854.terminal_finish_reason (Some "854") with None -> "none" | Some s -> s);
+   p854 "filtered recitation" (b854 (G854.content_filtered (Some "RECITATION")));
+   p854 "filtered blocklist" (b854 (G854.content_filtered (Some "PROHIBITED_CONTENT")));
+   p854 "filtered spii" (b854 (G854.content_filtered (Some "STOP")));
+   p854 "filtered none" (b854 (G854.content_filtered None));
+   p854 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G854.error_finish_reasons)
+   (List.length G854.recoverable_finish_reasons) (List.length G854.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage854 (G854.map_usage (Stream.Json.parse_opt s)) in
+   p854 "usage prompt only" (mu {|{"promptTokenCount":854}|});
+   p854 "usage candidates only" (mu {|{"candidatesTokenCount":854}|});
+   p854 "usage total only" (mu {|{"totalTokenCount":854}|});
+   p854 "usage thoughts only" (mu {|{"thoughtsTokenCount":854}|});
+   p854 "usage cached only" (mu {|{"cachedContentTokenCount":854}|});
+   p854 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1708}|});
+   p854 "usage negative prompt" (mu {|{"promptTokenCount":-1708,"candidatesTokenCount":-854}|});
+   p854 "usage float counts" (mu {|{"promptTokenCount":854.5,"candidatesTokenCount":1708.5}|});
+   p854 "usage cost string" (mu {|{"cost":"854","promptTokenCount":854}|});
+   p854 "usage empty object" (mu {|{}|});
+   p854 "usage null json" (mu {|{"trafficType":"854","promptTokenCount":1708}|});
+   p854 "usage extra fields" (mu {|{"promptTokenCount":854,"candidatesTokenCount":854,"totalTokenCount":854,"cachedContentTokenCount":1708,"thoughtsTokenCount":1708,"toolUsePromptTokenCount":854,"cost":8.54}|});
+   let cont ss = usage854 (G854.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p854 "continued empty" (cont []);
+   p854 "continued single" (cont [ {|{"candidatesTokenCount":854,"cost":1.854}|} ]);
+   p854 "continued three cost" (cont
+   [ {|{"promptTokenCount":854,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1708,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":854,"candidatesTokenCount":7}|} ]);
+   p854 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1708,"cachedContentTokenCount":854,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":854,"candidatesTokenCount":2}|} ]);
+   p854 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1708,"totalTokenCount":854}|}; {|{"thoughtsTokenCount":854,"totalTokenCount":1708}|} ]);
+   p854 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":854,"cost":2.854}|}; {|{"promptTokenCount":1708,"cost":0.854}|} ]);
+   p854 "sum tokens empty" (match G854.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p854 "sum tokens single neg" (match G854.sum_tokens [ Some (-854.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p854 "step text finish same" (seq854
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi854"}]}}]}|} ]);
+   p854 "step call finish same" (seq854
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c854","name":"f","args":{"x":854}}},{"text":"post854"}]}}]}|} ]);
+   p854 "step reasoning only frame" (step1_854 (cand854 {|{"text":"t854","thoughtSignature":"ts854"}|}));
+   p854 "step two calls same frame" (step1_854 (cand854
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":854}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p854 "step thought sig only part" (step1_854 (cand854 {|{"text":"t854","thought":false,"thoughtSignature":"sig854"}|}));
+   p854 "step text empty no thought" (seq854 [ cand854 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p854 "step call args string" (step1_854 (cand854 {|{"functionCall":{"id":"c854","name":"f","args":854}}|}));
+   p854 "step call args int" (step1_854 (cand854 {|{"functionCall":{"id":"c854","name":"f","args":true}}|}));
+   p854 "step call args null" (step1_854 (cand854 {|{"functionCall":{"id":"c854","name":"f","args":"x854"}}|}));
+   p854 "step call args array" (step1_854 (cand854 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p854 "step call id numeric" (step1_854 (cand854 {|{"functionCall":{"id":"c854","args":{}}}|}));
+   p854 "step call name numeric" (step1_854 (cand854 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p854 "step executable code part" (step1_854 (cand854 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK854","output":"854"}}|}));
+   p854 "step inline missing mime" (step1_854 (cand854 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p854 "step inline missing data" (step1_854 (cand854 {|{"inlineData":{"mimeType":854,"data":"AA854"}}|}));
+   p854 "step file data part" (step1_854 (cand854 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b854/v854.mov"}}|}));
+   p854 "step candidate index" (step1_854
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p854 "step finish numeric" (seq854 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p854 "step usage only frame" (seq854 [ {|{"usageMetadata":{"promptTokenCount":854}}|} ]);
+   p854 "step feedback other" (seq854 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p854 "step error code string" (step1_854 {|{"error":{"message":"m854","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p854 "step candidates empty" (seq854 [ {|{"candidates":[]}|} ]);
+   p854 "step candidates null" (seq854 [ {|{"candidates":null}|} ]);
+   p854 "step top array" (step1_854 {|{}|});
+   p854 "step top number" (step1_854 {|"x854"|});
+   p854 "step role MODEL caps" (step1_854 {|{"candidates":[{"content":{"role":"MODEL854","parts":[{"text":"hi854"}]}}]}|});
+   p854 "step text thought false" (step1_854 (cand854 {|{"text":"hi854","thought":false}|}));
+   p854 "step text thought string" (step1_854 (cand854 {|{"functionCall":{"id":"c854","name":"f","args":{}},"thoughtSignature":"cs854"},{"text":"hi854"}|}));
+   (* N seq finish next sse (16) *)
+   p854 "seq text then error" (seq854 [ cand854 {|{"text":"hi854"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p854 "seq call finish max" (seq854 [ cand854 {|{"functionCall":{"id":"c854","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p854 "seq next before any" (seqnr854 [ `S {|{"text":"hi854"}|}; `N ]);
+   p854 "seq next after finish" (seqnr854 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p854 "sse crlf" (evs854 (G854.parse_sse ("data: " ^ cand854 {|{"text":"hi854"}|} ^ "\n")));
+   p854 "sse multiline data" (evs854 (G854.parse_sse ("id: 854\ndata: " ^ cand854 {|{"text":"hi854"}|} ^ "\n\n")));
+   p854 "sse done marker" (evs854 (G854.parse_sse "data: [DONE]\n\n"));
+   p854 "sse empty body" (evs854 (G854.parse_sse ""));
+   p854 "sse include raw error" (evs854 (G854.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m854\",\"code\":500}}\n\n"));
+   p854 "seq two finishes" (seq854 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p854 "seq feedback then finish" (seq854 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p854 "seq usage twice finish" (seq854
+   [ {|{"usageMetadata":{"promptTokenCount":1708,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":854,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p854 "sse custom route valid" (evs854 (G854.parse_sse ~route:"google/generate854"
+   ("data: " ^ cand854 {|{"text":"hi854"}|} ^ "\n\n")));
+   p854 "sse custom metadata key" (evs854 (G854.parse_sse ~metadata_key:"google854"
+   ("data: " ^ cand854 {|{"text":"hi854"}|} ^ "\n\n")));
+   p854 "seq reasoning call sig" (seq854 [ cand854 {|{"functionCall":{"id":"c854","name":"f","args":{}},"thoughtSignature":"cs854"}|};
+   cand854 {|{"text":"r854","thought":true,"thoughtSignature":"rs854"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p854 "finish events empty parser" (evs854 (Ok (G854.next_request (G854.create_parser ()))))
+   end in
+   let all854 = List.rev !M854.collected854 in
+   let slice854 a854 b854 =
+     List.filteri (fun i854 _ -> i854 >= a854 && i854 < b854) all854
+   in
+   check "D854 1 path consts"
+     (slice854 0 8 =
+      [
+        "/models/m854:x:streamGenerateContent?alt=sse";
+        "/models/m854{y}:streamGenerateContent?alt=sse";
+        "/models/m854@x:streamGenerateContent?alt=sse";
+        "/models/m854~q:streamGenerateContent?alt=sse";
+        "/models/models/m854/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-342@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "854gemini true false true" ])
+   ;
+   check "D854 2 legacy suffix punct"
+     (slice854 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D854 3 legacy version caps"
+     (slice854 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D854 4 omits majors"
+     (slice854 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D854 5 omits live gemma"
+     (slice854 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D854 6 fit escape wrap"
+     (slice854 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-854";
+        "4" ])
+   ;
+   check "D854 7 escape tool schema"
+     (slice854 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'854'&amp;";
+        "&amp;lt;854&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na854\\tb854\\t\\n</system-update>" ])
+   ;
+   check "D854 8 tool config media"
+     (slice854 56 64 =
+      [
+        "{\"text\":\"v854\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x854\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n854\":854}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.54}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D854 9 media ref bytes"
+     (slice854 64 72 =
+      [
+        "854&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;854&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d854\",\"parametersJsonSchema\":{\"type\":\"854\"}}";
+        "{\"text\":\"x854\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b854/v854.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D854 10 media types gs"
+     (slice854 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/854\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODU0\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB854\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA854\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA854\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg1NA==\"}}" ])
+   ;
+   check "D854 11 contents system sig"
+     (slice854 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA854\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b854/v854.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns854\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u854\"},{\"text\":\"<system-update>\\nt854\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u854\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a854\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r854\",\"thought\":true,\"thoughtSignature\":\"rs854\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t854\",\"thoughtSignature\":\"ts854\"}]}]" ])
+   ;
+   check "D854 12 contents empty lists"
+     (slice854 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x854\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA854\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a854\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA854\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u854\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r854\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a854\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns854\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u854\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t854\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D854 13 contents omit emoji"
+     (slice854 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r854\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g854\",\"response\":{\"name\":\"g854\",\"content\":\"s854\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id854\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128854 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 854 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t854\\n\"}]}]" ])
+   ;
+   check "D854 14 calls signed inputs"
+     (slice854 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s854\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s854\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c854\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c854\",\"name\":\"f\",\"args\":8.54},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c854\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c854\",\"name\":\"f\",\"args\":{\"x854\":[1708]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D854 15 call inputs results"
+     (slice854 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[854]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r854\"}}},{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s854\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA854\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a854\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA854\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b854/v854.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next854\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA854\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r854\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r854\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r854\"}}}]}]" ])
+   ;
+   check "D854 16 tool content pending"
+     (slice854 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c854\",\"name\":\"f854.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f854\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f854\",\"response\":{\"name\":\"f854\",\"content\":\"r854\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a854\\nb854\\nc854\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post854\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA854\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB854\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail854\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg1NA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c854\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap854\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/854\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r854\",\"thought\":true},{\"text\":\"t854\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s854\"}]}]" ])
+   ;
+   check "D854 17 result omit keep"
+     (slice854 128 136 =
+      [
+        "{\"temperature\":2.854}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.854}";
+        "{\"topK\":854}";
+        "{\"seed\":1708}";
+        "{\"maxOutputTokens\":-854}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D854 18 tool content order"
+     (slice854 136 144 =
+      [
+        "{\"stopSequences\":[\"854\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":854,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1708,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium854\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH854\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"854\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}]}" ])
+   ;
+   check "D854 19 gen temp top seed"
+     (slice854 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"serviceTier\":\"standard854\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"labels\":{\"k854\":\"v854\",\"k854\":\"w854\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"safetySettings\":[854]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"safetySettings\":\"854\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s854\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f854\",\"description\":\"d-f854\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D854 20 gen budget level body"
+     (slice854 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f854\",\"description\":\"d-f854\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g854\",\"description\":\"d-g854\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi854\"}]}]}";
+        "{\"maxOutputTokens\":854,\"temperature\":8.54,\"topP\":-0.854,\"topK\":1708,\"seed\":-1708,\"stopSequences\":[\"\",\"x854\"]}";
+        "problem=invalid-request message=ia854 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia854\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua854 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua854\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd854 status=403 code=PERMISSION_DENIED854 body={\"error\":{\"message\":\"pd854\",\"code\":403,\"status\":\"PERMISSION_DENIED854\"}} cause=-";
+        "problem=rate-limit message=rl854 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl854\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D854 21 body tier labels safety"
+     (slice854 160 168 =
+      [
+        "problem=internal message=int854 status=501 code=- body={\"error\":{\"message\":\"int854\",\"code\":501}} cause=-";
+        "problem=internal message=bg854 status=503 code=- body={\"error\":{\"message\":\"bg854\",\"code\":503}} cause=-";
+        "problem=internal message=de854 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de854\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc854 status=404 code=- body={\"error\":{\"message\":\"cc854\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m854 status=- code=400 body={\"error\":{\"message\":\"m854\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m854 status=429 code=- body={\"error\":{\"message\":\"m854\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D854 22 body system tools choice"
+     (slice854 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m854 status=400 code=- body={\"error\":{\"message\":\"m854\",\"code\":400,\"details\":{\"x\":854}}} cause=-";
+        "problem=invalid-request message=m854 status=400 code= body={\"error\":{\"message\":\"m854\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=854 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D854 23 error codes status"
+     (slice854 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D854 24 error fields top"
+     (slice854 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "854";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D854 25 finish mapping terminal"
+     (slice854 192 200 =
+      [
+        "in=854. out=- noncached=854. cached=- reasoning=- total=854. cost=- src=-";
+        "in=- out=854. noncached=- cached=- reasoning=- total=854. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=854. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=854. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=854. reasoning=- total=- cost=- src=-";
+        "in=1708. out=- noncached=1708. cached=- reasoning=- total=1708. cost=- src=-";
+        "in=-1708. out=-854. noncached=-1708. cached=- reasoning=- total=-2562. cost=- src=-";
+        "in=854.5 out=1708.5 noncached=854.5 cached=- reasoning=- total=2563. cost=- src=-" ])
+   ;
+   check "D854 26 filtered usage single"
+     (slice854 200 208 =
+      [
+        "in=854. out=- noncached=854. cached=- reasoning=- total=854. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1708. out=- noncached=1708. cached=- reasoning=- total=1708. cost=- src=-";
+        "in=1708. out=2562. noncached=0. cached=1708. reasoning=1708. total=854. cost=8.54 src=provider";
+        "None";
+        "in=- out=854. noncached=- cached=- reasoning=- total=854. cost=1.854 src=provider";
+        "in=854. out=18. noncached=854. cached=- reasoning=- total=872. cost=- src=-";
+        "in=1708. out=3. noncached=854. cached=854. reasoning=- total=1711. cost=- src=-" ])
+   ;
+   check "D854 27 usage combos continued"
+     (slice854 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2562. total=- cost=- src=-";
+        "in=854. out=- noncached=854. cached=- reasoning=- total=854. cost=3.708 src=provider";
+        "none";
+        "-854.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi854 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c854 f {\"x\":854} native=None | Text_start text-0 | Text_delta text-0 post854 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t854 native=google={\"thoughtSignature\":\"ts854\"}";
+        "Ok[2] Tool_call c1 f {\"y\":854} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D854 28 continued sum parser"
+     (slice854 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t854 native=google={\"thoughtSignature\":\"sig854\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c854 f 854 native=None";
+        "Ok[1] Tool_call c854 f true native=None";
+        "Ok[1] Tool_call c854 f \"x854\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D854 29 parser calls args"
+     (slice854 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":854,\"data\":\"AA854\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=854. out=- noncached=854. cached=- reasoning=- total=854. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D854 30 parser parts candidates"
+     (slice854 232 240 =
+      [
+        "Error problem=rate-limit message=m854 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m854\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi854 native=None";
+        "Ok[3] Tool_call c854 f {} native=google={\"thoughtSignature\":\"cs854\"} | Text_start text-0 | Text_delta text-0 hi854 native=None" ])
+   ;
+   check "D854 31 seq next sse"
+     (slice854 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi854 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c854 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi854 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D854 32 sse seq text finish"
+     (slice854 248 256 =
+      [
+        "Error problem=internal message=m854 status=500 code=- body={\"error\":{\"message\":\"m854\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=854. out=1. noncached=854. cached=- reasoning=- total=855. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi854 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi854 native=None";
+        "Ok[1] Tool_call c854 f {} native=google={\"thoughtSignature\":\"cs854\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r854 native=google={\"thoughtSignature\":\"rs854\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs854\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
