@@ -34567,3 +34567,171 @@ rename 覆盖的 replaced 文案被 shrunk
 后隔离复跑 28/28、phase302 21/21，
 不冒充单次全量全过。
 TMPDIR 钉 .tmp302 并清理。
+
+## 第三百零三阶段（2026-12-29，lion 维护排序正确性维度：父目录改名/替换/变 symlink 与目录权限收紧；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段自选正确性维度：数据库所在
+父目录在活 db 值/daemon 下被改名、被空
+目录替换、路径组件中途变 symlink（指向
+同一目录/identical 副本/悬空/成环）、目录
+权限中途收紧到 0555。两真阻塞（真实
+opencode.db 本体差分、Win/mac CI 实跑）
+等用户裁定，不触发 CI、不碰真实库。
+合成数据；ack 前 fsync 未降。
+
+探针（合成小库）：父目录改名、被空目录
+替换、组件悬空 symlink 均已由 phase301
+vanished 守卫全入口分类拒绝、无复活、
+恢复重试恰一次；组件 symlink 指向改名
+后的同一目录则 append/snapshot 跟随落
+地、链接保留；指向 identical 副本目录则
+按 phase287 identical 重绑定 append 进
+副本、原目录冻结（界明列）；组件成环
+io ELOOP 分类拒绝不挂、恢复重试恰一次。
+daemon 父目录改名/替换时 serve.lock 随
+父目录消失，写以 serve lock vanished
+分类拒绝、ping 存活、内存态保留，恢复
+重试恰一次；父目录被空目录替换后第二
+daemon 在同路径起新库正常写，旧 daemon
+仍拒绝、不 ack 进 split-brain，移走的
+原库完整。sealed daemon 父目录被替换
+同样先被 serve lock vanished 拒绝（不
+进新目录 reseal；phase286 reseal 合同
+只覆盖 lock 完好时信封被删，phase301），
+内存态保留、恢复重试落地。对照 sqlite：
+父目录改名后骑 fd/WAL 写照常 ack 进
+移走的文件、旧路径保持缺失；只读目录
+则整体拒绝写入（python oracle 亲测）。
+
+真洞在只读目录：append 落地为既有明列
+偏离不变，但 snapshot/compact/checkpoint
+等 rename 型写此前只对无特权写者拒绝——
+本机内核对 root 也拒，真实 CAP_DAC_
+OVERRIDE 的 root（容器 daemon 常见）会
+静默 temp+rename 替换文件，0555 是否
+保护数据库取决于 euid（phase299 以
+nobody 子进程钉过此界）。修复与 phase299
+0444 文件规则同构：check_rename_writable
+先查父目录，目录无任何写位或本进程
+access W_OK 不可写即分类拒绝
+「read-only directory」，在建 temp 之前，
+对所有写者一致；覆盖 write_atomic/
+write_atomic_with/txn_copy/snapshot 重写/
+daemon checkpoint swap/FTS sidecar 全部
+rename 落点（sidecar 拒绝走既有缓存降级）。
+append 不动；父目录缺失/成环/非目录保持
+原有 vanished/ELOOP/ENOTDIR 分类。相对
+sqlite 只读目录整体拒绝，duck append
+落地仍为明列偏离；rename 型写拒绝口径
+现与 sqlite 对齐且不依赖 euid。
+
+亲测：父目录改名全入口 vanished 拒绝、
+移走文件字节不变、resident 行可读、恢复
+重试恰一次无 temp 孤儿；父目录被空目录
+替换无复活；组件 symlink 同目录跟随
+落地、副本重绑定界、悬空 vanished、成环
+ELOOP；0555 目录 append 落地、snapshot/
+compact/checkpoint/新文件 save 全 read-only
+directory 拒绝、文件字节不变、无 temp
+孤儿、chmod 回来重试恰一次；daemon 父
+目录改名拒绝存活重试恰一次（lazy 快照
+行按路径重开的 phase301 读界不变）；
+daemon 父目录替换旧拒新写原库完整；
+sealed 父目录替换 lock 拒绝、保留、恢复
+重试落地。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25895KiB（约 25.3MiB），create 中位
+114.9ms、first 约 6.1ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB。
+fts_create 委托中位 114.9ms 对 sqlite
+external-content FTS5 rebuild 中位
+145.2ms（WAL+synchronous=FULL 含 commit
+fsync）：本轮 duck 低，历轮互有高低，
+不报稳定反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 21.0/93.5/374.6ms、
+checkpoints 14、file 5413553B、reload
+2.7ms，默认 16 不变（单 rep 不作趋势）。
+CJK 小样本同 phase279-302：含 CJK 叶
+查询 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.30ms / on 8.20ms（20MiB 一次性，本轮
+偏高、历轮约 +4ms），append save off
+44.47 / on 44.15ms（fsync 方差内）。
+指纹失配比对 O(base) 界不变。hardlink
+界复钉（append 共享、snapshot 断链）。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变；父目录改名/替换/组件
+symlink 形与只读目录 rename 拒绝入守成
+耐久行；lion 维护模式不开新性能
+phase；热态峰幅度、checkpoint 16x、
+含 CJK 叶查询超集、fts_create/build
+口径仍挂；其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.3MiB、历轮至约
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 21.0ms）；含 CJK 叶
+查询超集偏离在；fts_create/build 口径
+未摘挂（本轮 114.9 对 145.2、历轮互有
+高低不报稳定反超）；大 base load 全区
+哈希代价、指纹失配比对 O(base)；
+plaintext vanished/shrunk 拒绝相对
+sqlite fd/cache 语义偏离明列，lazy 读
+删/截/父目录移走后 io 界、事务内
+applied 写 vanished/shrunk 后重放可能
+重复界、外部 compact rename 覆盖可采用
+界、.lock 执行中被删 stale_base 兜底界、
+组件 symlink 指向 identical 副本重绑定
+进副本界明列；SIGXFSZ ignore 子进程
+继承界与宿主 handler 界明列；新文件
+0600 对 sqlite umask 0644 偏离明列；
+只读目录 append 落地对 sqlite 拒绝
+偏离明列（rename 型写现同拒）；sealed
+complete-invalid 无截断入口明列；
+ACL/xattr rename 丢失界明列；零字节
+文件拒绝（sqlite 开空库）偏离明列；
+hardlink snapshot 断链界明列；identical
+rename 重绑定界（off 臂/torn/表级内部
+fold）明列；其余挂着项同 phase275
+清单。真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（父目录改名/symlink/目录权限语义为
+POSIX，Windows junction 与打开文件改名
+语义未验）；粗粒度时间戳 fs 真机未验；
+真断电介质未验（kill-9 与 fault
+injection 亲测，ack 前 fsync 未改）；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase303 22/22
+（docs/PIE、父目录改名/替换全入口拒绝
+与恢复重试、组件 symlink 同目录/副本/
+悬空/成环、0555 目录 append 落地与
+rename 型写 read-only directory 拒绝、
+daemon 父目录改名/替换、sealed 父目录
+替换、sqlite 父目录改名 oracle、hardlink
+复钉、热峰/fts_create 对照/checkpoint/
+CJK/大 base load 守成）。相关 phase292
+45/45、293 57/57、294 76/76、295
+78/78、296 58/58、297 33/33、298
+50/50、299 72/72、300 34/34、301
+22/22、302 21/21。顺序全量
+test_duck_* 286 文件（非并行、
+OPENCODE_DUCK_DAEMON=off）：运行时重启
+中断分两段顺序续跑披露，前段 212 文件
+日志无 FAIL、后段 phase230-303 共 74
+文件全 pass，不冒充单次全量全过。
+TMPDIR 钉 .tmp303 并清理。

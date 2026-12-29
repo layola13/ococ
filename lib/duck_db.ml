@@ -1761,14 +1761,60 @@ let check_writable_stat path st =
       Ok ()
     with Unix.Unix_error _ -> Error (readonly_target_error path)
 
+(* Phase 303: the containing directory is part of
+   the rename target.  A [chmod 0555] directory is
+   the directory twin of the phase-299 [0444] file:
+   nobody's snapshot already refused there (the
+   kernel needs dir write for the temp + rename),
+   but a privileged writer (root with
+   CAP_DAC_OVERRIDE, the usual container daemon)
+   silently replaced the file anyway, so whether
+   a read-only directory protected the database
+   depended on the euid.  Mirror the file rule: a
+   directory with no write bit at all, or not
+   writable by this process ([access W_OK]), is
+   refused classified before any temp is created,
+   for every writer.  Append writes are untouched
+   (they need no directory entry; the read-only-dir
+   append divergence from sqlite stays pinned).
+   A missing / looping / non-directory parent keeps
+   its existing downstream classification
+   (vanished / ELOOP / ENOTDIR), so only a real
+   directory is judged here. *)
+let readonly_dir_error dir =
+  classified Io_error
+    (Printf.sprintf
+       "read-only directory: %s; refusing to write \
+        (chmod +w to retry)"
+       dir)
+
+let check_parent_dir_writable path =
+  let dir = Filename.dirname path in
+  match Unix.stat dir with
+  | exception Unix.Unix_error _ -> Ok ()
+  | st when st.Unix.st_kind <> Unix.S_DIR -> Ok ()
+  | st ->
+      if st.Unix.st_perm land 0o222 = 0 then
+        Error (readonly_dir_error dir)
+      else
+        try
+          Unix.access dir [ Unix.W_OK ];
+          Ok ()
+        with Unix.Unix_error _ ->
+          Error (readonly_dir_error dir)
+
 (* Rename target: lstat, so an explicit symlink dst
    (link replaced, target untouched) passes. *)
 let check_rename_writable path =
-  match Unix.lstat path with
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
-  | exception Unix.Unix_error (e, _, _) ->
-      Error (classified Io_error (Unix.error_message e))
-  | st -> check_writable_stat path st
+  match check_parent_dir_writable path with
+  | Error _ as e -> e
+  | Ok () -> (
+      match Unix.lstat path with
+      | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+          Ok ()
+      | exception Unix.Unix_error (e, _, _) ->
+          Error (classified Io_error (Unix.error_message e))
+      | st -> check_writable_stat path st)
 
 (* Append target: stat, the write follows links. *)
 let check_append_writable path =
