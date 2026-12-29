@@ -229,6 +229,11 @@ type sidebar = {
   limit_danger : bool;
   mcp : mcp_server list;
   mcp_open : bool;
+  (* host performance rows (user 2026-12-29), preformatted by
+     the caller from Host_metrics at 1Hz; empty hides the
+     section, unavailable readings arrive as em dashes *)
+  host_rows : string list;
+  host_open : bool;
   todos : todo list;
   todo_open : bool;
   onboarding : bool;
@@ -249,7 +254,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(animations = true)
     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
     ?(cold_start = false) ?(cost = 0.) ?(subagent_cost = 0.)
     ?limit_left
-    ?(limit_danger = false) ?(mcp = []) ?(mcp_open = true) ?(todos = [])
+    ?(limit_danger = false) ?(mcp = []) ?(mcp_open = true)
+    ?(host_rows = []) ?(host_open = true) ?(todos = [])
     ?(todo_open = true) ?(onboarding = false) ?(scroll = 0) ?directory
     ?(directory_hovered = false) ?(disabled_sections = [])
     ?(theme = Tui_theme.default) ?(color_enabled = true) () =
@@ -270,6 +276,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(animations = true)
     limit_danger;
     mcp;
     mcp_open;
+    host_rows;
+    host_open;
     todos;
     todo_open;
     onboarding;
@@ -541,6 +549,29 @@ let todo_section ?color ~width s =
     in
     sidebar_header ?color ~inner:(width - 5) ~width s header :: rows
 
+let host_section ?color ~width s =
+  if s.host_rows = [] then []
+  else
+    let header =
+      [ ((if s.host_open then "\u{25bc}" else "\u{25b6}") ^ " ",
+         s.theme.text_base, false);
+        (I18n.tr "Host", s.theme.text_base, true) ]
+      @ (if not s.host_open then
+           [ (" (" ^ List.hd s.host_rows ^ ")",
+              s.theme.text_muted, false) ]
+         else [])
+    in
+    let rows =
+      if not s.host_open then []
+      else
+        List.map
+          (fun row ->
+            sidebar_line ?color ~inner:(width - 5) ~width s
+              s.theme.text_muted false row)
+          s.host_rows
+    in
+    sidebar_header ?color ~inner:(width - 5) ~width s header :: rows
+
 (* sidebar_footer.rs card gate reads the terminal height
    (info.size.1 >= 22), not the body rows under the tab strip *)
 let onboarding_lines ?color ?terminal_height ~width ~height s =
@@ -621,6 +652,7 @@ let builtin_sections ?color ~width s =
       (if section_enabled s "opencode.sidebar.todo" then
          todo_section ?color ~width s
        else []);
+      host_section ?color ~width s;
     ]
 
 (* Content rows of the builtin sections (sidebar.content host
@@ -708,10 +740,14 @@ let toggle_todo s =
   if List.length s.todos <= 2 then s
   else { s with todo_open = not s.todo_open }
 
+let toggle_host s =
+  if s.host_rows = [] then s else { s with host_open = not s.host_open }
+
 type sidebar_hit =
   | Hit_location
   | Hit_mcp_header
   | Hit_todo_header
+  | Hit_host_header
   | Hit_mcp_row of string
   | Hit_none
 
@@ -763,7 +799,8 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
         let todo =
           add "todo" (rows "opencode.sidebar.todo" todo_section)
         in
-        context @ limit @ mcp @ todo
+        let host = add "host" (List.length (host_section ~width s)) in
+        context @ limit @ mcp @ todo @ host
       in
       match
         List.find_opt
@@ -779,6 +816,8 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
              | None -> Hit_none)
       | Some ("todo", start, _) ->
           if target = start then Hit_todo_header else Hit_none
+      | Some ("host", start, _) ->
+          if target = start then Hit_host_header else Hit_none
       | _ -> Hit_none
 
 

@@ -15664,8 +15664,59 @@ let request_permission state (request : Permission.request) =
     permission_owner = Some request.session_id;
   }
 
+
+(* Host performance sidebar rows (user 2026-12-29): sampled
+   at most 1Hz (Host_metrics cache), only while the sidebar
+   is open or auto-shown wide, never on the first frame.
+   Unavailable readings render as an em dash. *)
+let host_rows_of_metrics (m : Host_metrics.t) =
+  let pct = function
+    | Some value -> Printf.sprintf "%.0f%%" value
+    | None -> "\u{2014}"
+  in
+  let bytes = function
+    | Some value ->
+        let units = [| "B"; "KB"; "MB"; "GB"; "TB" |] in
+        let rec go value i =
+          if value >= 1024. && i < 4 then go (value /. 1024.) (i + 1)
+          else Printf.sprintf "%.1f %s" value units.(i)
+        in
+        go value 0
+    | None -> "\u{2014}"
+  in
+  let fps, _frame_ms = !debug_fps_stats in
+  [ Printf.sprintf "CPU %s \u{00b7} RAM %s" (pct m.cpu_percent)
+      (pct m.mem_percent);
+    Printf.sprintf "APP %s \u{00b7} %s \u{00b7} %.0f FPS"
+      (pct m.app_cpu_percent) (bytes m.app_rss) fps;
+    Printf.sprintf "Disk %s \u{00b7} %s free" (pct m.disk_percent)
+      (bytes m.disk_free);
+    (match m.load_avg with
+     | Some (a, b, c) -> Printf.sprintf "Load %.2f / %.2f / %.2f" a b c
+     | None -> "Load \u{2014}") ]
+
+let host_refresh_at = ref 0.
+
+let refresh_host_rows ~now state =
+  if now -. !host_refresh_at < 1.0 then state
+  else begin
+    host_refresh_at := now;
+    let rows = host_rows_of_metrics (Host_metrics.sample ~now ()) in
+    if rows = state.sidebar.Tui_sidebar.host_rows then state
+    else
+      { state with
+        sidebar = { state.sidebar with Tui_sidebar.host_rows = rows } }
+  end
+
 let tick ?now state =
   let now = Option.value now ~default:(Unix.gettimeofday ()) in
+  let state =
+    if
+      state.sidebar.Tui_sidebar.open_
+      || width state >= Tui_sidebar.sidebar_width + 64
+    then refresh_host_rows ~now state
+    else state
+  in
   let state =
     (* MOUSE_CLOSE_HOLD_MS timer / terminal resize / the held
        layout no longer describing the tabs (session-tabs.tsx
@@ -29391,6 +29442,9 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    let sidebar = Tui_sidebar.toggle_todo state.sidebar in
                    ( { state with sidebar },
                      Sidebar_todo_open_changed sidebar.todo_open )
+               | Tui_sidebar.Hit_host_header ->
+                   let sidebar = Tui_sidebar.toggle_host state.sidebar in
+                   ({ state with sidebar }, Continue)
                | Tui_sidebar.Hit_mcp_row name -> (
                    (* DialogMcp initialServer=name, details on
                       failed: focus the row in the sorted list *)

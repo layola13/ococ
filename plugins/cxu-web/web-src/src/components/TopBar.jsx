@@ -1,10 +1,12 @@
 import React from "react";
+import SystemMetricsBadge from "./SystemMetricsBadge.jsx";
 
 // Mirrors cxu shell/WorkbenchTopBar.tsx: dense AppBar,
 // title button, fast chip, New Chat, right-workspace toggle,
 // theme quick switcher, language select, status chip.
 // Backend-unimplemented cxu controls (immersive, Discord,
-// session stats, CLI switcher, system metrics) stay removed.
+// session stats, CLI switcher) stay removed; system
+// metrics badge restored 2026-12-29 (backend landed).
 export default function TopBar({ t, lang, setLang, theme, themes, setTheme, conn, version,
   split, setSplit, rightOpen, setRight, onLeft, onNew, onSettings }) {
   return (
@@ -18,6 +20,7 @@ export default function TopBar({ t, lang, setLang, theme, themes, setTheme, conn
         <span className="conn-text">{conn === "on" ? t("connected") : conn === "wait" ? t("connecting") : t("disconnected")}</span>
         {version && <span className="ver">v{version}</span>}
       </div>
+      <SystemMetricsBadge lang={lang} />
       <div className="spacer" />
       <button className={split ? "on" : ""} onClick={() => setSplit(!split)}>{t("split")}</button>
       <button className={"icon-btn" + (rightOpen ? " on" : "")}

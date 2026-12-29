@@ -571,6 +571,88 @@ let upload_json ~query ~body =
   | Error (status, msg) ->
       (status, Json.Object [ ("error", Json.String msg) ])
 
+(* Host performance (user 2026-12-29, cxu F41/G11): cxu
+   SystemMetrics shape; unavailable readings are null and
+   the badge renders an em dash, never invented numbers.
+   Sampling is cached at 1Hz in Host_metrics. *)
+let system_metrics_json () =
+  let m = Host_metrics.sample () in
+  let num = function
+    | Some value ->
+        Json.Number (Printf.sprintf "%.1f" value)
+    | None -> Json.Null
+  in
+  let bytes = function
+    | Some value ->
+        Json.Number (Printf.sprintf "%.0f" value)
+    | None -> Json.Null
+  in
+  let round1 = function
+    | Some value ->
+        Json.Number
+          (Printf.sprintf "%.1f"
+             (Float.round (value *. 10.) /. 10.))
+    | None -> Json.Null
+  in
+  let load =
+    match m.load_avg with
+    | Some (a, b, c) ->
+        Json.Array
+          [ Json.Number (Printf.sprintf "%.2f" a);
+            Json.Number (Printf.sprintf "%.2f" b);
+            Json.Number (Printf.sprintf "%.2f" c) ]
+    | None -> Json.Null
+  in
+  Json.Object
+    [ ("timestamp", Json.Number (Printf.sprintf "%.0f" m.timestamp_ms));
+      ( "cpu",
+        Json.Object
+          [ ("usagePercent", round1 m.cpu_percent);
+            ( "cores",
+              match m.cores with
+              | Some n -> Json.Number (string_of_int n)
+              | None -> Json.Null );
+            ( "model",
+              match m.cpu_model with
+              | Some model -> Json.String model
+              | None -> Json.Null );
+            ("loadAvg", load) ] );
+      ( "memory",
+        Json.Object
+          [ ("totalBytes", bytes m.mem_total);
+            ("freeBytes", bytes m.mem_free);
+            ("usedBytes", bytes m.mem_used);
+            ("usagePercent", round1 m.mem_percent);
+            ("swapTotalBytes", bytes m.swap_total);
+            ("swapUsedBytes", bytes m.swap_used);
+            ( "swapUsagePercent",
+              match (m.swap_used, m.swap_total) with
+              | Some used, Some total when total > 0. ->
+                  round1 (Some (used /. total *. 100.))
+              | _ -> Json.Null ) ] );
+      ( "disk",
+        Json.Object
+          [ ("totalBytes", bytes m.disk_total);
+            ("freeBytes", bytes m.disk_free);
+            ("usedBytes", bytes m.disk_used);
+            ("usagePercent", round1 m.disk_percent);
+            ("mountPoint", Json.String m.disk_mount) ] );
+      ( "host",
+        Json.Object
+          [ ( "hostname",
+              match m.hostname with
+              | Some name -> Json.String name
+              | None -> Json.Null );
+            ("platform", Json.String m.platform);
+            ("arch", Json.String m.arch);
+            ("uptimeSec", num m.uptime_sec) ] );
+      ( "application",
+        Json.Object
+          [ ("cpuUsagePercent", round1 m.app_cpu_percent);
+            ("memoryBytes", bytes m.app_rss);
+            ("processCount", Json.Number "1");
+            ("includesCodexCli", Json.Bool false) ] ) ]
+
 let status_json ~enabled ~recovery =
   Json.Object
     [ ("enabled", Json.Bool enabled);
@@ -627,6 +709,12 @@ let handle ~method_ ~path ~query ~body =
   then
     let status, json = upload_json ~query ~body in
     Some (status, "application/json", Json.to_string json)
+  else if path = "/cxu-web/api/system/metrics" && method_ = "GET"
+  then
+    Some
+      ( 200,
+        "application/json",
+        Json.to_string (system_metrics_json ()) )
   else if path = "/cxu-web/api/status" && method_ = "GET" then
     Some
       ( 200,

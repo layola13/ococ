@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
+import { formatBytes, formatPercent, formatUptime, progressColor, fpsColor } from "./src/lib/hostmetrics.js";
 import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentioned } from "./src/lib/mention.js";
 import { createPendingTracker, normPendingForms, normPendingPerms } from "./src/lib/pending.js";
 import { HISTORY_PAGE_SIZE, historyPath, parseHistoryPage } from "./src/lib/history.js";
@@ -4524,5 +4525,18 @@ ok(styleCss(termLines(atTA.term)[0][0].style)?.backgroundColor === TERM_FG
     && !/hasOlder: !!cursor/.test(appSrc2),
     "history wiring: App.jsx uses lib/history, no cursor-presence hasOlder");
 }
+
+
+// host metrics badge formatting (cxu SystemMetricsTopBarBadge)
+ok(formatBytes(null) === "—", "hm bytes null dash");
+ok(formatBytes(0) === "0 B", "hm bytes zero");
+ok(formatBytes(1536) === "1.5 KB", "hm bytes kb");
+ok(formatBytes(100.8 * 1024 * 1024) === "100.8 MB", "hm bytes mb");
+ok(formatPercent(null) === "—" && formatPercent(52.4) === "52%", "hm percent");
+ok(formatUptime(null) === "—", "hm uptime null");
+ok(formatUptime(8 * 86400 + 22 * 3600) === "8天 22小时", "hm uptime days");
+ok(progressColor(52) === "ok" && progressColor(65) === "warn" && progressColor(85) === "error".replace("error","bad"), "hm progress thresholds");
+ok(progressColor(null) === "", "hm progress null");
+ok(fpsColor(161) === "ok" && fpsColor(40) === "warn" && fpsColor(20) === "bad", "hm fps color");
 
 console.log(`cxu-web web-src tests: ${n} passed`);

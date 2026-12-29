@@ -167,3 +167,32 @@ CAMLprim value ocaml_opencode_trim_file_data(value unit) {
   return Val_long(0);
 #endif
 }
+
+/* Host disk capacity for the performance panel (user
+   2026-12-29): statvfs on the mount path, returns
+   (total_bytes, free_bytes) as floats, or (0, 0) where the
+   platform has no statvfs (Windows) or the call fails. */
+#if !defined(_WIN32)
+#include <sys/statvfs.h>
+#endif
+#include <caml/alloc.h>
+#include <caml/memory.h>
+
+CAMLprim value ocaml_opencode_statvfs(value path) {
+  CAMLparam1(path);
+  CAMLlocal1(result);
+  double total = 0, free_bytes = 0;
+#if !defined(_WIN32)
+  struct statvfs st;
+  if (statvfs(String_val(path), &st) == 0) {
+    total = (double)st.f_blocks * (double)st.f_frsize;
+    free_bytes = (double)st.f_bavail * (double)st.f_frsize;
+  }
+#else
+  (void)path;
+#endif
+  result = caml_alloc_tuple(2);
+  Store_field(result, 0, caml_copy_double(total));
+  Store_field(result, 1, caml_copy_double(free_bytes));
+  CAMLreturn(result);
+}

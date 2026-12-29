@@ -102,7 +102,7 @@ ococ 定位冲突或依赖外部运行时，列明理由等用户裁定，不默
 | # | 功能 | 映射 | 状态 |
 |---|---|---|---|
 | F40 | 用量账单面板、token 日统计、线程用量、定价 | `/api/experimental/usage/limits`、`/api/pricing`、session stats `/api/experimental/session/stats`；gateway 侧见 F17/G02 | 部分 |
-| F41 | 系统指标（CPU/内存顶栏徽标）、运行时性能报告 | 无端点 → G11（小，只读采样） | 缺口（小） |
+| F41 | 系统指标（CPU/内存顶栏徽标）、运行时性能报告 | `GET /cxu-web/api/system/metrics`（cxu SystemMetrics 形状，1Hz 缓存采样）+ 顶栏徽标/hover 面板已恢复（2026-12-29）；运行时性能报告未做 | 部分 |
 | F42 | 审计日志 | 无端点 → G11（与 F41 同批，只读） | 缺口（小） |
 
 ### H. Auth / Security / 多用户
@@ -182,7 +182,7 @@ web 联调实证；§4 每阶段联调时逐项验形状，形状不符按真缺
 | G08 | `goal/*` | 目标读写/续跑状态 | 与 TUI `/goal` 同一份状态 |
 | G09 | `prefs/*` | 主题/lang/布局/置顶分组等偏好 store（与 cxu-theme/lang 同源） | `cxu_theme_common`/`cxu_lang_common` |
 | G10 | 后置组 | connector 目录、egress、savm 状态只读 | 评估后定，不进核心阶段 |
-| G11 | `sys/*` | 系统指标采样、审计日志只读 | 只读、无常驻采样线程（请求时采样） |
+| G11 | `sys/*` | 系统指标采样已落地（`lib/host_metrics.ml`，Linux/WSL /proc，1Hz 缓存，无常驻线程）；审计日志只读未做 | 部分 |
 
 ## 4. 架构
 
@@ -304,7 +304,7 @@ key 池、fetch/test、分享导入导出、外部 CLI 开关）、gateway 统�
 请求日志、fs 写操作（建/删/移/上传/编辑保存）、git 写面
 （stage/commit/push/pull/branch）、dev 预览探测、历史全文检索、
 swarm 看板/群聊网页面、goal 网页面、connector/egress/savm 网页面、
-系统指标/审计、多用户/TOTP/成员、SSH、Pet/Three/Monaco 本体。
+审计、多用户/TOTP/成员、SSH、Pet/Three/Monaco 本体。
 §3 的 G01–G11 除已落地的只读子集外全部后置，
 等后端逐项实现后再恢复前端入口。
 
