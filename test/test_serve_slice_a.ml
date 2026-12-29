@@ -572393,5 +572393,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1024\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1024\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1024\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1025 Provider_gemini hundred-seventy-first
+     deep boundary remainder: rotation
+     D1022 gemini hundred-seventieth/D1023 ai_core
+     hundred-seventy-first/D1024 openai
+     hundred-seventy-first; self-take continuation,
+     D1022-D1024 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred seventy prior
+     faces still has a full remainder (180/256
+     values differ from D1022 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-seventy-first is taken. Pins flipped
+     spellings/shapes (1025/2050 numerics, gen1025
+     flips 215/215 gen574 pairs forward a->b,
+     same as D1019 direction, opposite D1022;
+     numeric-derived ren, see gen1025.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1022 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1025 = struct
+   module G1025 = Provider_gemini let js1025 = Provider_openai.json_to_string let obj1025 f1025 = Message.Object f1025
+   let str1025 s1025 = Message.String s1025 let b1025 = string_of_bool
+   let asset1025 source1025 media_type1025 : Ai_core.Media.asset = { source = source1025; media_type = media_type1025 }
+   let url1025 url media_type1025 = asset1025 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1025 let ref1025 provider id media_type1025 =
+   asset1025 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1025 let b64_1025 data media_type1025 =
+   asset1025 (Ai_core.Media.Base64 { data; media_type = media_type1025 }) media_type1025
+   let bytes1025 data media_type1025 = asset1025 (Ai_core.Media.Bytes { data; media_type = media_type1025 })
+   media_type1025 let try1025 f1025 = try js1025 (f1025 ()) with Failure m1025 -> "Failure: " ^ m1025
+   let req1025 ?(model1025 = "gemini-3-pro") msgs1025 =
+   G1025.default_request ~provider:"google" ~model:model1025 msgs1025 let contents1025 ?model1025 msgs1025 =
+   js1025 (Message.Array (G1025.lower_contents (req1025 ?model1025 msgs1025))) let call1025 id1025 name1025 ?signature1025
+   ?(input1025 = obj1025 [ ("a", Message.Int 1) ]) () : G1025.tool_call =
+   { id = id1025; name = name1025; input = input1025; signature = signature1025 }
+   let asst1025 ?(text1025 = "") ?text_signature1025 ?reasoning1025 ?reasoning_signature1025 ?(tool_calls1025 = []) () =
+   G1025.Assistant { text = text1025; text_signature = text_signature1025;
+   reasoning = reasoning1025; reasoning_signature = reasoning_signature1025; tool_calls = tool_calls1025 }
+   let mcp1025 asset1025 = Ai_core.Content_part.Media { asset = asset1025; filename = None; native = None }
+   let tcp1025 t1025 = Ai_core.Content_part.Text t1025 let tool1025 name1025 : G1025.tool =
+   Provider_openai.make_tool ~name:name1025 ~description:("d-" ^ name1025)
+   ~input_schema:(obj1025 [ ("type", str1025 "object") ]) () let err1025 (e1025 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1025.problem e1025.message
+   (match e1025.status with None -> "-" | Some i1025 -> string_of_int i1025) (Option.value e1025.code ~default:"-")
+   (Option.value e1025.body ~default:"-") (Option.value e1025.cause ~default:"-") let native1025 = function
+   | None -> "None" | Some l1025 -> String.concat "," (List.map (fun (k1025, v1025) -> k1025 ^ "=" ^ js1025 v1025) l1025)
+   let usage1025 = function | None -> "None" | Some u1025 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1025.Turn.inputTokens with
+   | None -> "-" | Some f1025 -> string_of_float f1025) (match u1025.outputTokens with
+   | None -> "-" | Some f1025 -> string_of_float f1025) (match u1025.nonCachedInputTokens with
+   | None -> "-" | Some f1025 -> string_of_float f1025) (match u1025.cacheReadInputTokens with
+   | None -> "-" | Some f1025 -> string_of_float f1025) (match u1025.reasoningTokens with
+   | None -> "-" | Some f1025 -> string_of_float f1025) (match u1025.totalTokens with
+   | None -> "-" | Some f1025 -> string_of_float f1025) (match u1025.cost_usd with
+   | None -> "-" | Some f1025 -> string_of_float f1025) (Option.value u1025.cost_source ~default:"-")
+   let norm_id1025 id1025 = if String.length id1025 > 5 && String.sub id1025 0 5 = "tool_" then "tool_GEN" else id1025
+   let ev1025 = function | Turn.Text_start t1025 -> "Text_start " ^ t1025.id | Turn.Text_delta t1025 ->
+   "Text_delta " ^ t1025.id ^ " " ^ t1025.text ^ " native=" ^ native1025 t1025.native
+   | Turn.Text_end t1025 -> "Text_end " ^ t1025.id ^ " native=" ^ native1025 t1025.native
+   | Turn.Reasoning_start t1025 -> "Reasoning_start " ^ t1025.id | Turn.Reasoning_delta t1025 ->
+   "Reasoning_delta " ^ t1025.id ^ " " ^ t1025.text ^ " native=" ^ native1025 t1025.native | Turn.Reasoning_end t1025 ->
+   "Reasoning_end " ^ t1025.id ^ " native=" ^ native1025 t1025.native | Turn.Tool_call t1025 ->
+   "Tool_call " ^ norm_id1025 t1025.id ^ " " ^ t1025.name ^ " " ^ js1025 t1025.input
+   ^ " native=" ^ native1025 t1025.native | Turn.Finish t1025 ->
+   "Finish " ^ Turn.finish_reason_to_string t1025.finish.reason
+   ^ " raw=" ^ Option.value t1025.finish.raw ~default:"-" ^ " usage=" ^ usage1025 t1025.usage
+   ^ " native=" ^ native1025 t1025.native | Turn.Raw r1025 -> "Raw " ^ js1025 r1025 | _ -> "Other" let evs1025 = function
+   | Error e1025 -> "Error " ^ err1025 e1025 | Ok es1025 -> Printf.sprintf "Ok[%d] %s" (List.length es1025)
+   (String.concat " | " (List.map ev1025 es1025))
+   let step1_1025 payload1025 = evs1025 (G1025.step (G1025.create_parser ()) payload1025) let seq1025 payloads1025 =
+   let parser1025 = G1025.create_parser () in
+   let steps1025 = List.map (fun p1025 -> evs1025 (G1025.step parser1025 p1025)) payloads1025 in
+   String.concat " ;; " steps1025 ^ " ;; finish: " ^ evs1025 (Ok (G1025.finish_events parser1025))
+   let seqnr1025 items1025 = let parser1025 = G1025.create_parser () in let steps1025 = List.map (fun item1025 ->
+   match item1025 with | `S s1025 -> evs1025 (G1025.step parser1025 s1025)
+   | `N -> "next:" ^ evs1025 (Ok (G1025.next_request parser1025))) items1025 in String.concat " ;; " steps1025
+   ^ " ;; finish: " ^ evs1025 (Ok (G1025.finish_events parser1025)) let cand1025 parts1025 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1025 let gen1025 r1025 =
+   js1025 (Option.value (G1025.generation_config r1025) ~default:Message.Null)
+   let body1025 r1025 = js1025 (G1025.body r1025) let contains1025 needle1025 hay1025 =
+   let n1025 = String.length needle1025 and h1025 = String.length hay1025 in let rec go1025 i1025 = i1025 + n1025 <= h1025
+   && (String.sub hay1025 i1025 n1025 = needle1025 || go1025 (i1025 + 1)) in go1025 0 let collected1025 = ref []
+   let p1025 _label1025 value1025 = let buf1025 = Buffer.create (String.length value1025) in String.iter (function
+   | '\n' -> Buffer.add_string buf1025 "\\n" | '\t' -> Buffer.add_string buf1025 "\\t"
+   | '\r' -> Buffer.add_string buf1025 "\\r" | c1025 -> Buffer.add_char buf1025 c1025) value1025;
+   collected1025 := Buffer.contents buf1025 :: !collected1025
+   let () =
+   (* A path consts (8) *)
+   p1025 "path slash" (G1025.path "m1025;x"); p1025 "path paren" (G1025.path "m1025(y)");
+   p1025 "path star" (G1025.path "m1025&x"); p1025 "path dquote" (G1025.path "m1025%q");
+   p1025 "path models nested" (G1025.path "models//m1025");
+   p1025 "consts base sentinel min" (G1025.skip_thought_signature_validator ^ "|" ^ string_of_int (G1025.min_thinking_budget + 2050)
+   ^ "|" ^ G1025.default_base_url);
+   p1025 "native keys order" (String.concat ";" (List.rev G1025.native_keys));
+   p1025 "lower starts edges" (G1025.lower "GeMiNi1025" ^ " " ^ b1025 (G1025.starts_with "gemini-1025" "gemini")
+   ^ " " ^ b1025 (G1025.starts_with "" "") ^ " " ^ b1025 (G1025.starts_with "g1025" "g1025x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1025 ("routes " ^ m) (b1025 (G1025.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1025"; "gemini-2.5-pro-1025x"; "gemini-2.5-flash_1025"; "gemini-2.5;1025";
+   "gemini-2.5,1025"; "gemini-2.5(1025)"; "gemini-2.5[1025]"; "gemini-2.5<1025>";
+   "gemini-2.5.10251"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1025"; "gemini-live1025-2.5"; "Gemini-2.5-Pro1025"; "gemini-2.5\t1025" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1025 ("omits " ^ m) (b1025 (G1025.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1025x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1025-pro"; "gemma-6"; "gemini-2050"; "gemini-1025 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1025"; "gemini-live-3-pro-1025" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1025 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1025.fit_thinking_budget b m)))
+   [ (2050, Some 1025); (1025, Some 2050); (1025, Some 576); (1025, Some 566);
+   (32768, None); (32767, None); (-1025, Some 1025); (5, Some 1025);
+   (1025, Some (-2050)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1025 "escape quotes" (G1025.escape_system_update_text "\"1025\"&<>");
+   p1025 "escape double amp" (G1025.escape_system_update_text "&quot;1025&quot;");
+   p1025 "wrap space only" (String.escaped (G1025.wrap_system_update " \t "));
+   p1025 "wrap crlf" (String.escaped (G1025.wrap_system_update "\ra1025\nb1025"));
+   p1025 "text part sig empty" (js1025 (G1025.text_part ~signature:" " "v1025 "));
+   p1025 "text part empty sig" (js1025 (G1025.text_part ~signature:"s1025" ""));
+   p1025 "lower tool schema string" (js1025 (G1025.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1025 "1025" ]) ())));
+   p1025 "lower tool schema null" (js1025 (G1025.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1025 "lower tool schema float" (js1025 (G1025.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1025 "1025") ())));
+   p1025 "tool config required" (js1025 (G1025.lower_tool_config (G1025.Function "f1025 ")));
+   p1025 "tool config none" (js1025 (G1025.lower_tool_config G1025.Auto));
+   p1025 "tool config function spaces" (js1025 (G1025.lower_tool_config (G1025.Function " f1025")));
+   p1025 "escape unicode lt" (G1025.escape_system_update_text "\240\159\152\128&1025");
+   p1025 "wrap nested tags" (G1025.wrap_system_update "<<1025>>");
+   p1025 "lower tool desc empty" (js1025 (G1025.lower_tool
+   (Provider_openai.make_tool ~name:"f1025" ~description:"" ~input_schema:(obj1025 [ ("type", str1025 "string1025") ]) ())));
+   p1025 "lower content part text" (js1025 (G1025.lower_content_part (tcp1025 " ")));
+   (* F media part (16) *)
+   p1025 "media video Gs mixed" (try1025 (fun () -> G1025.media_part (url1025 "gs://b1025/v1025.avi" "video/x-msvideo")));
+   p1025 "media image https url" (try1025 (fun () -> G1025.media_part (url1025 "https://h1025/i1025.gif?x=1025" "image/gif")));
+   p1025 "media pdf http url" (try1025 (fun () -> G1025.media_part (url1025 "http://h1025/a1025.wav" "audio/wav")));
+   p1025 "media data uri video" (try1025 (fun () -> G1025.media_part (url1025 "data:audio/mpeg;base64,AA1025" "audio/mpeg")));
+   p1025 "media ref google video" (try1025 (fun () -> G1025.media_part (ref1025 "google" "files/1025" "image/png")));
+   p1025 "media bytes wav" (try1025 (fun () -> G1025.media_part (bytes1025 "\137PNG1025" "image/png")));
+   p1025 "media b64 pdf" (try1025 (fun () -> G1025.media_part (b64_1025 "AA1025" "application/json")));
+   p1025 "media url audio mp3" (try1025 (fun () -> G1025.media_part (url1025 "gs://b1025/a1025.mp3" "audio/mpeg")));
+   p1025 "media type svg" (try1025 (fun () -> G1025.media_part (b64_1025 "AA1025" "image/bmp")));
+   p1025 "media type empty" (try1025 (fun () -> G1025.media_part (b64_1025 "====" "image/png")));
+   p1025 "media type slash only" (try1025 (fun () -> G1025.media_part (b64_1025 "AA1025" "/png")));
+   p1025 "media bytes empty video" (try1025 (fun () -> G1025.media_part (bytes1025 "" "audio/ogg")));
+   p1025 "media ref other provider" (try1025 (fun () -> G1025.media_part (ref1025 "anthropic" "file-1025" "application/pdf")));
+   p1025 "media gs pdf url" (try1025 (fun () -> G1025.media_part (url1025 "gs://b1025/d1025.csv" "text/csv")));
+   p1025 "media b64 webp" (try1025 (fun () -> G1025.media_part (b64_1025 "AA1025" "image/x-icon")));
+   p1025 "media video gs query" (try1025 (fun () -> G1025.media_part (url1025 "gs://b1025/v1025.mp4?x=1025#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1025 "contents system only" (contents1025 [ G1025.System "s1025"; G1025.System "t1025"; G1025.System "u1025" ]);
+   p1025 "contents user assistant" (contents1025 [ G1025.User "u1025"; G1025.User "v1025" ]);
+   p1025 "contents reasoning sig" (contents1025 [ asst1025 ~reasoning1025:"r1025" () ]);
+   p1025 "contents text sig reasoning sig" (contents1025 [ asst1025 ~text1025:"t1025" ~reasoning1025:"r1025" () ]);
+   p1025 "contents user content media only" (contents1025
+   [ G1025.User_content [ mcp1025 (b64_1025 "AA1025" "image/png"); tcp1025 "x1025" ] ]);
+   p1025 "contents assistant content text only" ((try contents1025 [ G1025.Assistant_content [ mcp1025 (b64_1025 "AA1025" "image/png") ] ] with Failure m1025 -> "Failure: " ^ m1025));
+   p1025 "contents result then assistant" (contents1025
+   [ G1025.Tool_result { id = "c1025"; name = "f"; content = "r1025" }; asst1025 ~text1025:"a1025" () ]);
+   p1025 "contents system user system user" (contents1025
+   [ G1025.System "s1025"; asst1025 ~text1025:"a1025" (); G1025.System "t1025" ]);
+   p1025 "contents reasoning sig only empty" (contents1025 [ asst1025 ~text_signature1025:"ts1025" ~reasoning_signature1025:"rs1025" () ]);
+   p1025 "contents empty assistant" (contents1025 [ G1025.User "" ]);
+   p1025 "contents user spaces" (contents1025 [ G1025.System "" ]);
+   p1025 "contents system tab merge" (contents1025 [ G1025.User "\r1025\t" ]);
+   p1025 "contents two results diff" (contents1025
+   [ G1025.Tool_result { id = "c1"; name = "f"; content = "r1025" };
+   G1025.Tool_result { id = "c2"; name = "f"; content = "s1025" } ]);
+   p1025 "contents user content empty" (contents1025 [ G1025.User_content [] ]);
+   p1025 "contents assistant content empty" (contents1025 [ G1025.Assistant_content [] ]);
+   p1025 "contents live3 call keep" (contents1025 ~model1025:"gemini-4-pro"
+   [ asst1025 ~tool_calls1025:[ call1025 "id1025" "f" () ] () ]);
+   p1025 "contents gemini2 call omit" (contents1025 ~model1025:"gemini-2-flash"
+   [ asst1025 ~tool_calls1025:[ call1025 "id1025" "f" () ] () ]);
+   p1025 "contents user emoji" (contents1025 [ G1025.System "\240\159\152\1281025 & \"q\"" ]);
+   p1025 "contents system tags" (contents1025 [ G1025.User " 1025 " ]);
+   p1025 "contents assistant text spaces" (contents1025 [ asst1025 ~reasoning1025:"\n1025\t" () ]);
+   (* H calls results tool content (24) *)
+   p1025 "calls four unsigned" (contents1025 [ asst1025 ~tool_calls1025:
+   [ call1025 "c1" "a" ~signature1025:"s1" (); call1025 "c2" "b" ~signature1025:"s2" () ] () ]);
+   p1025 "calls signed first only" (contents1025 [ asst1025 ~tool_calls1025:
+   [ call1025 "c1" "a" (); call1025 "c2" "b" (); call1025 "c3" "c" ~signature1025:"s1025" () ] () ]);
+   p1025 "calls signed last only" (contents1025 [ asst1025 ~tool_calls1025:
+   [ call1025 "c1" "a" ~signature1025:" " (); call1025 "c2" "b" ~signature1025:"\t" () ] () ]);
+   p1025 "call input string" (contents1025 [ asst1025 ~tool_calls1025:[ call1025 "c1025" "f" ~input1025:(str1025 "1025") () ] () ]);
+   p1025 "call input int" (contents1025 [ asst1025 ~tool_calls1025:[ call1025 "c1025" "f" ~input1025:(Message.Int 1025) () ] () ]);
+   p1025 "call input bool" (contents1025 [ asst1025 ~tool_calls1025:[ call1025 "c1025" "f" ~input1025:(Message.Bool true) () ] () ]);
+   p1025 "call input nested array" (contents1025 [ asst1025 ~tool_calls1025:[ call1025 "c1025" "f"
+   ~input1025:(Message.Array [ Message.Int 1025; str1025 "x1025" ]) () ] () ]);
+   p1025 "result spaces content" (contents1025 [ G1025.Tool_result { id = "c1025"; name = "f"; content = " " } ]);
+   p1025 "result json like" (contents1025 [ G1025.Tool_result { id = "c1025"; name = "f"; content = "{\"x\":1025}" } ]);
+   p1025 "results same id diff name" (contents1025
+   [ G1025.Tool_result { id = "c1025"; name = "f"; content = "r1025" };
+   G1025.Tool_result { id = "c1025"; name = "g"; content = "r1025" } ]);
+   p1025 "tool content media only modern" (contents1025 [ G1025.Tool_result_content { id = "c1025"; name = "f";
+   content = [ mcp1025 (b64_1025 "AA1025" "image/png") ] } ]);
+   p1025 "tool content legacy text only" (contents1025 ~model1025:"gemini-2.5-pro"
+   [ G1025.Tool_result_content { id = "c1025"; name = "f"; content = [ tcp1025 "a1025"; mcp1025 (b64_1025 "AA1025" "image/png") ] } ]);
+   p1025 "pending flush by user" ((try contents1025 [ G1025.Tool_result_content { id = "c1025"; name = "f";
+   content = [ mcp1025 (url1025 "gs://b1025/v1025.mp4" "video/mp4") ] }; asst1025 ~text1025:"next1025" () ] with Failure m1025 -> "Failure: " ^ m1025));
+   p1025 "pending flush by result" (contents1025 [ G1025.Tool_result_content { id = "c1025"; name = "f";
+   content = [ mcp1025 (b64_1025 "AA1025" "image/png") ] };
+   G1025.User "u1025" ]);
+   p1025 "result omit gemini2" (contents1025 ~model1025:"gemini-2.5-flash"
+   [ G1025.Tool_result { id = "c1025"; name = "f"; content = "r1025" } ]);
+   p1025 "result keep gemini3" (contents1025 ~model1025:"gemini-4-pro"
+   [ G1025.Tool_result { id = "c1025"; name = "f"; content = "r1025" } ]);
+   p1025 "call name unicode" (contents1025 [ asst1025 ~tool_calls1025:[ call1025 "c1025" "f1025/g" () ] () ]);
+   p1025 "call id spaces" (contents1025 [ asst1025 ~tool_calls1025:[ call1025 " c1025 " "f1025" () ] () ]);
+   p1025 "result name empty" (contents1025 [ G1025.Tool_result { id = "c1025"; name = ""; content = "r1025" } ]);
+   p1025 "tool content three texts" (contents1025 [ G1025.Tool_result_content { id = "c1025"; name = "f";
+   content = [ mcp1025 (b64_1025 "AA1025" "image/png"); mcp1025 (b64_1025 "BB1025" "image/jpeg") ] } ]);
+   p1025 "tool content media text media" (contents1025 [ G1025.Tool_result_content { id = "c1025"; name = "f";
+   content = [ tcp1025 "pre1025"; mcp1025 (b64_1025 "AA1025" "image/png") ] } ]);
+   p1025 "tool content legacy bytes text" ((try contents1025 ~model1025:"gemini-2.5-flash"
+   [ G1025.Tool_result_content { id = "c1025"; name = "f"; content =
+   [ tcp1025 "head1025"; mcp1025 (url1025 "gs://b1025/a1025.mp3" "audio/mpeg") ] } ] with Failure m1025 -> "Failure: " ^ m1025));
+   p1025 "tool content modern ref inline" ((try contents1025 [ G1025.Tool_result_content { id = "c1025"; name = "f";
+   content = [ mcp1025 (ref1025 "google" "files/1025" "image/png"); tcp1025 "cap1025" ] } ] with Failure m1025 -> "Failure: " ^ m1025));
+   p1025 "calls text reasoning calls" (contents1025 [ asst1025 ~text1025:"t1025"
+   ~tool_calls1025:[ call1025 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1025 [ G1025.User "hi1025" ] in
+   p1025 "gen temp zero" (gen1025 { req0 with temperature = Some 1.025 });
+   p1025 "gen temp negative" (gen1025 { req0 with temperature = Some (-1.) });
+   p1025 "gen top p one" (gen1025 { req0 with top_p = Some 1. });
+   p1025 "gen top k zero" (gen1025 { req0 with top_k = Some 0 });
+   p1025 "gen seed negative" (gen1025 { req0 with seed = Some (-1025) });
+   p1025 "gen max zero" (gen1025 { req0 with max_tokens = Some 0 });
+   p1025 "gen penalties zero" (gen1025 { req0 with frequency_penalty = Some (-1.025); presence_penalty = Some 1.025 });
+   p1025 "gen stop empty list" (gen1025 { req0 with stop = Some [ ""; "" ] });
+   p1025 "gen stop one empty" (gen1025 { req0 with stop = Some [ "a1025"; "a1025"; "b1025" ] });
+   p1025 "gen budget zero" (gen1025 { req0 with options = { G1025.default_options with thinking_config =
+   Some { G1025.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1025 "gen budget negative" (gen1025 { req0 with options = { G1025.default_options with thinking_config =
+   Some { G1025.thinking_budget = Some (-1025); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1025 "gen include false" (gen1025 { req0 with options = { G1025.default_options with thinking_config =
+   Some { G1025.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1025 "gen level high" (gen1025 { req0 with options = { G1025.default_options with thinking_config =
+   Some { G1025.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1025" } } });
+   p1025 "gen level High caps" (gen1025 { req0 with options = { G1025.default_options with thinking_config =
+   Some { G1025.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1025 "gen level empty" (gen1025 { req0 with options = { G1025.default_options with thinking_config =
+   Some { G1025.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1025 "body cached spaces" (body1025 { req0 with options = { G1025.default_options with cached_content = Some "cachedContents/abc1025" } });
+   p1025 "body tier flex" (body1025 { req0 with options = { G1025.default_options with service_tier = Some "flex1025" } });
+   p1025 "body tier unknown" (body1025 { req0 with options = { G1025.default_options with service_tier = Some "priority" } });
+   p1025 "body labels empty key val" (body1025 { req0 with options = { G1025.default_options with
+   labels = [ ("", "v1025"); ("k1025", "") ] } });
+   p1025 "body safety array" (body1025 { req0 with options = { G1025.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1025 "body safety null" (body1025 { req0 with options = { G1025.default_options with
+   safety_settings = Some Message.Null } });
+   p1025 "body safety int" (body1025 { req0 with options = { G1025.default_options with
+   safety_settings = Some (Message.Int 1025) } });
+   p1025 "body system one empty" (body1025 { req0 with system = [ ""; "" ] });
+   p1025 "body tools two" (body1025 { req0 with tools = [ tool1025 "f1025"; tool1025 "g1025" ] });
+   p1025 "body choice required no tools" (body1025 { req0 with tool_choice = Some G1025.Auto });
+   p1025 "body choice auto tools" (body1025 { req0 with tools = [ tool1025 "f1025" ]; tool_choice = Some (G1025.Function "f1025") });
+   p1025 "body model legacy" (body1025 (req1025 ~model1025:"gemini-2.0-flash" [ G1025.User "hi1025" ]));
+   p1025 "gen all fields" (gen1025 { req0 with max_tokens = Some 2050; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1025; stop = Some [ "x1025" ] });
+   (* J error of event (16) *)
+   let eoe s = err1025 (G1025.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1025 "err code 400 plain" (eoe {|{"error":{"message":"ia1025","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1025 "err code 401" (eoe {|{"error":{"message":"ua1025","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1025 "err code 403 plain" (eoe {|{"error":{"message":"pd1025","code":403}}|});
+   p1025 "err code 429 plain" (eoe {|{"error":{"message":"rl1025","code":429}}|});
+   p1025 "err code 500 plain" (eoe {|{"error":{"message":"int1025","code":500}}|});
+   p1025 "err code 502" (eoe {|{"error":{"message":"bg1025","code":502}}|});
+   p1025 "err code 503 no status" (eoe {|{"error":{"message":"de1025","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1025 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1025","code":499}}|});
+   p1025 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1025 "err code string numeric" (eoe {|{"error":{"message":"m1025","code":"429"}}|});
+   p1025 "err code float" (eoe {|{"error":{"message":"m1025","code":400.5}}|});
+   p1025 "err null fields" (eoe {|{"error":[]}|});
+   p1025 "err empty object" (eoe {|{"error":1025}|});
+   p1025 "err details message" (eoe {|{"error":{"message":"m1025","code":400,"details":[{"x":1025}]}}|});
+   p1025 "err status lowercase" (eoe {|{"error":{"message":"m1025","code":400,"status":"invalid_argument"}}|});
+   p1025 "err top level string" (eoe {|"e1025"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1025.map_finish_reason r tc) in
+   p1025 "fin stop no tools" (fin (Some "STOP") false);
+   p1025 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1025 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1025 "fin recitation" (fin (Some "RECITATION") false);
+   p1025 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1025 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1025 "fin spii" (fin (Some "SPII") false);
+   p1025 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1025 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1025 "fin other" (fin (Some "OTHER") false);
+   p1025 "fin unspecified no tools" (fin None false);
+   p1025 "terminal stop" (match G1025.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1025 "terminal max tokens" (match G1025.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1025 "terminal other" (match G1025.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1025 "terminal none" (match G1025.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1025 "filtered recitation" (b1025 (G1025.content_filtered (Some "IMAGE_SAFETY")));
+   p1025 "filtered blocklist" (b1025 (G1025.content_filtered (Some "SPII")));
+   p1025 "filtered spii" (b1025 (G1025.content_filtered (Some "BLOCKLIST")));
+   p1025 "filtered none" (b1025 (G1025.content_filtered (Some "MAX_TOKENS")));
+   p1025 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1025.content_filter_reasons)
+   (List.length G1025.error_finish_reasons) (List.length G1025.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1025 (G1025.map_usage (Stream.Json.parse_opt s)) in
+   p1025 "usage prompt only" (mu {|{"promptTokenCount":2050,"candidatesTokenCount":1025}|});
+   p1025 "usage candidates only" (mu {|{"candidatesTokenCount":2050,"thoughtsTokenCount":1025}|});
+   p1025 "usage total only" (mu {|{"totalTokenCount":2050,"promptTokenCount":1025}|});
+   p1025 "usage thoughts only" (mu {|{"promptTokenCount":1025,"cachedContentTokenCount":2050,"thoughtsTokenCount":1025}|});
+   p1025 "usage cached only" (mu {|{"toolUsePromptTokenCount":1025,"thoughtsTokenCount":1025,"candidatesTokenCount":1025}|});
+   p1025 "usage tooluse only" (mu {|{"promptTokenCount":-1025,"candidatesTokenCount":1025}|});
+   p1025 "usage negative prompt" (mu {|{"totalTokenCount":1025.9,"promptTokenCount":2050.5}|});
+   p1025 "usage float counts" (mu {|{"promptTokenCount":1025,"cost":1025}|});
+   p1025 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1025","promptTokenCount":1025}|});
+   p1025 "usage empty object" (mu {|null|});
+   p1025 "usage null json" (mu {|{"promptTokenCount":1025,"candidatesTokenCount":1025,"totalTokenCount":2050,"cachedContentTokenCount":1025,"thoughtsTokenCount":1025,"toolUsePromptTokenCount":1025,"cost":1.025}|});
+   p1025 "usage extra fields" (mu {|{"candidatesTokenCount":1025,"totalTokenCount":1025}|});
+   let cont ss = usage1025 (G1025.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1025 "continued empty" (cont [ {|{"candidatesTokenCount":1025,"cost":2.025}|} ]);
+   p1025 "continued single" (cont [ {|{"promptTokenCount":1025,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2050,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1025,"candidatesTokenCount":7}|} ]);
+   p1025 "continued three cost" (cont
+   [ {|{"promptTokenCount":1025,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1025 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1025,"totalTokenCount":2050}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1025}|} ]);
+   p1025 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1025,"cost":1.025}|}; {|{"promptTokenCount":2050,"cost":0.444}|} ]);
+   p1025 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1025}|}; {|{"candidatesTokenCount":2050}|} ]);
+   p1025 "sum tokens empty" (match G1025.sum_tokens [ Some 2050.; Some (-1025.) ] with None -> "none" | Some f -> string_of_float f);
+   p1025 "sum tokens single neg" (match G1025.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1025 "step text finish same" (seq1025
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1025","thought":true}]}}]}|} ]);
+   p1025 "step call finish same" (seq1025
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1025"},{"functionCall":{"id":"c1025","name":"f","args":{"x":1025}}}]}}]}|} ]);
+   p1025 "step reasoning only frame" (step1_1025 (cand1025 {|{"thoughtSignature":"ts1025"}|}));
+   p1025 "step two calls same frame" (step1_1025 (cand1025
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1025}}}|}));
+   p1025 "step thought sig only part" (step1_1025 (cand1025 {|{"text":"t1025","thought":true,"thoughtSignature":"sig1025"}|}));
+   p1025 "step text empty no thought" (seq1025 [ cand1025 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1025 "step call args string" (step1_1025 (cand1025 {|{"functionCall":{"id":"c1025","name":"f","args":"1025"}}|}));
+   p1025 "step call args int" (step1_1025 (cand1025 {|{"functionCall":{"id":"c1025","name":"f","args":[1025]}}|}));
+   p1025 "step call args null" (step1_1025 (cand1025 {|{"functionCall":{"id":"c1025","name":"f","args":null}}|}));
+   p1025 "step call args array" (step1_1025 (cand1025 {|{"functionCall":{"id":1025,"name":"f","args":{}}}|}));
+   p1025 "step call id numeric" (step1_1025 (cand1025 {|{"functionCall":{"id":"c1025","name":1025,"args":{}}}|}));
+   p1025 "step call name numeric" (step1_1025 (cand1025 {|{"functionCall":{"id":"c1025","name":"f"}}|}));
+   p1025 "step executable code part" (step1_1025 (cand1025 {|{"executableCode":{"language":"PYTHON","code":"x=1025"}}|}));
+   p1025 "step inline missing mime" (step1_1025 (cand1025 {|{"inlineData":{"data":"AA1025"}}|}));
+   p1025 "step inline missing data" (step1_1025 (cand1025 {|{"inlineData":{"mimeType":"image/png","data":1025}}|}));
+   p1025 "step file data part" (step1_1025 (cand1025 {|{"fileData":{"fileUri":"gs://b1025/v1025.mp4"}}|}));
+   p1025 "step candidate index" (step1_1025
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1025 "step finish numeric" (seq1025 [ {|{"candidates":[{"finishReason":1025}]}|} ]);
+   p1025 "step usage only frame" (seq1025 [ {|{"usageMetadata":"u1025"}|} ]);
+   p1025 "step feedback other" (seq1025 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1025 "step error code string" (step1_1025 {|{"error":{"message":"m1025","code":503,"status":"UNAVAILABLE"}}|});
+   p1025 "step candidates empty" (seq1025 [ {|{"candidates":[{}]}|} ]);
+   p1025 "step candidates null" (seq1025 [ {|{"candidates":[1025]}|} ]);
+   p1025 "step top array" (step1_1025 {|[]|});
+   p1025 "step top number" (step1_1025 {|1025|});
+   p1025 "step role MODEL caps" (step1_1025 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1025"}]}}]}|});
+   p1025 "step text thought false" (step1_1025 (cand1025 {|{"text":"hi1025","thought":"true"}|}));
+   p1025 "step text thought string" (step1_1025 (cand1025 {|{"text":"hi1025"},{"functionCall":{"id":"c1025","name":"f","args":{}},"thoughtSignature":"cs1025"}|}));
+   (* N seq finish next sse (16) *)
+   p1025 "seq text then error" (seq1025 [ cand1025 {|{"text":"hi1025","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1025 "seq call finish max" (seq1025 [ cand1025 {|{"functionCall":{"id":"c1025","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1025","code":500}}|} ]);
+   p1025 "seq next before any" (seqnr1025 [ `N; `S {|{"text":"hi1025"}|}; `N ]);
+   p1025 "seq next after finish" (seqnr1025 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1025"}|} ]);
+   p1025 "sse crlf" (evs1025 (G1025.parse_sse ("data: " ^ cand1025 {|{"text":"hi1025"}|} ^ "\r\n\r\n")));
+   p1025 "sse multiline data" (evs1025 (G1025.parse_sse ("event: message1025\ndata: " ^ cand1025 {|{"text":"hi1025"}|} ^ "\n\n")));
+   p1025 "sse done marker" (evs1025 (G1025.parse_sse "data: [DONE] \n\n"));
+   p1025 "sse empty body" (evs1025 (G1025.parse_sse ": only1025\n\n"));
+   p1025 "sse include raw error" (evs1025 (G1025.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1025\",\"code\":503}}\n\n"));
+   p1025 "seq two finishes" (seq1025 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1025 "seq feedback then finish" (seq1025 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1025 "seq usage twice finish" (seq1025
+   [ {|{"usageMetadata":{"promptTokenCount":1025,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":2050,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1025 "sse custom route valid" (evs1025 (G1025.parse_sse ~route:"vertex/generate1025"
+   ("data: " ^ cand1025 {|{"text":"hi1025"}|} ^ "\n\n")));
+   p1025 "sse custom metadata key" (evs1025 (G1025.parse_sse ~metadata_key:"vertex1025"
+   ("data: " ^ cand1025 {|{"text":"hi1025"}|} ^ "\n\n")));
+   p1025 "seq reasoning call sig" (seq1025 [ cand1025 {|{"text":"r1025","thought":true,"thoughtSignature":"rs1025"}|};
+   cand1025 {|{"functionCall":{"id":"c1025","name":"f","args":{}},"thoughtSignature":"cs1025"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1025 "finish events empty parser" (evs1025 (Ok (G1025.finish_events (G1025.create_parser ()))))
+   end in
+   let all1025 = List.rev !M1025.collected1025 in
+   let slice1025 a1025 b1025 =
+     List.filteri (fun i1025 _ -> i1025 >= a1025 && i1025 < b1025) all1025
+   in
+   check "D1025 1 path consts"
+     (slice1025 0 8 =
+      [
+        "/models/m1025;x:streamGenerateContent?alt=sse";
+        "/models/m1025(y):streamGenerateContent?alt=sse";
+        "/models/m1025&x:streamGenerateContent?alt=sse";
+        "/models/m1025%q:streamGenerateContent?alt=sse";
+        "/models/models//m1025:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2562|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1025 false true true" ])
+   ;
+   check "D1025 2 legacy suffix punct"
+     (slice1025 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1025 3 legacy version caps"
+     (slice1025 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1025 4 omits majors"
+     (slice1025 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1025 5 omits live gemma"
+     (slice1025 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1025 6 fit escape wrap"
+     (slice1025 40 48 =
+      [
+        "512";
+        "1025";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1025";
+        "5" ])
+   ;
+   check "D1025 7 escape tool schema"
+     (slice1025 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1025\"&amp;&lt;&gt;";
+        "&amp;quot;1025&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1025\\nb1025\\n</system-update>" ])
+   ;
+   check "D1025 8 tool config media"
+     (slice1025 56 64 =
+      [
+        "{\"text\":\"v1025 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1025\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1025\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1025\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1025 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1025\"]}}" ])
+   ;
+   check "D1025 9 media ref bytes"
+     (slice1025 64 72 =
+      [
+        "\240\159\152\128&amp;1025";
+        "<system-update>\\n&lt;&lt;1025&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1025\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1025\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1025/v1025.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1025 10 media types gs"
+     (slice1025 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1025\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzEwMjU=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1025\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1025\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1025\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1025 11 contents system sig"
+     (slice1025 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1025\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1025/v1025.mp4?x=1025#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1025\\n</system-update>\"},{\"text\":\"<system-update>\\nt1025\\n</system-update>\"},{\"text\":\"<system-update>\\nu1025\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1025\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1025\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1025\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1025\",\"thought\":true},{\"text\":\"t1025\"}]}]" ])
+   ;
+   check "D1025 12 contents empty lists"
+     (slice1025 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1025\"}},{\"text\":\"x1025\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1025\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1025\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1025\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1025\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1025\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1025\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1025\\t\"}]}]" ])
+   ;
+   check "D1025 13 contents omit emoji"
+     (slice1025 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1025\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1025\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1025\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281025 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1025 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1025\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1025 14 calls signed inputs"
+     (slice1025 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1025\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1025\",\"name\":\"f\",\"args\":\"1025\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1025\",\"name\":\"f\",\"args\":1025},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1025\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1025\",\"name\":\"f\",\"args\":[1025,\"x1025\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1025 15 call inputs results"
+     (slice1025 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1025}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1025\"}}},{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1025\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1025\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1025\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1025\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1025/v1025.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1025\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1025\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1025\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1025\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1025\"}}}]}]" ])
+   ;
+   check "D1025 16 tool content pending"
+     (slice1025 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1025\",\"name\":\"f1025/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1025 \",\"name\":\"f1025\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1025\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1025\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1025\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1025\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1025\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1025\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1025\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1025\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1025\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1025 17 result omit keep"
+     (slice1025 128 136 =
+      [
+        "{\"temperature\":1.025}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1025}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.025,\"presencePenalty\":1.025}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1025 18 tool content order"
+     (slice1025 136 144 =
+      [
+        "{\"stopSequences\":[\"a1025\",\"a1025\",\"b1025\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1025,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1025\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1025\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}]}" ])
+   ;
+   check "D1025 19 gen temp top seed"
+     (slice1025 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"serviceTier\":\"flex1025\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"labels\":{\"\":\"v1025\",\"k1025\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"safetySettings\":1025}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1025\",\"description\":\"d-f1025\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1025\",\"description\":\"d-g1025\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1025 20 gen budget level body"
+     (slice1025 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1025\",\"description\":\"d-f1025\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1025\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1025\"}]}]}";
+        "{\"maxOutputTokens\":2050,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1025,\"stopSequences\":[\"x1025\"]}";
+        "problem=invalid-request message=ia1025 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1025\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1025 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1025\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1025 status=403 code=- body={\"error\":{\"message\":\"pd1025\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1025 status=429 code=- body={\"error\":{\"message\":\"rl1025\",\"code\":429}} cause=-" ])
+   ;
+   check "D1025 21 body tier labels safety"
+     (slice1025 160 168 =
+      [
+        "problem=internal message=int1025 status=500 code=- body={\"error\":{\"message\":\"int1025\",\"code\":500}} cause=-";
+        "problem=internal message=bg1025 status=502 code=- body={\"error\":{\"message\":\"bg1025\",\"code\":502}} cause=-";
+        "problem=internal message=de1025 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1025\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1025 status=499 code=- body={\"error\":{\"message\":\"cc1025\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1025 status=- code=429 body={\"error\":{\"message\":\"m1025\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1025 status=400 code=- body={\"error\":{\"message\":\"m1025\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1025 22 body system tools choice"
+     (slice1025 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1025} cause=-";
+        "problem=invalid-request message=m1025 status=400 code=- body={\"error\":{\"message\":\"m1025\",\"code\":400,\"details\":[{\"x\":1025}]}} cause=-";
+        "problem=invalid-request message=m1025 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1025\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1025\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1025 23 error codes status"
+     (slice1025 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1025 24 error fields top"
+     (slice1025 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1025 25 finish mapping terminal"
+     (slice1025 192 200 =
+      [
+        "in=2050. out=1025. noncached=2050. cached=- reasoning=- total=3075. cost=- src=-";
+        "in=- out=3075. noncached=- cached=- reasoning=1025. total=3075. cost=- src=-";
+        "in=1025. out=- noncached=1025. cached=- reasoning=- total=2050. cost=- src=-";
+        "in=1025. out=- noncached=0. cached=2050. reasoning=1025. total=1025. cost=- src=-";
+        "in=1025. out=2050. noncached=1025. cached=- reasoning=1025. total=3075. cost=- src=-";
+        "in=-1025. out=1025. noncached=-1025. cached=- reasoning=- total=0. cost=- src=-";
+        "in=2050.5 out=- noncached=2050.5 cached=- reasoning=- total=1025.9 cost=- src=-";
+        "in=1025. out=- noncached=1025. cached=- reasoning=- total=1025. cost=1025. src=provider" ])
+   ;
+   check "D1025 26 filtered usage single"
+     (slice1025 200 208 =
+      [
+        "in=1025. out=- noncached=1025. cached=- reasoning=- total=1025. cost=- src=-";
+        "None";
+        "in=2050. out=2050. noncached=1025. cached=1025. reasoning=1025. total=2050. cost=1.025 src=provider";
+        "in=- out=1025. noncached=- cached=- reasoning=- total=1025. cost=- src=-";
+        "in=- out=1025. noncached=- cached=- reasoning=- total=1025. cost=2.025 src=provider";
+        "in=1025. out=18. noncached=1025. cached=- reasoning=- total=1043. cost=- src=-";
+        "in=1025. out=3. noncached=925. cached=100. reasoning=- total=1028. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1075. total=- cost=- src=-" ])
+   ;
+   check "D1025 27 usage combos continued"
+     (slice1025 208 216 =
+      [
+        "in=1025. out=- noncached=1025. cached=- reasoning=- total=1025. cost=1.469 src=provider";
+        "in=- out=3075. noncached=- cached=- reasoning=- total=3075. cost=- src=-";
+        "1025.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1025 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1025 native=None | Text_end text-0 native=None | Tool_call c1025 f {\"x\":1025} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1025} native=None" ])
+   ;
+   check "D1025 28 continued sum parser"
+     (slice1025 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1025 native=google={\"thoughtSignature\":\"sig1025\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1025 f \"1025\" native=None";
+        "Ok[1] Tool_call c1025 f [1025] native=None";
+        "Ok[1] Tool_call c1025 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1025 f {} native=None" ])
+   ;
+   check "D1025 29 parser calls args"
+     (slice1025 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1025\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1025}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1025 30 parser parts candidates"
+     (slice1025 232 240 =
+      [
+        "Error problem=internal message=m1025 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1025\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1025 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1025 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1025 native=None | Text_end text-0 native=None | Tool_call c1025 f {} native=google={\"thoughtSignature\":\"cs1025\"}" ])
+   ;
+   check "D1025 31 seq next sse"
+     (slice1025 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1025 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1025 f {} native=None ;; Error problem=internal message=m1025 status=500 code=- body={\"error\":{\"message\":\"m1025\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1025 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1025 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1025 32 sse seq text finish"
+     (slice1025 248 256 =
+      [
+        "Error problem=internal message=m1025 status=503 code=- body={\"error\":{\"message\":\"m1025\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=2050. out=2. noncached=2050. cached=- reasoning=- total=2052. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1025 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1025 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1025 native=google={\"thoughtSignature\":\"rs1025\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1025\"} | Tool_call c1025 f {} native=google={\"thoughtSignature\":\"cs1025\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
