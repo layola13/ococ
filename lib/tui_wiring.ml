@@ -2973,6 +2973,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
     let draw_mutex = Mutex.create () in
     let last_draw_at = ref 0. in
     let fps_ema = ref 0. in
+    let last_stats_at = ref 0. in
+    let write_blocked_until = ref 0. in
     (* Last state actually painted. The streaming ticker calls
        draw every 16ms and the idle loop on every animation
        wake; re-rendering an unchanged state (full transcript
@@ -2980,9 +2982,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        (Cloud Shell) and starved input/stream threads through
        the runtime lock, reading as a freeze at low fps. An
        unchanged state paints nothing new: skip the render.
-       Console/debug overlays change without a state change,
-       so they bypass. Cleared when the frame diff is
-       invalidated outside draw (terminal resume). *)
+       The console overlay changes without a state change, so
+       it bypasses; the fps label is quantized to 4Hz below,
+       so it no longer forces a full re-render of an
+       unchanged state at frame cadence (the overlay was
+       measuring its own load: 40fps at 8ms on a long
+       session, user 2026-12-29). Cleared when the frame
+       diff is invalidated outside draw (terminal resume). *)
     let last_drawn_state : Tui_app.state option ref = ref None in
     (* Caller holds draw_mutex. [force] bypasses the 60fps stream
        throttle only; a full Term.refresh (whole-screen repaint)
@@ -2995,7 +3001,10 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          switching back -- every platform, web terminals worst.
          Skip paint until focus-in (which flags a full repaint)
          or a key/mouse/paste proves focus.  State still steps. *)
-      if Tui_notty.terminal_focused_value () = Some false then ()
+      if
+        Tui_notty.terminal_focused_value () = Some false
+        || Unix.gettimeofday () < !write_blocked_until
+      then ()
       else begin
       if Tui_notty.take_focus_repaint () then begin
         Tui_notty.invalidate_frame frame_diff;
@@ -3006,10 +3015,12 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         (match !last_drawn_state with
          | Some drawn -> drawn == !state
          | None -> false)
-        && not (Tui_app.debug_fps_is_enabled ())
         && not (Tui_app.console_is_open ())
+        && not
+             (Tui_app.debug_fps_is_enabled ()
+             && now -. !last_stats_at >= 0.25)
       then ()
-      else if (not force) && now -. !last_draw_at < 0.016 then ()
+      else if (not force) && now -. !last_draw_at < 0.008 then ()
       else begin
       last_drawn_state := Some !state;
       let interval = now -. !last_draw_at in
@@ -3025,19 +3036,29 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         Tui_notty.invalidate_frame frame_diff;
       prev_input_empty := empty;
       prev_size := size;
-      if
-        not
-          (Tui_notty.write_frame
-             (Tui_notty.diff_frame_output
-                ?cursor_style:(Tui_app.cursor_style_param !state)
-                frame_diff ~width:(fst size) ~height:(snd size)
-                (Tui_app.image_of_state !state)
-                ~cursor:(Tui_app.cursor_of_state !state)))
-      then begin
+      let t_img = Unix.gettimeofday () in
+      let img = Tui_app.image_of_state !state in
+      timing_log "frame.image" t_img;
+      let t_diff = Unix.gettimeofday () in
+      let out =
+        Tui_notty.diff_frame_output
+          ?cursor_style:(Tui_app.cursor_style_param !state)
+          frame_diff ~width:(fst size) ~height:(snd size) img
+          ~cursor:(Tui_app.cursor_of_state !state)
+      in
+      timing_log "frame.diff" t_diff;
+      let t_write = Unix.gettimeofday () in
+      let wrote = Tui_notty.write_frame out in
+      timing_log "frame.write" t_write;
+      if not wrote then begin
         (* truncated frame: prev_rows already committed to it, so
-           force a full repaint of the same state next draw *)
+           force a full repaint of the same state next draw.
+           Nonblocking stdout (WSL/ConPTY selection pause):
+           back off 100ms instead of full-repaint churn against
+           a full pipe; state keeps stepping meanwhile. *)
         Tui_notty.invalidate_frame frame_diff;
-        last_drawn_state := None
+        last_drawn_state := None;
+        write_blocked_until := Unix.gettimeofday () +. 0.1
       end;
       (* Kitty/Sixel image preview rides over the cell frame; the
          Kitty image is deleted when the preview closes. *)
@@ -3054,6 +3075,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             graphics_shown := false
           end);
       let frame_ms = (Unix.gettimeofday () -. t0) *. 1000. in
+      timing_log
+        (Printf.sprintf "frame.miss%d.dyn%d.bytes%d.wrote%b"
+           !Tui_message.dbg_miss !Tui_message.dbg_dynamic
+           (String.length out) wrote)
+        t0;
+      Tui_message.dbg_miss := 0;
+      Tui_message.dbg_dynamic := 0;
       if frame_ms > 20. then begin
         let n, b, _ = Tui_message.cache_stats Tui_message.message_cache in
         timing_log
@@ -3075,7 +3103,12 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       end;
       if frame_ms > 30. then
         Debug_log.logf "slow input draw ms=%.0f" frame_ms;
-      Tui_app.set_frame_stats ~fps:!fps_ema ~frame_ms
+      (* label quantized to 4Hz: a per-frame label change
+         defeated the unchanged-state skip above *)
+      if now -. !last_stats_at >= 0.25 then begin
+        last_stats_at := now;
+        Tui_app.set_frame_stats ~fps:!fps_ema ~frame_ms
+      end
       end
       end
     in
@@ -4434,12 +4467,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       let ticker =
         Thread.create
           (fun () ->
-            (* Renderer cadence is 60fps while streaming, like the
-               idle debug-fps loop and the original opentui frame
-               loop: token-driven on_render draws alone cap the
-               visible rate at the token rate (~20fps) and the
-               16ms throttle drops frames with no trailing paint.
-               The ticker paints the latest state every 16ms
+            (* Renderer cadence is 125fps while streaming (8ms ticker +
+               8ms draw throttle; user 2026-12-29 asked to unlock
+               the ~60fps cap, cxu Electron runs 161fps on the
+               same display): token-driven on_render draws alone
+               cap the visible rate at the token rate (~20fps)
+               and the throttle drops frames with no trailing
+               paint. Unchanged states still skip the render, so
+               idle does not spin. The ticker paints the latest
+               state every 8ms
                (frame coalescing); the spinner animation still
                steps on its 40ms interval (ui/spinner.ts), gated
                by elapsed time so glyph speed is unchanged. *)
@@ -4447,7 +4483,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             let last_usage_at = ref 0. in
             while !animating do
               (* Sleep to the next 40ms animation boundary (capped
-                 at the 16ms stream-paint cadence): a flat 16ms
+                 at the 8ms stream-paint cadence): a flat 16ms
                  poll quantized the 40ms knight-rider step to
                  48-50ms, so the YOYO visibly limped even idle.
                  The frame itself is wall-clock derived
@@ -4457,7 +4493,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               let to_boundary =
                 0.04 -. mod_float now 0.04 +. 0.001
               in
-              Thread.delay (min 0.016 to_boundary);
+              Thread.delay (min 0.008 to_boundary);
               if !animating then begin
                 (* tick+draw atomically under the draw mutex: an
                    unlocked tick could overwrite a fresher stream
@@ -7692,6 +7728,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | _ -> None)
        in
        let stash_watch_last = ref 0. in
+       let last_idle_slot_poll_at = ref 0. in
        (* context/editor.ts EditorContextProvider onMount: the
           websocket MCP / Zed poll transport starts with the TUI;
           events drain on the idle tick below *)
@@ -7941,7 +7978,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     renderer cadence (~60fps with frame cost) so
                     fps/frame_ms measure the real frame cost
                     instead of the idle poll *)
-                 Some 0.014
+                 Some 0.008
                else if
                  !state.Tui_app.terminal_active || refresh_busy ()
                then Some 0.05
@@ -8114,22 +8151,38 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              List.iter show_plugin_toast setup_toasts;
              (* reactive slot re-render: panel input getters and
                 signal reads stay current on the idle tick. Poll
-                unconditionally: gating on existing panel/texts
-                meant a plugin that finished loading after the
-                first frame (no texts yet) was never picked up
-                until some unrelated refresh. With no plugin
-                hosts loaded the hook folds an empty table. *)
+                unconditionally (not gated on existing
+                panel/texts, or a plugin that finished loading
+                after the first frame was never picked up), but
+                throttled like the drive ticker (125ms while a
+                panel/spinner shows, else 1s): the idle loop
+                runs at frame cadence while animating or with
+                the fps overlay on, and an unthrottled poll
+                RPC'd every plugin host per frame (sidebar
+                plugin sections, 2026-12-26) -- the frame
+                interval, hence the fps overlay, paid for it. *)
              begin
-               let texts, events =
-                 hooks.on_plugin_slots
-                   (Tui_app.plugin_slot_input !state)
+               let now = Unix.gettimeofday () in
+               let fast =
+                 !state.Tui_app.screens.plugin_panel <> None
+                 || Tui_app.animation_active !state
                in
                if
-                 texts <> !state.Tui_app.screens.plugin_slot_texts
-                 || events <> []
-               then
-                 state :=
-                   Tui_app.apply_plugin_slots !state texts events
+                 now -. !last_idle_slot_poll_at
+                 >= (if fast then 0.125 else 1.0)
+               then begin
+                 last_idle_slot_poll_at := now;
+                 let texts, events =
+                   hooks.on_plugin_slots
+                     (Tui_app.plugin_slot_input !state)
+                 in
+                 if
+                   texts <> !state.Tui_app.screens.plugin_slot_texts
+                   || events <> []
+                 then
+                   state :=
+                     Tui_app.apply_plugin_slots !state texts events
+               end
              end;
              (let session = (Tui_app.tui !state).Tui.session in
               match session.Session.title with

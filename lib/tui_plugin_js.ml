@@ -1439,7 +1439,7 @@ let render_slots loaded (input : slot_input) =
       ]
   in
   match
-    request_unlocked ~timeout_s:0.2 ~expect:"slot_render_result" loaded payload
+    request_unlocked ~timeout_s:0.05 ~expect:"slot_render_result" loaded payload
   with
   | Error _ -> (loaded.slot_texts, [])
   | Ok fields ->

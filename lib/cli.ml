@@ -31657,14 +31657,27 @@ let () =
   tui_plugin_slots_hook :=
     Some
       (fun input ->
+        (* This poll runs on the UI thread (idle tick / drive
+           ticker) serially over every host, each render_slots
+           bounded at 0.2s: with cxu+swarm+savmtool+savm-safe+
+           priten+openairouter+cxu-web loaded, busy hosts
+           (a dune build tool turn, gateway work) froze the
+           whole UI for over a second per poll, fps counter
+           included (user 2026-12-29, WSL 214). Budget the
+           whole poll at 50ms: hosts past the budget serve
+           their cached slot texts this round and refresh on
+           the next poll. *)
+        let deadline = Unix.gettimeofday () +. 0.05 in
         List.fold_left
           (fun (texts, events) (loaded : Tui_plugin_js.loaded) ->
-            if loaded.alive then
+            if not loaded.alive then (texts, events)
+            else if Unix.gettimeofday () > deadline then
+              (texts @ loaded.slot_texts, events)
+            else
               let fresh, raised =
                 Tui_plugin_js.render_slots loaded input
               in
-              (texts @ fresh, events @ raised)
-            else (texts, events))
+              (texts @ fresh, events @ raised))
           ([], []) (tui_plugin_ordered_hosts ()));
   tui_plugin_panel_hook :=
     Some

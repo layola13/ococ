@@ -1199,24 +1199,85 @@ let diff_frame_output ?cursor_style diff ~width ~height image ~cursor =
    (EINTR from SIGWINCH, EAGAIN, write returning 0) must make
    the caller invalidate the diff and repaint in full, or the
    unwritten rows are never redrawn and stale text lingers. *)
+let write_frame_blocking text =
+  try
+    let bytes = Bytes.of_string text in
+    let rec go offset =
+      if offset >= Bytes.length bytes then true
+      else
+        match
+          Unix.write Unix.stdout bytes offset
+            (Bytes.length bytes - offset)
+        with
+        | written when written > 0 -> go (offset + written)
+        | _ -> false
+        | exception Unix.Unix_error (Unix.EINTR, _, _) -> go offset
+    in
+    go 0
+  with Unix.Unix_error _ -> false
+
+(* Frames are written by a dedicated writer thread, never the
+   main loop: on WSL stdout feeds ConPTY/Windows Terminal,
+   which pauses consumption during text selection/scroll, and
+   a blocking write on the UI thread wedged draw, the ticker
+   and the fps counter together -- the whole UI froze (user
+   2026-12-29). Nonblocking stdout is not the answer either:
+   the tty output buffer is a few KB, so most full frames
+   truncated with EAGAIN and repainted in full forever
+   (measured: idle 614KB/6s of full repaints). The queue is
+   bounded: if the terminal is not consuming, frames drop
+   (write_frame returns false, caller invalidates the diff
+   and backs off) instead of piling up stale paints. A
+   writer-side failure surfaces as false on the next call. *)
+let frame_queue : string Queue.t = Queue.create ()
+let frame_queue_mutex = Mutex.create ()
+let frame_queue_cond = Condition.create ()
+let frame_writer_started = ref false
+let frame_write_failed = ref false
+
+let start_frame_writer () =
+  Mutex.lock frame_queue_mutex;
+  if not !frame_writer_started then begin
+    frame_writer_started := true;
+    ignore
+      (Thread.create
+         (fun () ->
+           while true do
+             Mutex.lock frame_queue_mutex;
+             while Queue.is_empty frame_queue do
+               Condition.wait frame_queue_cond frame_queue_mutex
+             done;
+             let text = Queue.pop frame_queue in
+             Mutex.unlock frame_queue_mutex;
+             if not (write_frame_blocking text) then begin
+               Mutex.lock frame_queue_mutex;
+               frame_write_failed := true;
+               Queue.clear frame_queue;
+               Mutex.unlock frame_queue_mutex
+             end
+           done)
+         ())
+  end;
+  Mutex.unlock frame_queue_mutex
+
 let write_frame text =
   if text = "" then true
-  else
-    try
-      let bytes = Bytes.of_string text in
-      let rec go offset =
-        if offset >= Bytes.length bytes then true
-        else
-          match
-            Unix.write Unix.stdout bytes offset
-              (Bytes.length bytes - offset)
-          with
-          | written when written > 0 -> go (offset + written)
-          | _ -> false
-          | exception Unix.Unix_error (Unix.EINTR, _, _) -> go offset
-      in
-      go 0
-    with Unix.Unix_error _ -> false
+  else begin
+    start_frame_writer ();
+    Mutex.lock frame_queue_mutex;
+    let failed = !frame_write_failed in
+    frame_write_failed := false;
+    let queued =
+      if failed || Queue.length frame_queue >= 3 then false
+      else begin
+        Queue.push text frame_queue;
+        Condition.signal frame_queue_cond;
+        true
+      end
+    in
+    Mutex.unlock frame_queue_mutex;
+    queued
+  end
 
 (* --- notty events -> Tui / Tui_dialog keys --- *)
 
@@ -1388,6 +1449,7 @@ let create_term ?(mouse = true) () =
   install_term_restore ();
   reset_terminal_focus ();
   disable_cr_translation ();
+  
   let term = Notty_unix.Term.create ~mouse ~bpaste:true () in
   term_mouse_enabled := mouse;
   (* 1003 any-event mouse (above) + 1004 focus reporting: the
@@ -1406,6 +1468,11 @@ let create_term ?(mouse = true) () =
 let release_term term =
   term_active := false;
   (try term_restore_set_active false with _ -> ());
+  (* drop queued frames: painting them after the restore
+     sequence would spray alt-screen content over the shell *)
+  Mutex.lock frame_queue_mutex;
+  Queue.clear frame_queue;
+  Mutex.unlock frame_queue_mutex;
   write_stdout_early restore_sequence;
   Notty_unix.Term.release term;
   match !saved_term_mode with
@@ -1419,6 +1486,7 @@ let release_term term =
 let resume_term term =
   reset_terminal_focus ();
   disable_cr_translation ();
+  
   Notty_unix.Term.refresh term;
   write_stdout_early
     ((if !term_mouse_enabled then "\027[?1003h" else "")

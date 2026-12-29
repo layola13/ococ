@@ -22445,6 +22445,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
         else Tui.pad width ""
       in
       let body_height = max 0 (height - List.length bottom - 1) in
+      let t_transcript = Unix.gettimeofday () in
       let body =
         Tui_live.transcript_body_window ?color
           ?hovered_key:state.transcript_hovered
@@ -22514,6 +22515,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
       in
       (* prompt row: body + jump row + dock + composer.top +
          composer (bottom layout above) *)
+      Tui_util.timing_log "frame.transcript" t_transcript;
       let prompt_start =
         body_height + 1 + List.length composer_top + List.length dock
         + List.length composer
@@ -23494,10 +23496,13 @@ let render_lines_base ?color ~width ~height state =
                  }
              | None -> state.tabs))
       in
+      let t_content = Unix.gettimeofday () in
       let content =
         content_lines ?color ~terminal_width:width ~terminal_height:height
           ~width:layout.content_width ~height:body_height state
       in
+      Tui_util.timing_log "frame.content" t_content;
+      let t_sidebar = Unix.gettimeofday () in
       let sidebar_lines =
         if layout.sidebar_width = 0 then
           List.init body_height (fun _ -> "")
@@ -23561,6 +23566,8 @@ let render_lines_base ?color ~width ~height state =
                    if List.mem line lines then line
                    else pad_line layout.sidebar_width (" " ^ line))
       in
+      Tui_util.timing_log "frame.sidebar" t_sidebar;
+      let t_body = Unix.gettimeofday () in
       let body =
         let tabs_arr = Array.of_list tabs_lines in
         let content_arr = Array.of_list content in
@@ -23634,6 +23641,7 @@ let render_lines_base ?color ~width ~height state =
               pad_line width (String.make layout.tabs_width ' ' ^ line))
             app_lines
       in
+      Tui_util.timing_log "frame.body" t_body;
       let lines =
         Tui_screens.overlay_toast ~theme:(tui state).Tui.theme
           ~color_enabled:(tui state).Tui.color_enabled
