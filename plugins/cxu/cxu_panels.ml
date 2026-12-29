@@ -5396,22 +5396,118 @@ let access_panel () =
    compaction refusal asking to re-pick here. *)
 let pending_compaction_request : string option ref = ref None
 
+(* Call limit （对话次数上限） + rotate switch （到达上限新开
+   session id), user 2026-12-29: the provider caps cumulative
+   calls per model per session (100 measured; switching
+   model continues). Default off, default value 80. At
+   limit-2 (turn boundary) the host compacts in place with
+   the cheap save model (current model when none set) and
+   continues the same UI session; rotate off (default) keeps
+   the same upstream session id, rotate on mints a fresh
+   upstream session id internally. Host state is truth
+   (save.status); the tables below mirror it for the
+   indicator/panel. *)
+let pending_call_limit_request : string option ref = ref None
+let pending_rotate_request : string option ref = ref None
+
 let save_by_session : (string, string) Hashtbl.t = Hashtbl.create 8
+let save_limit_by_session : (string, int) Hashtbl.t = Hashtbl.create 8
+let save_rotate_by_session : (string, bool) Hashtbl.t = Hashtbl.create 8
+let save_count_by_session : (string, int) Hashtbl.t = Hashtbl.create 8
+let save_sync_at : (string, float) Hashtbl.t = Hashtbl.create 8
 
 let save_current () =
   Hashtbl.find_opt save_by_session (current_session_id ())
 
+let save_limit_current () =
+  Hashtbl.find_opt save_limit_by_session (current_session_id ())
+
+let save_rotate_current () =
+  Option.value
+    (Hashtbl.find_opt save_rotate_by_session (current_session_id ()))
+    ~default:false
+
+let save_count_current () =
+  Option.value
+    (Hashtbl.find_opt save_count_by_session (current_session_id ()))
+    ~default:0
+
+(* Refresh the mirror from host truth (throttled: the slot
+   poll renders the indicator several times a second). *)
+let save_sync ?(force = false) () =
+  let session_id = current_session_id () in
+  if session_id <> "" then
+    let now = Unix.gettimeofday () in
+    let stale =
+      force
+      ||
+      match Hashtbl.find_opt save_sync_at session_id with
+      | Some at -> now -. at >= 0.5
+      | None -> true
+    in
+    if stale then begin
+      Hashtbl.replace save_sync_at session_id now;
+      match save_status ~session_id () with
+      | Ok json ->
+          (match Json.find "saveModel" json with
+           | Some (Json.String model) ->
+               Hashtbl.replace save_by_session session_id model
+           | _ -> Hashtbl.remove save_by_session session_id);
+          (match Json.find "limit" json with
+           | Some (Json.Number raw) -> (
+               match int_of_string_opt raw with
+               | Some n ->
+                   Hashtbl.replace save_limit_by_session session_id n
+               | None -> Hashtbl.remove save_limit_by_session session_id)
+           | _ -> Hashtbl.remove save_limit_by_session session_id);
+          (match Json.find "rotate" json with
+           | Some (Json.Bool rotate) ->
+               Hashtbl.replace save_rotate_by_session session_id rotate
+           | _ -> ());
+          (match Json.find "count" json with
+           | Some (Json.Number raw) -> (
+               match int_of_string_opt raw with
+               | Some n ->
+                   Hashtbl.replace save_count_by_session session_id n
+               | None -> ())
+           | _ -> ())
+      | Error _ -> ()
+    end
+
 let save_indicator () =
-  match save_current () with Some _ -> "$" | None -> ""
+  save_sync ();
+  let count_limit =
+    match save_limit_current () with
+    | Some limit ->
+        Some (Printf.sprintf "%d/%d" (save_count_current ()) limit)
+    | None -> None
+  in
+  match (save_current (), count_limit) with
+  | Some _, Some text -> "$ " ^ text
+  | Some _, None -> "$"
+  | None, Some text -> text
+  | None, None -> ""
+
+let save_limit_status_text () =
+  match save_limit_current () with
+  | Some limit ->
+      Printf.sprintf
+        "call limit on · %d/%d (per model, this session; \
+         rotate upstream session id %s)"
+        (save_count_current ()) limit
+        (if save_rotate_current () then "on" else "off")
+  | None -> "call limit off"
 
 let save_status_text () =
-  match save_current () with
-  | Some model ->
-      "cxu save: on · $ " ^ model
-      ^ " (compaction only, this session; /cxu-save off to disable)"
-  | None ->
-      "cxu save: off (compaction uses the chat/compaction-agent \
-       model; /cxu-save on to pick a cheap summary model)"
+  save_sync ~force:true ();
+  (match save_current () with
+   | Some model ->
+       "cxu save: on · $ " ^ model
+       ^ " (compaction only, this session; /cxu-save off to disable)"
+   | None ->
+       "cxu save: off (compaction uses the chat/compaction-agent \
+        model; /cxu-save on to pick a cheap summary model)")
+  ^ " · " ^ save_limit_status_text ()
 
 let save_parse text =
   let text = String.trim text in
@@ -5589,6 +5685,72 @@ let save_disable () =
   pending_compaction_request := Some "off";
   Ok [ "cxu save: off (compaction back to the chat model)" ]
 
+let save_limit_default = 80
+
+let save_limit_set n =
+  if current_session_id () = "" then begin
+    dialog_alert ~title:"cxu save"
+      ~message:
+        "Open a session first: the call limit is set per \
+         session and is never persisted."
+      ();
+    Ok []
+  end
+  else if n < 3 || n > 10000 then
+    Error
+      (Printf.sprintf
+         "call limit must be between 3 and 10000 (got %d); \
+          the provider cap measured is 100 per model"
+         n)
+  else begin
+    Hashtbl.replace save_limit_by_session (current_session_id ()) n;
+    pending_call_limit_request := Some (string_of_int n);
+    Ok
+      [
+        Printf.sprintf
+          "cxu save: call limit on · %d/%d (per model, this \
+           session; at %d the %s compacts in place%s)"
+          (save_count_current ()) n (n - 2)
+          (match save_current () with
+           | Some model -> "cheap model " ^ model
+           | None -> "current model (no save model set)")
+          (if save_rotate_current () then
+             ", then a fresh upstream session id"
+           else ", same upstream session id");
+      ]
+  end
+
+let save_limit_off () =
+  Hashtbl.remove save_limit_by_session (current_session_id ());
+  pending_call_limit_request := Some "off";
+  Ok [ "cxu save: call limit off" ]
+
+let save_rotate_set on =
+  Hashtbl.replace save_rotate_by_session (current_session_id ()) on;
+  pending_rotate_request := Some (if on then "on" else "off");
+  (* Turning rotate off also clears any upstream session id
+     override already installed, through the generic SDK
+     hook: requests go back to the real session id. Turning
+     it on does not rotate immediately -- the host rotates
+     through the same registry right after the limit
+     compaction, before the turn's next model call. *)
+  if not on then
+    ignore
+      (clear_upstream_session_id ~session_id:(current_session_id ()) ());
+  Ok
+    [
+      (if on then
+         "cxu save: 到达上限新开 session id on (after the \
+          limit compaction a fresh upstream session id is \
+          used internally; same UI session and conversation, \
+          count resets)"
+       else
+         "cxu save: 到达上限新开 session id off (limit \
+          compaction stays in place under the same upstream \
+          session id; if the main model still reports the \
+          per-model limit, switch model to continue)");
+    ]
+
 let save_candidates () =
   let relay =
     save_relay_entries ()
@@ -5648,7 +5810,25 @@ let save_about () =
        shown verbatim, never swallowed. If the model later \
        disappears, compaction refuses visibly and asks you \
        to re-pick here instead of silently billing the \
-       chat model."
+       chat model.\n\n\
+       Call limit （对话次数上限， default off, default 80): \
+       the provider caps cumulative calls per model in one \
+       session (100 measured; switching model continues, \
+       in-place compaction does not reset the provider \
+       tally). Counting is per session per model, one per \
+       chat step plus summary calls. At limit-2, before the \
+       next turn, the cheap save model (the current model \
+       when no save model is set -- shown in the panel) \
+       compacts in place and the same conversation \
+       continues; the count resets. Rotate switch \
+       （到达上限新开 session id， default off): off keeps the \
+       same upstream session id -- if the main model still \
+       reports the per-model limit after compaction, switch \
+       model to continue; on mints a fresh upstream session \
+       id internally after compaction (same UI session, \
+       count resets). A failed summary is shown in the \
+       transcript and stays in this session, history \
+       intact."
     ();
   Ok []
 
@@ -5670,7 +5850,83 @@ let rec save_model_actions model_text =
       save_model_actions model_text
   | _ -> save_panel ()
 
+and save_limit_panel () =
+  save_sync ~force:true ();
+  let current = save_limit_current () in
+  match
+    dialog_select ~title:"cxu save · 对话次数上限 call limit"
+      [
+        opt ~disabled:true
+          ~description:
+            "provider cap 100 per model per session (measured); \
+             switching model continues"
+          (match current with
+           | Some limit ->
+               Printf.sprintf "Status: on · %d/%d" (save_count_current ())
+                 limit
+           | None -> "Status: off");
+        opt
+          ~description:
+            (Printf.sprintf
+               "at limit-2 compact in place with %s, same session"
+               (match save_current () with
+                | Some model -> "cheap model " ^ model
+                | None -> "the current model (no save model set)"))
+          (match current with
+           | Some limit -> Printf.sprintf "Turn on / change value (now %d)…" limit
+           | None ->
+               Printf.sprintf "Turn on (default %d)…" save_limit_default);
+        opt ~disabled:(current = None)
+          ~description:"no automatic limit compaction" "Turn off";
+        opt
+          ~description:
+            (if save_rotate_current () then
+               "on: fresh upstream session id after compaction, \
+                same UI session, count resets"
+             else
+               "off: same upstream session id; if the main model \
+                still reports the limit, switch model")
+          (Printf.sprintf "到达上限新开 session id: %s"
+             (if save_rotate_current () then "on" else "off"));
+        opt (back_label ());
+      ]
+  with
+  | Some 1 -> (
+      match
+        dialog_prompt ~title:"对话次数上限 call limit"
+          ~description:
+            "Calls per model in this session before automatic \
+             in-place compaction at limit-2 (provider cap \
+             measured: 100 per model). Default 80."
+          ~placeholder:(string_of_int save_limit_default)
+          ?value:(Option.map string_of_int current) ()
+        |> Option.map String.trim
+      with
+      | Some "" -> (
+          match save_limit_set save_limit_default with
+          | Ok _ as ok -> ok
+          | Error _ -> save_limit_panel ())
+      | Some text -> (
+          match int_of_string_opt text with
+          | Some n -> (
+              match save_limit_set n with
+              | Ok _ as ok -> ok
+              | Error message ->
+                  dialog_alert ~title:"cxu save" ~message ();
+                  save_limit_panel ())
+          | None ->
+              dialog_alert ~title:"cxu save"
+                ~message:("expected a number (got '" ^ text ^ "')") ();
+              save_limit_panel ())
+      | None -> save_limit_panel ())
+  | Some 2 -> save_limit_off ()
+  | Some 3 ->
+      ignore (save_rotate_set (not (save_rotate_current ())));
+      save_limit_panel ()
+  | _ -> save_panel ()
+
 and save_panel () =
+  save_sync ~force:true ();
   let current = save_current () in
   let status =
     match current with
@@ -5700,6 +5956,31 @@ and save_panel () =
         opt ~disabled:(current = None)
           ~description:"compaction back to the chat model"
           "Turn off";
+        opt
+          ~description:
+            (match save_limit_current () with
+             | Some limit ->
+                 Printf.sprintf
+                   "on · %d/%d per model; at %d compact in place%s"
+                   (save_count_current ()) limit (limit - 2)
+                   (if save_rotate_current () then
+                      " + new upstream session id"
+                    else ", same upstream session id")
+             | None ->
+                 Printf.sprintf
+                   "off · provider cap 100/model/session; default %d"
+                   save_limit_default)
+          "对话次数上限 call limit…";
+        opt
+          ~description:
+            (if save_rotate_current () then
+               "on: fresh upstream session id after limit \
+                compaction, same UI session"
+             else
+               "off: same upstream session id after limit \
+                compaction (default)")
+          (Printf.sprintf "到达上限新开 session id: %s"
+             (if save_rotate_current () then "on" else "off"));
         opt "About save mode";
       ]
   with
@@ -5755,7 +6036,11 @@ and save_panel () =
           save_panel ()
       | None -> save_panel ())
   | Some 4 -> save_disable ()
-  | Some 5 ->
+  | Some 5 -> save_limit_panel ()
+  | Some 6 ->
+      ignore (save_rotate_set (not (save_rotate_current ())));
+      save_panel ()
+  | Some 7 ->
       ignore (save_about ());
       save_panel ()
   | _ -> Ok []
@@ -5782,10 +6067,41 @@ let save_command input =
              ^ "')"))
   | "off" -> save_disable ()
   | "status" -> Ok [ save_status_text () ]
+  | "limit" -> (
+      save_sync ~force:true ();
+      match String.lowercase_ascii rest with
+      | "" | "status" -> Ok [ "cxu save: " ^ save_limit_status_text () ]
+      | "off" -> save_limit_off ()
+      | "on" -> save_limit_set save_limit_default
+      | text -> (
+          let text =
+            if String.starts_with ~prefix:"on " text then
+              String.trim (String.sub text 3 (String.length text - 3))
+            else text
+          in
+          match int_of_string_opt text with
+          | Some n -> save_limit_set n
+          | None ->
+              Error
+                ("usage: /cxu-save limit on [n]|off|status (got '"
+                 ^ rest ^ "')")))
+  | "rotate" -> (
+      save_sync ~force:true ();
+      match String.lowercase_ascii rest with
+      | "on" -> save_rotate_set true
+      | "off" -> save_rotate_set false
+      | "" | "status" ->
+          Ok
+            [
+              "cxu save: 到达上限新开 session id "
+              ^ (if save_rotate_current () then "on" else "off");
+            ]
+      | _ -> Error ("usage: /cxu-save rotate on|off (got '" ^ rest ^ "')"))
   | _ -> (
       match save_parse raw with
       | Some _ -> save_enable raw
       | None ->
           Error
-            ("usage: /cxu-save on [provider/model]|off|status \
-              (got '" ^ raw ^ "')"))
+            ("usage: /cxu-save on [provider/model]|off|status|\
+              limit on [n]|limit off|rotate on|off (got '" ^ raw
+             ^ "')"))

@@ -42,7 +42,7 @@ let save_command_entry () =
     title = Some "cxu save";
     description =
       Some
-        "Save mode: cheap compaction model on|off|status (custom provider/model, probe-gated, per session)";
+        "Save mode: cheap compaction model + call limit （对话次数上限） on|off|status|limit|rotate (custom provider/model, probe-gated, per session)";
     slash_name = Some "cxu-save";
     slash_arguments = true;
     run =
@@ -56,6 +56,16 @@ let save_command_entry () =
       (fun _ ->
         let request = !Cxu_panels.pending_compaction_request in
         Cxu_panels.pending_compaction_request := None;
+        request);
+    run_call_limit =
+      (fun _ ->
+        let request = !Cxu_panels.pending_call_limit_request in
+        Cxu_panels.pending_call_limit_request := None;
+        request);
+    run_rotate_upstream =
+      (fun _ ->
+        let request = !Cxu_panels.pending_rotate_request in
+        Cxu_panels.pending_rotate_request := None;
         request);
   }
 
@@ -711,18 +721,32 @@ let () =
             icon = "$";
             name = "cxu save";
             meaning =
-              (match Cxu_panels.save_current () with
-               | Some model ->
-                   "Save mode on: compaction summaries use "
-                   ^ model
-                   ^ " (chat model unchanged, this session only)"
-               | None ->
-                   "Save mode: compaction summaries can use a                     cheap custom model, per session, off by                     default");
+              "Save mode: compaction summaries can use a cheap \
+               custom model ($), and the dialogue call limit \
+               （对话次数上限 x/limit, per model) compacts in place \
+               at limit-2, optionally rotating the upstream \
+               session id （到达上限新开 session id); per session, \
+               off by default";
             command = "/cxu-save";
             state =
-              (match Cxu_panels.save_current () with
-               | Some model -> "on · " ^ model
-               | None -> "off");
+              (match
+                 ( Cxu_panels.save_current (),
+                   Cxu_panels.save_limit_current () )
+               with
+               | Some model, Some limit ->
+                   Printf.sprintf "on · %s · %d/%d%s" model
+                     (Cxu_panels.save_count_current ()) limit
+                     (if Cxu_panels.save_rotate_current () then
+                        " · rotate"
+                      else "")
+               | Some model, None -> "on · " ^ model
+               | None, Some limit ->
+                   Printf.sprintf "limit %d/%d%s"
+                     (Cxu_panels.save_count_current ()) limit
+                     (if Cxu_panels.save_rotate_current () then
+                        " · rotate"
+                      else "")
+               | None, None -> "off");
           };
         ]
       @ List.map

@@ -229,7 +229,7 @@ There are no per-action commands:
                Maps onto opencode permission rules +
                prompt/autoaccept mode; footer icon shows the
                current preset (🔒/📁/🔓/⚠)
-/cxu-save on [provider/model]|off|status
+/cxu-save on [provider/model]|off|status|limit on [n]|limit off|rotate on|off
                Save mode: compaction summaries (auto, manual
                /compact, overflow -- existing triggers, no new
                threshold) go to a cheap model you pick instead
@@ -254,6 +254,32 @@ There are no per-action commands:
                If the model later disappears, compaction
                refuses visibly and asks you to re-pick instead
                of silently billing the chat model.
+               Call limit （对话次数上限， panel row or
+               `limit on [n]`, default OFF, default 80): the
+               provider caps cumulative calls per model in one
+               session (100 measured; switching model
+               continues, in-place compaction does not reset
+               the provider tally). Counting is host-side, per
+               session per model -- one per chat step plus
+               summary calls -- shown as x/limit in the info
+               bar and status. At limit-2, before the next
+               turn, the cheap save model (the current model
+               when no save model is set) compacts in place
+               and the same UI session/conversation continues
+               with the count reset; queued/steer input is
+               untouched and no handoff file is written.
+               Rotate switch （到达上限新开 session id, panel row
+               or `rotate on|off`, default OFF): off keeps the
+               same upstream session id -- if the main model
+               still reports the per-model limit after
+               compaction, switch model to continue; on mints
+               a fresh upstream session id internally after
+               compaction (headers/affinity/prompt_cache_key;
+               same UI session, all model tallies reset). A
+               failed summary shows in the transcript, stays
+               in this session with history intact, does not
+               rotate or reset the count, and pauses
+               re-triggering until a setting changes.
 /cxu-logo on|off|status|set TEXT
                Home first-screen wordmark: on = OPENFAST
                (or your DIY text), off = opencode (default),

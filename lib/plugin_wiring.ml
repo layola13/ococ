@@ -437,6 +437,36 @@ let set_model_probe_handler handler =
 
 let clear_model_probe_handler () = model_probe_handler_slot := None
 
+(* save.status: host truth for the cxu save call limit of one
+   session {count, limit, rotate, saveModel, model}. The
+   plugin mirrors it for the indicator/panel; counting and
+   triggering are host-side. Without a handler the answer is
+   an explicit zero/off status. *)
+let save_status_handler_slot :
+    (string -> (Json.t, string) result) option ref =
+  ref None
+
+let set_save_status_handler handler =
+  save_status_handler_slot := Some handler
+
+let clear_save_status_handler () = save_status_handler_slot := None
+
+(* session.upstream_id: generic upstream session id override
+   hook {sessionID, action: set|clear|rotate, upstreamID?}
+   -> {upstreamID: string|null}. Memory only; the UI session
+   is unchanged. Without a handler the answer is an explicit
+   null (no override installed). *)
+let upstream_session_handler_slot :
+    (string -> string -> string option -> (Json.t, string) result)
+    option ref =
+  ref None
+
+let set_upstream_session_handler handler =
+  upstream_session_handler_slot := Some handler
+
+let clear_upstream_session_handler () =
+  upstream_session_handler_slot := None
+
 let clear_quota_handler () = quota_handler_slot := None
 
 (* ---- param validation ---- *)
@@ -914,6 +944,66 @@ let on_reverse_from (caller : Plugin_js.host option) method_name params =
                   Json.String
                     "model probe is not available on this host" );
               ]))
+  else if method_name = "save.status" then
+    let* params = params_object "save.status" params in
+    let* session_id =
+      required_string "save.status" params "sessionID" ~max_length:512
+    in
+    (match !save_status_handler_slot with
+     | Some handler -> (
+         match
+           (try handler session_id
+            with exn -> Error (Printexc.to_string exn))
+         with
+         | Ok (Json.Object _ as result) -> Ok result
+         | Ok _ ->
+             Error "save.status handler returned a non-object result"
+         | Error message ->
+             Error ("save.status handler failed: " ^ message))
+     | None ->
+         Ok
+           (Json.Object
+              [
+                ("count", Json.Number "0");
+                ("limit", Json.Null);
+                ("rotate", Json.Bool false);
+                ("saveModel", Json.Null);
+                ("model", Json.Null);
+              ]))
+  else if method_name = "session.upstream_id" then
+    let* params = params_object "session.upstream_id" params in
+    let* session_id =
+      required_string "session.upstream_id" params "sessionID"
+        ~max_length:512
+    in
+    let* action =
+      required_string "session.upstream_id" params "action"
+        ~max_length:16
+    in
+    let* upstream_id =
+      optional_string "session.upstream_id" params "upstreamID"
+        ~max_length:512
+    in
+    if action <> "set" && action <> "clear" && action <> "rotate" then
+      Error "session.upstream_id action must be set, clear, or rotate"
+    else if action = "set" && upstream_id = None then
+      Error "session.upstream_id set requires upstreamID"
+    else
+      (match !upstream_session_handler_slot with
+       | Some handler -> (
+           match
+             (try handler session_id action upstream_id
+              with exn -> Error (Printexc.to_string exn))
+           with
+           | Ok (Json.Object _ as result) -> Ok result
+           | Ok _ ->
+               Error
+                 "session.upstream_id handler returned a \
+                  non-object result"
+           | Error message ->
+               Error ("session.upstream_id handler failed: " ^ message))
+       | None ->
+           Ok (Json.Object [ ("upstreamID", Json.Null) ]))
   else if method_name = "session.spawn" then session_spawn params
   else if method_name = "session.status" then session_status params
   else if method_name = "session.abort" then session_abort params
