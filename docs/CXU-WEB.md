@@ -1098,6 +1098,47 @@ permission_request_json 源码与复扫 N18），进程验完
 停掉。残留：浏览器真机未验（刷新/切会话卡片呈现、
 答卡后执行续跑未亲验）；permission ask 态活体未构造。
 
+终端 DECSCA 字符保护属性真状态 + DECRQSS 如实应答 +
+DECSED/DECSEL 选择性擦除真生效已做（2026-12-29，划掉
+§8 残留 DECRQSS 无真状态清单中的 DECSCA，红探针先行
+3/3 红：CSI Ps " q 被吞、DECRQSS "q 答无效、?J/?K 把
+受保护文本一并擦掉，后转绿）：xterm ctlseqs/VT220 语义
+——CSI Ps " q 设保护属性（0/2 可擦除、1 受保护，当前
+设定值原样保存），写入字符时保护位记到 cell 上（宽字
+头/续两格同记，覆盖写入即替换保护位，ICH 移位与
+resize reflow 随 cell 走）；畸形 Ps（>2、空参、多参、
+private 前缀）整序忽略不改状态；设定如 SGR 不扰
+wrap-pending。DECRQSS DCS $q"q ST（Pt 字节形 "q，
+ctlseqs 记号空格非字节，带空格形仍答无效并有测试钉
+住）答 DCS 1$r Ps"q ST，Ps 为当前设定 0/1/2 原样回
+报。状态口径照既有 rendition：终端全局跨 main/alt
+（非 per-buffer 的 region/margins 口径）、每标签隔离、
+DECSC 保存/DECRC 恢复（VT 口径）、DECSTR/RIS 复位
+0、SGR 0 不动它；受保护 cell 在其所属 buffer 内，
+alt 内选择性擦除不碰 main 受保护文本。消费面真生
+效：DECSEL CSI ?Ps K 与 DECSED CSI ?Ps J（?0/?1/?2
+三形，含光标格、光标不动）只擦未保护字符、保留受
+保护字符原位原样式（宽字任一半受保护整字保留，不
+留孤半）；被擦 cell 变空格但保留其 rendition（VT510：
+选择性擦除不影响字符属性，与 ED/EL 素空格不同）；
+?3 非选择性形整序忽略，绝不冒充 ED saved-lines；
+普通 EL/ED 照旧擦受保护字符。渲染无任何视觉标记
+（xterm 亦无，受保护与未保护同 SGR 时 span 合并，
+测试钉住）。web-src 测试 1221 项（+32 净增，基线
+1189，含旧无效 Pt 清单移除 "q 一项），bundle
+335,985B 重建两次字节一致（sha256 626fd133…），
+serve 真起（127.0.0.1:4319、隔离 HOME、密码鉴权）
+shell 与 bundle 字节一致、/cxu-web/api/status 与
+/api/pty 无 token 401、basic status 200、PTY create
+running、DELETE 204，验完停进程。残留：浏览器真机
+未验（真程序 DECSCA/DECSED 帧呈现未亲验）；DECRQSS
+其余无真状态 Pt（DECSCL/DECSLPP/DECSCPP/DECSASD/
+DECSSDT/DECSTGLT/DECSACE/DECSNLS）仍答无效（§8）；
+SPA/EPA guarded area、DECSERA 矩形选择性擦除未做，
+保护位只由 DECSCA 产生；DECSED 在 main buffer 按既
+有 ED 的 scrollback 行口径擦（非仅可见屏），与既有
+ED 一致的明示口径。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -1277,7 +1318,7 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
   delta 累积），浏览器真机滚轮未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
-  DECRQSS 的 DECSCA/DECSCL/DECSLPP/DECSCPP/DECSASD/
+  DECRQSS 的 DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，
   XTGETTCAP 的 Ms（OSC 52 写入尽力而为、查询不答，
   无法一致兑现）/pairs 等未实现

@@ -1583,7 +1583,7 @@ ok(dq(dc, " q") === "\x1bP1$r5 q\x1b\\", "DECRQSS SP q: out-of-range set ignored
 feedTerm(dc, "\x1bc");
 ok(dq(dc, " q") === "\x1bP1$r0 q\x1b\\", "DECRQSS SP q: RIS resets");
 // untracked / unknown Pt: invalid reply, no Pt echoed
-for (const pt of ['"q', '"p', "t", "$|", "$}", "$~", "){", "*x", "*|",
+for (const pt of ['"p', "t", "$|", "$}", "$~", "){", "*x", "*|",
     "x", "", "mm", " m", "M", "1m", "q"]) {
   ok(dq(dc, pt) === "\x1bP0$r\x1b\\", `DECRQSS ${JSON.stringify(pt)}: invalid`);
 }
@@ -1671,6 +1671,133 @@ ok(dq(dtA.term, "m") === "\x1bP1$r0;31m\x1b\\"
   && dq(dtA.term, "r") === "\x1bP1$r2;4r\x1b\\"
   && dq(dtB.term, "r") === "\x1bP1$r1;6r\x1b\\",
   "DECRQSS per-tab SGR/region isolated");
+// --- DECSCA protection + DECSED/DECSEL selective erase
+// (red probe first: CSI Ps " q was swallowed, DECRQSS "q
+// answered invalid, and ?J/?K erased protected text too;
+// the old invalid-Pt list above no longer pins "q) ---
+const sca = () => createTerm(20, 4);
+const scaQ = (t) => dq(t, '"q');
+const scaT = sca();
+ok(scaQ(scaT) === '\x1bP1$r0"q\x1b\\', "DECSCA: DECRQSS default 0");
+feedTerm(scaT, '\x1b[1"q');
+ok(scaQ(scaT) === '\x1bP1$r1"q\x1b\\', "DECSCA: DECRQSS reports 1");
+feedTerm(scaT, '\x1b[2"q');
+ok(scaQ(scaT) === '\x1bP1$r2"q\x1b\\', "DECSCA: DECRQSS reports 2 verbatim");
+feedTerm(scaT, '\x1b[0"q');
+ok(scaQ(scaT) === '\x1bP1$r0"q\x1b\\', "DECSCA: DECRQSS back to 0");
+// malformed Ps ignored whole, setting untouched
+feedTerm(scaT, '\x1b[1"q\x1b[3"q\x1b[9"q\x1b["q\x1b[1;2"q\x1b[?0"q');
+ok(scaQ(scaT) === '\x1bP1$r1"q\x1b\\',
+  "DECSCA: >2 / omitted / multi-param / private ignored");
+ok(dq(scaT, '" q') === "\x1bP0$r\x1b\\",
+  "DECSCA: DECRQSS Pt with space is not the byte form");
+// DECSEL ?2: only protected cells survive, in place
+const sel = sca();
+feedTerm(sel, 'ab\x1b[1"qPROT\x1b[2"qcd\r\x1b[?2K');
+ok(termText(sel) === "  PROT", "DECSEL ?2 keeps protected, erases rest");
+// DECSEL ?0 / ?1 from/to cursor inclusive
+const sel0 = sca();
+feedTerm(sel0, 'ab\x1b[1"qP\x1b[0"qcd\x1b[3G\x1b[?0K');
+ok(termText(sel0) === "abP", "DECSEL ?0 erases right of cursor only");
+const sel1 = sca();
+feedTerm(sel1, 'ab\x1b[1"qP\x1b[0"qcd\x1b[4G\x1b[?1K');
+ok(termText(sel1) === "  P d", "DECSEL ?1 erases left incl. cursor, keeps protected");
+// DECSED ?0 below / ?1 above / ?2 all, cursor unmoved
+const sed = sca();
+feedTerm(sed, 'aa\r\n\x1b[1"qPP\x1b[0"qbb\r\ncc\x1b[2;1H\x1b[?0J');
+ok(termText(sed) === "aa\nPP\n" && sed.row === 1 && sed.col === 0,
+  "DECSED ?0 erases below, keeps protected, cursor stays");
+const sed1 = sca();
+feedTerm(sed1, 'aa\r\n\x1b[1"qPP\x1b[0"qbb\r\ncc\x1b[2;4H\x1b[?1J');
+ok(termText(sed1) === "\nPP\ncc", "DECSED ?1 erases above incl. cursor row left");
+const sed2 = sca();
+feedTerm(sed2, 'aa\r\n\x1b[1"qPP\x1b[0"qbb\x1b[?2J');
+ok(termText(sed2) === "\nPP", "DECSED ?2 erases all but protected");
+// ?3 is not a selective form: ignored, never ED saved-lines
+const sed3 = sca();
+feedTerm(sed3, 'ab\x1b[?3J\x1b[?3K');
+ok(termText(sed3) === "ab", "DECSED/DECSEL ?3 ignored whole");
+// plain EL/ED erase protected cells too
+const plain = sca();
+feedTerm(plain, 'ab\x1b[1"qPROT\x1b[0"q\r\x1b[K');
+ok(termText(plain) === "", "EL erases protected cells");
+const plainJ = sca();
+feedTerm(plainJ, '\x1b[1"qPROT\x1b[2J');
+ok(termText(plainJ) === "", "ED erases protected cells");
+// wide chars: protected pair kept whole, unprotected erased whole
+const wide = sca();
+feedTerm(wide, 'a\x1b[1"q中\x1b[0"qb\r\x1b[?2K');
+ok(termText(wide) === " 中", "DECSEL keeps protected wide char whole");
+const wide2 = sca();
+feedTerm(wide2, 'a中b\x1b[1"qP\r\x1b[?2K');
+ok(termText(wide2) === "    P", "DECSEL erases unprotected wide char whole");
+// rendition: erased cell keeps its SGR, protected cell
+// renders exactly like unprotected (no visual marking)
+const rend = sca();
+feedTerm(rend, '\x1b[41ma\x1b[1"qb\x1b[0"q\r\x1b[?2K');
+ok(termLines(rend)[0].some((sp) => sp.text.includes("b") && sp.style?.bg)
+  && termLines(rend)[0][0].style?.bg,
+  "DECSEL: erased cell keeps rendition, protected keeps style");
+const rend2 = sca();
+feedTerm(rend2, '\x1b[?25l\x1b[31ma\x1b[1"qb');
+ok(termLines(rend2)[0].length === 1 && termLines(rend2)[0][0].text === "ab",
+  "DECSCA: protected cell has no visual marking");
+// overwriting a protected cell replaces its protection
+const over = sca();
+feedTerm(over, '\x1b[1"qP\x1b[0"q\rX\r\x1b[?2K');
+ok(termText(over) === "", "DECSCA: overwrite drops protection");
+// DECSC/DECRC save and restore the setting; SGR 0 does not
+const sav = sca();
+feedTerm(sav, '\x1b[1"q\x1b7\x1b[0"q\x1b8');
+ok(scaQ(sav) === '\x1bP1$r1"q\x1b\\', "DECSCA: DECRC restores saved setting");
+feedTerm(sav, '\x1b[0m');
+ok(scaQ(sav) === '\x1bP1$r1"q\x1b\\', "DECSCA: SGR 0 leaves protection alone");
+// DECSTR / RIS reset to 0
+feedTerm(sav, '\x1b[!p');
+ok(scaQ(sav) === '\x1bP1$r0"q\x1b\\', "DECSCA: DECSTR resets");
+feedTerm(sav, '\x1b[1"q\x1bc');
+ok(scaQ(sav) === '\x1bP1$r0"q\x1b\\', "DECSCA: RIS resets");
+// setting is terminal-global across alt/main like SGR;
+// protected cells stay in their own buffer
+const altT = sca();
+feedTerm(altT, '\x1b[1"qMAIN\x1b[?1049h');
+ok(scaQ(altT) === '\x1bP1$r1"q\x1b\\', "DECSCA: setting carries into alt");
+feedTerm(altT, 'ALT\x1b[0"q\x1b[?2J\x1b[?1049l');
+ok(termText(altT).includes("MAIN"), "DECSCA: alt selective erase leaves main cells");
+feedTerm(altT, '\r\x1b[?2K');
+ok(termText(altT).includes("MAIN"), "DECSCA: main protected cells survive DECSEL");
+// wrap-pending undisturbed, like SGR
+const pend = createTerm(10, 4);
+feedTerm(pend, '0123456789\x1b[1"qX');
+ok(termText(pend) === "0123456789\nX", "DECSCA: wrap still happens after set");
+// split across chunks, set and query alike
+const split = sca();
+feedTerm(split, '\x1b[1"');
+feedTerm(split, 'qP\x1b[0"q\r\x1b[?2K');
+ok(termText(split) === "P", "DECSCA: set split across chunks");
+ok(ask(split, '\x1bP$q"') === "" && ask(split, 'q\x1b\\') === '\x1bP1$r0"q\x1b\\',
+  "DECSCA: DECRQSS split across chunks");
+// protection travels with cells through insert shift + reflow
+const shift = sca();
+feedTerm(shift, 'ab\x1b[1"qP\x1b[0"q\x1b[1G\x1b[@\r\x1b[?2K');
+ok(termText(shift) === "   P", "DECSCA: ICH-shifted protected cell stays protected");
+const reflow = createTerm(10, 4);
+feedTerm(reflow, 'abcdefgh\x1b[1"qP\x1b[0"q');
+resizeTerm(reflow, 5, 4);
+feedTerm(reflow, '\x1b[?2J');
+ok(termText(reflow).includes("P") && !termText(reflow).includes("a"),
+  "DECSCA: protection survives resize reflow");
+// per-tab isolation
+const scaTabs = createTermTabs();
+const scaA = addTermTab(scaTabs, { cols: 40, rows: 6 });
+const scaB = addTermTab(scaTabs, { cols: 40, rows: 6 });
+feedTab(scaTabs, scaA.key, '\x1b[1"qP');
+feedTab(scaTabs, scaB.key, 'Q\r\x1b[?2K');
+ok(scaQ(scaA.term) === '\x1bP1$r1"q\x1b\\'
+  && scaQ(scaB.term) === '\x1bP1$r0"q\x1b\\'
+  && termText(scaA.term) === "P" && termText(scaB.term) === "",
+  "DECSCA: per-tab setting and cells isolated");
+
 // --- OSC 52 clipboard write (red probe first: the write
 // was swallowed, no queue/callback existed; the query
 // form stays unanswered by design) ---

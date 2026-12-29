@@ -350,6 +350,16 @@ export function createTerm(cols, screenRows) {
     // which cannot tell a palette index from an
     // equal-valued truecolor.
     sgrFg: null, sgrBg: null, sgrUl: null,
+    // DECSCA character protection attribute (CSI Ps " q):
+    // the current setting verbatim (0 or 2 erasable, 1
+    // protected), reported as-is by DECRQSS "q. Like the
+    // rendition style it is terminal-global across the
+    // main/alt buffers (not per buffer like region/margins)
+    // and per term, so per tab; DECSC saves it and DECRC
+    // restores it (VT), DECSTR/RIS reset it to 0. Cells
+    // written while it is 1 carry cell.prot; no visual
+    // marking (xterm shows none either).
+    protect: 0,
     // XTSAVE one-level saved DEC private mode values
     // (terminal-global, like the modes themselves except
     // the per-buffer ones, which restore into whichever
@@ -719,6 +729,26 @@ function blankCell(line, c) {
   if (isWideHead(line, c) && isCont(line, c + 1)) line[c + 1] = { ch: " ", st: null };
   line[c] = { ch: " ", st: null };
 }
+// Selective erase (DECSED/DECSEL) one cell: a protected
+// cell (DECSCA 1 at write time) is kept whole, and so is
+// its wide-char other half -- blanking one half would
+// orphan the protected half. An unprotected cell becomes
+// a space keeping its rendition (DECSED/DECSEL do not
+// affect character attributes, VT510), unlike ED/EL's
+// plain blank.
+function selectiveBlank(line, c) {
+  if (c < 0 || c >= line.length || !line[c]) return;
+  const pair = isCont(line, c) ? c - 1
+    : isWideHead(line, c) && isCont(line, c + 1) ? c + 1 : -1;
+  if (line[c].prot || (pair >= 0 && line[pair] && line[pair].prot)) return;
+  const st = line[c].st ? { ...line[c].st } : null;
+  if (pair >= 0 && line[pair]) {
+    const pst = line[pair].st ? { ...line[pair].st } : null;
+    line[pair] = { ch: " ", st: pst };
+  }
+  line[c] = { ch: " ", st };
+}
+const rowAllBlank = (line) => !line || line.every((cell) => !cell || cell.ch === " " || cell.ch === "");
 // Before overwriting cell c, blank the far half of any wide
 // char that c belongs to.
 function clearPairAt(line, c) {
@@ -1148,6 +1178,10 @@ function putChar(term, ch) {
   if (w === 2) clearPairAt(line, term.col + 1);
   line[term.col] = { ch, st: { ...term.style } };
   if (w === 2) line[term.col + 1] = { ch: "", st: { ...term.style } };
+  if (term.protect === 1) { // DECSCA protected at write time
+    line[term.col].prot = true;
+    if (w === 2) line[term.col + 1].prot = true;
+  }
   term.col += w;
   if (term.col > rightEdge) {
     if (term.wrapMode) { term.col = rightEdge + 1; term.wrapPending = true; }
@@ -1164,6 +1198,7 @@ function saveCursor(term) {
     sgrFg: term.sgrFg ?? null, sgrBg: term.sgrBg ?? null,
     sgrUl: term.sgrUl ?? null,
     originMode: term.originMode, wrapMode: term.wrapMode,
+    protect: term.protect | 0,
     marginMode: !!term.marginMode, margins: { ...marginsOf(term) } };
 }
 function restoreCursor(term) {
@@ -1177,6 +1212,7 @@ function restoreCursor(term) {
   if (s.sgrUl !== undefined) term.sgrUl = s.sgrUl;
   if (s.originMode !== undefined) term.originMode = s.originMode;
   if (s.wrapMode !== undefined) term.wrapMode = s.wrapMode;
+  if (s.protect !== undefined) term.protect = s.protect;
   if (s.marginMode !== undefined) {
     term.marginMode = s.marginMode;
     term.margins = s.marginMode && s.margins
@@ -1895,13 +1931,21 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
   }
   if (prefix === ">" || prefix === "=" || prefix === "<" || prefix === "!") return;
   if (inter !== "") {
-    if (inter === " " && final === "q" && !priv) { // DECSCUSR
+    if (inter === '"' && final === "q" && !priv) { // DECSCA
+      // CSI Ps " q: 0/2 erasable, 1 protected. An omitted
+      // or out-of-range Ps, or extra parameters, are
+      // ignored whole and leave the setting untouched.
+      // Like SGR this never disturbs wrap-pending.
+      if (params.length === 1 && params[0] != null
+          && params[0] >= 0 && params[0] <= 2) term.protect = params[0];
+    } else if (inter === " " && final === "q" && !priv) { // DECSCUSR
       const v = params[0] || 0;
       if (v >= 0 && v <= 6) term.cursorStyle = v;
     } else if (inter === "!" && final === "p" && !priv) { // DECSTR soft reset
       endSync(term); // soft reset ends a ?2026 hold, frame presents
       term.style = blankStyle();
       term.sgrFg = null; term.sgrBg = null; term.sgrUl = null;
+      term.protect = 0; // DECSCA back to erasable
       term.region = null; term.originMode = false;
       term.marginMode = false; term.margins = fullMargins(term);
       term.tabStops = defaultTabStops(term.cols);
@@ -1946,6 +1990,32 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
   switch (final) {
     case "J": {
       const mode = params[0] || 0;
+      if (priv) { // DECSED: selective, protected cells stay
+        if (mode === 0) {
+          for (let c = term.col; c < line.length; c++) selectiveBlank(line, c);
+          for (let r = term.row + 1; r < term.rows.length; r++) {
+            const row = term.rows[r];
+            for (let c = 0; c < row.length; c++) selectiveBlank(row, c);
+            if (rowAllBlank(row)) clearWrapped(row);
+          }
+          if (term.col === 0 && rowAllBlank(line)) clearWrapped(line);
+        } else if (mode === 1) {
+          for (let r = 0; r < term.row; r++) {
+            const row = term.rows[r];
+            for (let c = 0; c < row.length; c++) selectiveBlank(row, c);
+            if (rowAllBlank(row)) clearWrapped(row);
+          }
+          for (let c = 0; c <= term.col && c < line.length; c++)
+            selectiveBlank(line, c);
+          if (rowAllBlank(line)) clearWrapped(line);
+        } else if (mode === 2) {
+          for (const row of term.rows) {
+            for (let c = 0; c < row.length; c++) selectiveBlank(row, c);
+            if (rowAllBlank(row)) clearWrapped(row);
+          }
+        } // ?3+ is not DECSED: ignored, never ED's saved-lines form
+        break;
+      }
       if (mode === 2 || mode === 3) {
         if (term.alt) term.rows = blankScreen(term);
         else { term.rows = [[]]; term.row = 0; term.col = 0; }
@@ -1964,6 +2034,20 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
     }
     case "K": {
       const mode = params[0] || 0;
+      if (priv) { // DECSEL: selective, protected cells stay
+        if (mode === 0) {
+          for (let c = term.col; c < line.length; c++) selectiveBlank(line, c);
+        } else if (mode === 1) {
+          for (let c = 0; c <= term.col && c < line.length; c++)
+            selectiveBlank(line, c);
+        } else if (mode === 2) {
+          for (let c = 0; c < line.length; c++) selectiveBlank(line, c);
+        } // ?3+ ignored whole
+        if (mode <= 2 && rowAllBlank(line)) {
+          clearWrapped(line); clearWrapped(term.rows[term.row + 1]);
+        }
+        break;
+      }
       if (mode === 0) {
         blankCell(line, term.col);
         line.length = Math.min(line.length, term.col);
@@ -2259,11 +2343,11 @@ function applyOsc(term, body, termSeq) {
 // is the invalid reply (current ctlseqs: DCS 0 $ r ST /
 // DCS 0 + r ST, the request Pt is not echoed back).
 // DECRQSS (DCS $ q Pt ST): valid Pt here are m (SGR),
-// r (DECSTBM), s (DECSLRM) and SP q (DECSCUSR), answered
+// r (DECSTBM), s (DECSLRM), SP q (DECSCUSR) and "q
+// (DECSCA, reported as the current 0/1/2 setting), answered
 // with the CSI string that would set the current value.
 // The other ctlseqs Pt values have no state here and are
-// answered invalid, never invented: " q DECSCA (protection
-// attribute not tracked), " p DECSCL (conformance level
+// answered invalid, never invented: "p DECSCL (conformance level
 // not settable), t DECSLPP, $ | DECSCPP, $ } DECSASD,
 // $ ~ DECSSDT, ) { DECSTGLT, * x DECSACE, * | DECSNLS,
 // and any unknown/malformed Pt.
@@ -2390,6 +2474,8 @@ function applyDcs(term, body) {
     } else if (pt === "s") {
       const m = marginsOf(term);
       value = `${m.left + 1};${m.right + 1}s`;
+    } else if (pt === '"q') { // DECSCA current setting, verbatim
+      value = `${term.protect | 0}"q`;
     } else if (pt === " q") {
       value = `${Math.max(0, Math.min(6, term.cursorStyle | 0))} q`;
     }
