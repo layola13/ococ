@@ -586775,5 +586775,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1042\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1042\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1042\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1043 Provider_gemini hundred-seventy-seventh
+     deep boundary remainder: rotation
+     D1040 gemini hundred-seventy-sixth/D1041 ai_core
+     hundred-seventy-seventh/D1042 openai
+     hundred-seventy-seventh; self-take continuation,
+     D1040-D1042 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred seventy-six prior
+     faces still has a full remainder (181/256
+     values differ from D1040 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-seventy-seventh is taken. Pins flipped
+     spellings/shapes (1043/2086 numerics, gen1043
+     flips 215/215 gen574 pairs forward a->b,
+     same as D1037 direction, opposite D1040;
+     numeric-derived ren, see gen1043.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1040 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1043 = struct
+   module G1043 = Provider_gemini let js1043 = Provider_openai.json_to_string let obj1043 f1043 = Message.Object f1043
+   let str1043 s1043 = Message.String s1043 let b1043 = string_of_bool
+   let asset1043 source1043 media_type1043 : Ai_core.Media.asset = { source = source1043; media_type = media_type1043 }
+   let url1043 url media_type1043 = asset1043 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1043 let ref1043 provider id media_type1043 =
+   asset1043 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1043 let b64_1043 data media_type1043 =
+   asset1043 (Ai_core.Media.Base64 { data; media_type = media_type1043 }) media_type1043
+   let bytes1043 data media_type1043 = asset1043 (Ai_core.Media.Bytes { data; media_type = media_type1043 })
+   media_type1043 let try1043 f1043 = try js1043 (f1043 ()) with Failure m1043 -> "Failure: " ^ m1043
+   let req1043 ?(model1043 = "gemini-3-pro") msgs1043 =
+   G1043.default_request ~provider:"google" ~model:model1043 msgs1043 let contents1043 ?model1043 msgs1043 =
+   js1043 (Message.Array (G1043.lower_contents (req1043 ?model1043 msgs1043))) let call1043 id1043 name1043 ?signature1043
+   ?(input1043 = obj1043 [ ("a", Message.Int 1) ]) () : G1043.tool_call =
+   { id = id1043; name = name1043; input = input1043; signature = signature1043 }
+   let asst1043 ?(text1043 = "") ?text_signature1043 ?reasoning1043 ?reasoning_signature1043 ?(tool_calls1043 = []) () =
+   G1043.Assistant { text = text1043; text_signature = text_signature1043;
+   reasoning = reasoning1043; reasoning_signature = reasoning_signature1043; tool_calls = tool_calls1043 }
+   let mcp1043 asset1043 = Ai_core.Content_part.Media { asset = asset1043; filename = None; native = None }
+   let tcp1043 t1043 = Ai_core.Content_part.Text t1043 let tool1043 name1043 : G1043.tool =
+   Provider_openai.make_tool ~name:name1043 ~description:("d-" ^ name1043)
+   ~input_schema:(obj1043 [ ("type", str1043 "object") ]) () let err1043 (e1043 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1043.problem e1043.message
+   (match e1043.status with None -> "-" | Some i1043 -> string_of_int i1043) (Option.value e1043.code ~default:"-")
+   (Option.value e1043.body ~default:"-") (Option.value e1043.cause ~default:"-") let native1043 = function
+   | None -> "None" | Some l1043 -> String.concat "," (List.map (fun (k1043, v1043) -> k1043 ^ "=" ^ js1043 v1043) l1043)
+   let usage1043 = function | None -> "None" | Some u1043 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1043.Turn.inputTokens with
+   | None -> "-" | Some f1043 -> string_of_float f1043) (match u1043.outputTokens with
+   | None -> "-" | Some f1043 -> string_of_float f1043) (match u1043.nonCachedInputTokens with
+   | None -> "-" | Some f1043 -> string_of_float f1043) (match u1043.cacheReadInputTokens with
+   | None -> "-" | Some f1043 -> string_of_float f1043) (match u1043.reasoningTokens with
+   | None -> "-" | Some f1043 -> string_of_float f1043) (match u1043.totalTokens with
+   | None -> "-" | Some f1043 -> string_of_float f1043) (match u1043.cost_usd with
+   | None -> "-" | Some f1043 -> string_of_float f1043) (Option.value u1043.cost_source ~default:"-")
+   let norm_id1043 id1043 = if String.length id1043 > 5 && String.sub id1043 0 5 = "tool_" then "tool_GEN" else id1043
+   let ev1043 = function | Turn.Text_start t1043 -> "Text_start " ^ t1043.id | Turn.Text_delta t1043 ->
+   "Text_delta " ^ t1043.id ^ " " ^ t1043.text ^ " native=" ^ native1043 t1043.native
+   | Turn.Text_end t1043 -> "Text_end " ^ t1043.id ^ " native=" ^ native1043 t1043.native
+   | Turn.Reasoning_start t1043 -> "Reasoning_start " ^ t1043.id | Turn.Reasoning_delta t1043 ->
+   "Reasoning_delta " ^ t1043.id ^ " " ^ t1043.text ^ " native=" ^ native1043 t1043.native | Turn.Reasoning_end t1043 ->
+   "Reasoning_end " ^ t1043.id ^ " native=" ^ native1043 t1043.native | Turn.Tool_call t1043 ->
+   "Tool_call " ^ norm_id1043 t1043.id ^ " " ^ t1043.name ^ " " ^ js1043 t1043.input
+   ^ " native=" ^ native1043 t1043.native | Turn.Finish t1043 ->
+   "Finish " ^ Turn.finish_reason_to_string t1043.finish.reason
+   ^ " raw=" ^ Option.value t1043.finish.raw ~default:"-" ^ " usage=" ^ usage1043 t1043.usage
+   ^ " native=" ^ native1043 t1043.native | Turn.Raw r1043 -> "Raw " ^ js1043 r1043 | _ -> "Other" let evs1043 = function
+   | Error e1043 -> "Error " ^ err1043 e1043 | Ok es1043 -> Printf.sprintf "Ok[%d] %s" (List.length es1043)
+   (String.concat " | " (List.map ev1043 es1043))
+   let step1_1043 payload1043 = evs1043 (G1043.step (G1043.create_parser ()) payload1043) let seq1043 payloads1043 =
+   let parser1043 = G1043.create_parser () in
+   let steps1043 = List.map (fun p1043 -> evs1043 (G1043.step parser1043 p1043)) payloads1043 in
+   String.concat " ;; " steps1043 ^ " ;; finish: " ^ evs1043 (Ok (G1043.finish_events parser1043))
+   let seqnr1043 items1043 = let parser1043 = G1043.create_parser () in let steps1043 = List.map (fun item1043 ->
+   match item1043 with | `S s1043 -> evs1043 (G1043.step parser1043 s1043)
+   | `N -> "next:" ^ evs1043 (Ok (G1043.next_request parser1043))) items1043 in String.concat " ;; " steps1043
+   ^ " ;; finish: " ^ evs1043 (Ok (G1043.finish_events parser1043)) let cand1043 parts1043 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1043 let gen1043 r1043 =
+   js1043 (Option.value (G1043.generation_config r1043) ~default:Message.Null)
+   let body1043 r1043 = js1043 (G1043.body r1043) let contains1043 needle1043 hay1043 =
+   let n1043 = String.length needle1043 and h1043 = String.length hay1043 in let rec go1043 i1043 = i1043 + n1043 <= h1043
+   && (String.sub hay1043 i1043 n1043 = needle1043 || go1043 (i1043 + 1)) in go1043 0 let collected1043 = ref []
+   let p1043 _label1043 value1043 = let buf1043 = Buffer.create (String.length value1043) in String.iter (function
+   | '\n' -> Buffer.add_string buf1043 "\\n" | '\t' -> Buffer.add_string buf1043 "\\t"
+   | '\r' -> Buffer.add_string buf1043 "\\r" | c1043 -> Buffer.add_char buf1043 c1043) value1043;
+   collected1043 := Buffer.contents buf1043 :: !collected1043
+   let () =
+   (* A path consts (8) *)
+   p1043 "path slash" (G1043.path "m1043;x"); p1043 "path paren" (G1043.path "m1043(y)");
+   p1043 "path star" (G1043.path "m1043&x"); p1043 "path dquote" (G1043.path "m1043%q");
+   p1043 "path models nested" (G1043.path "models//m1043");
+   p1043 "consts base sentinel min" (G1043.skip_thought_signature_validator ^ "|" ^ string_of_int (G1043.min_thinking_budget + 2086)
+   ^ "|" ^ G1043.default_base_url);
+   p1043 "native keys order" (String.concat ";" (List.rev G1043.native_keys));
+   p1043 "lower starts edges" (G1043.lower "GeMiNi1043" ^ " " ^ b1043 (G1043.starts_with "gemini-1043" "gemini")
+   ^ " " ^ b1043 (G1043.starts_with "" "") ^ " " ^ b1043 (G1043.starts_with "g1043" "g1043x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1043 ("routes " ^ m) (b1043 (G1043.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1043"; "gemini-2.5-pro-1043x"; "gemini-2.5-flash_1043"; "gemini-2.5;1043";
+   "gemini-2.5,1043"; "gemini-2.5(1043)"; "gemini-2.5[1043]"; "gemini-2.5<1043>";
+   "gemini-2.5.10431"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1043"; "gemini-live1043-2.5"; "Gemini-2.5-Pro1043"; "gemini-2.5\t1043" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1043 ("omits " ^ m) (b1043 (G1043.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1043x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1043-pro"; "gemma-6"; "gemini-2086"; "gemini-1043 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1043"; "gemini-live-3-pro-1043" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1043 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1043.fit_thinking_budget b m)))
+   [ (2086, Some 1043); (1043, Some 2086); (1043, Some 576); (1043, Some 566);
+   (32768, None); (32767, None); (-1043, Some 1043); (5, Some 1043);
+   (1043, Some (-2086)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1043 "escape quotes" (G1043.escape_system_update_text "\"1043\"&<>");
+   p1043 "escape double amp" (G1043.escape_system_update_text "&quot;1043&quot;");
+   p1043 "wrap space only" (String.escaped (G1043.wrap_system_update " \t "));
+   p1043 "wrap crlf" (String.escaped (G1043.wrap_system_update "\ra1043\nb1043"));
+   p1043 "text part sig empty" (js1043 (G1043.text_part ~signature:" " "v1043 "));
+   p1043 "text part empty sig" (js1043 (G1043.text_part ~signature:"s1043" ""));
+   p1043 "lower tool schema string" (js1043 (G1043.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1043 "1043" ]) ())));
+   p1043 "lower tool schema null" (js1043 (G1043.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1043 "lower tool schema float" (js1043 (G1043.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1043 "1043") ())));
+   p1043 "tool config required" (js1043 (G1043.lower_tool_config (G1043.Function "f1043 ")));
+   p1043 "tool config none" (js1043 (G1043.lower_tool_config G1043.Auto));
+   p1043 "tool config function spaces" (js1043 (G1043.lower_tool_config (G1043.Function " f1043")));
+   p1043 "escape unicode lt" (G1043.escape_system_update_text "\240\159\152\128&1043");
+   p1043 "wrap nested tags" (G1043.wrap_system_update "<<1043>>");
+   p1043 "lower tool desc empty" (js1043 (G1043.lower_tool
+   (Provider_openai.make_tool ~name:"f1043" ~description:"" ~input_schema:(obj1043 [ ("type", str1043 "string1043") ]) ())));
+   p1043 "lower content part text" (js1043 (G1043.lower_content_part (tcp1043 " ")));
+   (* F media part (16) *)
+   p1043 "media video Gs mixed" (try1043 (fun () -> G1043.media_part (url1043 "gs://b1043/v1043.avi" "video/x-msvideo")));
+   p1043 "media image https url" (try1043 (fun () -> G1043.media_part (url1043 "https://h1043/i1043.gif?x=1043" "image/gif")));
+   p1043 "media pdf http url" (try1043 (fun () -> G1043.media_part (url1043 "http://h1043/a1043.wav" "audio/wav")));
+   p1043 "media data uri video" (try1043 (fun () -> G1043.media_part (url1043 "data:audio/mpeg;base64,AA1043" "audio/mpeg")));
+   p1043 "media ref google video" (try1043 (fun () -> G1043.media_part (ref1043 "google" "files/1043" "image/png")));
+   p1043 "media bytes wav" (try1043 (fun () -> G1043.media_part (bytes1043 "\137PNG1043" "image/png")));
+   p1043 "media b64 pdf" (try1043 (fun () -> G1043.media_part (b64_1043 "AA1043" "application/json")));
+   p1043 "media url audio mp3" (try1043 (fun () -> G1043.media_part (url1043 "gs://b1043/a1043.mp3" "audio/mpeg")));
+   p1043 "media type svg" (try1043 (fun () -> G1043.media_part (b64_1043 "AA1043" "image/bmp")));
+   p1043 "media type empty" (try1043 (fun () -> G1043.media_part (b64_1043 "====" "image/png")));
+   p1043 "media type slash only" (try1043 (fun () -> G1043.media_part (b64_1043 "AA1043" "/png")));
+   p1043 "media bytes empty video" (try1043 (fun () -> G1043.media_part (bytes1043 "" "audio/ogg")));
+   p1043 "media ref other provider" (try1043 (fun () -> G1043.media_part (ref1043 "anthropic" "file-1043" "application/pdf")));
+   p1043 "media gs pdf url" (try1043 (fun () -> G1043.media_part (url1043 "gs://b1043/d1043.csv" "text/csv")));
+   p1043 "media b64 webp" (try1043 (fun () -> G1043.media_part (b64_1043 "AA1043" "image/x-icon")));
+   p1043 "media video gs query" (try1043 (fun () -> G1043.media_part (url1043 "gs://b1043/v1043.mp4?x=1043#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1043 "contents system only" (contents1043 [ G1043.System "s1043"; G1043.System "t1043"; G1043.System "u1043" ]);
+   p1043 "contents user assistant" (contents1043 [ G1043.User "u1043"; G1043.User "v1043" ]);
+   p1043 "contents reasoning sig" (contents1043 [ asst1043 ~reasoning1043:"r1043" () ]);
+   p1043 "contents text sig reasoning sig" (contents1043 [ asst1043 ~text1043:"t1043" ~reasoning1043:"r1043" () ]);
+   p1043 "contents user content media only" (contents1043
+   [ G1043.User_content [ mcp1043 (b64_1043 "AA1043" "image/png"); tcp1043 "x1043" ] ]);
+   p1043 "contents assistant content text only" ((try contents1043 [ G1043.Assistant_content [ mcp1043 (b64_1043 "AA1043" "image/png") ] ] with Failure m1043 -> "Failure: " ^ m1043));
+   p1043 "contents result then assistant" (contents1043
+   [ G1043.Tool_result { id = "c1043"; name = "f"; content = "r1043" }; asst1043 ~text1043:"a1043" () ]);
+   p1043 "contents system user system user" (contents1043
+   [ G1043.System "s1043"; asst1043 ~text1043:"a1043" (); G1043.System "t1043" ]);
+   p1043 "contents reasoning sig only empty" (contents1043 [ asst1043 ~text_signature1043:"ts1043" ~reasoning_signature1043:"rs1043" () ]);
+   p1043 "contents empty assistant" (contents1043 [ G1043.User "" ]);
+   p1043 "contents user spaces" (contents1043 [ G1043.System "" ]);
+   p1043 "contents system tab merge" (contents1043 [ G1043.User "\r1043\t" ]);
+   p1043 "contents two results diff" (contents1043
+   [ G1043.Tool_result { id = "c1"; name = "f"; content = "r1043" };
+   G1043.Tool_result { id = "c2"; name = "f"; content = "s1043" } ]);
+   p1043 "contents user content empty" (contents1043 [ G1043.User_content [] ]);
+   p1043 "contents assistant content empty" (contents1043 [ G1043.Assistant_content [] ]);
+   p1043 "contents live3 call keep" (contents1043 ~model1043:"gemini-4-pro"
+   [ asst1043 ~tool_calls1043:[ call1043 "id1043" "f" () ] () ]);
+   p1043 "contents gemini2 call omit" (contents1043 ~model1043:"gemini-2-flash"
+   [ asst1043 ~tool_calls1043:[ call1043 "id1043" "f" () ] () ]);
+   p1043 "contents user emoji" (contents1043 [ G1043.System "\240\159\152\1281043 & \"q\"" ]);
+   p1043 "contents system tags" (contents1043 [ G1043.User " 1043 " ]);
+   p1043 "contents assistant text spaces" (contents1043 [ asst1043 ~reasoning1043:"\n1043\t" () ]);
+   (* H calls results tool content (24) *)
+   p1043 "calls four unsigned" (contents1043 [ asst1043 ~tool_calls1043:
+   [ call1043 "c1" "a" ~signature1043:"s1" (); call1043 "c2" "b" ~signature1043:"s2" () ] () ]);
+   p1043 "calls signed first only" (contents1043 [ asst1043 ~tool_calls1043:
+   [ call1043 "c1" "a" (); call1043 "c2" "b" (); call1043 "c3" "c" ~signature1043:"s1043" () ] () ]);
+   p1043 "calls signed last only" (contents1043 [ asst1043 ~tool_calls1043:
+   [ call1043 "c1" "a" ~signature1043:" " (); call1043 "c2" "b" ~signature1043:"\t" () ] () ]);
+   p1043 "call input string" (contents1043 [ asst1043 ~tool_calls1043:[ call1043 "c1043" "f" ~input1043:(str1043 "1043") () ] () ]);
+   p1043 "call input int" (contents1043 [ asst1043 ~tool_calls1043:[ call1043 "c1043" "f" ~input1043:(Message.Int 1043) () ] () ]);
+   p1043 "call input bool" (contents1043 [ asst1043 ~tool_calls1043:[ call1043 "c1043" "f" ~input1043:(Message.Bool true) () ] () ]);
+   p1043 "call input nested array" (contents1043 [ asst1043 ~tool_calls1043:[ call1043 "c1043" "f"
+   ~input1043:(Message.Array [ Message.Int 1043; str1043 "x1043" ]) () ] () ]);
+   p1043 "result spaces content" (contents1043 [ G1043.Tool_result { id = "c1043"; name = "f"; content = " " } ]);
+   p1043 "result json like" (contents1043 [ G1043.Tool_result { id = "c1043"; name = "f"; content = "{\"x\":1043}" } ]);
+   p1043 "results same id diff name" (contents1043
+   [ G1043.Tool_result { id = "c1043"; name = "f"; content = "r1043" };
+   G1043.Tool_result { id = "c1043"; name = "g"; content = "r1043" } ]);
+   p1043 "tool content media only modern" (contents1043 [ G1043.Tool_result_content { id = "c1043"; name = "f";
+   content = [ mcp1043 (b64_1043 "AA1043" "image/png") ] } ]);
+   p1043 "tool content legacy text only" (contents1043 ~model1043:"gemini-2.5-pro"
+   [ G1043.Tool_result_content { id = "c1043"; name = "f"; content = [ tcp1043 "a1043"; mcp1043 (b64_1043 "AA1043" "image/png") ] } ]);
+   p1043 "pending flush by user" ((try contents1043 [ G1043.Tool_result_content { id = "c1043"; name = "f";
+   content = [ mcp1043 (url1043 "gs://b1043/v1043.mp4" "video/mp4") ] }; asst1043 ~text1043:"next1043" () ] with Failure m1043 -> "Failure: " ^ m1043));
+   p1043 "pending flush by result" (contents1043 [ G1043.Tool_result_content { id = "c1043"; name = "f";
+   content = [ mcp1043 (b64_1043 "AA1043" "image/png") ] };
+   G1043.User "u1043" ]);
+   p1043 "result omit gemini2" (contents1043 ~model1043:"gemini-2.5-flash"
+   [ G1043.Tool_result { id = "c1043"; name = "f"; content = "r1043" } ]);
+   p1043 "result keep gemini3" (contents1043 ~model1043:"gemini-4-pro"
+   [ G1043.Tool_result { id = "c1043"; name = "f"; content = "r1043" } ]);
+   p1043 "call name unicode" (contents1043 [ asst1043 ~tool_calls1043:[ call1043 "c1043" "f1043/g" () ] () ]);
+   p1043 "call id spaces" (contents1043 [ asst1043 ~tool_calls1043:[ call1043 " c1043 " "f1043" () ] () ]);
+   p1043 "result name empty" (contents1043 [ G1043.Tool_result { id = "c1043"; name = ""; content = "r1043" } ]);
+   p1043 "tool content three texts" (contents1043 [ G1043.Tool_result_content { id = "c1043"; name = "f";
+   content = [ mcp1043 (b64_1043 "AA1043" "image/png"); mcp1043 (b64_1043 "BB1043" "image/jpeg") ] } ]);
+   p1043 "tool content media text media" (contents1043 [ G1043.Tool_result_content { id = "c1043"; name = "f";
+   content = [ tcp1043 "pre1043"; mcp1043 (b64_1043 "AA1043" "image/png") ] } ]);
+   p1043 "tool content legacy bytes text" ((try contents1043 ~model1043:"gemini-2.5-flash"
+   [ G1043.Tool_result_content { id = "c1043"; name = "f"; content =
+   [ tcp1043 "head1043"; mcp1043 (url1043 "gs://b1043/a1043.mp3" "audio/mpeg") ] } ] with Failure m1043 -> "Failure: " ^ m1043));
+   p1043 "tool content modern ref inline" ((try contents1043 [ G1043.Tool_result_content { id = "c1043"; name = "f";
+   content = [ mcp1043 (ref1043 "google" "files/1043" "image/png"); tcp1043 "cap1043" ] } ] with Failure m1043 -> "Failure: " ^ m1043));
+   p1043 "calls text reasoning calls" (contents1043 [ asst1043 ~text1043:"t1043"
+   ~tool_calls1043:[ call1043 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1043 [ G1043.User "hi1043" ] in
+   p1043 "gen temp zero" (gen1043 { req0 with temperature = Some 1.043 });
+   p1043 "gen temp negative" (gen1043 { req0 with temperature = Some (-1.) });
+   p1043 "gen top p one" (gen1043 { req0 with top_p = Some 1. });
+   p1043 "gen top k zero" (gen1043 { req0 with top_k = Some 0 });
+   p1043 "gen seed negative" (gen1043 { req0 with seed = Some (-1043) });
+   p1043 "gen max zero" (gen1043 { req0 with max_tokens = Some 0 });
+   p1043 "gen penalties zero" (gen1043 { req0 with frequency_penalty = Some (-1.043); presence_penalty = Some 1.043 });
+   p1043 "gen stop empty list" (gen1043 { req0 with stop = Some [ ""; "" ] });
+   p1043 "gen stop one empty" (gen1043 { req0 with stop = Some [ "a1043"; "a1043"; "b1043" ] });
+   p1043 "gen budget zero" (gen1043 { req0 with options = { G1043.default_options with thinking_config =
+   Some { G1043.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1043 "gen budget negative" (gen1043 { req0 with options = { G1043.default_options with thinking_config =
+   Some { G1043.thinking_budget = Some (-1043); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1043 "gen include false" (gen1043 { req0 with options = { G1043.default_options with thinking_config =
+   Some { G1043.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1043 "gen level high" (gen1043 { req0 with options = { G1043.default_options with thinking_config =
+   Some { G1043.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1043" } } });
+   p1043 "gen level High caps" (gen1043 { req0 with options = { G1043.default_options with thinking_config =
+   Some { G1043.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1043 "gen level empty" (gen1043 { req0 with options = { G1043.default_options with thinking_config =
+   Some { G1043.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1043 "body cached spaces" (body1043 { req0 with options = { G1043.default_options with cached_content = Some "cachedContents/abc1043" } });
+   p1043 "body tier flex" (body1043 { req0 with options = { G1043.default_options with service_tier = Some "flex1043" } });
+   p1043 "body tier unknown" (body1043 { req0 with options = { G1043.default_options with service_tier = Some "priority" } });
+   p1043 "body labels empty key val" (body1043 { req0 with options = { G1043.default_options with
+   labels = [ ("", "v1043"); ("k1043", "") ] } });
+   p1043 "body safety array" (body1043 { req0 with options = { G1043.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1043 "body safety null" (body1043 { req0 with options = { G1043.default_options with
+   safety_settings = Some Message.Null } });
+   p1043 "body safety int" (body1043 { req0 with options = { G1043.default_options with
+   safety_settings = Some (Message.Int 1043) } });
+   p1043 "body system one empty" (body1043 { req0 with system = [ ""; "" ] });
+   p1043 "body tools two" (body1043 { req0 with tools = [ tool1043 "f1043"; tool1043 "g1043" ] });
+   p1043 "body choice required no tools" (body1043 { req0 with tool_choice = Some G1043.Auto });
+   p1043 "body choice auto tools" (body1043 { req0 with tools = [ tool1043 "f1043" ]; tool_choice = Some (G1043.Function "f1043") });
+   p1043 "body model legacy" (body1043 (req1043 ~model1043:"gemini-2.0-flash" [ G1043.User "hi1043" ]));
+   p1043 "gen all fields" (gen1043 { req0 with max_tokens = Some 2086; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1043; stop = Some [ "x1043" ] });
+   (* J error of event (16) *)
+   let eoe s = err1043 (G1043.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1043 "err code 400 plain" (eoe {|{"error":{"message":"ia1043","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1043 "err code 401" (eoe {|{"error":{"message":"ua1043","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1043 "err code 403 plain" (eoe {|{"error":{"message":"pd1043","code":403}}|});
+   p1043 "err code 429 plain" (eoe {|{"error":{"message":"rl1043","code":429}}|});
+   p1043 "err code 500 plain" (eoe {|{"error":{"message":"int1043","code":500}}|});
+   p1043 "err code 502" (eoe {|{"error":{"message":"bg1043","code":502}}|});
+   p1043 "err code 503 no status" (eoe {|{"error":{"message":"de1043","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1043 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1043","code":499}}|});
+   p1043 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1043 "err code string numeric" (eoe {|{"error":{"message":"m1043","code":"429"}}|});
+   p1043 "err code float" (eoe {|{"error":{"message":"m1043","code":400.5}}|});
+   p1043 "err null fields" (eoe {|{"error":[]}|});
+   p1043 "err empty object" (eoe {|{"error":1043}|});
+   p1043 "err details message" (eoe {|{"error":{"message":"m1043","code":400,"details":[{"x":1043}]}}|});
+   p1043 "err status lowercase" (eoe {|{"error":{"message":"m1043","code":400,"status":"invalid_argument"}}|});
+   p1043 "err top level string" (eoe {|"e1043"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1043.map_finish_reason r tc) in
+   p1043 "fin stop no tools" (fin (Some "STOP") false);
+   p1043 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1043 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1043 "fin recitation" (fin (Some "RECITATION") false);
+   p1043 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1043 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1043 "fin spii" (fin (Some "SPII") false);
+   p1043 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1043 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1043 "fin other" (fin (Some "OTHER") false);
+   p1043 "fin unspecified no tools" (fin None false);
+   p1043 "terminal stop" (match G1043.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1043 "terminal max tokens" (match G1043.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1043 "terminal other" (match G1043.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1043 "terminal none" (match G1043.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1043 "filtered recitation" (b1043 (G1043.content_filtered (Some "IMAGE_SAFETY")));
+   p1043 "filtered blocklist" (b1043 (G1043.content_filtered (Some "SPII")));
+   p1043 "filtered spii" (b1043 (G1043.content_filtered (Some "BLOCKLIST")));
+   p1043 "filtered none" (b1043 (G1043.content_filtered (Some "MAX_TOKENS")));
+   p1043 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1043.content_filter_reasons)
+   (List.length G1043.error_finish_reasons) (List.length G1043.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1043 (G1043.map_usage (Stream.Json.parse_opt s)) in
+   p1043 "usage prompt only" (mu {|{"promptTokenCount":2086,"candidatesTokenCount":1043}|});
+   p1043 "usage candidates only" (mu {|{"candidatesTokenCount":2086,"thoughtsTokenCount":1043}|});
+   p1043 "usage total only" (mu {|{"totalTokenCount":2086,"promptTokenCount":1043}|});
+   p1043 "usage thoughts only" (mu {|{"promptTokenCount":1043,"cachedContentTokenCount":2086,"thoughtsTokenCount":1043}|});
+   p1043 "usage cached only" (mu {|{"toolUsePromptTokenCount":1043,"thoughtsTokenCount":1043,"candidatesTokenCount":1043}|});
+   p1043 "usage tooluse only" (mu {|{"promptTokenCount":-1043,"candidatesTokenCount":1043}|});
+   p1043 "usage negative prompt" (mu {|{"totalTokenCount":1043.9,"promptTokenCount":2086.5}|});
+   p1043 "usage float counts" (mu {|{"promptTokenCount":1043,"cost":1043}|});
+   p1043 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1043","promptTokenCount":1043}|});
+   p1043 "usage empty object" (mu {|null|});
+   p1043 "usage null json" (mu {|{"promptTokenCount":1043,"candidatesTokenCount":1043,"totalTokenCount":2086,"cachedContentTokenCount":1043,"thoughtsTokenCount":1043,"toolUsePromptTokenCount":1043,"cost":1.043}|});
+   p1043 "usage extra fields" (mu {|{"candidatesTokenCount":1043,"totalTokenCount":1043}|});
+   let cont ss = usage1043 (G1043.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1043 "continued empty" (cont [ {|{"candidatesTokenCount":1043,"cost":2.043}|} ]);
+   p1043 "continued single" (cont [ {|{"promptTokenCount":1043,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2086,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1043,"candidatesTokenCount":7}|} ]);
+   p1043 "continued three cost" (cont
+   [ {|{"promptTokenCount":1043,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1043 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1043,"totalTokenCount":2086}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1043}|} ]);
+   p1043 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1043,"cost":1.043}|}; {|{"promptTokenCount":2086,"cost":0.444}|} ]);
+   p1043 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1043}|}; {|{"candidatesTokenCount":2086}|} ]);
+   p1043 "sum tokens empty" (match G1043.sum_tokens [ Some 2086.; Some (-1043.) ] with None -> "none" | Some f -> string_of_float f);
+   p1043 "sum tokens single neg" (match G1043.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1043 "step text finish same" (seq1043
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1043","thought":true}]}}]}|} ]);
+   p1043 "step call finish same" (seq1043
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1043"},{"functionCall":{"id":"c1043","name":"f","args":{"x":1043}}}]}}]}|} ]);
+   p1043 "step reasoning only frame" (step1_1043 (cand1043 {|{"thoughtSignature":"ts1043"}|}));
+   p1043 "step two calls same frame" (step1_1043 (cand1043
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1043}}}|}));
+   p1043 "step thought sig only part" (step1_1043 (cand1043 {|{"text":"t1043","thought":true,"thoughtSignature":"sig1043"}|}));
+   p1043 "step text empty no thought" (seq1043 [ cand1043 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1043 "step call args string" (step1_1043 (cand1043 {|{"functionCall":{"id":"c1043","name":"f","args":"1043"}}|}));
+   p1043 "step call args int" (step1_1043 (cand1043 {|{"functionCall":{"id":"c1043","name":"f","args":[1043]}}|}));
+   p1043 "step call args null" (step1_1043 (cand1043 {|{"functionCall":{"id":"c1043","name":"f","args":null}}|}));
+   p1043 "step call args array" (step1_1043 (cand1043 {|{"functionCall":{"id":1043,"name":"f","args":{}}}|}));
+   p1043 "step call id numeric" (step1_1043 (cand1043 {|{"functionCall":{"id":"c1043","name":1043,"args":{}}}|}));
+   p1043 "step call name numeric" (step1_1043 (cand1043 {|{"functionCall":{"id":"c1043","name":"f"}}|}));
+   p1043 "step executable code part" (step1_1043 (cand1043 {|{"executableCode":{"language":"PYTHON","code":"x=1043"}}|}));
+   p1043 "step inline missing mime" (step1_1043 (cand1043 {|{"inlineData":{"data":"AA1043"}}|}));
+   p1043 "step inline missing data" (step1_1043 (cand1043 {|{"inlineData":{"mimeType":"image/png","data":1043}}|}));
+   p1043 "step file data part" (step1_1043 (cand1043 {|{"fileData":{"fileUri":"gs://b1043/v1043.mp4"}}|}));
+   p1043 "step candidate index" (step1_1043
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1043 "step finish numeric" (seq1043 [ {|{"candidates":[{"finishReason":1043}]}|} ]);
+   p1043 "step usage only frame" (seq1043 [ {|{"usageMetadata":"u1043"}|} ]);
+   p1043 "step feedback other" (seq1043 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1043 "step error code string" (step1_1043 {|{"error":{"message":"m1043","code":503,"status":"UNAVAILABLE"}}|});
+   p1043 "step candidates empty" (seq1043 [ {|{"candidates":[{}]}|} ]);
+   p1043 "step candidates null" (seq1043 [ {|{"candidates":[1043]}|} ]);
+   p1043 "step top array" (step1_1043 {|[]|});
+   p1043 "step top number" (step1_1043 {|1043|});
+   p1043 "step role MODEL caps" (step1_1043 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1043"}]}}]}|});
+   p1043 "step text thought false" (step1_1043 (cand1043 {|{"text":"hi1043","thought":"true"}|}));
+   p1043 "step text thought string" (step1_1043 (cand1043 {|{"text":"hi1043"},{"functionCall":{"id":"c1043","name":"f","args":{}},"thoughtSignature":"cs1043"}|}));
+   (* N seq finish next sse (16) *)
+   p1043 "seq text then error" (seq1043 [ cand1043 {|{"text":"hi1043","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1043 "seq call finish max" (seq1043 [ cand1043 {|{"functionCall":{"id":"c1043","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1043","code":500}}|} ]);
+   p1043 "seq next before any" (seqnr1043 [ `N; `S {|{"text":"hi1043"}|}; `N ]);
+   p1043 "seq next after finish" (seqnr1043 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1043"}|} ]);
+   p1043 "sse crlf" (evs1043 (G1043.parse_sse ("data: " ^ cand1043 {|{"text":"hi1043"}|} ^ "\r\n\r\n")));
+   p1043 "sse multiline data" (evs1043 (G1043.parse_sse ("event: message1043\ndata: " ^ cand1043 {|{"text":"hi1043"}|} ^ "\n\n")));
+   p1043 "sse done marker" (evs1043 (G1043.parse_sse "data: [DONE] \n\n"));
+   p1043 "sse empty body" (evs1043 (G1043.parse_sse ": only1043\n\n"));
+   p1043 "sse include raw error" (evs1043 (G1043.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1043\",\"code\":503}}\n\n"));
+   p1043 "seq two finishes" (seq1043 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1043 "seq feedback then finish" (seq1043 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1043 "seq usage twice finish" (seq1043
+   [ {|{"usageMetadata":{"promptTokenCount":1043,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":2086,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1043 "sse custom route valid" (evs1043 (G1043.parse_sse ~route:"vertex/generate1043"
+   ("data: " ^ cand1043 {|{"text":"hi1043"}|} ^ "\n\n")));
+   p1043 "sse custom metadata key" (evs1043 (G1043.parse_sse ~metadata_key:"vertex1043"
+   ("data: " ^ cand1043 {|{"text":"hi1043"}|} ^ "\n\n")));
+   p1043 "seq reasoning call sig" (seq1043 [ cand1043 {|{"text":"r1043","thought":true,"thoughtSignature":"rs1043"}|};
+   cand1043 {|{"functionCall":{"id":"c1043","name":"f","args":{}},"thoughtSignature":"cs1043"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1043 "finish events empty parser" (evs1043 (Ok (G1043.finish_events (G1043.create_parser ()))))
+   end in
+   let all1043 = List.rev !M1043.collected1043 in
+   let slice1043 a1043 b1043 =
+     List.filteri (fun i1043 _ -> i1043 >= a1043 && i1043 < b1043) all1043
+   in
+   check "D1043 1 path consts"
+     (slice1043 0 8 =
+      [
+        "/models/m1043;x:streamGenerateContent?alt=sse";
+        "/models/m1043(y):streamGenerateContent?alt=sse";
+        "/models/m1043&x:streamGenerateContent?alt=sse";
+        "/models/m1043%q:streamGenerateContent?alt=sse";
+        "/models/models//m1043:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2598|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1043 false true true" ])
+   ;
+   check "D1043 2 legacy suffix punct"
+     (slice1043 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1043 3 legacy version caps"
+     (slice1043 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1043 4 omits majors"
+     (slice1043 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1043 5 omits live gemma"
+     (slice1043 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1043 6 fit escape wrap"
+     (slice1043 40 48 =
+      [
+        "521";
+        "1043";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1043";
+        "5" ])
+   ;
+   check "D1043 7 escape tool schema"
+     (slice1043 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1043\"&amp;&lt;&gt;";
+        "&amp;quot;1043&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1043\\nb1043\\n</system-update>" ])
+   ;
+   check "D1043 8 tool config media"
+     (slice1043 56 64 =
+      [
+        "{\"text\":\"v1043 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1043\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1043\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1043\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1043 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1043\"]}}" ])
+   ;
+   check "D1043 9 media ref bytes"
+     (slice1043 64 72 =
+      [
+        "\240\159\152\128&amp;1043";
+        "<system-update>\\n&lt;&lt;1043&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1043\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1043\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1043/v1043.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1043 10 media types gs"
+     (slice1043 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1043\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzEwNDM=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1043\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1043\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1043\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1043 11 contents system sig"
+     (slice1043 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1043\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1043/v1043.mp4?x=1043#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1043\\n</system-update>\"},{\"text\":\"<system-update>\\nt1043\\n</system-update>\"},{\"text\":\"<system-update>\\nu1043\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1043\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1043\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1043\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1043\",\"thought\":true},{\"text\":\"t1043\"}]}]" ])
+   ;
+   check "D1043 12 contents empty lists"
+     (slice1043 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1043\"}},{\"text\":\"x1043\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1043\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1043\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1043\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1043\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1043\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1043\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1043\\t\"}]}]" ])
+   ;
+   check "D1043 13 contents omit emoji"
+     (slice1043 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1043\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1043\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1043\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281043 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1043 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1043\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1043 14 calls signed inputs"
+     (slice1043 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1043\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1043\",\"name\":\"f\",\"args\":\"1043\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1043\",\"name\":\"f\",\"args\":1043},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1043\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1043\",\"name\":\"f\",\"args\":[1043,\"x1043\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1043 15 call inputs results"
+     (slice1043 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1043}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1043\"}}},{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1043\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1043\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1043\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1043\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1043/v1043.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1043\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1043\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1043\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1043\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1043\"}}}]}]" ])
+   ;
+   check "D1043 16 tool content pending"
+     (slice1043 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1043\",\"name\":\"f1043/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1043 \",\"name\":\"f1043\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1043\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1043\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1043\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1043\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1043\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1043\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1043\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1043\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1043\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1043 17 result omit keep"
+     (slice1043 128 136 =
+      [
+        "{\"temperature\":1.043}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1043}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.043,\"presencePenalty\":1.043}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1043 18 tool content order"
+     (slice1043 136 144 =
+      [
+        "{\"stopSequences\":[\"a1043\",\"a1043\",\"b1043\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1043,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1043\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1043\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}]}" ])
+   ;
+   check "D1043 19 gen temp top seed"
+     (slice1043 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"serviceTier\":\"flex1043\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"labels\":{\"\":\"v1043\",\"k1043\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"safetySettings\":1043}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1043\",\"description\":\"d-f1043\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1043\",\"description\":\"d-g1043\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1043 20 gen budget level body"
+     (slice1043 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1043\",\"description\":\"d-f1043\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1043\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1043\"}]}]}";
+        "{\"maxOutputTokens\":2086,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1043,\"stopSequences\":[\"x1043\"]}";
+        "problem=invalid-request message=ia1043 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1043\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1043 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1043\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1043 status=403 code=- body={\"error\":{\"message\":\"pd1043\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1043 status=429 code=- body={\"error\":{\"message\":\"rl1043\",\"code\":429}} cause=-" ])
+   ;
+   check "D1043 21 body tier labels safety"
+     (slice1043 160 168 =
+      [
+        "problem=internal message=int1043 status=500 code=- body={\"error\":{\"message\":\"int1043\",\"code\":500}} cause=-";
+        "problem=internal message=bg1043 status=502 code=- body={\"error\":{\"message\":\"bg1043\",\"code\":502}} cause=-";
+        "problem=internal message=de1043 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1043\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1043 status=499 code=- body={\"error\":{\"message\":\"cc1043\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1043 status=- code=429 body={\"error\":{\"message\":\"m1043\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1043 status=400 code=- body={\"error\":{\"message\":\"m1043\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1043 22 body system tools choice"
+     (slice1043 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1043} cause=-";
+        "problem=invalid-request message=m1043 status=400 code=- body={\"error\":{\"message\":\"m1043\",\"code\":400,\"details\":[{\"x\":1043}]}} cause=-";
+        "problem=invalid-request message=m1043 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1043\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1043\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1043 23 error codes status"
+     (slice1043 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1043 24 error fields top"
+     (slice1043 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1043 25 finish mapping terminal"
+     (slice1043 192 200 =
+      [
+        "in=2086. out=1043. noncached=2086. cached=- reasoning=- total=3129. cost=- src=-";
+        "in=- out=3129. noncached=- cached=- reasoning=1043. total=3129. cost=- src=-";
+        "in=1043. out=- noncached=1043. cached=- reasoning=- total=2086. cost=- src=-";
+        "in=1043. out=- noncached=0. cached=2086. reasoning=1043. total=1043. cost=- src=-";
+        "in=1043. out=2086. noncached=1043. cached=- reasoning=1043. total=3129. cost=- src=-";
+        "in=-1043. out=1043. noncached=-1043. cached=- reasoning=- total=0. cost=- src=-";
+        "in=2086.5 out=- noncached=2086.5 cached=- reasoning=- total=1043.9 cost=- src=-";
+        "in=1043. out=- noncached=1043. cached=- reasoning=- total=1043. cost=1043. src=provider" ])
+   ;
+   check "D1043 26 filtered usage single"
+     (slice1043 200 208 =
+      [
+        "in=1043. out=- noncached=1043. cached=- reasoning=- total=1043. cost=- src=-";
+        "None";
+        "in=2086. out=2086. noncached=1043. cached=1043. reasoning=1043. total=2086. cost=1.043 src=provider";
+        "in=- out=1043. noncached=- cached=- reasoning=- total=1043. cost=- src=-";
+        "in=- out=1043. noncached=- cached=- reasoning=- total=1043. cost=2.043 src=provider";
+        "in=1043. out=18. noncached=1043. cached=- reasoning=- total=1061. cost=- src=-";
+        "in=1043. out=3. noncached=943. cached=100. reasoning=- total=1046. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1093. total=- cost=- src=-" ])
+   ;
+   check "D1043 27 usage combos continued"
+     (slice1043 208 216 =
+      [
+        "in=1043. out=- noncached=1043. cached=- reasoning=- total=1043. cost=1.487 src=provider";
+        "in=- out=3129. noncached=- cached=- reasoning=- total=3129. cost=- src=-";
+        "1043.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1043 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1043 native=None | Text_end text-0 native=None | Tool_call c1043 f {\"x\":1043} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1043} native=None" ])
+   ;
+   check "D1043 28 continued sum parser"
+     (slice1043 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1043 native=google={\"thoughtSignature\":\"sig1043\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1043 f \"1043\" native=None";
+        "Ok[1] Tool_call c1043 f [1043] native=None";
+        "Ok[1] Tool_call c1043 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1043 f {} native=None" ])
+   ;
+   check "D1043 29 parser calls args"
+     (slice1043 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1043\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1043}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1043 30 parser parts candidates"
+     (slice1043 232 240 =
+      [
+        "Error problem=internal message=m1043 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1043\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1043 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1043 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1043 native=None | Text_end text-0 native=None | Tool_call c1043 f {} native=google={\"thoughtSignature\":\"cs1043\"}" ])
+   ;
+   check "D1043 31 seq next sse"
+     (slice1043 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1043 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1043 f {} native=None ;; Error problem=internal message=m1043 status=500 code=- body={\"error\":{\"message\":\"m1043\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1043 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1043 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1043 32 sse seq text finish"
+     (slice1043 248 256 =
+      [
+        "Error problem=internal message=m1043 status=503 code=- body={\"error\":{\"message\":\"m1043\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=2086. out=2. noncached=2086. cached=- reasoning=- total=2088. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1043 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1043 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1043 native=google={\"thoughtSignature\":\"rs1043\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1043\"} | Tool_call c1043 f {} native=google={\"thoughtSignature\":\"cs1043\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
