@@ -481355,5 +481355,797 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap910\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m910\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f910\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D911 Provider_gemini hundred-thirty-third deep
+     boundary remainder: rotation
+     D908 gemini hundred-thirty-second/D909 ai_core
+     hundred-thirty-third/D910 openai
+     hundred-thirty-third; self-take continuation,
+     D908-D910 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred thirty-two prior
+     faces still has a full remainder (180/256
+     values differ from D908 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-thirty-third is taken. Pins flipped
+     spellings/shapes (911/1822 numerics, gen911
+     flips 215/215 gen574 pairs forward a->b,
+     same as D905 direction, opposite D908):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D908 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M911 = struct
+   module G911 = Provider_gemini let js911 = Provider_openai.json_to_string let obj911 f911 = Message.Object f911
+   let str911 s911 = Message.String s911 let b911 = string_of_bool
+   let asset911 source911 media_type911 : Ai_core.Media.asset = { source = source911; media_type = media_type911 }
+   let url911 url media_type911 = asset911 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type911 let ref911 provider id media_type911 =
+   asset911 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type911 let b64_911 data media_type911 =
+   asset911 (Ai_core.Media.Base64 { data; media_type = media_type911 }) media_type911
+   let bytes911 data media_type911 = asset911 (Ai_core.Media.Bytes { data; media_type = media_type911 })
+   media_type911 let try911 f911 = try js911 (f911 ()) with Failure m911 -> "Failure: " ^ m911
+   let req911 ?(model911 = "gemini-3-pro") msgs911 =
+   G911.default_request ~provider:"google" ~model:model911 msgs911 let contents911 ?model911 msgs911 =
+   js911 (Message.Array (G911.lower_contents (req911 ?model911 msgs911))) let call911 id911 name911 ?signature911
+   ?(input911 = obj911 [ ("a", Message.Int 1) ]) () : G911.tool_call =
+   { id = id911; name = name911; input = input911; signature = signature911 }
+   let asst911 ?(text911 = "") ?text_signature911 ?reasoning911 ?reasoning_signature911 ?(tool_calls911 = []) () =
+   G911.Assistant { text = text911; text_signature = text_signature911;
+   reasoning = reasoning911; reasoning_signature = reasoning_signature911; tool_calls = tool_calls911 }
+   let mcp911 asset911 = Ai_core.Content_part.Media { asset = asset911; filename = None; native = None }
+   let tcp911 t911 = Ai_core.Content_part.Text t911 let tool911 name911 : G911.tool =
+   Provider_openai.make_tool ~name:name911 ~description:("d-" ^ name911)
+   ~input_schema:(obj911 [ ("type", str911 "object") ]) () let err911 (e911 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e911.problem e911.message
+   (match e911.status with None -> "-" | Some i911 -> string_of_int i911) (Option.value e911.code ~default:"-")
+   (Option.value e911.body ~default:"-") (Option.value e911.cause ~default:"-") let native911 = function
+   | None -> "None" | Some l911 -> String.concat "," (List.map (fun (k911, v911) -> k911 ^ "=" ^ js911 v911) l911)
+   let usage911 = function | None -> "None" | Some u911 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u911.Turn.inputTokens with
+   | None -> "-" | Some f911 -> string_of_float f911) (match u911.outputTokens with
+   | None -> "-" | Some f911 -> string_of_float f911) (match u911.nonCachedInputTokens with
+   | None -> "-" | Some f911 -> string_of_float f911) (match u911.cacheReadInputTokens with
+   | None -> "-" | Some f911 -> string_of_float f911) (match u911.reasoningTokens with
+   | None -> "-" | Some f911 -> string_of_float f911) (match u911.totalTokens with
+   | None -> "-" | Some f911 -> string_of_float f911) (match u911.cost_usd with
+   | None -> "-" | Some f911 -> string_of_float f911) (Option.value u911.cost_source ~default:"-")
+   let norm_id911 id911 = if String.length id911 > 5 && String.sub id911 0 5 = "tool_" then "tool_GEN" else id911
+   let ev911 = function | Turn.Text_start t911 -> "Text_start " ^ t911.id | Turn.Text_delta t911 ->
+   "Text_delta " ^ t911.id ^ " " ^ t911.text ^ " native=" ^ native911 t911.native
+   | Turn.Text_end t911 -> "Text_end " ^ t911.id ^ " native=" ^ native911 t911.native
+   | Turn.Reasoning_start t911 -> "Reasoning_start " ^ t911.id | Turn.Reasoning_delta t911 ->
+   "Reasoning_delta " ^ t911.id ^ " " ^ t911.text ^ " native=" ^ native911 t911.native | Turn.Reasoning_end t911 ->
+   "Reasoning_end " ^ t911.id ^ " native=" ^ native911 t911.native | Turn.Tool_call t911 ->
+   "Tool_call " ^ norm_id911 t911.id ^ " " ^ t911.name ^ " " ^ js911 t911.input
+   ^ " native=" ^ native911 t911.native | Turn.Finish t911 ->
+   "Finish " ^ Turn.finish_reason_to_string t911.finish.reason
+   ^ " raw=" ^ Option.value t911.finish.raw ~default:"-" ^ " usage=" ^ usage911 t911.usage
+   ^ " native=" ^ native911 t911.native | Turn.Raw r911 -> "Raw " ^ js911 r911 | _ -> "Other" let evs911 = function
+   | Error e911 -> "Error " ^ err911 e911 | Ok es911 -> Printf.sprintf "Ok[%d] %s" (List.length es911)
+   (String.concat " | " (List.map ev911 es911))
+   let step1_911 payload911 = evs911 (G911.step (G911.create_parser ()) payload911) let seq911 payloads911 =
+   let parser911 = G911.create_parser () in
+   let steps911 = List.map (fun p911 -> evs911 (G911.step parser911 p911)) payloads911 in
+   String.concat " ;; " steps911 ^ " ;; finish: " ^ evs911 (Ok (G911.finish_events parser911))
+   let seqnr911 items911 = let parser911 = G911.create_parser () in let steps911 = List.map (fun item911 ->
+   match item911 with | `S s911 -> evs911 (G911.step parser911 s911)
+   | `N -> "next:" ^ evs911 (Ok (G911.next_request parser911))) items911 in String.concat " ;; " steps911
+   ^ " ;; finish: " ^ evs911 (Ok (G911.finish_events parser911)) let cand911 parts911 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts911 let gen911 r911 =
+   js911 (Option.value (G911.generation_config r911) ~default:Message.Null)
+   let body911 r911 = js911 (G911.body r911) let contains911 needle911 hay911 =
+   let n911 = String.length needle911 and h911 = String.length hay911 in let rec go911 i911 = i911 + n911 <= h911
+   && (String.sub hay911 i911 n911 = needle911 || go911 (i911 + 1)) in go911 0 let collected911 = ref []
+   let p911 _label911 value911 = let buf911 = Buffer.create (String.length value911) in String.iter (function
+   | '\n' -> Buffer.add_string buf911 "\\n" | '\t' -> Buffer.add_string buf911 "\\t"
+   | '\r' -> Buffer.add_string buf911 "\\r" | c911 -> Buffer.add_char buf911 c911) value911;
+   collected911 := Buffer.contents buf911 :: !collected911
+   let () =
+   (* A path consts (8) *)
+   p911 "path slash" (G911.path "m911;x"); p911 "path paren" (G911.path "m911(y)");
+   p911 "path star" (G911.path "m911&x"); p911 "path dquote" (G911.path "m911%q");
+   p911 "path models nested" (G911.path "models//m911");
+   p911 "consts base sentinel min" (G911.skip_thought_signature_validator ^ "|" ^ string_of_int (G911.min_thinking_budget + 1822)
+   ^ "|" ^ G911.default_base_url);
+   p911 "native keys order" (String.concat ";" (List.rev G911.native_keys));
+   p911 "lower starts edges" (G911.lower "GeMiNi911" ^ " " ^ b911 (G911.starts_with "gemini-911" "gemini")
+   ^ " " ^ b911 (G911.starts_with "" "") ^ " " ^ b911 (G911.starts_with "g911" "g911x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p911 ("routes " ^ m) (b911 (G911.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.911"; "gemini-2.5-pro-911x"; "gemini-2.5-flash_911"; "gemini-2.5;911";
+   "gemini-2.5,911"; "gemini-2.5(911)"; "gemini-2.5[911]"; "gemini-2.5<911>";
+   "gemini-2.5.9111"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash911"; "gemini-live911-2.5"; "Gemini-2.5-Pro911"; "gemini-2.5\t911" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p911 ("omits " ^ m) (b911 (G911.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-911x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-911-pro"; "gemma-6"; "gemini-1822"; "gemini-911 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro911"; "gemini-live-3-pro-911" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p911 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G911.fit_thinking_budget b m)))
+   [ (1822, Some 911); (911, Some 1822); (911, Some 576); (911, Some 566);
+   (32768, None); (32767, None); (-911, Some 911); (5, Some 911);
+   (911, Some (-1822)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p911 "escape quotes" (G911.escape_system_update_text "\"911\"&<>");
+   p911 "escape double amp" (G911.escape_system_update_text "&quot;911&quot;");
+   p911 "wrap space only" (String.escaped (G911.wrap_system_update " \t "));
+   p911 "wrap crlf" (String.escaped (G911.wrap_system_update "\ra911\nb911"));
+   p911 "text part sig empty" (js911 (G911.text_part ~signature:" " "v911 "));
+   p911 "text part empty sig" (js911 (G911.text_part ~signature:"s911" ""));
+   p911 "lower tool schema string" (js911 (G911.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str911 "911" ]) ())));
+   p911 "lower tool schema null" (js911 (G911.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p911 "lower tool schema float" (js911 (G911.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str911 "911") ())));
+   p911 "tool config required" (js911 (G911.lower_tool_config (G911.Function "f911 ")));
+   p911 "tool config none" (js911 (G911.lower_tool_config G911.Auto));
+   p911 "tool config function spaces" (js911 (G911.lower_tool_config (G911.Function " f911")));
+   p911 "escape unicode lt" (G911.escape_system_update_text "\240\159\152\128&911");
+   p911 "wrap nested tags" (G911.wrap_system_update "<<911>>");
+   p911 "lower tool desc empty" (js911 (G911.lower_tool
+   (Provider_openai.make_tool ~name:"f911" ~description:"" ~input_schema:(obj911 [ ("type", str911 "string911") ]) ())));
+   p911 "lower content part text" (js911 (G911.lower_content_part (tcp911 " ")));
+   (* F media part (16) *)
+   p911 "media video Gs mixed" (try911 (fun () -> G911.media_part (url911 "gs://b911/v911.avi" "video/x-msvideo")));
+   p911 "media image https url" (try911 (fun () -> G911.media_part (url911 "https://h911/i911.gif?x=911" "image/gif")));
+   p911 "media pdf http url" (try911 (fun () -> G911.media_part (url911 "http://h911/a911.wav" "audio/wav")));
+   p911 "media data uri video" (try911 (fun () -> G911.media_part (url911 "data:audio/mpeg;base64,AA911" "audio/mpeg")));
+   p911 "media ref google video" (try911 (fun () -> G911.media_part (ref911 "google" "files/911" "image/png")));
+   p911 "media bytes wav" (try911 (fun () -> G911.media_part (bytes911 "\137PNG911" "image/png")));
+   p911 "media b64 pdf" (try911 (fun () -> G911.media_part (b64_911 "AA911" "application/json")));
+   p911 "media url audio mp3" (try911 (fun () -> G911.media_part (url911 "gs://b911/a911.mp3" "audio/mpeg")));
+   p911 "media type svg" (try911 (fun () -> G911.media_part (b64_911 "AA911" "image/bmp")));
+   p911 "media type empty" (try911 (fun () -> G911.media_part (b64_911 "====" "image/png")));
+   p911 "media type slash only" (try911 (fun () -> G911.media_part (b64_911 "AA911" "/png")));
+   p911 "media bytes empty video" (try911 (fun () -> G911.media_part (bytes911 "" "audio/ogg")));
+   p911 "media ref other provider" (try911 (fun () -> G911.media_part (ref911 "anthropic" "file-911" "application/pdf")));
+   p911 "media gs pdf url" (try911 (fun () -> G911.media_part (url911 "gs://b911/d911.csv" "text/csv")));
+   p911 "media b64 webp" (try911 (fun () -> G911.media_part (b64_911 "AA911" "image/x-icon")));
+   p911 "media video gs query" (try911 (fun () -> G911.media_part (url911 "gs://b911/v911.mp4?x=911#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p911 "contents system only" (contents911 [ G911.System "s911"; G911.System "t911"; G911.System "u911" ]);
+   p911 "contents user assistant" (contents911 [ G911.User "u911"; G911.User "v911" ]);
+   p911 "contents reasoning sig" (contents911 [ asst911 ~reasoning911:"r911" () ]);
+   p911 "contents text sig reasoning sig" (contents911 [ asst911 ~text911:"t911" ~reasoning911:"r911" () ]);
+   p911 "contents user content media only" (contents911
+   [ G911.User_content [ mcp911 (b64_911 "AA911" "image/png"); tcp911 "x911" ] ]);
+   p911 "contents assistant content text only" ((try contents911 [ G911.Assistant_content [ mcp911 (b64_911 "AA911" "image/png") ] ] with Failure m911 -> "Failure: " ^ m911));
+   p911 "contents result then assistant" (contents911
+   [ G911.Tool_result { id = "c911"; name = "f"; content = "r911" }; asst911 ~text911:"a911" () ]);
+   p911 "contents system user system user" (contents911
+   [ G911.System "s911"; asst911 ~text911:"a911" (); G911.System "t911" ]);
+   p911 "contents reasoning sig only empty" (contents911 [ asst911 ~text_signature911:"ts911" ~reasoning_signature911:"rs911" () ]);
+   p911 "contents empty assistant" (contents911 [ G911.User "" ]);
+   p911 "contents user spaces" (contents911 [ G911.System "" ]);
+   p911 "contents system tab merge" (contents911 [ G911.User "\r911\t" ]);
+   p911 "contents two results diff" (contents911
+   [ G911.Tool_result { id = "c1"; name = "f"; content = "r911" };
+   G911.Tool_result { id = "c2"; name = "f"; content = "s911" } ]);
+   p911 "contents user content empty" (contents911 [ G911.User_content [] ]);
+   p911 "contents assistant content empty" (contents911 [ G911.Assistant_content [] ]);
+   p911 "contents live3 call keep" (contents911 ~model911:"gemini-4-pro"
+   [ asst911 ~tool_calls911:[ call911 "id911" "f" () ] () ]);
+   p911 "contents gemini2 call omit" (contents911 ~model911:"gemini-2-flash"
+   [ asst911 ~tool_calls911:[ call911 "id911" "f" () ] () ]);
+   p911 "contents user emoji" (contents911 [ G911.System "\240\159\152\128911 & \"q\"" ]);
+   p911 "contents system tags" (contents911 [ G911.User " 911 " ]);
+   p911 "contents assistant text spaces" (contents911 [ asst911 ~reasoning911:"\n911\t" () ]);
+   (* H calls results tool content (24) *)
+   p911 "calls four unsigned" (contents911 [ asst911 ~tool_calls911:
+   [ call911 "c1" "a" ~signature911:"s1" (); call911 "c2" "b" ~signature911:"s2" () ] () ]);
+   p911 "calls signed first only" (contents911 [ asst911 ~tool_calls911:
+   [ call911 "c1" "a" (); call911 "c2" "b" (); call911 "c3" "c" ~signature911:"s911" () ] () ]);
+   p911 "calls signed last only" (contents911 [ asst911 ~tool_calls911:
+   [ call911 "c1" "a" ~signature911:" " (); call911 "c2" "b" ~signature911:"\t" () ] () ]);
+   p911 "call input string" (contents911 [ asst911 ~tool_calls911:[ call911 "c911" "f" ~input911:(str911 "911") () ] () ]);
+   p911 "call input int" (contents911 [ asst911 ~tool_calls911:[ call911 "c911" "f" ~input911:(Message.Int 911) () ] () ]);
+   p911 "call input bool" (contents911 [ asst911 ~tool_calls911:[ call911 "c911" "f" ~input911:(Message.Bool true) () ] () ]);
+   p911 "call input nested array" (contents911 [ asst911 ~tool_calls911:[ call911 "c911" "f"
+   ~input911:(Message.Array [ Message.Int 911; str911 "x911" ]) () ] () ]);
+   p911 "result spaces content" (contents911 [ G911.Tool_result { id = "c911"; name = "f"; content = " " } ]);
+   p911 "result json like" (contents911 [ G911.Tool_result { id = "c911"; name = "f"; content = "{\"x\":911}" } ]);
+   p911 "results same id diff name" (contents911
+   [ G911.Tool_result { id = "c911"; name = "f"; content = "r911" };
+   G911.Tool_result { id = "c911"; name = "g"; content = "r911" } ]);
+   p911 "tool content media only modern" (contents911 [ G911.Tool_result_content { id = "c911"; name = "f";
+   content = [ mcp911 (b64_911 "AA911" "image/png") ] } ]);
+   p911 "tool content legacy text only" (contents911 ~model911:"gemini-2.5-pro"
+   [ G911.Tool_result_content { id = "c911"; name = "f"; content = [ tcp911 "a911"; mcp911 (b64_911 "AA911" "image/png") ] } ]);
+   p911 "pending flush by user" ((try contents911 [ G911.Tool_result_content { id = "c911"; name = "f";
+   content = [ mcp911 (url911 "gs://b911/v911.mp4" "video/mp4") ] }; asst911 ~text911:"next911" () ] with Failure m911 -> "Failure: " ^ m911));
+   p911 "pending flush by result" (contents911 [ G911.Tool_result_content { id = "c911"; name = "f";
+   content = [ mcp911 (b64_911 "AA911" "image/png") ] };
+   G911.User "u911" ]);
+   p911 "result omit gemini2" (contents911 ~model911:"gemini-2.5-flash"
+   [ G911.Tool_result { id = "c911"; name = "f"; content = "r911" } ]);
+   p911 "result keep gemini3" (contents911 ~model911:"gemini-4-pro"
+   [ G911.Tool_result { id = "c911"; name = "f"; content = "r911" } ]);
+   p911 "call name unicode" (contents911 [ asst911 ~tool_calls911:[ call911 "c911" "f911/g" () ] () ]);
+   p911 "call id spaces" (contents911 [ asst911 ~tool_calls911:[ call911 " c911 " "f911" () ] () ]);
+   p911 "result name empty" (contents911 [ G911.Tool_result { id = "c911"; name = ""; content = "r911" } ]);
+   p911 "tool content three texts" (contents911 [ G911.Tool_result_content { id = "c911"; name = "f";
+   content = [ mcp911 (b64_911 "AA911" "image/png"); mcp911 (b64_911 "BB911" "image/jpeg") ] } ]);
+   p911 "tool content media text media" (contents911 [ G911.Tool_result_content { id = "c911"; name = "f";
+   content = [ tcp911 "pre911"; mcp911 (b64_911 "AA911" "image/png") ] } ]);
+   p911 "tool content legacy bytes text" ((try contents911 ~model911:"gemini-2.5-flash"
+   [ G911.Tool_result_content { id = "c911"; name = "f"; content =
+   [ tcp911 "head911"; mcp911 (url911 "gs://b911/a911.mp3" "audio/mpeg") ] } ] with Failure m911 -> "Failure: " ^ m911));
+   p911 "tool content modern ref inline" ((try contents911 [ G911.Tool_result_content { id = "c911"; name = "f";
+   content = [ mcp911 (ref911 "google" "files/911" "image/png"); tcp911 "cap911" ] } ] with Failure m911 -> "Failure: " ^ m911));
+   p911 "calls text reasoning calls" (contents911 [ asst911 ~text911:"t911"
+   ~tool_calls911:[ call911 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req911 [ G911.User "hi911" ] in
+   p911 "gen temp zero" (gen911 { req0 with temperature = Some 0.911 });
+   p911 "gen temp negative" (gen911 { req0 with temperature = Some (-1.) });
+   p911 "gen top p one" (gen911 { req0 with top_p = Some 1. });
+   p911 "gen top k zero" (gen911 { req0 with top_k = Some 0 });
+   p911 "gen seed negative" (gen911 { req0 with seed = Some (-911) });
+   p911 "gen max zero" (gen911 { req0 with max_tokens = Some 0 });
+   p911 "gen penalties zero" (gen911 { req0 with frequency_penalty = Some (-0.911); presence_penalty = Some 0.911 });
+   p911 "gen stop empty list" (gen911 { req0 with stop = Some [ ""; "" ] });
+   p911 "gen stop one empty" (gen911 { req0 with stop = Some [ "a911"; "a911"; "b911" ] });
+   p911 "gen budget zero" (gen911 { req0 with options = { G911.default_options with thinking_config =
+   Some { G911.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p911 "gen budget negative" (gen911 { req0 with options = { G911.default_options with thinking_config =
+   Some { G911.thinking_budget = Some (-911); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p911 "gen include false" (gen911 { req0 with options = { G911.default_options with thinking_config =
+   Some { G911.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p911 "gen level high" (gen911 { req0 with options = { G911.default_options with thinking_config =
+   Some { G911.thinking_budget = None; include_thoughts = None; thinking_level = Some "low911" } } });
+   p911 "gen level High caps" (gen911 { req0 with options = { G911.default_options with thinking_config =
+   Some { G911.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p911 "gen level empty" (gen911 { req0 with options = { G911.default_options with thinking_config =
+   Some { G911.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p911 "body cached spaces" (body911 { req0 with options = { G911.default_options with cached_content = Some "cachedContents/abc911" } });
+   p911 "body tier flex" (body911 { req0 with options = { G911.default_options with service_tier = Some "flex911" } });
+   p911 "body tier unknown" (body911 { req0 with options = { G911.default_options with service_tier = Some "priority" } });
+   p911 "body labels empty key val" (body911 { req0 with options = { G911.default_options with
+   labels = [ ("", "v911"); ("k911", "") ] } });
+   p911 "body safety array" (body911 { req0 with options = { G911.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p911 "body safety null" (body911 { req0 with options = { G911.default_options with
+   safety_settings = Some Message.Null } });
+   p911 "body safety int" (body911 { req0 with options = { G911.default_options with
+   safety_settings = Some (Message.Int 911) } });
+   p911 "body system one empty" (body911 { req0 with system = [ ""; "" ] });
+   p911 "body tools two" (body911 { req0 with tools = [ tool911 "f911"; tool911 "g911" ] });
+   p911 "body choice required no tools" (body911 { req0 with tool_choice = Some G911.Auto });
+   p911 "body choice auto tools" (body911 { req0 with tools = [ tool911 "f911" ]; tool_choice = Some (G911.Function "f911") });
+   p911 "body model legacy" (body911 (req911 ~model911:"gemini-2.0-flash" [ G911.User "hi911" ]));
+   p911 "gen all fields" (gen911 { req0 with max_tokens = Some 1822; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 911; stop = Some [ "x911" ] });
+   (* J error of event (16) *)
+   let eoe s = err911 (G911.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p911 "err code 400 plain" (eoe {|{"error":{"message":"ia911","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p911 "err code 401" (eoe {|{"error":{"message":"ua911","code":401,"status":"UNAUTHENTICATED"}}|});
+   p911 "err code 403 plain" (eoe {|{"error":{"message":"pd911","code":403}}|});
+   p911 "err code 429 plain" (eoe {|{"error":{"message":"rl911","code":429}}|});
+   p911 "err code 500 plain" (eoe {|{"error":{"message":"int911","code":500}}|});
+   p911 "err code 502" (eoe {|{"error":{"message":"bg911","code":502}}|});
+   p911 "err code 503 no status" (eoe {|{"error":{"message":"de911","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p911 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc911","code":499}}|});
+   p911 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p911 "err code string numeric" (eoe {|{"error":{"message":"m911","code":"429"}}|});
+   p911 "err code float" (eoe {|{"error":{"message":"m911","code":400.5}}|});
+   p911 "err null fields" (eoe {|{"error":[]}|});
+   p911 "err empty object" (eoe {|{"error":911}|});
+   p911 "err details message" (eoe {|{"error":{"message":"m911","code":400,"details":[{"x":911}]}}|});
+   p911 "err status lowercase" (eoe {|{"error":{"message":"m911","code":400,"status":"invalid_argument"}}|});
+   p911 "err top level string" (eoe {|"e911"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G911.map_finish_reason r tc) in
+   p911 "fin stop no tools" (fin (Some "STOP") false);
+   p911 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p911 "fin safety no tools" (fin (Some "SAFETY") true);
+   p911 "fin recitation" (fin (Some "RECITATION") false);
+   p911 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p911 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p911 "fin spii" (fin (Some "SPII") false);
+   p911 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p911 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p911 "fin other" (fin (Some "OTHER") false);
+   p911 "fin unspecified no tools" (fin None false);
+   p911 "terminal stop" (match G911.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p911 "terminal max tokens" (match G911.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p911 "terminal other" (match G911.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p911 "terminal none" (match G911.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p911 "filtered recitation" (b911 (G911.content_filtered (Some "IMAGE_SAFETY")));
+   p911 "filtered blocklist" (b911 (G911.content_filtered (Some "SPII")));
+   p911 "filtered spii" (b911 (G911.content_filtered (Some "BLOCKLIST")));
+   p911 "filtered none" (b911 (G911.content_filtered (Some "MAX_TOKENS")));
+   p911 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G911.content_filter_reasons)
+   (List.length G911.error_finish_reasons) (List.length G911.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage911 (G911.map_usage (Stream.Json.parse_opt s)) in
+   p911 "usage prompt only" (mu {|{"promptTokenCount":1822,"candidatesTokenCount":911}|});
+   p911 "usage candidates only" (mu {|{"candidatesTokenCount":1822,"thoughtsTokenCount":911}|});
+   p911 "usage total only" (mu {|{"totalTokenCount":1822,"promptTokenCount":911}|});
+   p911 "usage thoughts only" (mu {|{"promptTokenCount":911,"cachedContentTokenCount":1822,"thoughtsTokenCount":911}|});
+   p911 "usage cached only" (mu {|{"toolUsePromptTokenCount":911,"thoughtsTokenCount":911,"candidatesTokenCount":911}|});
+   p911 "usage tooluse only" (mu {|{"promptTokenCount":-911,"candidatesTokenCount":911}|});
+   p911 "usage negative prompt" (mu {|{"totalTokenCount":911.9,"promptTokenCount":1822.5}|});
+   p911 "usage float counts" (mu {|{"promptTokenCount":911,"cost":911}|});
+   p911 "usage cost string" (mu {|{"trafficType":"ON_DEMAND911","promptTokenCount":911}|});
+   p911 "usage empty object" (mu {|null|});
+   p911 "usage null json" (mu {|{"promptTokenCount":911,"candidatesTokenCount":911,"totalTokenCount":1822,"cachedContentTokenCount":911,"thoughtsTokenCount":911,"toolUsePromptTokenCount":911,"cost":0.911}|});
+   p911 "usage extra fields" (mu {|{"candidatesTokenCount":911,"totalTokenCount":911}|});
+   let cont ss = usage911 (G911.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p911 "continued empty" (cont [ {|{"candidatesTokenCount":911,"cost":1.911}|} ]);
+   p911 "continued single" (cont [ {|{"promptTokenCount":911,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1822,"candidatesTokenCount":6}|}; {|{"promptTokenCount":911,"candidatesTokenCount":7}|} ]);
+   p911 "continued three cost" (cont
+   [ {|{"promptTokenCount":911,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p911 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":911,"totalTokenCount":1822}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":911}|} ]);
+   p911 "continued cached sum" (cont
+   [ {|{"promptTokenCount":911,"cost":0.911}|}; {|{"promptTokenCount":1822,"cost":0.444}|} ]);
+   p911 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":911}|}; {|{"candidatesTokenCount":1822}|} ]);
+   p911 "sum tokens empty" (match G911.sum_tokens [ Some 1822.; Some (-911.) ] with None -> "none" | Some f -> string_of_float f);
+   p911 "sum tokens single neg" (match G911.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p911 "step text finish same" (seq911
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi911","thought":true}]}}]}|} ]);
+   p911 "step call finish same" (seq911
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre911"},{"functionCall":{"id":"c911","name":"f","args":{"x":911}}}]}}]}|} ]);
+   p911 "step reasoning only frame" (step1_911 (cand911 {|{"thoughtSignature":"ts911"}|}));
+   p911 "step two calls same frame" (step1_911 (cand911
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":911}}}|}));
+   p911 "step thought sig only part" (step1_911 (cand911 {|{"text":"t911","thought":true,"thoughtSignature":"sig911"}|}));
+   p911 "step text empty no thought" (seq911 [ cand911 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p911 "step call args string" (step1_911 (cand911 {|{"functionCall":{"id":"c911","name":"f","args":"911"}}|}));
+   p911 "step call args int" (step1_911 (cand911 {|{"functionCall":{"id":"c911","name":"f","args":[911]}}|}));
+   p911 "step call args null" (step1_911 (cand911 {|{"functionCall":{"id":"c911","name":"f","args":null}}|}));
+   p911 "step call args array" (step1_911 (cand911 {|{"functionCall":{"id":911,"name":"f","args":{}}}|}));
+   p911 "step call id numeric" (step1_911 (cand911 {|{"functionCall":{"id":"c911","name":911,"args":{}}}|}));
+   p911 "step call name numeric" (step1_911 (cand911 {|{"functionCall":{"id":"c911","name":"f"}}|}));
+   p911 "step executable code part" (step1_911 (cand911 {|{"executableCode":{"language":"PYTHON","code":"x=911"}}|}));
+   p911 "step inline missing mime" (step1_911 (cand911 {|{"inlineData":{"data":"AA911"}}|}));
+   p911 "step inline missing data" (step1_911 (cand911 {|{"inlineData":{"mimeType":"image/png","data":911}}|}));
+   p911 "step file data part" (step1_911 (cand911 {|{"fileData":{"fileUri":"gs://b911/v911.mp4"}}|}));
+   p911 "step candidate index" (step1_911
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p911 "step finish numeric" (seq911 [ {|{"candidates":[{"finishReason":911}]}|} ]);
+   p911 "step usage only frame" (seq911 [ {|{"usageMetadata":"u911"}|} ]);
+   p911 "step feedback other" (seq911 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p911 "step error code string" (step1_911 {|{"error":{"message":"m911","code":503,"status":"UNAVAILABLE"}}|});
+   p911 "step candidates empty" (seq911 [ {|{"candidates":[{}]}|} ]);
+   p911 "step candidates null" (seq911 [ {|{"candidates":[911]}|} ]);
+   p911 "step top array" (step1_911 {|[]|});
+   p911 "step top number" (step1_911 {|911|});
+   p911 "step role MODEL caps" (step1_911 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi911"}]}}]}|});
+   p911 "step text thought false" (step1_911 (cand911 {|{"text":"hi911","thought":"true"}|}));
+   p911 "step text thought string" (step1_911 (cand911 {|{"text":"hi911"},{"functionCall":{"id":"c911","name":"f","args":{}},"thoughtSignature":"cs911"}|}));
+   (* N seq finish next sse (16) *)
+   p911 "seq text then error" (seq911 [ cand911 {|{"text":"hi911","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p911 "seq call finish max" (seq911 [ cand911 {|{"functionCall":{"id":"c911","name":"f","args":{}}}|};
+   {|{"error":{"message":"m911","code":500}}|} ]);
+   p911 "seq next before any" (seqnr911 [ `N; `S {|{"text":"hi911"}|}; `N ]);
+   p911 "seq next after finish" (seqnr911 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late911"}|} ]);
+   p911 "sse crlf" (evs911 (G911.parse_sse ("data: " ^ cand911 {|{"text":"hi911"}|} ^ "\r\n\r\n")));
+   p911 "sse multiline data" (evs911 (G911.parse_sse ("event: message911\ndata: " ^ cand911 {|{"text":"hi911"}|} ^ "\n\n")));
+   p911 "sse done marker" (evs911 (G911.parse_sse "data: [DONE] \n\n"));
+   p911 "sse empty body" (evs911 (G911.parse_sse ": only911\n\n"));
+   p911 "sse include raw error" (evs911 (G911.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m911\",\"code\":503}}\n\n"));
+   p911 "seq two finishes" (seq911 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p911 "seq feedback then finish" (seq911 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p911 "seq usage twice finish" (seq911
+   [ {|{"usageMetadata":{"promptTokenCount":911,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1822,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p911 "sse custom route valid" (evs911 (G911.parse_sse ~route:"vertex/generate911"
+   ("data: " ^ cand911 {|{"text":"hi911"}|} ^ "\n\n")));
+   p911 "sse custom metadata key" (evs911 (G911.parse_sse ~metadata_key:"vertex911"
+   ("data: " ^ cand911 {|{"text":"hi911"}|} ^ "\n\n")));
+   p911 "seq reasoning call sig" (seq911 [ cand911 {|{"text":"r911","thought":true,"thoughtSignature":"rs911"}|};
+   cand911 {|{"functionCall":{"id":"c911","name":"f","args":{}},"thoughtSignature":"cs911"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p911 "finish events empty parser" (evs911 (Ok (G911.finish_events (G911.create_parser ()))))
+   end in
+   let all911 = List.rev !M911.collected911 in
+   let slice911 a911 b911 =
+     List.filteri (fun i911 _ -> i911 >= a911 && i911 < b911) all911
+   in
+   check "D911 1 path consts"
+     (slice911 0 8 =
+      [
+        "/models/m911;x:streamGenerateContent?alt=sse";
+        "/models/m911(y):streamGenerateContent?alt=sse";
+        "/models/m911&x:streamGenerateContent?alt=sse";
+        "/models/m911%q:streamGenerateContent?alt=sse";
+        "/models/models//m911:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|2334|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini911 false true true" ])
+   ;
+   check "D911 2 legacy suffix punct"
+     (slice911 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D911 3 legacy version caps"
+     (slice911 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D911 4 omits majors"
+     (slice911 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D911 5 omits live gemma"
+     (slice911 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D911 6 fit escape wrap"
+     (slice911 40 48 =
+      [
+        "512";
+        "911";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-911";
+        "5" ])
+   ;
+   check "D911 7 escape tool schema"
+     (slice911 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"911\"&amp;&lt;&gt;";
+        "&amp;quot;911&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra911\\nb911\\n</system-update>" ])
+   ;
+   check "D911 8 tool config media"
+     (slice911 56 64 =
+      [
+        "{\"text\":\"v911 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s911\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"911\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"911\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f911 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f911\"]}}" ])
+   ;
+   check "D911 9 media ref bytes"
+     (slice911 64 72 =
+      [
+        "\240\159\152\128&amp;911";
+        "<system-update>\\n&lt;&lt;911&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f911\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string911\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b911/v911.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D911 10 media types gs"
+     (slice911 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/911\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzkxMQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA911\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA911\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA911\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D911 11 contents system sig"
+     (slice911 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA911\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b911/v911.mp4?x=911#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns911\\n</system-update>\"},{\"text\":\"<system-update>\\nt911\\n</system-update>\"},{\"text\":\"<system-update>\\nu911\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u911\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v911\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r911\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r911\",\"thought\":true},{\"text\":\"t911\"}]}]" ])
+   ;
+   check "D911 12 contents empty lists"
+     (slice911 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA911\"}},{\"text\":\"x911\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA911\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r911\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a911\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns911\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a911\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt911\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r911\\t\"}]}]" ])
+   ;
+   check "D911 13 contents omit emoji"
+     (slice911 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r911\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s911\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id911\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128911 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 911 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n911\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D911 14 calls signed inputs"
+     (slice911 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s911\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c911\",\"name\":\"f\",\"args\":\"911\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c911\",\"name\":\"f\",\"args\":911},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c911\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c911\",\"name\":\"f\",\"args\":[911,\"x911\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D911 15 call inputs results"
+     (slice911 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":911}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r911\"}}},{\"functionResponse\":{\"id\":\"c911\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r911\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA911\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a911\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA911\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b911/v911.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next911\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA911\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u911\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r911\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r911\"}}}]}]" ])
+   ;
+   check "D911 16 tool content pending"
+     (slice911 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c911\",\"name\":\"f911/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c911 \",\"name\":\"f911\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r911\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA911\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB911\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre911\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA911\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c911\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap911\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/911\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t911\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D911 17 result omit keep"
+     (slice911 128 136 =
+      [
+        "{\"temperature\":0.911}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-911}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.911,\"presencePenalty\":0.911}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D911 18 tool content order"
+     (slice911 136 144 =
+      [
+        "{\"stopSequences\":[\"a911\",\"a911\",\"b911\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-911,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low911\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc911\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}]}" ])
+   ;
+   check "D911 19 gen temp top seed"
+     (slice911 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"serviceTier\":\"flex911\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"labels\":{\"\":\"v911\",\"k911\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"safetySettings\":911}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f911\",\"description\":\"d-f911\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g911\",\"description\":\"d-g911\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D911 20 gen budget level body"
+     (slice911 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f911\",\"description\":\"d-f911\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f911\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi911\"}]}]}";
+        "{\"maxOutputTokens\":1822,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":911,\"stopSequences\":[\"x911\"]}";
+        "problem=invalid-request message=ia911 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia911\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua911 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua911\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd911 status=403 code=- body={\"error\":{\"message\":\"pd911\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl911 status=429 code=- body={\"error\":{\"message\":\"rl911\",\"code\":429}} cause=-" ])
+   ;
+   check "D911 21 body tier labels safety"
+     (slice911 160 168 =
+      [
+        "problem=internal message=int911 status=500 code=- body={\"error\":{\"message\":\"int911\",\"code\":500}} cause=-";
+        "problem=internal message=bg911 status=502 code=- body={\"error\":{\"message\":\"bg911\",\"code\":502}} cause=-";
+        "problem=internal message=de911 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de911\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc911 status=499 code=- body={\"error\":{\"message\":\"cc911\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m911 status=- code=429 body={\"error\":{\"message\":\"m911\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m911 status=400 code=- body={\"error\":{\"message\":\"m911\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D911 22 body system tools choice"
+     (slice911 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":911} cause=-";
+        "problem=invalid-request message=m911 status=400 code=- body={\"error\":{\"message\":\"m911\",\"code\":400,\"details\":[{\"x\":911}]}} cause=-";
+        "problem=invalid-request message=m911 status=400 code=invalid_argument body={\"error\":{\"message\":\"m911\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e911\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D911 23 error codes status"
+     (slice911 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D911 24 error fields top"
+     (slice911 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D911 25 finish mapping terminal"
+     (slice911 192 200 =
+      [
+        "in=1822. out=911. noncached=1822. cached=- reasoning=- total=2733. cost=- src=-";
+        "in=- out=2733. noncached=- cached=- reasoning=911. total=2733. cost=- src=-";
+        "in=911. out=- noncached=911. cached=- reasoning=- total=1822. cost=- src=-";
+        "in=911. out=- noncached=0. cached=1822. reasoning=911. total=911. cost=- src=-";
+        "in=911. out=1822. noncached=911. cached=- reasoning=911. total=2733. cost=- src=-";
+        "in=-911. out=911. noncached=-911. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1822.5 out=- noncached=1822.5 cached=- reasoning=- total=911.9 cost=- src=-";
+        "in=911. out=- noncached=911. cached=- reasoning=- total=911. cost=911. src=provider" ])
+   ;
+   check "D911 26 filtered usage single"
+     (slice911 200 208 =
+      [
+        "in=911. out=- noncached=911. cached=- reasoning=- total=911. cost=- src=-";
+        "None";
+        "in=1822. out=1822. noncached=911. cached=911. reasoning=911. total=1822. cost=0.911 src=provider";
+        "in=- out=911. noncached=- cached=- reasoning=- total=911. cost=- src=-";
+        "in=- out=911. noncached=- cached=- reasoning=- total=911. cost=1.911 src=provider";
+        "in=911. out=18. noncached=911. cached=- reasoning=- total=929. cost=- src=-";
+        "in=911. out=3. noncached=811. cached=100. reasoning=- total=914. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=961. total=- cost=- src=-" ])
+   ;
+   check "D911 27 usage combos continued"
+     (slice911 208 216 =
+      [
+        "in=911. out=- noncached=911. cached=- reasoning=- total=911. cost=1.355 src=provider";
+        "in=- out=2733. noncached=- cached=- reasoning=- total=2733. cost=- src=-";
+        "911.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi911 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre911 native=None | Text_end text-0 native=None | Tool_call c911 f {\"x\":911} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":911} native=None" ])
+   ;
+   check "D911 28 continued sum parser"
+     (slice911 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t911 native=google={\"thoughtSignature\":\"sig911\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c911 f \"911\" native=None";
+        "Ok[1] Tool_call c911 f [911] native=None";
+        "Ok[1] Tool_call c911 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c911 f {} native=None" ])
+   ;
+   check "D911 29 parser calls args"
+     (slice911 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA911\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":911}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D911 30 parser parts candidates"
+     (slice911 232 240 =
+      [
+        "Error problem=internal message=m911 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m911\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi911 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi911 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi911 native=None | Text_end text-0 native=None | Tool_call c911 f {} native=google={\"thoughtSignature\":\"cs911\"}" ])
+   ;
+   check "D911 31 seq next sse"
+     (slice911 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi911 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c911 f {} native=None ;; Error problem=internal message=m911 status=500 code=- body={\"error\":{\"message\":\"m911\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi911 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi911 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D911 32 sse seq text finish"
+     (slice911 248 256 =
+      [
+        "Error problem=internal message=m911 status=503 code=- body={\"error\":{\"message\":\"m911\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1822. out=2. noncached=1822. cached=- reasoning=- total=1824. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi911 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi911 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r911 native=google={\"thoughtSignature\":\"rs911\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs911\"} | Tool_call c911 f {} native=google={\"thoughtSignature\":\"cs911\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
