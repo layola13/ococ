@@ -484,6 +484,14 @@ let provider_exists ~provider_id () =
   call_host "provider.exists"
     (Json.Object [ ("providerID", Json.String provider_id) ])
 
+(* model.list {} -> {models:[{providerID, providerName,
+   modelID, name, source}]}: the host's available enabled
+   models, same caliber as /model (available catalog,
+   enabled only). Plugins offering a model picker list these
+   first and keep a custom provider/model entry beside them;
+   model names are never whitelist-checked. *)
+let model_list () = call_host "model.list" (Json.Object [])
+
 (* model.probe {providerID, modelID, sessionID?} ->
    {ok, latencyMs, error?, errorType?, status?}: one minimal
    real call through host routing (credentials/relay gateway

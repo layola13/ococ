@@ -14633,6 +14633,55 @@ let register_plugin_host_hooks ctx =
                   else "none") );
            ]))
   ;
+  (* model.list: available enabled models, same caliber as
+     /model (available catalog, enabled, speed-offered, chat
+     models), grouped by provider for plugin pickers. *)
+  Plugin_wiring.set_model_list_handler (fun () ->
+      let available =
+        Models_catalog.available_catalog ~getenv:Sys.getenv_opt
+          ~connected_ids:ctx.connected_ids ctx.catalog
+      in
+      let paired =
+        List.concat_map
+          (fun (snapshot : Models_catalog.snapshot) ->
+            List.map
+              (fun model -> (snapshot.provider, model))
+              snapshot.models)
+          available
+        |> List.filter (fun (_, (model : Models_catalog.model_info)) ->
+               model.enabled
+               && Models_catalog.is_chat_model model
+               && Models_catalog.speed_offered available model)
+        |> List.sort
+             (fun
+               ((pa : Models_catalog.provider_info), (a : Models_catalog.model_info))
+               ((pb : Models_catalog.provider_info), (b : Models_catalog.model_info))
+             ->
+               match compare pa.name pb.name with
+               | 0 -> compare b.released a.released
+               | order -> order)
+      in
+      Ok
+        (Json.Object
+           [
+             ( "models",
+               Json.Array
+                 (List.map
+                    (fun
+                      ( (provider : Models_catalog.provider_info),
+                        (model : Models_catalog.model_info) )
+                    ->
+                      Json.Object
+                        [
+                          ("providerID", Json.String provider.id);
+                          ("providerName", Json.String provider.name);
+                          ("modelID", Json.String model.id);
+                          ("name", Json.String model.name);
+                          ("source", Json.String "catalog");
+                        ])
+                    paired) );
+           ]))
+  ;
   (* model.probe: minimal real call through the same routing
      a compaction summary takes (kind compaction, no tools,
      the session's own system prefix so the prompt shape is

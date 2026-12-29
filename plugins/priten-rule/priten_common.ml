@@ -94,6 +94,71 @@ let config_dir () =
             (Filename.concat home ".config")
             "opencode")
 
+(* Global i18n (user 2026-12-29): follow /cxu-lang. Locale
+   from OPENCODE_LOCALE, else the shared cxu-lang.json store
+   ("codex-ultra.locale"), aliases cn/zh-Hans -> zh,
+   tc/zh-Hant/zh-HK -> zh-TW. Panel copy ships zh/en (zh-TW
+   shares zh); other locales fall back to English per key,
+   same caliber as cxu packs. *)
+let locale () =
+  let normalize raw =
+    match String.lowercase_ascii (String.trim raw) with
+    | "zh" | "zh-cn" | "zh-hans" | "cn" -> "zh"
+    | "zh-tw" | "zh-hant" | "zh-hk" | "tc" -> "zh"
+    | "en" | "en-us" | "en-gb" -> "en"
+    | other -> other
+  in
+  match Sys.getenv_opt "OPENCODE_LOCALE" with
+  | Some raw when String.trim raw <> "" -> normalize raw
+  | _ -> (
+      let path = Filename.concat (config_dir ()) "cxu-lang.json" in
+      match
+        (try
+           let ic = open_in_bin path in
+           let text =
+             Fun.protect
+               ~finally:(fun () -> close_in_noerr ic)
+               (fun () ->
+                 let buf = Buffer.create 256 in
+                 (try
+                    while true do
+                      Buffer.add_channel buf ic 256
+                    done
+                  with End_of_file -> ());
+                 Buffer.contents buf)
+           in
+           match Json.parse text with
+           | Ok json -> Some json
+           | Error _ -> None
+         with _ -> None)
+      with
+      | Some json -> (
+          match Json.find "codex-ultra.locale" json with
+          | Some (Json.String raw) -> normalize raw
+          | _ -> "en")
+      | None -> "en")
+
+let tr key fallback =
+  if locale () <> "zh" then fallback
+  else
+    match key with
+    | "title" -> "priten 自动追问"
+    | "statusOff" -> "状态：关"
+    | "chooseModel" -> "选择模型…"
+    | "chooseDesc" ->
+        "catalog 已启用 + opencode.json（cxu relay），或自定义 \
+         provider/model"
+    | "chooseTitle" -> "priten 自动追问 · 选择模型"
+    | "filter" -> "筛选模型"
+    | "custom" -> "✎ 自定义 provider/model…"
+    | "customDesc" -> "任意 provider/model，模型名不限"
+    | "customCategory" -> "自定义"
+    | "testCurrent" -> "测试当前模型"
+    | "turnOff" -> "关闭自动追问"
+    | "turnOffDesc" -> "停止本会话自动追问"
+    | "about" -> "关于自动追问（成本/护栏）"
+    | _ -> fallback
+
 let opencode_config_path () =
   match Sys.getenv_opt "OPENCODE_CONFIG" with
   | Some path when path <> "" -> path

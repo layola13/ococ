@@ -14,8 +14,63 @@
    normal main-model turn -- the panel says so. *)
 open Plugin_sdk
 
-let opt ?description ?(disabled = false) title =
-  dialog_option ?description ~disabled title
+let opt ?description ?category ?(disabled = false) title =
+  dialog_option ?description ?category ~disabled title
+
+(* Model picker candidates, same component as /cxu-save:
+   opencode.json models (cxu relay syncs there), then the
+   host catalog's available enabled models (model.list,
+   /model caliber), grouped by provider category. *)
+let model_candidates () =
+  let config =
+    Priten_common.config_candidates ()
+    |> List.map (fun (model, source) ->
+           let provider =
+             match String.index_opt model '/' with
+             | Some at -> String.sub model 0 at
+             | None -> model
+           in
+           (model, source, provider))
+  in
+  let catalog =
+    match model_list () with
+    | Ok json -> (
+        match Json.find "models" json with
+        | Some (Json.Array models) ->
+            List.filter_map
+              (fun entry ->
+                match
+                  ( Json.find "providerID" entry,
+                    Json.find "modelID" entry )
+                with
+                | Some (Json.String provider), Some (Json.String model)
+                  ->
+                    let provider_name =
+                      match Json.find "providerName" entry with
+                      | Some (Json.String name) when name <> "" -> name
+                      | _ -> provider
+                    in
+                    let name =
+                      match Json.find "name" entry with
+                      | Some (Json.String name) when name <> "" ->
+                          name ^ " · catalog"
+                      | _ -> "catalog"
+                    in
+                    Some (provider ^ "/" ^ model, name, provider_name)
+                | _ -> None)
+              models
+        | _ -> [])
+    | Error _ -> []
+  in
+  let seen = Hashtbl.create 256 in
+  List.filter
+    (fun (model, _, _) ->
+      if Hashtbl.mem seen model then false
+      else begin
+        Hashtbl.replace seen model ();
+        true
+      end)
+    (config @ catalog)
 
 type mirror = {
   mutable enabled : bool;
@@ -384,28 +439,30 @@ and panel () =
       Printf.sprintf "Status: on · %s · %d/%d"
         (Option.value mirror.model ~default:"?")
         mirror.count mirror.interval
-    else "Status: off"
+    else Priten_common.tr "statusOff" "Status: off"
   in
   match
-    dialog_select ~title:"priten auto · 自动追问"
+    dialog_select
+      ~title:(Priten_common.tr "title" "priten auto · auto follow-up")
       [
-        opt ~disabled:true
+        opt
           ~description:
             "成本 cost: generation = cheap custom model side \
              call · answer = main model turn · this session, \
              not persisted"
           status;
         opt
-          ~description:"any provider/model, unrestricted model name"
-          "✎ Custom provider/model…";
-        opt ~description:"opencode.json models (cxu relay syncs here)"
-          "Choose from config models…";
-        opt ~disabled:(mirror.model = None)
+          ~description:
+            (Priten_common.tr "chooseDesc"
+               "catalog enabled + opencode.json (cxu relay), \
+                or custom provider/model")
+          (Priten_common.tr "chooseModel" "Choose model…");
+        opt
           ~description:
             (match mirror.model with
              | Some model -> "probe " ^ model ^ " again"
              | None -> "nothing enabled yet")
-          "Test current model";
+          (Priten_common.tr "testCurrent" "Test current model");
         opt
           ~description:
             (Printf.sprintf
@@ -418,75 +475,82 @@ and panel () =
              (default 3)"
           (Printf.sprintf "Max consecutive: %d…"
              mirror.max_consecutive);
-        opt ~disabled:(not mirror.enabled)
-          ~description:"stop auto follow-up in this session"
-          "Turn off";
-        opt "About auto follow-up （成本/护栏）";
+        opt
+          ~description:
+            (Priten_common.tr "turnOffDesc"
+               "stop auto follow-up in this session")
+          (Priten_common.tr "turnOff" "Turn off auto follow-up");
+        opt (Priten_common.tr "about" "About auto follow-up");
       ]
   with
+  | Some 0 -> panel ()
   | Some 1 -> (
+      (* List first (user 2026-12-29), same picker as
+         /cxu-save: existing models grouped by provider with
+         filter search; custom entry is the first row. *)
+      let candidates = model_candidates () in
       match
-        dialog_prompt ~title:"Custom provider/model"
-          ~description:
-            "Any provider/model for generating the follow-up \
-             question (cheap model recommended). The provider \
-             must exist in opencode.json or the host \
-             catalog/config; the model name is unrestricted. \
-             Enabling probes it first. The main model answers."
-          ~placeholder:"provider/model" ?value:mirror.model ()
-        |> Option.map String.trim
+        dialog_select
+          ~title:(Priten_common.tr "chooseTitle" "priten auto · choose model")
+          ~placeholder:(Priten_common.tr "filter" "filter models")
+          (opt
+             ~category:(Priten_common.tr "customCategory" "Custom")
+             ~description:
+               (Priten_common.tr "customDesc"
+                  "any provider/model, unrestricted name")
+             (Priten_common.tr "custom" "✎ Custom provider/model…")
+           :: List.map
+                (fun (model, source, category) ->
+                  opt ~category ~description:source model)
+                candidates)
       with
-      | Some text when text <> "" -> (
-          match Priten_common.parse_model text with
-          | Some _ -> model_actions text
-          | None ->
-              dialog_alert ~title:"priten auto"
-                ~message:
-                  ("expected provider/model (got '" ^ text ^ "')")
-                ();
-              panel ())
-      | _ -> panel ())
+      | Some 0 -> (
+          match
+            dialog_prompt ~title:"Custom provider/model"
+              ~description:
+                "Any provider/model for generating the follow-up \
+                 question (cheap model recommended). The provider \
+                 must exist in opencode.json or the host \
+                 catalog/config; the model name is unrestricted. \
+                 Enabling probes it first. The main model answers."
+              ~placeholder:"provider/model" ?value:mirror.model ()
+            |> Option.map String.trim
+          with
+          | Some text when text <> "" -> (
+              match Priten_common.parse_model text with
+              | Some _ -> model_actions text
+              | None ->
+                  dialog_alert ~title:"priten auto"
+                    ~message:
+                      ("expected provider/model (got '" ^ text ^ "')")
+                    ();
+                  panel ())
+          | _ -> panel ())
+      | Some index ->
+          model_actions
+            (let model, _, _ = List.nth candidates (index - 1) in
+             model)
+      | None -> panel ())
   | Some 2 -> (
-      let candidates = Priten_common.config_candidates () in
-      if candidates = [] then begin
-        dialog_alert ~title:"priten auto"
-          ~message:
-            "No opencode.json models yet. Use Custom \
-             provider/model, or add a relay in /cxu-replay \
-             first (relay groups sync into opencode.json)."
-          ();
-        panel ()
-      end
-      else
-        match
-          dialog_select ~title:"priten auto · choose model"
-            ~placeholder:"filter models"
-            (List.map
-               (fun (model, source) -> opt ~description:source model)
-               candidates)
-        with
-        | Some index -> model_actions (fst (List.nth candidates index))
-        | None -> panel ())
-  | Some 3 -> (
       match mirror.model with
       | Some model ->
           ignore (test_only model);
           panel ()
       | None -> panel ())
-  | Some 4 ->
+  | Some 3 ->
       number_panel ~title:"Interval （间隔轮数）"
         ~description:
           "Completed assistant rounds between auto follow-ups. \
            Default 5. Smaller = more generation + answer cost."
         ~current:mirror.interval ~apply:set_interval
-  | Some 5 ->
+  | Some 4 ->
       number_panel ~title:"Max consecutive （连续上限）"
         ~description:
           "Most auto follow-ups in a row without a manual round. \
            Default 3."
         ~current:mirror.max_consecutive ~apply:set_max
-  | Some 6 -> disable ()
-  | Some 7 ->
+  | Some 5 -> disable ()
+  | Some 6 ->
       dialog_alert ~title:"priten auto · about"
         ~message:Priten_common.about_text ();
       panel ()

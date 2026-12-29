@@ -209,22 +209,52 @@ def main():
         check("summary request on custom-cheap",
               summary_models()[-1:] == ["custom-cheap"], requests)
 
-        # panel: custom entry first-class
+        # panel: list first (catalog/config models + custom row),
+        # explicit status rows, Turn off always visible
         send_slash("/cxu-save off")
         check("off toast", wait_for("cxu save: off", 15))
         send("hello three\r")
         pump(4)
         send_slash("/cxu-save")
-        check("panel opens", wait_for("Custom provider/model", 25), plain()[-800:])
-        send("\x1b[B")  # down to custom entry (status row disabled)
+        check("panel explicit status off",
+              wait_for("Status: off", 25), plain()[-800:])
+        check("panel limit status row", "call limit off" in plain()[-4000:])
+        check("turn off row visible while off",
+              "Turn off save mode" in plain()[-4000:])
+        send("\x1b[B\x1b[B")  # down past status rows to Choose model
         pump(1)
         send("\r")
-        check("custom prompt", wait_for("Custom provider/model", 15), plain()[-800:])
-        send("mock/cheap\r")
+        check("model list opens", wait_for("choose model", 15), plain()[-800:])
+        check("custom row in list", "Custom provider/model" in plain()[-6000:])
+        check("config model in list", "mock/cheap" in plain()[-6000:])
+        send("cheap")  # filter search
+        pump(2)
+        check("filter keeps mock/cheap", "mock/cheap" in plain()[-4000:])
+        # select first match below custom row
+        send("\x1b[B")
+        pump(1)
+        send("\r")
         check("test & enable action", wait_for("Test & enable", 15), plain()[-800:])
         send("\r")
         check("panel enable toast", wait_for("cxu save: on", 25), plain()[-800:])
         check("probe hit cheap", any(m == "cheap" for m, _, _ in requests), requests)
+        # reopen: status on + model, Turn off visible, turn off in panel
+        send_slash("/cxu-save")
+        check("panel explicit status on",
+              wait_for("Status: on", 25), plain()[-800:])
+        check("status names model", "mock/cheap" in plain()[-4000:])
+        check("turn off row visible while on",
+              "Turn off save mode" in plain()[-4000:])
+        send("\x1b[B\x1b[B\x1b[B\x1b[B")  # status,status,choose,test -> turn off
+        pump(1)
+        send("\r")
+        check("panel turn off toast", wait_for("cxu save: off", 15), plain()[-800:])
+        send_slash("/cxu-save status")
+        check("status off after panel turn off",
+              wait_for("cxu save: off", 15), plain()[-800:])
+        # re-enable for the compact-back check below
+        send_slash("/cxu-save on mock/cheap")
+        check("re-enable toast", wait_for("cxu save: on", 25), plain()[-800:])
 
         send_slash("/cxu-save off")
         check("off again", wait_for("cxu save: off", 15))

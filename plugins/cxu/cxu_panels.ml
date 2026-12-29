@@ -5751,6 +5751,11 @@ let save_rotate_set on =
           per-model limit, switch model to continue)");
     ]
 
+(* Model picker candidates: cxu relay groups, opencode.json
+   models, then the host catalog's available enabled models
+   (model.list, /model caliber). Each row carries its
+   provider as the dialog category so the list groups by
+   provider and the filter searches provider/model/name. *)
 let save_candidates () =
   let relay =
     save_relay_entries ()
@@ -5758,6 +5763,7 @@ let save_candidates () =
            Cxu_common.get_strings "models" group
            |> List.map (fun model ->
                   ( entry ^ "/" ^ model,
+                    "cxu relay",
                     "cxu relay · "
                     ^ Cxu_common.provider_id provider ^ "/"
                     ^ Cxu_common.group_id group )))
@@ -5769,19 +5775,49 @@ let save_candidates () =
            | Some (Json.Object models) ->
                List.map
                  (fun (model, _) ->
-                   (provider ^ "/" ^ model, "opencode.json"))
+                   (provider ^ "/" ^ model, "opencode.json", provider))
                  models
            | _ -> [])
   in
-  let seen = Hashtbl.create 64 in
+  let catalog =
+    match model_list () with
+    | Ok json -> (
+        match Json.find "models" json with
+        | Some (Json.Array models) ->
+            List.filter_map
+              (fun entry ->
+                match
+                  ( Json.find "providerID" entry,
+                    Json.find "modelID" entry )
+                with
+                | Some (Json.String provider), Some (Json.String model)
+                  ->
+                    let provider_name =
+                      match Json.find "providerName" entry with
+                      | Some (Json.String name) when name <> "" -> name
+                      | _ -> provider
+                    in
+                    let name =
+                      match Json.find "name" entry with
+                      | Some (Json.String name) when name <> "" ->
+                          name ^ " · catalog"
+                      | _ -> "catalog"
+                    in
+                    Some (provider ^ "/" ^ model, name, provider_name)
+                | _ -> None)
+              models
+        | _ -> [])
+    | Error _ -> []
+  in
+  let seen = Hashtbl.create 256 in
   List.filter
-    (fun (model, _) ->
+    (fun (model, _, _) ->
       if Hashtbl.mem seen model then false
       else begin
         Hashtbl.replace seen model ();
         true
       end)
-    (relay @ config)
+    (relay @ config @ catalog)
 
 let save_about () =
   dialog_alert ~title:"cxu save · about"
@@ -5886,8 +5922,16 @@ and save_limit_panel () =
              else
                "off: same upstream session id; if the main model \
                 still reports the limit, switch model")
-          (Printf.sprintf "到达上限新开 session id: %s"
-             (if save_rotate_current () then "on" else "off"));
+          (trv "cxu.save.rotate"
+             [
+               ( "state",
+                 if save_rotate_current () then
+                   tr "cxu.save.on" "on"
+                 else tr "cxu.save.off" "off" );
+             ]
+             (Printf.sprintf
+                "New upstream session id at limit: %s"
+                (if save_rotate_current () then "on" else "off")));
         opt (back_label ());
       ]
   with
@@ -5926,36 +5970,62 @@ and save_limit_panel () =
   | _ -> save_panel ()
 
 and save_panel () =
+  (* Host truth first (user 2026-12-29): explicit status rows
+     always render -- save on/off + compaction model, call
+     limit on/off + value + count, rotate on/off. Status and
+     Turn off rows are never disabled: disabled rows can be
+     hidden by the dialog, which once left an enabled save
+     mode with no visible way to turn it off. *)
   save_sync ~force:true ();
   let current = save_current () in
   let status =
     match current with
-    | Some model -> "Status: on · $ " ^ model
-    | None -> "Status: off"
+    | Some model ->
+        trv "cxu.save.statusOn" [ ("model", model) ]
+          ("Status: on · $ " ^ model)
+    | None -> tr "cxu.save.statusOff" "Status: off"
+  in
+  let limit_status =
+    match save_limit_current () with
+    | Some limit ->
+        Printf.sprintf "call limit on · %d/%d · rotate %s"
+          (save_count_current ()) limit
+          (if save_rotate_current () then "on" else "off")
+    | None ->
+        Printf.sprintf "call limit off · count %d · rotate %s"
+          (save_count_current ())
+          (if save_rotate_current () then "on" else "off")
   in
   match
-    dialog_select ~title:"cxu save · cheap compaction model"
+    dialog_select
+      ~title:(tr "cxu.save.title" "cxu save · cheap compaction model")
       [
-        opt ~disabled:true
+        opt
           ~description:
-            "compaction only · this session · not persisted"
+            (tr "cxu.save.scope"
+               "compaction only · this session · not persisted")
           status;
         opt
           ~description:
-            "any provider/model, unrestricted model name"
-          "✎ Custom provider/model…";
+            "host status · /cxu-save off always works"
+          limit_status;
         opt
-          ~description:"cxu relay groups + opencode.json models"
-          "Choose from relay / config models…";
-        opt ~disabled:(current = None)
+          ~description:
+            (tr "cxu.save.chooseDesc"
+               "catalog enabled + cxu relay + opencode.json, \
+                or custom provider/model")
+          (tr "cxu.save.chooseModel" "Choose model…");
+        opt
           ~description:
             (match current with
              | Some model -> "probe " ^ model ^ " again"
              | None -> "nothing enabled yet")
-          "Test current model";
-        opt ~disabled:(current = None)
-          ~description:"compaction back to the chat model"
-          "Turn off";
+          (tr "cxu.save.testCurrent" "Test current model");
+        opt
+          ~description:
+            (tr "cxu.save.turnOffDesc"
+               "compaction back to the chat model")
+          (tr "cxu.save.turnOff" "Turn off save mode");
         opt
           ~description:
             (match save_limit_current () with
@@ -5970,7 +6040,7 @@ and save_panel () =
                  Printf.sprintf
                    "off · provider cap 100/model/session; default %d"
                    save_limit_default)
-          "对话次数上限 call limit…";
+          (tr "cxu.save.callLimit" "Call limit…");
         opt
           ~description:
             (if save_rotate_current () then
@@ -5979,56 +6049,67 @@ and save_panel () =
              else
                "off: same upstream session id after limit \
                 compaction (default)")
-          (Printf.sprintf "到达上限新开 session id: %s"
-             (if save_rotate_current () then "on" else "off"));
-        opt "About save mode";
+          (trv "cxu.save.rotate"
+             [
+               ( "state",
+                 if save_rotate_current () then
+                   tr "cxu.save.on" "on"
+                 else tr "cxu.save.off" "off" );
+             ]
+             (Printf.sprintf "New upstream session id at limit: %s"
+                (if save_rotate_current () then "on" else "off")));
+        opt (tr "cxu.save.about" "About save mode");
       ]
   with
-  | Some 1 -> (
-      match
-        dialog_prompt ~title:"Custom provider/model"
-          ~description:
-            "Any provider/model. The provider must exist in \
-             cxu relay, opencode.json, or the host \
-             catalog/config; the model name is unrestricted. \
-             Enabling probes it first."
-          ~placeholder:"provider/model"
-          ?value:current ()
-        |> Option.map String.trim
-      with
-      | Some text when text <> "" -> (
-          match save_parse text with
-          | Some _ -> save_model_actions text
-          | None ->
-              dialog_alert ~title:"cxu save"
-                ~message:
-                  ("expected provider/model (got '" ^ text ^ "')")
-                ();
-              save_panel ())
-      | _ -> save_panel ())
+  | Some 0 | Some 1 -> save_panel ()
   | Some 2 -> (
+      (* List first (user 2026-12-29): existing models grouped
+         by provider with filter search; the custom
+         provider/model entry is the first row, not a bare
+         input box. *)
       let candidates = save_candidates () in
-      if candidates = [] then begin
-        dialog_alert ~title:"cxu save"
-          ~message:
-            "No relay or opencode.json models yet. Use \
-             Custom provider/model, or add a relay in \
-             /cxu-replay first."
-          ();
-        save_panel ()
-      end
-      else
-        match
-          dialog_select ~title:"cxu save · choose model"
-            ~placeholder:"filter models"
-            (List.map
-               (fun (model, source) ->
-                 opt ~description:source model)
-               candidates)
-        with
-        | Some index ->
-            save_model_actions (fst (List.nth candidates index))
-        | None -> save_panel ())
+      match
+        dialog_select
+          ~title:(tr "cxu.save.chooseTitle" "cxu save · choose model")
+          ~placeholder:(tr "cxu.save.filter" "filter models")
+          (opt
+             ~category:(tr "cxu.save.customCategory" "Custom")
+             ~description:
+               (tr "cxu.save.customDesc"
+                  "any provider/model, unrestricted name")
+             (tr "cxu.save.custom" "✎ Custom provider/model…")
+           :: List.map
+                (fun (model, source, category) ->
+                  opt ~category ~description:source model)
+                candidates)
+      with
+      | Some 0 -> (
+          match
+            dialog_prompt ~title:"Custom provider/model"
+              ~description:
+                "Any provider/model. The provider must exist in \
+                 cxu relay, opencode.json, or the host \
+                 catalog/config; the model name is unrestricted. \
+                 Enabling probes it first."
+              ~placeholder:"provider/model"
+              ?value:current ()
+            |> Option.map String.trim
+          with
+          | Some text when text <> "" -> (
+              match save_parse text with
+              | Some _ -> save_model_actions text
+              | None ->
+                  dialog_alert ~title:"cxu save"
+                    ~message:
+                      ("expected provider/model (got '" ^ text ^ "')")
+                    ();
+                  save_panel ())
+          | _ -> save_panel ())
+      | Some index ->
+          save_model_actions
+            (let model, _, _ = List.nth candidates (index - 1) in
+             model)
+      | None -> save_panel ())
   | Some 3 -> (
       match current with
       | Some model ->

@@ -420,6 +420,21 @@ let set_provider_exists_handler handler =
 let clear_provider_exists_handler () =
   provider_exists_handler_slot := None
 
+(* model.list: the host's available enabled models (same
+   caliber as /model) for plugin model pickers. Result
+   {models:[{providerID, providerName, modelID, name,
+   source}]}. Without a handler the list is explicitly
+   empty; plugins then fall back to their own candidates
+   plus the custom entry. *)
+let model_list_handler_slot :
+    (unit -> (Json.t, string) result) option ref =
+  ref None
+
+let set_model_list_handler handler =
+  model_list_handler_slot := Some handler
+
+let clear_model_list_handler () = model_list_handler_slot := None
+
 (* model.probe: one minimal real call to provider/model
    through the host's own routing (credentials and relay
    gateways live host-side, a plugin cannot reach them).
@@ -928,6 +943,19 @@ let on_reverse_from (caller : Plugin_js.host option) method_name params =
                 ("exists", Json.Bool false);
                 ("source", Json.String "unknown");
               ]))
+  else if method_name = "model.list" then
+    let* _params = params_object "model.list" params in
+    (match !model_list_handler_slot with
+     | Some handler -> (
+         match
+           (try handler () with exn -> Error (Printexc.to_string exn))
+         with
+         | Ok (Json.Object _ as result) -> Ok result
+         | Ok _ ->
+             Error "model.list handler returned a non-object result"
+         | Error message ->
+             Error ("model.list handler failed: " ^ message))
+     | None -> Ok (Json.Object [ ("models", Json.Array []) ]))
   else if method_name = "model.probe" then
     let* params = params_object "model.probe" params in
     let* provider_id =

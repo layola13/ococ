@@ -265,7 +265,13 @@ model name is never whitelist-checked) and `model.probe`
 error?, errorType?, status?}`, one minimal real call
 through host routing (credentials and relay gateways are
 host-side) with the upstream error verbatim. SDK:
-`provider_exists`, `model_probe`. See `/cxu-save` in
+`provider_exists`, `model_probe`. A third reverse RPC,
+`model.list` `{}` -> `{models: [{providerID, providerName,
+modelID, name, source}]}`, returns the host's available
+enabled models (same caliber as `/model`) for plugin model
+pickers; SDK `model_list`. Pickers list these first
+(grouped by provider, filterable) and keep a custom
+provider/model entry beside them. See `/cxu-save` in
 `plugins/cxu/`.
 
 The same dispatch may set a per-session dialogue call limit
