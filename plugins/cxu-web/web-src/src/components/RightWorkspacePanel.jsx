@@ -717,8 +717,13 @@ function TerminalTab({ t }) {
   const lines = active ? termLines(active.term) : [];
   // Painted colors/cursor come from the presented frame
   // (BSU snapshot during a ?2026 hold); input paths below
-  // keep reading the live term modes.
+  // keep reading the live term modes. Span styles resolve
+  // SGR inverse against the same presented defaults and
+  // reverse-video flag (XOR), never the live ones.
   const presented = active ? termPresentation(active.term) : null;
+  const spanOpts = presented
+    ? { fg: presented.fg, bg: presented.bg, reverseVideo: presented.reverseVideo }
+    : undefined;
   return (
     <TabShell t={t} title={t("terminal")}>
       <div className="term-tabs" role="tablist" aria-label={t("termTabs")}>
@@ -841,13 +846,13 @@ function TerminalTab({ t }) {
               if (data !== null && sendActive(data)) e.preventDefault();
             }}>{lines.map((spans, li) => (
               <span key={li}>{spans.map((s, si) => <span key={si} style={s.cursor
-                ? { ...styleCss(s.style),
+                ? { ...styleCss(s.style, spanOpts),
                     ...(presented.cursorStyle === 3 || presented.cursorStyle === 4
                       ? { boxShadow: `inset 0 -2px 0 ${presented.cursorColor || presented.fg}` }
                       : presented.cursorStyle === 5 || presented.cursorStyle === 6
                         ? { boxShadow: `inset 2px 0 0 ${presented.cursorColor || presented.fg}` }
                         : { background: presented.cursorColor || presented.fg, color: presented.bg }) }
-                : styleCss(s.style)}>{s.text}</span>)}{"\n"}</span>
+                : styleCss(s.style, spanOpts)}>{s.text}</span>)}{"\n"}</span>
             ))}</pre>
         </>}
     </TabShell>
