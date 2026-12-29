@@ -125,13 +125,19 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
     }
   };
   const pickMention = (i) => {
-    const path = mention.items[i];
+    const item = mention.items[i];
+    const path = item && item.path;
     if (!path || !taRef.current) return;
     const ta = taRef.current;
     const before = text.slice(0, mention.at), after = text.slice(ta.selectionStart);
     const next = before + "@" + path + " " + after;
     setText(next);
-    updatePane((p) => ({ ...p, mentioned: [...new Set([...p.mentioned, path])] }));
+    // Keep the fs/find workspace root with the relative path:
+    // send joins them into an absolute file:// URI (mention.js).
+    updatePane((p) => ({ ...p, mentioned: p.mentioned.some((m) =>
+      (typeof m === "string" ? m : m.path) === path
+      && (typeof m === "string" ? "" : m.directory || "") === (item.directory || ""))
+      ? p.mentioned : [...p.mentioned, { path, directory: item.directory || "" }] }));
     setMention({ items: [], idx: 0, at: -1 });
     requestAnimationFrame(() => { const pos = (before + "@" + path + " ").length; ta.focus(); ta.setSelectionRange(pos, pos); });
   };
@@ -146,7 +152,12 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
     mentionTimer.current = setTimeout(async () => {
       try {
         const data = await api("/api/fs/find?query=" + encodeURIComponent(m[2]));
-        const items = asArray(data, ["files", "matches"]).map((x) => (typeof x === "string" ? x : String(pick(x, "path", "name") || ""))).filter(Boolean).slice(0, 12);
+        // fs/find paths are relative to location.directory
+        // (original autocomplete rootDir); carry it per item.
+        const directory = String((data && data.location && data.location.directory) || "");
+        const items = asArray(data, ["files", "matches"])
+          .map((x) => ({ path: typeof x === "string" ? x : String(pick(x, "path", "name") || ""), directory }))
+          .filter((x) => x.path).slice(0, 12);
         setMention({ items, idx: 0, at });
       } catch (err) { setMention({ items: [], idx: 0, at: -1 }); toast(t("error") + ": " + errText(err), "error"); }
     }, 180);
@@ -220,18 +231,21 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
                 <button title="✕" onClick={() => updatePane((p) => ({ ...p, attachments: p.attachments.filter((_, j) => j !== i) }))}>✕</button>
               </span>
             ))}
-            {pane.mentioned.map((path) => (
-              <span key={path} className="achip"><span className="name">@{path}</span>
-                <button title="✕" onClick={() => updatePane((p) => ({ ...p, mentioned: p.mentioned.filter((x) => x !== path) }))}>✕</button>
+            {pane.mentioned.map((entry) => {
+              const path = typeof entry === "string" ? entry : entry.path;
+              return (
+              <span key={(typeof entry === "string" ? "" : entry.directory || "") + "\0" + path} className="achip"><span className="name">@{path}</span>
+                <button title="✕" onClick={() => updatePane((p) => ({ ...p, mentioned: p.mentioned.filter((x) => x !== entry) }))}>✕</button>
               </span>
-            ))}
+              );
+            })}
           </div>
           <div className="mention-wrap">
             {mention.items.length > 0 && (
               <div className="mention-list">
-                {mention.items.map((p, i) => (
-                  <button key={p} className={"mention-item" + (i === mention.idx ? " active" : "")}
-                    onMouseDown={(e) => { e.preventDefault(); pickMention(i); }}>@{p}</button>
+                {mention.items.map((item, i) => (
+                  <button key={item.path} className={"mention-item" + (i === mention.idx ? " active" : "")}
+                    onMouseDown={(e) => { e.preventDefault(); pickMention(i); }}>@{item.path}</button>
                 ))}
               </div>
             )}
