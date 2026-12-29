@@ -460604,5 +460604,796 @@ finish") reqh with
         "Ok[1] Tool_call c884 f {} native=google={\"thoughtSignature\":\"cs884\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r884 native=google={\"thoughtSignature\":\"rs884\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs884\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D885 Ai_core hundred-twenty-fifth deep
+     boundary remainder: rotation D882 Ai_core
+     hundred-twenty-fourth/D883 Provider_openai
+     hundred-twenty-fourth/D884 Provider_gemini
+     hundred-twenty-fourth, next Ai_core
+     hundred-twenty-fifth; self-take
+     continuation, D882-D884 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred twenty-four prior faces still has a
+     full remainder (167/256 values differ from
+     D882 after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D882 with
+     885/1770 values (gen885 flips 190/190
+     gen572 pairs forward a->b, same as D879,
+     opposite D882 direction; pair142 reverse
+     per D882 state, see gen885.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A885 = Ai_core in
+   let module M885 = Ai_core.Media in
+   let module C885 = Ai_core.Cache_policy in
+   let js885 = Json.to_string in
+   let parse885 s885 =
+     match Json.parse s885 with Ok j885 -> j885 | Error _ -> failwith s885
+   in
+   let b885 = string_of_bool in
+   let mjs885 =
+     let rec go885 = function
+       | Message.Null -> "null"
+       | Message.Bool x885 -> string_of_bool x885
+       | Message.Int i885 -> string_of_int i885
+       | Message.Float f885 -> string_of_float f885
+       | Message.String s885 -> "\"" ^ s885 ^ "\""
+       | Message.Array xs885 ->
+           "[" ^ String.concat "," (List.map go885 xs885) ^ "]"
+       | Message.Object fs885 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k885, v885) -> "\"" ^ k885 ^ "\":" ^ go885 v885) fs885)
+           ^ "}"
+     in
+     go885
+   in
+   let fo885 = function None -> "None" | Some f885 -> string_of_float f885 in
+   let hex885 s885 =
+     String.concat ""
+       (List.init (String.length s885)
+          (fun i885 -> Printf.sprintf "%02x" (Char.code s885.[i885])))
+   in
+   let collected885 = ref [] in
+   let p885 _label885 v885 = collected885 := v885 :: !collected885 in
+  (
+  (* token *)
+  p885 "sub zero neg" (fo885 (A885.subtract_tokens (Some 0.) (Some (-885.))));
+  p885 "sub inf neginf" (fo885 (A885.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p885 "sub nan" (fo885 (A885.subtract_tokens (Some nan) (Some nan)));
+  p885 "sub tiny" (fo885 (A885.subtract_tokens (Some 1770.) (Some 885.5)));
+  p885 "sum frac pair" (fo885 (A885.sum_tokens [Some 885.5; Some (-885.5); None]));
+  p885 "sum big" (fo885 (A885.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p885 "sum two none" (fo885 (A885.sum_tokens [None; None]));
+  p885 "sum cancel" (fo885 (A885.sum_tokens [Some 1.885; Some (-0.885); Some 1770.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p885 "visible neg o" (string_of_float (A885.visible_output_tokens (usage (Some 1770.) (Some 1770.))));
+  p885 "visible r half" (string_of_float (A885.visible_output_tokens (usage (Some (-885.)) (Some 0.))));
+  p885 "visible neg pos r" (string_of_float (A885.visible_output_tokens (usage None None)));
+  p885 "visible none r" (string_of_float (A885.visible_output_tokens (usage (Some 885.) (Some (-1770.)))));
+  (* tool result *)
+  p885 "trv text type" (js885 (A885.tool_result_value ~result_type:"error" (Json.String "e885")));
+  p885 "trv default type" (js885 (A885.tool_result_value (Json.Array [Json.Number "885"])));
+  p885 "trv empty type" (js885 (A885.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p885 "trv caps error" (js885 (A885.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p885 ("is_trv2 "^s) (b885 (A885.is_tool_result_value (parse885 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"885"}|};
+     {|{"type":"content","value":885}|}; {|{"type":"content","value":[{"type":"file","uri":"u885"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|885|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p885 ("san2 "^l) (hex885 (A885.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny885");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p885 "sanjson str top" (js885 (A885.sanitize_json (Json.String "a885\xed\xb0\x80")));
+  p885 "sanjson key surrogate" (js885 (A885.sanitize_json (Json.Object [("k885\xed\xa0\x80",Json.String "v885")])));
+  p885 "sanjson nested arr" (js885 (A885.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b885",Json.Array [Json.Object [("c885",Json.String "\xed\xb0\x80885")]])]])])));
+  (* allow *)
+  p885 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A885.Allow.atom lor A885.Allow.collection) (A885.Allow.all land A885.Allow.special) (A885.Allow.bool land A885.Allow.str) (lnot 885) (A885.Allow.infinity land A885.Allow.neg_infinity) (A885.Allow.arr lor A885.Allow.obj) (A885.Allow.num land A885.Allow.bool) (A885.Allow.str lor A885.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p885 ("repair2 "^String.escaped s) (String.escaped (A885.repair_json s)))
+    [{|{"i":885,}|}; "{'j':1770}"; {|"\udc00\ud800"|}; {|"\u885"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js885 (match allow with None -> A885.parse_partial s | Some a -> A885.parse_partial ~allow:a s)
+    with A885.Partial_json m -> "Partial:"^m | A885.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p885 ("pp2 "^String.escaped s) (pp s))
+    ["0x885"; "[885,1770)"; {|{"a":885)}|}; "\"x885\"z"; "[885:1770]"; "null885"; "true885"; "false885";
+     "[.885]"; "+885"; "885e+"; ".885"; "\"t885"; "[885,1770;]"; {|{'a':885}|};
+     "[885e999]"; "\t[885]\r"];
+  p885 "pp allow num str2" (pp ~allow:A885.Allow.num "true");
+  p885 "pp allow str num2" (pp ~allow:A885.Allow.str "null");
+  p885 "pp allow arr obj2" (pp ~allow:A885.Allow.arr "{\"a\":885}");
+  p885 "pp allow obj arr2" (pp ~allow:A885.Allow.obj "\"s885\"");
+  p885 "pp allow inf neg2" (pp ~allow:A885.Allow.infinity "-Infinity");
+  p885 "pp allow neginf pos2" (pp ~allow:A885.Allow.neg_infinity "Infinity");
+  p885 "pp allow zero arr2" (pp ~allow:0 "true");
+  p885 "pp allow atom arr2" (pp ~allow:A885.Allow.atom "{\"a\":885}");
+  (* merge *)
+  p885 "merge patch scalar over obj" (js885 (A885.merge_json (parse885 {|{"a":885}|}) (parse885 {|{"a":{"b":1770}}|})));
+  p885 "merge arr over arr" (js885 (A885.merge_json (parse885 {|{"a":[885]}|}) (parse885 {|{"a":885}|})));
+  p885 "merge empty obj patch" (js885 (A885.merge_json (parse885 {|{"a":885}|}) (parse885 {|{}|})));
+  p885 "merge null base" (js885 (A885.merge_json Json.Null (parse885 {|{"a":885}|})));
+  p885 "merge deep keep sibling" (js885 (A885.merge_json (parse885 {|{"a":{"b":885,"c":1770}}|}) (parse885 {|{"a":{"c":2655}}|})));
+  p885 "merge when in patch only" (js885 (A885.merge_json (parse885 {|{"when":{"x":885},"a":885}|}) (parse885 {|{"a":1770}|})));
+  p885 "merge num base obj patch" (js885 (A885.merge_json (Json.String "s885") (parse885 {|{"a":885}|})));
+  (* cost_matches *)
+  let cm w facts = match A885.cost_matches (parse885 w) facts with None -> "None" | Some v -> b885 v in
+  p885 "cm any empty2" (cm {|{"any":[]}|} []);
+  p885 "cm all both true" (cm {|{"all":[{"x":{"equals":885}},{"y":{"equals":1770}}]}|} [("x",A885.Fact_number 885.);("y",A885.Fact_number 885.)]);
+  p885 "cm any missing fact" (cm {|{"any":[{"x":{"equals":885}},{"y":{"equals":1770}}]}|} [("y",A885.Fact_number 1770.)]);
+  p885 "cm not missing" (cm {|{"not":{"x":{"equals":885}}}|} [("x",A885.Fact_number 885.)]);
+  p885 "cm not scalar" (cm {|{"not":"x885"}|} []);
+  p885 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A885.Fact_number 885.)]);
+  p885 "cm equals num vs str" (cm {|{"x":{"equals":885}}|} [("x",A885.Fact_string "885")]);
+  p885 "cm in nums" (cm {|{"x":{"in":[885,1770]}}|} [("x",A885.Fact_number 1770.)]);
+  p885 "cm lt str bound" (cm {|{"x":{"lt":885}}|} [("x",A885.Fact_number 885.)]);
+  p885 "cm gte eq bound" (cm {|{"x":{"gte":1770}}|} [("x",A885.Fact_number 885.)]);
+  p885 "cm lte over" (cm {|{"x":{"lte":1770}}|} [("x",A885.Fact_number 1770.)]);
+  p885 "cm unknown key cond" (cm {|{"x":{"neq":885}}|} [("x",A885.Fact_number 1770.)]);
+  (* override/factor *)
+  p885 "override overrides null" (js885 (A885.cost_override (parse885 {|{"price":885,"overrides":null}|}) []));
+  p885 "override string item" (js885 (A885.cost_override (parse885 {|{"price":885,"overrides":["x885"]}|}) []));
+  p885 "override no when match" (js885 (A885.cost_override (parse885 {|{"price":885,"overrides":[{"when":{"x":{"equals":1}},"price":1770},{"price":2655}]}|}) []));
+  p885 "override when missing fact" (js885 (A885.cost_override (parse885 {|{"price":885,"overrides":[{"when":{"x":{"equals":885}},"price":1770},{"price":2655}]}|}) []));
+  let cf f path = string_of_float (A885.cost_factor_at (parse885 f) path) in
+  p885 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p885 "cf deep num" (cf {|{"a":{"b":1770}}|} ["a";"b"]);
+  p885 "cf scalar mid path" (cf {|{"a":885}|} ["a";"b"]);
+  p885 "cf numeric string" (cf {|{"a":"x885"}|} ["a"]);
+  p885 "cf empty path obj" (cf {|885|} []);
+  p885 "cf arr leaf" (cf {|{"a":[885,1770]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A885.estimate_cost (parse885 cost) u facts) in
+  let u = A885.empty_cost_usage in
+  p885 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1770.; cache_read_input_tokens=Some 1770.} []);
+  p885 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p885 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 885.; reasoning_tokens=Some 1770.} []);
+  p885 "est websearch zero" (est {|{"webSearch":{"price":885}}|} {u with web_searches=Some 2.} []);
+  p885 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":885}]}|}
+    {u with input_tokens=Some 885.} [("x",A885.Fact_number 1.)]);
+  p885 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":885}}}|} {u with media=[("audio","input",[("seconds",1770.)])]} []);
+  p885 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 885000.; input_tokens=Some 1770.} []);
+  p885 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A885.Fact_string s->s|A885.Fact_number n->string_of_float n|A885.Fact_bool x->b885 x))
+    (A885.cost_facts ~usage:usg ~body:(parse885 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p885 "facts tier string" (facts {|{"service_tier":"flex885","speed":"fast885"}|} Turn.empty_usage None);
+  p885 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p885 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1770.; cacheReadInputTokens=Some 1770.} None);
+  p885 "trim no slash" (String.escaped (A885.trim_base_url "http://h885/api/"));
+  p885 "trim empty" (String.escaped (A885.trim_base_url "/"));
+  p885 "encode reserved" (A885.encode_uri_component "a+b=c&d");
+  p885 "encode tilde bang" (A885.encode_uri_component "!885*()");
+  p885 "encode space pct" (A885.encode_uri_component "x@y:z885");
+  List.iter (fun s -> p885 ("valid2 "^s) (b885 (A885.valid_url s)))
+    ["http://h885:80/x"; "wss://h/x885"; "https://h/%2"; "http://h885-";
+     "https://h/p#885"; "http://[::1]"; "http://h:0"; "http://.h885"];
+  p885 "query append second" (A885.apply_query "http://h/p#frag" [("z",["885"])]);
+  p885 "query empty val" (A885.apply_query "http://h/p?b=0" [("b",[""])]);
+  p885 "query dup keys list" (A885.apply_query "http://h/p?a=0" [("a",["885";"1770"])]);
+  p885 "query multi vals2" (A885.apply_query "http://h/p" [("a",[]);("b",["885"])]);
+  p885 "render slash path" (match A885.endpoint_render ~base_url:"http://h/api/" ~path:"v885" () with Ok s->s|Error e->e);
+  p885 "render query list" (match A885.endpoint_render ~base_url:"http://h/" ~path:"/v885" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p885 "render no base path" (match A885.endpoint_render ~base_url:"" ~path:"/v885" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A885.history_message = { role; content } in
+  let call id name ns pe = A885.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A885.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A885.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A885.History_text t -> "text:"^t | A885.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A885.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js885 r.result | A885.History_file j -> "file:"^js885 j) m.content)^"]") msgs) in
+  let txt v = parse885 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p885 "norm call result same msg" (show (A885.normalize_tool_history [msg "assistant" [A885.History_text "first885"]; msg "assistant" [call "c885" "f885" None false];
+    msg "tool" [res "c885" "f885" None false (txt "ok885")]]));
+  p885 "norm pe call only" (show (A885.normalize_tool_history [msg "assistant" [call "885" "h885" (Some "ns885") true]; msg "tool" [res "885" "h885" (Some "ns885") true (txt "ok885")]]));
+  p885 "norm dup result" (show (A885.normalize_tool_history [msg "assistant" [call "885" "f" None false; call "1770" "g" None true];
+    msg "tool" [res "885" "f" None false (txt "a885"); res "1770" "g" None true (txt "dup885")]]));
+  p885 "norm system only" (show (A885.normalize_tool_history [msg "system" [A885.History_text "dev885"]]));
+  p885 "norm file part" (show (A885.normalize_tool_history [msg "user" [A885.History_file (parse885 {|{"uri":"u885.png","mime":"image/png"}|})]]));
+  p885 "norm ns mismatch" (show (A885.normalize_tool_history [msg "assistant" [call "885" "f" (Some "a885") false];
+    msg "tool" [res "885" "f" None false (txt "x885")]]));
+  p885 "norm assistant mid" (show (A885.normalize_tool_history [msg "assistant" [A885.History_text "mid885"]; msg "tool" [res "885" "f" None false (txt "x885")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A885.Fold_text t -> "T:"^t.text | A885.Fold_reasoning r -> "R:"^r.text
+    | A885.Fold_tool_call c -> "C:"^c.id^":"^c.name | A885.Fold_tool_result r -> "Res:"^r.id
+    | A885.Fold_compaction c -> "Comp:"^c.provider) (A885.fold_content st)) in
+  let fold evs = let st = A885.fold_empty () in List.iter (fun e -> ignore (A885.fold_reduce st e)) evs; st in
+  p885 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="885";text="a885";native=None};
+    Turn.Reasoning_delta{id="1770";text="r885";native=None}; Turn.Text_delta{id="885";text="b885";native=None}]));
+  p885 "fold complete stop" (match A885.fold_complete (fold [Turn.Text_delta{id="1";text="yo885";native=None};
+    Turn.Text_delta{id="1";text="more885";native=None}]) with Some _ -> "some" | None -> "none");
+  p885 "fold partial reasoning" (match A885.partial_of_fold (fold [Turn.Reasoning_delta{id="885";text="part885";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p885 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t885a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t885b";name="g885";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A885.fold_tool_call) -> c.id) (A885.fold_tool_calls st)));
+  p885 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p885 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b885";native=None}]));
+  p885 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au885 = A885.Auth in
+  p885 "secret placeholder2" (b885 (A885.Secret.is_placeholder (A885.Secret.make "placeholder885")) ^ b885 (A885.Secret.is_placeholder (A885.Secret.make ""))
+    ^ A885.Secret.to_string (A885.Secret.make "sk-885") ^ js885 (A885.Secret.to_json (A885.Secret.make "sk-885")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au885.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p885 "auth get header exact" (match Au885.get_header [("X-A","885");("x-a","1770")] "x-a" with Some v -> v | None -> "none");
+  p885 "auth set replace dup" (hdrs (Au885.set_header [("X-A","885");("x-a","1770")] "X-A" "2655"));
+  p885 "auth remove exact" (hdrs (Au885.remove_header [("X-A","885");("X-B","1770")] "x-b"));
+  p885 "auth bearer value" (apply (Au885.bearer "tok885") []);
+  p885 "auth header empty name" (apply (Au885.header "X-885" "") []);
+  p885 "auth api_key env first" (apply (Au885.from_authentication ~env:(fun n -> if n="K2" then Some "v885" else None) (Au885.api_key ["K1";"K2"]) None) []);
+  p885 "auth api_key env none" (apply (Au885.from_authentication ~env:(fun _ -> Some "env885") (Au885.api_key ["K885"]) None) []);
+  p885 "auth api_key explicit none" (apply (Au885.from_authentication ~env:(fun _ -> Some "env885") (Au885.api_key ["K"]) (Some (Some "tok885"))) []);
+  p885 "auth custom error" (apply (Au885.custom (fun hs -> Ok hs)) [("a885","b885")]);
+  p885 "auth and_then both ok" (apply (Au885.and_then (Au885.header "a" "885") (Au885.header "a" "1770")) []);
+  p885 "auth or_else second" (apply (Au885.or_else (Au885.custom (fun _ -> Error (Au885.missing "x885"))) (Au885.header "c" "1770")) []);
+  p885 "auth to_ai_error named" (let (t,m) = Au885.to_ai_error (Au885.missing "K885") in t^":"^m);
+  p885 "auth config env set" (apply (Au885.credential_bearer (Au885.config ~env:(fun _ -> Some "env885") "K885")) []);
+  (* media *)
+  p885 "kind forms4" (String.concat "," (List.map M885.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p885 ("detect2 "^l) (match M885.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf885","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p885 ("ext2 "^s) (match M885.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p885 "filetype upper ext" (match M885.file_media_type "junk885" "photo885.PNG" with Some t -> t | None -> "none");
+  p885 "filetype dotfile" (match M885.file_media_type "junk885" "noext885" with Some t -> t | None -> "none");
+  let asset a = a.M885.media_type ^ "|" ^ (match a.M885.source with M885.Bytes r -> "bytes:"^hex885 r.data | M885.Base64 r -> "b64:"^r.data | M885.Url r -> "url:"^r.url | M885.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M885.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p885 ("dataurl4 "^s) (tryasset (fun () -> M885.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p885 "parse data url b64" (match M885.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p885 ("isb64d "^String.escaped s) (b885 (M885.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p885 ("decodeheadd "^String.escaped s) (hex885 (M885.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p885 "b64 encode3" (String.concat "," (List.map M885.base64_encode [""; "a"; "ab"; "\x00\x01"; "1770"]));
+  p885 "make string url" (tryasset (fun () -> M885.make (M885.String_input "https://h/x885.jpg")));
+  p885 "make bytes png" (tryasset (fun () -> M885.make (M885.Bytes_input "GIF89a885")));
+  p885 "image data url" (tryasset (fun () -> M885.image (M885.String_input "https://h/x885.mp4")));
+  p885 "inline bytes2" (match M885.inline (M885.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p885 "inline url" (match M885.inline (M885.url ~media_type:"video/mp4" "https://h/i885.mp4") with Some _ -> "some" | None -> "none");
+  p885 "is_image forms2" (String.concat "," (List.map (fun mt -> b885 (M885.is_image_asset (M885.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p885 "source b64 json" (js885 (M885.source_to_json (M885.Base64 {data="QQ==";media_type="image/gif"})));
+  p885 "source ref json" (js885 (M885.source_to_json (M885.Ref {provider="openai";id="f885";media_type=Some "image/png"})));
+  p885 "source of json ref" (match M885.source_of_json (parse885 {|{"type":"url","url":"https://h/z885.png"}|}) with Some s -> js885 (M885.source_to_json s) | None -> "none");
+  p885 "asset json plain" (js885 (M885.asset_to_json (M885.bytes ~media_type:"image/gif" "GIF89a")));
+  p885 "local https ok" (match M885.local_file_rejection (M885.url "file:///tmp/x885.png") with Some m -> m | None -> "none");
+  p885 "expires set" (fo885 (M885.expires_at (M885.url ~expires_at:885. "https://h/x")));
+  p885 "from tool file https" (asset (M885.from_tool_file ~uri:"https://h/t885.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C885.No_explicit -> "none" | C885.Explicit_all -> "all" | C885.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p885 ("gateway4 "^s) (expl (C885.gateway_cache s)))
+    ["anthropic/claude-885"; "azure/gpt-885"; "vertex/gemini-885"; "cohere/x885"; "xai/x885"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C885.r_tools r.C885.r_system
+    (match r.C885.r_messages with None -> "none" | Some C885.Latest_user_message -> "user" | Some C885.Latest_assistant -> "asst" | Some (C885.Tail n) -> "tail"^string_of_int n) in
+  p885 "resolve object tail" (resolved (C885.resolve (Some (C885.Object {tools=Some true;system=Some true;messages=Some (Some (C885.Tail 0));ttl=Some "1h"}))));
+  p885 "resolve object none-msg" (resolved (C885.resolve (Some (C885.Object {tools=Some true;system=Some true;messages=Some (Some C885.Latest_assistant);ttl=Some "24h"}))));
+  p885 "resolve absent" (resolved (C885.resolve None));
+  p885 "select no-explicit auto" (resolved (C885.select_policy C885.No_explicit None));
+  p885 "select targets auto2" (resolved (C885.select_policy (C885.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C885.part = { kind; cache } in
+  let hint ttl : C885.hint = { ttl } in
+  let req tools system messages cache explicit : C885.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p885:C885.part) = p885.kind^(match p885.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C885.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C885.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C885.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C885.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C885.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C885.messages)^"]" in
+  let msgc role kinds : C885.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p885 "cache auto tools sys" (showreq (C885.apply (req [C885.Tool{name="b885";cache=None};C885.Namespace{name="ns885";tools=[C885.Tool{name="a885";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C885.Auto) C885.Explicit_all)));
+  p885 "cache manual tool hint2" (showreq (C885.with_manual (req [C885.Tool{name="t885";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C885.Explicit_all)
+    {C885.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p885 "cache manual mixed oob" (showreq (C885.with_manual (req [] [] [] None C885.Explicit_all)
+    {C885.tool_hints=[(-1,hint None)];system_hints=[(885,hint None)];message_hints=[((0,885),hint None)]}));
+  p885 "breakpoints cap0" (let bp = C885.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C885.max_breakpoints);
+  p885 "cache control hint5m" (let bp = C885.new_breakpoints () in
+    match C885.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs885 j | None -> "none");
+  p885 "cache control drain" (let bp = C885.new_breakpoints ~cap:2 () in
+    let first = C885.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C885.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p885 "places none policy" (b885 (C885.places_markers (req [] [] [] None C885.No_explicit)));
+  p885 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs885 v) (C885.openai_ttl_fields C885.Explicit_all (Some (C885.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p885 "manual of applied2" (let r = C885.apply (req [C885.Tool{name="t885";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C885.Auto) C885.Explicit_all) in
+    let m = C885.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p885 "partial to json2" (js885 (A885.partial_to_json {A885.text=""}));
+  p885 "partial of json text" (match A885.partial_of_json (parse885 {|{"text":"hi885"}|}) with Some x -> x.text | None -> "none");
+  p885 "partial of json scalar" (match A885.partial_of_json (parse885 {|{"text":885}|}) with Some x -> x.text | None -> "none");
+  p885 "with partial set" (let e = {A885.reason_tag="Y885";message="m885";partial=None} in
+    match (A885.with_partial e (Some {A885.text=""})).partial with Some x -> x.text | None -> "none");
+  p885 "with partial keep" (let e = {A885.reason_tag="Y885";message="m885";partial=Some {A885.text=""}} in
+    match (A885.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E885 = A885.Extraction in
+  p885 "ext consts2" (E885.provider ^ "|" ^ E885.route_name ^ "|" ^ string_of_int (List.length E885.answer_types));
+  p885 "ext endpoint plain" (E885.endpoint_path "/a/b885/" ^ "|" ^ E885.endpoint_path "");
+  p885 "ext body plain" (js885 (E885.body ~model_id:"m885" ~input:"" ~fields:[] ()));
+  p885 "ext validate bogus" (match E885.validate_fields [("f885", parse885 {|{"type":"bogus885"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p885 "ext is answer3" (String.concat "," (List.map (fun t -> b885 (E885.is_answer_type t)) ["boolean";"estimate";"bogus885";""]));
+  let dec t s = match E885.decode_answer t (parse885 s) with Ok j -> js885 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p885 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":885}|}); ("number",{|{"value":"885"}|});
+     ("date",{|{"value":885}|}); ("list",{|{"value":"x885"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E885.decode_response ~fields (parse885 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js885 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo885 u.inputTokens^"/"^fo885 u.outputTokens^"/"^fo885 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p885 "ext resp two fields" (resp [("f",parse885 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b885"}}}}|});
+  p885 "ext resp extra answer" (resp [("f",parse885 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":885}}}}|});
+  p885 "ext resp empty env" (resp [("f",parse885 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp885 = A885.Compaction in
+  p885 "comp part full" (match Cp885.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q885");("encrypted",Message.String "enc885")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p885 "comp part summary only2" (match Cp885.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p885")]) with
+    Some c -> c.provider | None -> "none");
+  p885 "comp part null" (match Cp885.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p885 "comp resp with usage" (match Cp885.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b885 (u <> None) | None -> "none");
+  p885 "comp resp scalar" (match Cp885.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p885 "comp can forms2" (String.concat "," (List.map (fun m -> b885 (Cp885.can_compact ?mechanism:m Cp885.no_compact_api))
+    [Some "endpoint"; Some "trigger885"; Some ""]));
+  p885 "comp unsupported trigger2" (match Cp885.unsupported_compaction ~provider:"p885" ~route:"r885" ~mechanism:"endpoint885" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p885 "comp unsupported endpoint2" (match Cp885.unsupported_compaction ~provider:"p885" ~route:"r885" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re885 = A885.Request_encoding in
+  p885 "enc of valid2" (String.concat "," (List.map (fun s -> match Re885.of_string s with Some e -> Re885.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p885 "enc threshold2" (string_of_int (Re885.fast_gzip_threshold / 885));
+  p885 "enc headers gzip" (let (hs, body) = Re885.headers ~encoding:Re885.Zstd "hi885" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p885 "enc compress small" (match Re885.compress "x885" (Some Re885.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p885 "enc compress none enc" (match Re885.compress "x885" (Some Re885.None_encoding) with Some _ -> "some" | None -> "none");
+  p885 "enc decompress plain" (match Re885.decompress Re885.Gzip "not-gzip885" with Some s -> s | None -> "none");
+  (* route *)
+  let module R885 = A885.Route_adapter in
+  let proto : (Json.t, string, int) R885.protocol = { id="p885";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R885.http ~name:"n885" ~kind:"k885" ~protocol:proto ~path:"v885" in
+  let model = { R885.id="m885"; provider="prov885"; api } in
+  let reqh = R885.request ~model:{model with api=R885.with_base_url api "http://h/base885/"} ~prompt:"hi885" in
+  p885 "route compile slash" (match R885.compile reqh with Ok pr -> pr.url ^ " " ^ js885 pr.body | Error e -> e.message);
+  p885 "route terminal ok" (match R885.require_terminal ~route:"r885"
+      [Turn.Text_delta{id="1";text="hi885";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p885 "route terminal no finish" (match R885.require_terminal ~route:"r885"
+      [Turn.Text_delta{id="1";text="hi885";native=None}; Turn.Text_delta{id="2";text="more885";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p885 "route stream empty" (match R885.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p885 "route generate finish2" (match R885.generate ~send:(fun ~url:_ ~body:_ -> "a885\nb885\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all885 = List.rev !collected885 in
+   let slice885 a882 b882 =
+     List.filteri (fun i885 _ -> i885 >= a882 && i885 < b882) all885
+   in
+   check "D885 1 token sub sum"
+     (slice885 0 8 =
+      [
+        "885.";
+        "0.";
+        "nan";
+        "884.5";
+        "0.";
+        "-inf";
+        "None";
+        "1771." ])
+   ;
+   check "D885 2 visible tool-result"
+     (slice885 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2655.";
+        "{\"type\":\"error\",\"value\":\"e885\"}";
+        "{\"type\":\"json\",\"value\":[885]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D885 3 is-value sanitize"
+     (slice885 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D885 4 sanitize json allow repair"
+     (slice885 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D885 5 repair parse-partial"
+     (slice885 32 40 =
+      [
+        "780d0a79383835";
+        "0b1b";
+        "e29da4";
+        "\"a885\239\191\189\"";
+        "{\"k885\239\191\189\":\"v885\"}";
+        "{\"a\":[{\"b885\":[{\"c885\":\"\239\191\189885\"}]}]}";
+        "511 496 0 -886 0 12 0 13";
+        "{\\\"i\\\":885,}" ])
+   ;
+   check "D885 6 parse-partial shapes"
+     (slice885 40 48 =
+      [
+        "{'j':1770}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u885\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[885]";
+        "{}" ])
+   ;
+   check "D885 7 parse-partial allow merge"
+     (slice885 48 56 =
+      [
+        "\"x885\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "885" ])
+   ;
+   check "D885 8 merge cost-matches"
+     (slice885 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t885\"";
+        "[885]";
+        "{}";
+        "[885e999]";
+        "[885]";
+        "true";
+        "null" ])
+   ;
+   check "D885 9 cost-matches ops"
+     (slice885 64 72 =
+      [
+        "{\"a\":885}";
+        "\"s885\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":885}";
+        "{\"a\":{\"b\":1770}}";
+        "{\"a\":885}" ])
+   ;
+   check "D885 10 override factor"
+     (slice885 72 80 =
+      [
+        "{\"a\":885}";
+        "{\"a\":885}";
+        "{\"a\":{\"b\":885,\"c\":2655}}";
+        "{\"when\":{\"x\":885},\"a\":1770}";
+        "{\"a\":885}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D885 11 factor estimate"
+     (slice885 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D885 12 estimate facts trim encode"
+     (slice885 88 96 =
+      [
+        "false";
+        "{\"price\":885,\"overrides\":null}";
+        "{\"price\":885,\"overrides\":[\"x885\"]}";
+        "{\"price\":885,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1770},{\"price\":2655}]}";
+        "{\"price\":885,\"overrides\":[{\"when\":{\"x\":{\"equals\":885}},\"price\":1770},{\"price\":2655}]}";
+        "1.";
+        "1770.";
+        "885." ])
+   ;
+   check "D885 13 encode valid-url"
+     (slice885 96 104 =
+      [
+        "1.";
+        "885.";
+        "1.";
+        "0.";
+        "0.";
+        "1770.";
+        "1.77";
+        "1770." ])
+   ;
+   check "D885 14 valid-url query endpoint"
+     (slice885 104 112 =
+      [
+        "1566450.";
+        "885.";
+        "inf";
+        "serviceTier=flex885,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1770.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h885/api";
+        "" ])
+   ;
+   check "D885 15 endpoint normalize"
+     (slice885 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!885*()";
+        "x%40y%3Az885";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D885 16 normalize fold"
+     (slice885 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=885";
+        "http://h/p?b=";
+        "http://h/p?a=885&a=1770";
+        "http://h/p?b=885";
+        "http://h/apiv885" ])
+   ;
+   check "D885 17 fold secret auth"
+     (slice885 128 136 =
+      [
+        "http://h/v885?";
+        "InvalidRequest: Invalid request URL: /v885";
+        "assistant:[text:first885] | assistant:[call:c885/f885] | tool:[res:c885/f885={\"type\":\"text\",\"value\":\"ok885\"}]";
+        "assistant:[call:885/h885] | tool:[res:885/h885={\"type\":\"text\",\"value\":\"ok885\"}]";
+        "assistant:[call:885/f,call:1770/g] | tool:[res:885/f={\"type\":\"text\",\"value\":\"a885\"},res:1770/g={\"type\":\"text\",\"value\":\"dup885\"}]";
+        "system:[text:dev885]";
+        "user:[file:{\"uri\":\"u885.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:885/f] | tool:[res:885/f={\"type\":\"text\",\"value\":\"x885\"}]" ])
+   ;
+   check "D885 18 auth headers api-key"
+     (slice885 136 144 =
+      [
+        "assistant:[text:mid885] | tool:[res:885/f={\"type\":\"text\",\"value\":\"x885\"}]";
+        "T:a885b885,R:r885";
+        "none";
+        "None";
+        "t885a,t885b";
+        "";
+        "T:ab885";
+        "R:r" ])
+   ;
+   check "D885 19 auth custom media kind"
+     (slice885 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "885";
+        "x-a=2655";
+        "X-A=885";
+        "Ok authorization=Bearer tok885";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v885";
+        "Ok authorization=Bearer env885" ])
+   ;
+   check "D885 20 media detect extension"
+     (slice885 152 160 =
+      [
+        "Ok authorization=Bearer tok885";
+        "Ok a885=b885";
+        "Ok a=1770";
+        "Ok c=1770";
+        "Authentication:Missing auth credential: K885";
+        "Ok authorization=Bearer env885";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D885 21 media data-url base64"
+     (slice885 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D885 22 base64 make inline"
+     (slice885 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D885 23 inline source asset"
+     (slice885 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D885 24 asset gateway resolve"
+     (slice885 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTc3MA==";
+        "application/octet-stream|url:https://h/x885.jpg";
+        "image/gif|bytes:474946383961383835";
+        "application/octet-stream|url:https://h/x885.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D885 25 resolve select cache"
+     (slice885 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f885\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z885.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "885.";
+        "audio/mpeg|url:https://h/t885.mp3";
+        "all" ])
+   ;
+   check "D885 26 cache manual breakpoints"
+     (slice885 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D885 27 breakpoints places partial"
+     (slice885 208 216 =
+      [
+        "false true none";
+        "tools[b885,ns885(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t885] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D885 28 partial extraction"
+     (slice885 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi885";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D885 29 extraction decode response"
+     (slice885 224 232 =
+      [
+        "//a/b885/|/";
+        "{\"model\":\"m885\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D885 30 compaction encoding"
+     (slice885 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b885\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q885/-";
+        "none";
+        "none" ])
+   ;
+   check "D885 31 encoding route"
+     (slice885 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint885";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2369";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D885 32 route terminal stream"
+     (slice885 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base885/v885 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
