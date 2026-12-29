@@ -441445,5 +441445,796 @@ finish") reqh with
         "Ok[1] Tool_call c860 f {} native=google={\"thoughtSignature\":\"cs860\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r860 native=google={\"thoughtSignature\":\"rs860\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs860\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D861 Ai_core hundred-seventeenth deep
+     boundary remainder: rotation D858 Ai_core
+     hundred-sixteenth/D859 Provider_openai
+     hundred-sixteenth/D860 Provider_gemini
+     hundred-sixteenth, next Ai_core
+     hundred-seventeenth; self-take continuation,
+     D858-D860 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred sixteen
+     prior faces still has a full remainder
+     (167/256 values differ from D858 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D858 with
+     861/1722 values (gen861 flips 190/190
+     gen572 pairs forward a->b, same as D855,
+     opposite D858 direction; pair142 reverse
+     per D858 state, see gen861.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A861 = Ai_core in
+   let module M861 = Ai_core.Media in
+   let module C861 = Ai_core.Cache_policy in
+   let js861 = Json.to_string in
+   let parse861 s861 =
+     match Json.parse s861 with Ok j861 -> j861 | Error _ -> failwith s861
+   in
+   let b861 = string_of_bool in
+   let mjs861 =
+     let rec go861 = function
+       | Message.Null -> "null"
+       | Message.Bool x861 -> string_of_bool x861
+       | Message.Int i861 -> string_of_int i861
+       | Message.Float f861 -> string_of_float f861
+       | Message.String s861 -> "\"" ^ s861 ^ "\""
+       | Message.Array xs861 ->
+           "[" ^ String.concat "," (List.map go861 xs861) ^ "]"
+       | Message.Object fs861 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k861, v861) -> "\"" ^ k861 ^ "\":" ^ go861 v861) fs861)
+           ^ "}"
+     in
+     go861
+   in
+   let fo861 = function None -> "None" | Some f861 -> string_of_float f861 in
+   let hex861 s861 =
+     String.concat ""
+       (List.init (String.length s861)
+          (fun i861 -> Printf.sprintf "%02x" (Char.code s861.[i861])))
+   in
+   let collected861 = ref [] in
+   let p861 _label861 v861 = collected861 := v861 :: !collected861 in
+  (
+  (* token *)
+  p861 "sub zero neg" (fo861 (A861.subtract_tokens (Some 0.) (Some (-861.))));
+  p861 "sub inf neginf" (fo861 (A861.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p861 "sub nan" (fo861 (A861.subtract_tokens (Some nan) (Some nan)));
+  p861 "sub tiny" (fo861 (A861.subtract_tokens (Some 1722.) (Some 861.5)));
+  p861 "sum frac pair" (fo861 (A861.sum_tokens [Some 861.5; Some (-861.5); None]));
+  p861 "sum big" (fo861 (A861.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p861 "sum two none" (fo861 (A861.sum_tokens [None; None]));
+  p861 "sum cancel" (fo861 (A861.sum_tokens [Some 1.861; Some (-0.861); Some 1722.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p861 "visible neg o" (string_of_float (A861.visible_output_tokens (usage (Some 1722.) (Some 1722.))));
+  p861 "visible r half" (string_of_float (A861.visible_output_tokens (usage (Some (-861.)) (Some 0.))));
+  p861 "visible neg pos r" (string_of_float (A861.visible_output_tokens (usage None None)));
+  p861 "visible none r" (string_of_float (A861.visible_output_tokens (usage (Some 861.) (Some (-1722.)))));
+  (* tool result *)
+  p861 "trv text type" (js861 (A861.tool_result_value ~result_type:"error" (Json.String "e861")));
+  p861 "trv default type" (js861 (A861.tool_result_value (Json.Array [Json.Number "861"])));
+  p861 "trv empty type" (js861 (A861.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p861 "trv caps error" (js861 (A861.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p861 ("is_trv2 "^s) (b861 (A861.is_tool_result_value (parse861 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"861"}|};
+     {|{"type":"content","value":861}|}; {|{"type":"content","value":[{"type":"file","uri":"u861"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|861|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p861 ("san2 "^l) (hex861 (A861.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny861");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p861 "sanjson str top" (js861 (A861.sanitize_json (Json.String "a861\xed\xb0\x80")));
+  p861 "sanjson key surrogate" (js861 (A861.sanitize_json (Json.Object [("k861\xed\xa0\x80",Json.String "v861")])));
+  p861 "sanjson nested arr" (js861 (A861.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b861",Json.Array [Json.Object [("c861",Json.String "\xed\xb0\x80861")]])]])])));
+  (* allow *)
+  p861 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A861.Allow.atom lor A861.Allow.collection) (A861.Allow.all land A861.Allow.special) (A861.Allow.bool land A861.Allow.str) (lnot 861) (A861.Allow.infinity land A861.Allow.neg_infinity) (A861.Allow.arr lor A861.Allow.obj) (A861.Allow.num land A861.Allow.bool) (A861.Allow.str lor A861.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p861 ("repair2 "^String.escaped s) (String.escaped (A861.repair_json s)))
+    [{|{"i":861,}|}; "{'j':1722}"; {|"\udc00\ud800"|}; {|"\u861"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js861 (match allow with None -> A861.parse_partial s | Some a -> A861.parse_partial ~allow:a s)
+    with A861.Partial_json m -> "Partial:"^m | A861.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p861 ("pp2 "^String.escaped s) (pp s))
+    ["0x861"; "[861,1722)"; {|{"a":861)}|}; "\"x861\"z"; "[861:1722]"; "null861"; "true861"; "false861";
+     "[.861]"; "+861"; "861e+"; ".861"; "\"t861"; "[861,1722;]"; {|{'a':861}|};
+     "[861e999]"; "\t[861]\r"];
+  p861 "pp allow num str2" (pp ~allow:A861.Allow.num "true");
+  p861 "pp allow str num2" (pp ~allow:A861.Allow.str "null");
+  p861 "pp allow arr obj2" (pp ~allow:A861.Allow.arr "{\"a\":861}");
+  p861 "pp allow obj arr2" (pp ~allow:A861.Allow.obj "\"s861\"");
+  p861 "pp allow inf neg2" (pp ~allow:A861.Allow.infinity "-Infinity");
+  p861 "pp allow neginf pos2" (pp ~allow:A861.Allow.neg_infinity "Infinity");
+  p861 "pp allow zero arr2" (pp ~allow:0 "true");
+  p861 "pp allow atom arr2" (pp ~allow:A861.Allow.atom "{\"a\":861}");
+  (* merge *)
+  p861 "merge patch scalar over obj" (js861 (A861.merge_json (parse861 {|{"a":861}|}) (parse861 {|{"a":{"b":1722}}|})));
+  p861 "merge arr over arr" (js861 (A861.merge_json (parse861 {|{"a":[861]}|}) (parse861 {|{"a":861}|})));
+  p861 "merge empty obj patch" (js861 (A861.merge_json (parse861 {|{"a":861}|}) (parse861 {|{}|})));
+  p861 "merge null base" (js861 (A861.merge_json Json.Null (parse861 {|{"a":861}|})));
+  p861 "merge deep keep sibling" (js861 (A861.merge_json (parse861 {|{"a":{"b":861,"c":1722}}|}) (parse861 {|{"a":{"c":2583}}|})));
+  p861 "merge when in patch only" (js861 (A861.merge_json (parse861 {|{"when":{"x":861},"a":861}|}) (parse861 {|{"a":1722}|})));
+  p861 "merge num base obj patch" (js861 (A861.merge_json (Json.String "s861") (parse861 {|{"a":861}|})));
+  (* cost_matches *)
+  let cm w facts = match A861.cost_matches (parse861 w) facts with None -> "None" | Some v -> b861 v in
+  p861 "cm any empty2" (cm {|{"any":[]}|} []);
+  p861 "cm all both true" (cm {|{"all":[{"x":{"equals":861}},{"y":{"equals":1722}}]}|} [("x",A861.Fact_number 861.);("y",A861.Fact_number 861.)]);
+  p861 "cm any missing fact" (cm {|{"any":[{"x":{"equals":861}},{"y":{"equals":1722}}]}|} [("y",A861.Fact_number 1722.)]);
+  p861 "cm not missing" (cm {|{"not":{"x":{"equals":861}}}|} [("x",A861.Fact_number 861.)]);
+  p861 "cm not scalar" (cm {|{"not":"x861"}|} []);
+  p861 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A861.Fact_number 861.)]);
+  p861 "cm equals num vs str" (cm {|{"x":{"equals":861}}|} [("x",A861.Fact_string "861")]);
+  p861 "cm in nums" (cm {|{"x":{"in":[861,1722]}}|} [("x",A861.Fact_number 1722.)]);
+  p861 "cm lt str bound" (cm {|{"x":{"lt":861}}|} [("x",A861.Fact_number 861.)]);
+  p861 "cm gte eq bound" (cm {|{"x":{"gte":1722}}|} [("x",A861.Fact_number 861.)]);
+  p861 "cm lte over" (cm {|{"x":{"lte":1722}}|} [("x",A861.Fact_number 1722.)]);
+  p861 "cm unknown key cond" (cm {|{"x":{"neq":861}}|} [("x",A861.Fact_number 1722.)]);
+  (* override/factor *)
+  p861 "override overrides null" (js861 (A861.cost_override (parse861 {|{"price":861,"overrides":null}|}) []));
+  p861 "override string item" (js861 (A861.cost_override (parse861 {|{"price":861,"overrides":["x861"]}|}) []));
+  p861 "override no when match" (js861 (A861.cost_override (parse861 {|{"price":861,"overrides":[{"when":{"x":{"equals":1}},"price":1722},{"price":2583}]}|}) []));
+  p861 "override when missing fact" (js861 (A861.cost_override (parse861 {|{"price":861,"overrides":[{"when":{"x":{"equals":861}},"price":1722},{"price":2583}]}|}) []));
+  let cf f path = string_of_float (A861.cost_factor_at (parse861 f) path) in
+  p861 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p861 "cf deep num" (cf {|{"a":{"b":1722}}|} ["a";"b"]);
+  p861 "cf scalar mid path" (cf {|{"a":861}|} ["a";"b"]);
+  p861 "cf numeric string" (cf {|{"a":"x861"}|} ["a"]);
+  p861 "cf empty path obj" (cf {|861|} []);
+  p861 "cf arr leaf" (cf {|{"a":[861,1722]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A861.estimate_cost (parse861 cost) u facts) in
+  let u = A861.empty_cost_usage in
+  p861 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1722.; cache_read_input_tokens=Some 1722.} []);
+  p861 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p861 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 861.; reasoning_tokens=Some 1722.} []);
+  p861 "est websearch zero" (est {|{"webSearch":{"price":861}}|} {u with web_searches=Some 2.} []);
+  p861 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":861}]}|}
+    {u with input_tokens=Some 861.} [("x",A861.Fact_number 1.)]);
+  p861 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":861}}}|} {u with media=[("audio","input",[("seconds",1722.)])]} []);
+  p861 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 861000.; input_tokens=Some 1722.} []);
+  p861 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A861.Fact_string s->s|A861.Fact_number n->string_of_float n|A861.Fact_bool x->b861 x))
+    (A861.cost_facts ~usage:usg ~body:(parse861 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p861 "facts tier string" (facts {|{"service_tier":"flex861","speed":"fast861"}|} Turn.empty_usage None);
+  p861 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p861 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1722.; cacheReadInputTokens=Some 1722.} None);
+  p861 "trim no slash" (String.escaped (A861.trim_base_url "http://h861/api/"));
+  p861 "trim empty" (String.escaped (A861.trim_base_url "/"));
+  p861 "encode reserved" (A861.encode_uri_component "a+b=c&d");
+  p861 "encode tilde bang" (A861.encode_uri_component "!861*()");
+  p861 "encode space pct" (A861.encode_uri_component "x@y:z861");
+  List.iter (fun s -> p861 ("valid2 "^s) (b861 (A861.valid_url s)))
+    ["http://h861:80/x"; "wss://h/x861"; "https://h/%2"; "http://h861-";
+     "https://h/p#861"; "http://[::1]"; "http://h:0"; "http://.h861"];
+  p861 "query append second" (A861.apply_query "http://h/p#frag" [("z",["861"])]);
+  p861 "query empty val" (A861.apply_query "http://h/p?b=0" [("b",[""])]);
+  p861 "query dup keys list" (A861.apply_query "http://h/p?a=0" [("a",["861";"1722"])]);
+  p861 "query multi vals2" (A861.apply_query "http://h/p" [("a",[]);("b",["861"])]);
+  p861 "render slash path" (match A861.endpoint_render ~base_url:"http://h/api/" ~path:"v861" () with Ok s->s|Error e->e);
+  p861 "render query list" (match A861.endpoint_render ~base_url:"http://h/" ~path:"/v861" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p861 "render no base path" (match A861.endpoint_render ~base_url:"" ~path:"/v861" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A861.history_message = { role; content } in
+  let call id name ns pe = A861.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A861.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A861.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A861.History_text t -> "text:"^t | A861.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A861.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js861 r.result | A861.History_file j -> "file:"^js861 j) m.content)^"]") msgs) in
+  let txt v = parse861 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p861 "norm call result same msg" (show (A861.normalize_tool_history [msg "assistant" [A861.History_text "first861"]; msg "assistant" [call "c861" "f861" None false];
+    msg "tool" [res "c861" "f861" None false (txt "ok861")]]));
+  p861 "norm pe call only" (show (A861.normalize_tool_history [msg "assistant" [call "861" "h861" (Some "ns861") true]; msg "tool" [res "861" "h861" (Some "ns861") true (txt "ok861")]]));
+  p861 "norm dup result" (show (A861.normalize_tool_history [msg "assistant" [call "861" "f" None false; call "1722" "g" None true];
+    msg "tool" [res "861" "f" None false (txt "a861"); res "1722" "g" None true (txt "dup861")]]));
+  p861 "norm system only" (show (A861.normalize_tool_history [msg "system" [A861.History_text "dev861"]]));
+  p861 "norm file part" (show (A861.normalize_tool_history [msg "user" [A861.History_file (parse861 {|{"uri":"u861.png","mime":"image/png"}|})]]));
+  p861 "norm ns mismatch" (show (A861.normalize_tool_history [msg "assistant" [call "861" "f" (Some "a861") false];
+    msg "tool" [res "861" "f" None false (txt "x861")]]));
+  p861 "norm assistant mid" (show (A861.normalize_tool_history [msg "assistant" [A861.History_text "mid861"]; msg "tool" [res "861" "f" None false (txt "x861")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A861.Fold_text t -> "T:"^t.text | A861.Fold_reasoning r -> "R:"^r.text
+    | A861.Fold_tool_call c -> "C:"^c.id^":"^c.name | A861.Fold_tool_result r -> "Res:"^r.id
+    | A861.Fold_compaction c -> "Comp:"^c.provider) (A861.fold_content st)) in
+  let fold evs = let st = A861.fold_empty () in List.iter (fun e -> ignore (A861.fold_reduce st e)) evs; st in
+  p861 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="861";text="a861";native=None};
+    Turn.Reasoning_delta{id="1722";text="r861";native=None}; Turn.Text_delta{id="861";text="b861";native=None}]));
+  p861 "fold complete stop" (match A861.fold_complete (fold [Turn.Text_delta{id="1";text="yo861";native=None};
+    Turn.Text_delta{id="1";text="more861";native=None}]) with Some _ -> "some" | None -> "none");
+  p861 "fold partial reasoning" (match A861.partial_of_fold (fold [Turn.Reasoning_delta{id="861";text="part861";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p861 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t861a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t861b";name="g861";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A861.fold_tool_call) -> c.id) (A861.fold_tool_calls st)));
+  p861 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p861 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b861";native=None}]));
+  p861 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au861 = A861.Auth in
+  p861 "secret placeholder2" (b861 (A861.Secret.is_placeholder (A861.Secret.make "placeholder861")) ^ b861 (A861.Secret.is_placeholder (A861.Secret.make ""))
+    ^ A861.Secret.to_string (A861.Secret.make "sk-861") ^ js861 (A861.Secret.to_json (A861.Secret.make "sk-861")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au861.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p861 "auth get header exact" (match Au861.get_header [("X-A","861");("x-a","1722")] "x-a" with Some v -> v | None -> "none");
+  p861 "auth set replace dup" (hdrs (Au861.set_header [("X-A","861");("x-a","1722")] "X-A" "2583"));
+  p861 "auth remove exact" (hdrs (Au861.remove_header [("X-A","861");("X-B","1722")] "x-b"));
+  p861 "auth bearer value" (apply (Au861.bearer "tok861") []);
+  p861 "auth header empty name" (apply (Au861.header "X-861" "") []);
+  p861 "auth api_key env first" (apply (Au861.from_authentication ~env:(fun n -> if n="K2" then Some "v861" else None) (Au861.api_key ["K1";"K2"]) None) []);
+  p861 "auth api_key env none" (apply (Au861.from_authentication ~env:(fun _ -> Some "env861") (Au861.api_key ["K861"]) None) []);
+  p861 "auth api_key explicit none" (apply (Au861.from_authentication ~env:(fun _ -> Some "env861") (Au861.api_key ["K"]) (Some (Some "tok861"))) []);
+  p861 "auth custom error" (apply (Au861.custom (fun hs -> Ok hs)) [("a861","b861")]);
+  p861 "auth and_then both ok" (apply (Au861.and_then (Au861.header "a" "861") (Au861.header "a" "1722")) []);
+  p861 "auth or_else second" (apply (Au861.or_else (Au861.custom (fun _ -> Error (Au861.missing "x861"))) (Au861.header "c" "1722")) []);
+  p861 "auth to_ai_error named" (let (t,m) = Au861.to_ai_error (Au861.missing "K861") in t^":"^m);
+  p861 "auth config env set" (apply (Au861.credential_bearer (Au861.config ~env:(fun _ -> Some "env861") "K861")) []);
+  (* media *)
+  p861 "kind forms4" (String.concat "," (List.map M861.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p861 ("detect2 "^l) (match M861.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf861","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p861 ("ext2 "^s) (match M861.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p861 "filetype upper ext" (match M861.file_media_type "junk861" "photo861.PNG" with Some t -> t | None -> "none");
+  p861 "filetype dotfile" (match M861.file_media_type "junk861" "noext861" with Some t -> t | None -> "none");
+  let asset a = a.M861.media_type ^ "|" ^ (match a.M861.source with M861.Bytes r -> "bytes:"^hex861 r.data | M861.Base64 r -> "b64:"^r.data | M861.Url r -> "url:"^r.url | M861.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M861.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p861 ("dataurl4 "^s) (tryasset (fun () -> M861.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p861 "parse data url b64" (match M861.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p861 ("isb64d "^String.escaped s) (b861 (M861.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p861 ("decodeheadd "^String.escaped s) (hex861 (M861.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p861 "b64 encode3" (String.concat "," (List.map M861.base64_encode [""; "a"; "ab"; "\x00\x01"; "1722"]));
+  p861 "make string url" (tryasset (fun () -> M861.make (M861.String_input "https://h/x861.jpg")));
+  p861 "make bytes png" (tryasset (fun () -> M861.make (M861.Bytes_input "GIF89a861")));
+  p861 "image data url" (tryasset (fun () -> M861.image (M861.String_input "https://h/x861.mp4")));
+  p861 "inline bytes2" (match M861.inline (M861.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p861 "inline url" (match M861.inline (M861.url ~media_type:"video/mp4" "https://h/i861.mp4") with Some _ -> "some" | None -> "none");
+  p861 "is_image forms2" (String.concat "," (List.map (fun mt -> b861 (M861.is_image_asset (M861.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p861 "source b64 json" (js861 (M861.source_to_json (M861.Base64 {data="QQ==";media_type="image/gif"})));
+  p861 "source ref json" (js861 (M861.source_to_json (M861.Ref {provider="openai";id="f861";media_type=Some "image/png"})));
+  p861 "source of json ref" (match M861.source_of_json (parse861 {|{"type":"url","url":"https://h/z861.png"}|}) with Some s -> js861 (M861.source_to_json s) | None -> "none");
+  p861 "asset json plain" (js861 (M861.asset_to_json (M861.bytes ~media_type:"image/gif" "GIF89a")));
+  p861 "local https ok" (match M861.local_file_rejection (M861.url "file:///tmp/x861.png") with Some m -> m | None -> "none");
+  p861 "expires set" (fo861 (M861.expires_at (M861.url ~expires_at:861. "https://h/x")));
+  p861 "from tool file https" (asset (M861.from_tool_file ~uri:"https://h/t861.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C861.No_explicit -> "none" | C861.Explicit_all -> "all" | C861.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p861 ("gateway4 "^s) (expl (C861.gateway_cache s)))
+    ["anthropic/claude-861"; "azure/gpt-861"; "vertex/gemini-861"; "cohere/x861"; "xai/x861"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C861.r_tools r.C861.r_system
+    (match r.C861.r_messages with None -> "none" | Some C861.Latest_user_message -> "user" | Some C861.Latest_assistant -> "asst" | Some (C861.Tail n) -> "tail"^string_of_int n) in
+  p861 "resolve object tail" (resolved (C861.resolve (Some (C861.Object {tools=Some true;system=Some true;messages=Some (Some (C861.Tail 0));ttl=Some "1h"}))));
+  p861 "resolve object none-msg" (resolved (C861.resolve (Some (C861.Object {tools=Some true;system=Some true;messages=Some (Some C861.Latest_assistant);ttl=Some "24h"}))));
+  p861 "resolve absent" (resolved (C861.resolve None));
+  p861 "select no-explicit auto" (resolved (C861.select_policy C861.No_explicit None));
+  p861 "select targets auto2" (resolved (C861.select_policy (C861.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C861.part = { kind; cache } in
+  let hint ttl : C861.hint = { ttl } in
+  let req tools system messages cache explicit : C861.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p861:C861.part) = p861.kind^(match p861.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C861.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C861.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C861.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C861.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C861.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C861.messages)^"]" in
+  let msgc role kinds : C861.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p861 "cache auto tools sys" (showreq (C861.apply (req [C861.Tool{name="b861";cache=None};C861.Namespace{name="ns861";tools=[C861.Tool{name="a861";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C861.Auto) C861.Explicit_all)));
+  p861 "cache manual tool hint2" (showreq (C861.with_manual (req [C861.Tool{name="t861";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C861.Explicit_all)
+    {C861.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p861 "cache manual mixed oob" (showreq (C861.with_manual (req [] [] [] None C861.Explicit_all)
+    {C861.tool_hints=[(-1,hint None)];system_hints=[(861,hint None)];message_hints=[((0,861),hint None)]}));
+  p861 "breakpoints cap0" (let bp = C861.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C861.max_breakpoints);
+  p861 "cache control hint5m" (let bp = C861.new_breakpoints () in
+    match C861.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs861 j | None -> "none");
+  p861 "cache control drain" (let bp = C861.new_breakpoints ~cap:2 () in
+    let first = C861.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C861.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p861 "places none policy" (b861 (C861.places_markers (req [] [] [] None C861.No_explicit)));
+  p861 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs861 v) (C861.openai_ttl_fields C861.Explicit_all (Some (C861.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p861 "manual of applied2" (let r = C861.apply (req [C861.Tool{name="t861";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C861.Auto) C861.Explicit_all) in
+    let m = C861.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p861 "partial to json2" (js861 (A861.partial_to_json {A861.text=""}));
+  p861 "partial of json text" (match A861.partial_of_json (parse861 {|{"text":"hi861"}|}) with Some x -> x.text | None -> "none");
+  p861 "partial of json scalar" (match A861.partial_of_json (parse861 {|{"text":861}|}) with Some x -> x.text | None -> "none");
+  p861 "with partial set" (let e = {A861.reason_tag="Y861";message="m861";partial=None} in
+    match (A861.with_partial e (Some {A861.text=""})).partial with Some x -> x.text | None -> "none");
+  p861 "with partial keep" (let e = {A861.reason_tag="Y861";message="m861";partial=Some {A861.text=""}} in
+    match (A861.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E861 = A861.Extraction in
+  p861 "ext consts2" (E861.provider ^ "|" ^ E861.route_name ^ "|" ^ string_of_int (List.length E861.answer_types));
+  p861 "ext endpoint plain" (E861.endpoint_path "/a/b861/" ^ "|" ^ E861.endpoint_path "");
+  p861 "ext body plain" (js861 (E861.body ~model_id:"m861" ~input:"" ~fields:[] ()));
+  p861 "ext validate bogus" (match E861.validate_fields [("f861", parse861 {|{"type":"bogus861"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p861 "ext is answer3" (String.concat "," (List.map (fun t -> b861 (E861.is_answer_type t)) ["boolean";"estimate";"bogus861";""]));
+  let dec t s = match E861.decode_answer t (parse861 s) with Ok j -> js861 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p861 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":861}|}); ("number",{|{"value":"861"}|});
+     ("date",{|{"value":861}|}); ("list",{|{"value":"x861"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E861.decode_response ~fields (parse861 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js861 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo861 u.inputTokens^"/"^fo861 u.outputTokens^"/"^fo861 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p861 "ext resp two fields" (resp [("f",parse861 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b861"}}}}|});
+  p861 "ext resp extra answer" (resp [("f",parse861 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":861}}}}|});
+  p861 "ext resp empty env" (resp [("f",parse861 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp861 = A861.Compaction in
+  p861 "comp part full" (match Cp861.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q861");("encrypted",Message.String "enc861")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p861 "comp part summary only2" (match Cp861.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p861")]) with
+    Some c -> c.provider | None -> "none");
+  p861 "comp part null" (match Cp861.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p861 "comp resp with usage" (match Cp861.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b861 (u <> None) | None -> "none");
+  p861 "comp resp scalar" (match Cp861.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p861 "comp can forms2" (String.concat "," (List.map (fun m -> b861 (Cp861.can_compact ?mechanism:m Cp861.no_compact_api))
+    [Some "endpoint"; Some "trigger861"; Some ""]));
+  p861 "comp unsupported trigger2" (match Cp861.unsupported_compaction ~provider:"p861" ~route:"r861" ~mechanism:"endpoint861" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p861 "comp unsupported endpoint2" (match Cp861.unsupported_compaction ~provider:"p861" ~route:"r861" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re861 = A861.Request_encoding in
+  p861 "enc of valid2" (String.concat "," (List.map (fun s -> match Re861.of_string s with Some e -> Re861.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p861 "enc threshold2" (string_of_int (Re861.fast_gzip_threshold / 861));
+  p861 "enc headers gzip" (let (hs, body) = Re861.headers ~encoding:Re861.Zstd "hi861" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p861 "enc compress small" (match Re861.compress "x861" (Some Re861.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p861 "enc compress none enc" (match Re861.compress "x861" (Some Re861.None_encoding) with Some _ -> "some" | None -> "none");
+  p861 "enc decompress plain" (match Re861.decompress Re861.Gzip "not-gzip861" with Some s -> s | None -> "none");
+  (* route *)
+  let module R861 = A861.Route_adapter in
+  let proto : (Json.t, string, int) R861.protocol = { id="p861";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R861.http ~name:"n861" ~kind:"k861" ~protocol:proto ~path:"v861" in
+  let model = { R861.id="m861"; provider="prov861"; api } in
+  let reqh = R861.request ~model:{model with api=R861.with_base_url api "http://h/base861/"} ~prompt:"hi861" in
+  p861 "route compile slash" (match R861.compile reqh with Ok pr -> pr.url ^ " " ^ js861 pr.body | Error e -> e.message);
+  p861 "route terminal ok" (match R861.require_terminal ~route:"r861"
+      [Turn.Text_delta{id="1";text="hi861";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p861 "route terminal no finish" (match R861.require_terminal ~route:"r861"
+      [Turn.Text_delta{id="1";text="hi861";native=None}; Turn.Text_delta{id="2";text="more861";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p861 "route stream empty" (match R861.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p861 "route generate finish2" (match R861.generate ~send:(fun ~url:_ ~body:_ -> "a861\nb861\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all861 = List.rev !collected861 in
+   let slice861 a861 b861 =
+     List.filteri (fun i861 _ -> i861 >= a861 && i861 < b861) all861
+   in
+   check "D861 1 token sub sum"
+     (slice861 0 8 =
+      [
+        "861.";
+        "0.";
+        "nan";
+        "860.5";
+        "0.";
+        "-inf";
+        "None";
+        "1723." ])
+   ;
+   check "D861 2 visible tool-result"
+     (slice861 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2583.";
+        "{\"type\":\"error\",\"value\":\"e861\"}";
+        "{\"type\":\"json\",\"value\":[861]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D861 3 is-value sanitize"
+     (slice861 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D861 4 sanitize json allow repair"
+     (slice861 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D861 5 repair parse-partial"
+     (slice861 32 40 =
+      [
+        "780d0a79383631";
+        "0b1b";
+        "e29da4";
+        "\"a861\239\191\189\"";
+        "{\"k861\239\191\189\":\"v861\"}";
+        "{\"a\":[{\"b861\":[{\"c861\":\"\239\191\189861\"}]}]}";
+        "511 496 0 -862 0 12 0 13";
+        "{\\\"i\\\":861,}" ])
+   ;
+   check "D861 6 parse-partial shapes"
+     (slice861 40 48 =
+      [
+        "{'j':1722}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u861\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[861]";
+        "{}" ])
+   ;
+   check "D861 7 parse-partial allow merge"
+     (slice861 48 56 =
+      [
+        "\"x861\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "861" ])
+   ;
+   check "D861 8 merge cost-matches"
+     (slice861 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t861\"";
+        "[861]";
+        "{}";
+        "[861e999]";
+        "[861]";
+        "true";
+        "null" ])
+   ;
+   check "D861 9 cost-matches ops"
+     (slice861 64 72 =
+      [
+        "{\"a\":861}";
+        "\"s861\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":861}";
+        "{\"a\":{\"b\":1722}}";
+        "{\"a\":861}" ])
+   ;
+   check "D861 10 override factor"
+     (slice861 72 80 =
+      [
+        "{\"a\":861}";
+        "{\"a\":861}";
+        "{\"a\":{\"b\":861,\"c\":2583}}";
+        "{\"when\":{\"x\":861},\"a\":1722}";
+        "{\"a\":861}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D861 11 factor estimate"
+     (slice861 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D861 12 estimate facts trim encode"
+     (slice861 88 96 =
+      [
+        "false";
+        "{\"price\":861,\"overrides\":null}";
+        "{\"price\":861,\"overrides\":[\"x861\"]}";
+        "{\"price\":861,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1722},{\"price\":2583}]}";
+        "{\"price\":861,\"overrides\":[{\"when\":{\"x\":{\"equals\":861}},\"price\":1722},{\"price\":2583}]}";
+        "1.";
+        "1722.";
+        "861." ])
+   ;
+   check "D861 13 encode valid-url"
+     (slice861 96 104 =
+      [
+        "1.";
+        "861.";
+        "1.";
+        "0.";
+        "0.";
+        "1722.";
+        "1.722";
+        "1722." ])
+   ;
+   check "D861 14 valid-url query endpoint"
+     (slice861 104 112 =
+      [
+        "1482642.";
+        "861.";
+        "inf";
+        "serviceTier=flex861,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1722.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h861/api";
+        "" ])
+   ;
+   check "D861 15 endpoint normalize"
+     (slice861 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!861*()";
+        "x%40y%3Az861";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D861 16 normalize fold"
+     (slice861 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=861";
+        "http://h/p?b=";
+        "http://h/p?a=861&a=1722";
+        "http://h/p?b=861";
+        "http://h/apiv861" ])
+   ;
+   check "D861 17 fold secret auth"
+     (slice861 128 136 =
+      [
+        "http://h/v861?";
+        "InvalidRequest: Invalid request URL: /v861";
+        "assistant:[text:first861] | assistant:[call:c861/f861] | tool:[res:c861/f861={\"type\":\"text\",\"value\":\"ok861\"}]";
+        "assistant:[call:861/h861] | tool:[res:861/h861={\"type\":\"text\",\"value\":\"ok861\"}]";
+        "assistant:[call:861/f,call:1722/g] | tool:[res:861/f={\"type\":\"text\",\"value\":\"a861\"},res:1722/g={\"type\":\"text\",\"value\":\"dup861\"}]";
+        "system:[text:dev861]";
+        "user:[file:{\"uri\":\"u861.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:861/f] | tool:[res:861/f={\"type\":\"text\",\"value\":\"x861\"}]" ])
+   ;
+   check "D861 18 auth headers api-key"
+     (slice861 136 144 =
+      [
+        "assistant:[text:mid861] | tool:[res:861/f={\"type\":\"text\",\"value\":\"x861\"}]";
+        "T:a861b861,R:r861";
+        "none";
+        "None";
+        "t861a,t861b";
+        "";
+        "T:ab861";
+        "R:r" ])
+   ;
+   check "D861 19 auth custom media kind"
+     (slice861 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "861";
+        "x-a=2583";
+        "X-A=861";
+        "Ok authorization=Bearer tok861";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v861";
+        "Ok authorization=Bearer env861" ])
+   ;
+   check "D861 20 media detect extension"
+     (slice861 152 160 =
+      [
+        "Ok authorization=Bearer tok861";
+        "Ok a861=b861";
+        "Ok a=1722";
+        "Ok c=1722";
+        "Authentication:Missing auth credential: K861";
+        "Ok authorization=Bearer env861";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D861 21 media data-url base64"
+     (slice861 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D861 22 base64 make inline"
+     (slice861 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D861 23 inline source asset"
+     (slice861 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D861 24 asset gateway resolve"
+     (slice861 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTcyMg==";
+        "application/octet-stream|url:https://h/x861.jpg";
+        "image/gif|bytes:474946383961383631";
+        "application/octet-stream|url:https://h/x861.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D861 25 resolve select cache"
+     (slice861 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f861\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z861.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "861.";
+        "audio/mpeg|url:https://h/t861.mp3";
+        "all" ])
+   ;
+   check "D861 26 cache manual breakpoints"
+     (slice861 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D861 27 breakpoints places partial"
+     (slice861 208 216 =
+      [
+        "false true none";
+        "tools[b861,ns861(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t861] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D861 28 partial extraction"
+     (slice861 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi861";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D861 29 extraction decode response"
+     (slice861 224 232 =
+      [
+        "//a/b861/|/";
+        "{\"model\":\"m861\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D861 30 compaction encoding"
+     (slice861 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b861\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q861/-";
+        "none";
+        "none" ])
+   ;
+   check "D861 31 encoding route"
+     (slice861 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint861";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2435";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D861 32 route terminal stream"
+     (slice861 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base861/v861 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
