@@ -448626,5 +448626,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r869 native=google={\"thoughtSignature\":\"rs869\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs869\"} | Tool_call c869 f {} native=google={\"thoughtSignature\":\"cs869\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D870 Ai_core hundred-twentieth deep
+     boundary remainder: rotation D867 Ai_core
+     hundred-nineteenth/D868 Provider_openai
+     hundred-nineteenth/D869 Provider_gemini
+     hundred-nineteenth, next Ai_core
+     hundred-twentieth; self-take continuation,
+     D867-D869 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred nineteen
+     prior faces still has a full remainder
+     (167/256 values differ from D867 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D867 with
+     870/1740 values (gen870 flips 190/190
+     gen572 pairs reverse b->a, same as D864,
+     opposite D867 direction; pair142 forward
+     per D867 state, see gen870.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A870 = Ai_core in
+   let module M870 = Ai_core.Media in
+   let module C870 = Ai_core.Cache_policy in
+   let js870 = Json.to_string in
+   let parse870 s870 =
+     match Json.parse s870 with Ok j870 -> j870 | Error _ -> failwith s870
+   in
+   let b870 = string_of_bool in
+   let mjs870 =
+     let rec go870 = function
+       | Message.Null -> "null"
+       | Message.Bool x870 -> string_of_bool x870
+       | Message.Int i870 -> string_of_int i870
+       | Message.Float f870 -> string_of_float f870
+       | Message.String s870 -> "\"" ^ s870 ^ "\""
+       | Message.Array xs870 ->
+           "[" ^ String.concat "," (List.map go870 xs870) ^ "]"
+       | Message.Object fs870 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k870, v870) -> "\"" ^ k870 ^ "\":" ^ go870 v870) fs870)
+           ^ "}"
+     in
+     go870
+   in
+   let fo870 = function None -> "None" | Some f870 -> string_of_float f870 in
+   let hex870 s870 =
+     String.concat ""
+       (List.init (String.length s870)
+          (fun i870 -> Printf.sprintf "%02x" (Char.code s870.[i870])))
+   in
+   let collected870 = ref [] in
+   let p870 _label870 v870 = collected870 := v870 :: !collected870 in
+  (
+  (* token *)
+  p870 "sub zero neg" (fo870 (A870.subtract_tokens (Some (-870.)) (Some 870.)));
+  p870 "sub inf neginf" (fo870 (A870.subtract_tokens (Some infinity) (Some infinity)));
+  p870 "sub nan" (fo870 (A870.subtract_tokens (Some 870.) (Some nan)));
+  p870 "sub tiny" (fo870 (A870.subtract_tokens (Some 870.5) (Some 1740.)));
+  p870 "sum frac pair" (fo870 (A870.sum_tokens [Some 0.870; Some 0.431; Some (-1.)]));
+  p870 "sum big" (fo870 (A870.sum_tokens [Some 1e308; Some (-1e308)]));
+  p870 "sum two none" (fo870 (A870.sum_tokens [None; Some 870.; None]));
+  p870 "sum cancel" (fo870 (A870.sum_tokens [Some (-870.); Some 870.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p870 "visible neg o" (string_of_float (A870.visible_output_tokens (usage (Some 2610.) (Some 870.))));
+  p870 "visible r half" (string_of_float (A870.visible_output_tokens (usage (Some 0.) (Some (-870.)))));
+  p870 "visible neg pos r" (string_of_float (A870.visible_output_tokens (usage None (Some 870.))));
+  p870 "visible none r" (string_of_float (A870.visible_output_tokens (usage (Some (-1740.)) (Some (-870.)))));
+  (* tool result *)
+  p870 "trv text type" (js870 (A870.tool_result_value ~result_type:"json" (Json.Array [])));
+  p870 "trv default type" (js870 (A870.tool_result_value (Json.Object [("a870", Json.Bool true)])));
+  p870 "trv empty type" (js870 (A870.tool_result_value ~result_type:"content" (Json.String "x870")));
+  p870 "trv caps error" (js870 (A870.tool_result_value ~result_type:"Error" (Json.Number "870")));
+  List.iter (fun s -> p870 ("is_trv2 "^s) (b870 (A870.is_tool_result_value (parse870 s))))
+    [{|{"type":"error","value":870}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"870"}|}; {|{"type":"content","value":[{"type":"file","id":"f870"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":870}]}|};
+     {|{"type":870,"value":"x"}|};
+     {|[]|}; {|"x870"|}; {|{"value":870}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p870 ("san2 "^l) (hex870 (A870.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y870\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p870 "sanjson str top" (js870 (A870.sanitize_json (Json.String "\xed\xa0\x80b870")));
+  p870 "sanjson key surrogate" (js870 (A870.sanitize_json (Json.Object [("\xed\xb0\x80k870",Json.Number "1740")])));
+  p870 "sanjson nested arr" (js870 (A870.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b870",Json.Array [Json.Object [("c870",Json.String "870\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p870 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A870.Allow.all land lnot A870.Allow.atom) (A870.Allow.atom land A870.Allow.collection) (A870.Allow.special lor A870.Allow.bool) 870 (A870.Allow.neg_infinity lor A870.Allow.infinity) (A870.Allow.obj land A870.Allow.arr) (A870.Allow.str land A870.Allow.bool) (A870.Allow.num lor A870.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p870 ("repair2 "^String.escaped s) (String.escaped (A870.repair_json s)))
+    [{|{"j":[870,],}|}; "{'k':1740}"; {|"\ud800\udc00"|}; {|"\u870x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js870 (match allow with None -> A870.parse_partial s | Some a -> A870.parse_partial ~allow:a s)
+    with A870.Partial_json m -> "Partial:"^m | A870.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p870 ("pp2 "^String.escaped s) (pp s))
+    ["0b870"; "[870,1740}"; {|{"a":870]|}; "\"x870\"y"; "[870;1740]"; "nul870"; "tru870"; "fals870";
+     "[870.]"; "-.870"; "870e-"; "870."; "\"s870"; "[870,1740,]"; {|{a:870}|};
+     "[870e-999]"; "\n [ 870 ] \n"];
+  p870 "pp allow num str2" (pp ~allow:A870.Allow.num "\"s870\"");
+  p870 "pp allow str num2" (pp ~allow:A870.Allow.str "870");
+  p870 "pp allow arr obj2" (pp ~allow:A870.Allow.arr "true");
+  p870 "pp allow obj arr2" (pp ~allow:A870.Allow.obj "[870]");
+  p870 "pp allow inf neg2" (pp ~allow:A870.Allow.infinity "Infinity");
+  p870 "pp allow neginf pos2" (pp ~allow:A870.Allow.neg_infinity "-Infinity");
+  p870 "pp allow zero arr2" (pp ~allow:0 "870");
+  p870 "pp allow atom arr2" (pp ~allow:A870.Allow.atom "[870]");
+  (* merge *)
+  p870 "merge patch scalar over obj" (js870 (A870.merge_json (parse870 {|{"a":{"b":870,"c":1740}}|}) (parse870 {|{"a":1740}|})));
+  p870 "merge arr over arr" (js870 (A870.merge_json (parse870 {|{"a":[870,1740]}|}) (parse870 {|{"a":[1740]}|})));
+  p870 "merge empty obj patch" (js870 (A870.merge_json (parse870 {|{"a":870,"b":1740}|}) (parse870 {|{"c":2610}|})));
+  p870 "merge null base" (js870 (A870.merge_json (Json.Array [Json.Number "870"]) (parse870 {|{"a":870}|})));
+  p870 "merge deep keep sibling" (js870 (A870.merge_json (parse870 {|{"a":{"b":{"d":870},"c":1740}}|}) (parse870 {|{"a":{"b":{"d":1740}}}|})));
+  p870 "merge when in patch only" (js870 (A870.merge_json (parse870 {|{"a":870}|}) (parse870 {|{"when":{"x":870},"a":1740}|})));
+  p870 "merge num base obj patch" (js870 (A870.merge_json (Json.Number "870") (parse870 {|{"a":870}|})));
+  (* cost_matches *)
+  let cm w facts = match A870.cost_matches (parse870 w) facts with None -> "None" | Some v -> b870 v in
+  p870 "cm any empty2" (cm {|{"all":[]}|} []);
+  p870 "cm all both true" (cm {|{"all":[{"x":{"equals":870}},{"y":{"equals":1740}}]}|} [("x",A870.Fact_number 870.);("y",A870.Fact_number 1740.)]);
+  p870 "cm any missing fact" (cm {|{"any":[{"x":{"equals":870}},{"y":{"equals":1740}}]}|} [("x",A870.Fact_number 870.)]);
+  p870 "cm not missing" (cm {|{"not":{"x":{"equals":870}}}|} []);
+  p870 "cm not scalar" (cm {|{"not":870}|} []);
+  p870 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A870.Fact_number 870.)]);
+  p870 "cm equals num vs str" (cm {|{"x":{"equals":"s870"}}|} [("x",A870.Fact_number 870.)]);
+  p870 "cm in nums" (cm {|{"x":{"in":["a870","b870"]}}|} [("x",A870.Fact_string "c870")]);
+  p870 "cm lt str bound" (cm {|{"x":{"lt":"1740"}}|} [("x",A870.Fact_number 870.)]);
+  p870 "cm gte eq bound" (cm {|{"x":{"gte":1740}}|} [("x",A870.Fact_number 1740.)]);
+  p870 "cm lte over" (cm {|{"x":{"lte":870}}|} [("x",A870.Fact_number 1740.)]);
+  p870 "cm unknown key cond" (cm {|{"x":{"between":870}}|} [("x",A870.Fact_number 1740.)]);
+  (* override/factor *)
+  p870 "override overrides null" (js870 (A870.cost_override (parse870 {|{"price":870,"overrides":"x870"}|}) []));
+  p870 "override string item" (js870 (A870.cost_override (parse870 {|{"price":870,"overrides":[870]}|}) []));
+  p870 "override no when match" (js870 (A870.cost_override (parse870 {|{"price":870,"overrides":[{"price":1740},{"when":{},"price":2610}]}|}) []));
+  p870 "override when missing fact" (js870 (A870.cost_override (parse870 {|{"price":870,"overrides":[{"when":{"x":{"equals":870}},"price":1740},{"price":2610}]}|}) [("x",A870.Fact_number 870.)]));
+  let cf f path = string_of_float (A870.cost_factor_at (parse870 f) path) in
+  p870 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p870 "cf deep num" (cf {|{"a":{"b":1740}}|} ["a";"b";"c"]);
+  p870 "cf scalar mid path" (cf {|{"a":[870]}|} ["a";"b"]);
+  p870 "cf numeric string" (cf {|{"a":"870.5x"}|} ["a"]);
+  p870 "cf empty path obj" (cf {|{"a":870}|} []);
+  p870 "cf arr leaf" (cf {|{"a":[870,1740]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A870.estimate_cost (parse870 cost) u facts) in
+  let u = A870.empty_cost_usage in
+  p870 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1740.; cache_read_input_tokens=Some 870.} []);
+  p870 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-870.)} []);
+  p870 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1740.; reasoning_tokens=Some 870.} []);
+  p870 "est websearch zero" (est {|{"webSearch":{"price":870}}|} {u with web_searches=Some 0.} []);
+  p870 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":870}]}|}
+    {u with input_tokens=Some 870.} [("x",A870.Fact_number 2.)]);
+  p870 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":870}}}|} {u with media=[("audio","input",[("minutes",1740.)])]} []);
+  p870 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1740000.; input_tokens=Some 1740.} []);
+  p870 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A870.Fact_string s->s|A870.Fact_number n->string_of_float n|A870.Fact_bool x->b870 x))
+    (A870.cost_facts ~usage:usg ~body:(parse870 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p870 "facts tier string" (facts {|{"service_tier":"priority870","speed":"slow870"}|} Turn.empty_usage None);
+  p870 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "870h"));
+  p870 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1740.; cacheReadInputTokens=Some 870.} None);
+  p870 "trim no slash" (String.escaped (A870.trim_base_url "http://h870/api"));
+  p870 "trim empty" (String.escaped (A870.trim_base_url ""));
+  p870 "encode reserved" (A870.encode_uri_component "a/b?c#d");
+  p870 "encode tilde bang" (A870.encode_uri_component "~870._-");
+  p870 "encode space pct" (A870.encode_uri_component "x y%z870");
+  List.iter (fun s -> p870 ("valid2 "^s) (b870 (A870.valid_url s)))
+    ["https://h870:443/x"; "ws://h/x870"; "http://h/%zz"; "http://-h870";
+     "https://h/p?870"; "http://[::1]:870"; "http://h:870x"; "http://h..870"];
+  p870 "query append second" (A870.apply_query "http://h/p?x=870#frag" [("z",[""])]);
+  p870 "query empty val" (A870.apply_query "http://h/p" [("b",["v870"])]);
+  p870 "query dup keys list" (A870.apply_query "http://h/p?a=0&a=1" [("a",["870"]);("b",["1740"])]);
+  p870 "query multi vals2" (A870.apply_query "http://h/p" [("a",["870";"1740"]);("b",[])]);
+  p870 "render slash path" (match A870.endpoint_render ~base_url:"http://h/api" ~path:"/v870" () with Ok s->s|Error e->e);
+  p870 "render query list" (match A870.endpoint_render ~base_url:"http://h" ~path:"/v870/" ~query:[("a",["870";"1740"])] () with Ok s->s|Error e->e);
+  p870 "render no base path" (match A870.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A870.history_message = { role; content } in
+  let call id name ns pe = A870.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A870.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A870.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A870.History_text t -> "text:"^t | A870.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A870.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js870 r.result | A870.History_file j -> "file:"^js870 j) m.content)^"]") msgs) in
+  let txt v = parse870 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p870 "norm call result same msg" (show (A870.normalize_tool_history [msg "user" [A870.History_text "first870"]; msg "assistant" [call "c870" "f870" None false];
+    msg "tool" [res "c870" "f870" None false (txt "ok870")]]));
+  p870 "norm pe call only" (show (A870.normalize_tool_history [msg "assistant" [call "870" "h870" None true]; msg "tool" [res "870" "h870" None true (txt "ok870")]]));
+  p870 "norm dup result" (show (A870.normalize_tool_history [msg "assistant" [call "870" "f" None false; call "1740" "g" None false];
+    msg "tool" [res "870" "f" None false (txt "a870"); res "1740" "g" None false (txt "dup870")]]));
+  p870 "norm system only" (show (A870.normalize_tool_history [msg "developer" [A870.History_text "dev870"]]));
+  p870 "norm file part" (show (A870.normalize_tool_history [msg "user" [A870.History_file (parse870 {|{"uri":"u870.pdf","mime":"application/pdf"}|})]]));
+  p870 "norm ns mismatch" (show (A870.normalize_tool_history [msg "assistant" [call "870" "f" (Some "a870") false];
+    msg "tool" [res "870" "f" (Some "b870") false (txt "x870")]]));
+  p870 "norm assistant mid" (show (A870.normalize_tool_history [msg "user" [A870.History_text "mid870"]; msg "tool" [res "870" "f" None false (txt "x870")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A870.Fold_text t -> "T:"^t.text | A870.Fold_reasoning r -> "R:"^r.text
+    | A870.Fold_tool_call c -> "C:"^c.id^":"^c.name | A870.Fold_tool_result r -> "Res:"^r.id
+    | A870.Fold_compaction c -> "Comp:"^c.provider) (A870.fold_content st)) in
+  let fold evs = let st = A870.fold_empty () in List.iter (fun e -> ignore (A870.fold_reduce st e)) evs; st in
+  p870 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="870";text="a870";native=None};
+    Turn.Reasoning_delta{id="870";text="r870";native=None}; Turn.Text_delta{id="870";text="b870";native=None}]));
+  p870 "fold complete stop" (match A870.fold_complete (fold [Turn.Text_delta{id="1";text="yo870";native=None};
+    Turn.Text_delta{id="2";text="more870";native=None}]) with Some _ -> "some" | None -> "none");
+  p870 "fold partial reasoning" (match A870.partial_of_fold (fold [Turn.Text_delta{id="870";text="part870";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p870 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t870a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t870a";name="g870";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A870.fold_tool_call) -> c.id) (A870.fold_tool_calls st)));
+  p870 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost870";native=None}]));
+  p870 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin870";native=None}; Turn.Text_delta{id="1";text="b870";native=None}]));
+  p870 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r870";native=None}]));
+  (* secret/auth *)
+  let module Au870 = A870.Auth in
+  p870 "secret placeholder2" (b870 (A870.Secret.is_placeholder (A870.Secret.make "changeme870")) ^ b870 (A870.Secret.is_placeholder (A870.Secret.make "870"))
+    ^ A870.Secret.to_string (A870.Secret.make "sk-real") ^ js870 (A870.Secret.to_json (A870.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au870.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p870 "auth get header exact" (match Au870.get_header [("X-A","870");("x-a","1740")] "X-A" with Some v -> v | None -> "none");
+  p870 "auth set replace dup" (hdrs (Au870.set_header [("X-A","870");("x-a","1740")] "X-C" "2610"));
+  p870 "auth remove exact" (hdrs (Au870.remove_header [("X-A","870");("X-B","1740")] "X-A"));
+  p870 "auth bearer value" (apply (Au870.bearer " ") []);
+  p870 "auth header empty name" (apply (Au870.header "" "v870") []);
+  p870 "auth api_key env first" (apply (Au870.from_authentication ~env:(fun n -> if n="K1" then Some "v870" else None) (Au870.api_key ["K1";"K2"]) None) []);
+  p870 "auth api_key env none" (apply (Au870.from_authentication ~env:(fun _ -> Some "env870") (Au870.api_key ["K870"]) (Some None)) []);
+  p870 "auth api_key explicit none" (apply (Au870.from_authentication ~env:(fun _ -> Some "env870") (Au870.api_key ["K"]) (Some (Some ""))) []);
+  p870 "auth custom error" (apply (Au870.custom (fun _ -> Error (Au870.missing ""))) [("a870","b870")]);
+  p870 "auth and_then both ok" (apply (Au870.and_then (Au870.header "a" "870") (Au870.header "b" "1740")) []);
+  p870 "auth or_else second" (apply (Au870.or_else (Au870.header "b" "870") (Au870.header "c" "1740")) []);
+  p870 "auth to_ai_error named" (let (t,m) = Au870.to_ai_error (Au870.missing "") in t^":"^m);
+  p870 "auth config env set" (apply (Au870.credential_bearer (Au870.config ~env:(fun _ -> None) "K870")) []);
+  (* media *)
+  p870 "kind forms4" (String.concat "," (List.map M870.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p870 ("detect2 "^l) (match M870.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf870","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p870 ("ext2 "^s) (match M870.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p870 "filetype upper ext" (match M870.file_media_type "junk870" "photo870.JPG" with Some t -> t | None -> "none");
+  p870 "filetype dotfile" (match M870.file_media_type "junk870" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M870.media_type ^ "|" ^ (match a.M870.source with M870.Bytes r -> "bytes:"^hex870 r.data | M870.Base64 r -> "b64:"^r.data | M870.Url r -> "url:"^r.url | M870.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M870.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p870 ("dataurl4 "^s) (tryasset (fun () -> M870.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/870"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi870"];
+  p870 "parse data url b64" (match M870.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p870 ("isb64d "^String.escaped s) (b870 (M870.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p870 ("decodeheadd "^String.escaped s) (hex870 (M870.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p870 "b64 encode3" (String.concat "," (List.map M870.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "870"]));
+  p870 "make string url" (tryasset (fun () -> M870.make (M870.String_input "https://h/x870.png")));
+  p870 "make bytes png" (tryasset (fun () -> M870.make (M870.Bytes_input "\x89PNG870")));
+  p870 "image data url" (tryasset (fun () -> M870.image (M870.String_input "https://h/x870.gif")));
+  p870 "inline bytes2" (match M870.inline (M870.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p870 "inline url" (match M870.inline (M870.url ~media_type:"image/png" "https://h/i870.png") with Some _ -> "some" | None -> "none");
+  p870 "is_image forms2" (String.concat "," (List.map (fun mt -> b870 (M870.is_image_asset (M870.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p870 "source b64 json" (js870 (M870.source_to_json (M870.Bytes {data="";media_type="image/png"})));
+  p870 "source ref json" (js870 (M870.source_to_json (M870.Url {url="https://h/y870.png";media_type=None;expires_at=None})));
+  p870 "source of json ref" (match M870.source_of_json (parse870 {|{"type":"ref","provider":"google","id":"f870"}|}) with Some s -> js870 (M870.source_to_json s) | None -> "none");
+  p870 "asset json plain" (js870 (M870.asset_to_json (M870.url ~media_type:"image/png" "https://h/a870.png")));
+  p870 "local https ok" (match M870.local_file_rejection (M870.url "https://h/x870.png") with Some m -> m | None -> "none");
+  p870 "expires set" (fo870 (M870.expires_at (M870.url "https://h/x")));
+  p870 "from tool file https" (asset (M870.from_tool_file ~uri:"https://h/t870.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C870.No_explicit -> "none" | C870.Explicit_all -> "all" | C870.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p870 ("gateway4 "^s) (expl (C870.gateway_cache s)))
+    ["anthropic/claude-870"; "openai/gpt-870"; "google/gemini-870"; "mistral/x870"; "groq/x870"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C870.r_tools r.C870.r_system
+    (match r.C870.r_messages with None -> "none" | Some C870.Latest_user_message -> "user" | Some C870.Latest_assistant -> "asst" | Some (C870.Tail n) -> "tail"^string_of_int n) in
+  p870 "resolve object tail" (resolved (C870.resolve (Some (C870.Object {tools=Some true;system=Some true;messages=Some (Some (C870.Tail 3));ttl=Some "5m"}))));
+  p870 "resolve object none-msg" (resolved (C870.resolve (Some (C870.Object {tools=Some true;system=Some true;messages=Some (Some C870.Latest_user_message);ttl=Some "1h"}))));
+  p870 "resolve absent" (resolved (C870.resolve (Some (C870.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p870 "select no-explicit auto" (resolved (C870.select_policy C870.Explicit_all None));
+  p870 "select targets auto2" (resolved (C870.select_policy (C870.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C870.part = { kind; cache } in
+  let hint ttl : C870.hint = { ttl } in
+  let req tools system messages cache explicit : C870.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p870:C870.part) = p870.kind^(match p870.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C870.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C870.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C870.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C870.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C870.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C870.messages)^"]" in
+  let msgc role kinds : C870.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p870 "cache auto tools sys" (showreq (C870.apply (req [C870.Namespace{name="ns870";tools=[C870.Tool{name="a870";cache=None}]};C870.Tool{name="b870";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C870.Auto) C870.Explicit_all)));
+  p870 "cache manual tool hint2" (showreq (C870.with_manual (req [C870.Tool{name="t870";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C870.Explicit_all)
+    {C870.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p870 "cache manual mixed oob" (showreq (C870.with_manual (req [] [] [] None C870.Explicit_all)
+    {C870.tool_hints=[(870,hint None)];system_hints=[(-1,hint None)];message_hints=[((870,0),hint None)]}));
+  p870 "breakpoints cap0" (let bp = C870.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C870.max_breakpoints);
+  p870 "cache control hint5m" (let bp = C870.new_breakpoints () in
+    match C870.cache_control bp (Some (hint None)) with Some j -> mjs870 j | None -> "none");
+  p870 "cache control drain" (let bp = C870.new_breakpoints ~cap:1 () in
+    let first = C870.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C870.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p870 "places none policy" (b870 (C870.places_markers (req [] [] [] (Some C870.Auto) C870.Explicit_all)));
+  p870 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs870 v) (C870.openai_ttl_fields C870.Explicit_all (Some (C870.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p870 "manual of applied2" (let r = C870.apply (req [C870.Tool{name="t870";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C870.Auto) C870.Explicit_all) in
+    let m = C870.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p870 "partial to json2" (js870 (A870.partial_to_json {A870.text="hi870"}));
+  p870 "partial of json text" (match A870.partial_of_json (parse870 {|{"text":"","extra":870}|}) with Some x -> x.text | None -> "none");
+  p870 "partial of json scalar" (match A870.partial_of_json (parse870 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p870 "with partial set" (let e = {A870.reason_tag="Y870";message="m870";partial=None} in
+    match (A870.with_partial e (Some {A870.text="new870"})).partial with Some x -> x.text | None -> "none");
+  p870 "with partial keep" (let e = {A870.reason_tag="Y870";message="m870";partial=Some {A870.text="old870"}} in
+    match (A870.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E870 = A870.Extraction in
+  p870 "ext consts2" (E870.provider ^ "|" ^ E870.route_name ^ "|" ^ string_of_int (List.length E870.answer_types));
+  p870 "ext endpoint plain" (E870.endpoint_path "a/b/c870" ^ "|" ^ E870.endpoint_path "/");
+  p870 "ext body plain" (js870 (E870.body ~model_id:"m870" ~input:"input870" ~fields:[("h870", parse870 {|{"type":"text"}|});("i870", parse870 {|{"type":"list"}|})] ()));
+  p870 "ext validate bogus" (match E870.validate_fields [("f870", parse870 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p870 "ext is answer3" (String.concat "," (List.map (fun t -> b870 (E870.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E870.decode_answer t (parse870 s) with Ok j -> js870 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p870 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x870"}|}); ("number",{|{"value":870.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[870]}|});
+     ("estimate",{|{"value":870}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E870.decode_response ~fields (parse870 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js870 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo870 u.inputTokens^"/"^fo870 u.outputTokens^"/"^fo870 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p870 "ext resp two fields" (resp [("f",parse870 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b870"}},"usage":{"inputTokens":870,"outputTokens":1740,"totalTokens":2610}}}|});
+  p870 "ext resp extra answer" (resp [("f",parse870 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x870"}}}}|});
+  p870 "ext resp empty env" (resp [("f",parse870 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp870 = A870.Compaction in
+  p870 "comp part full" (match Cp870.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q870");("id",Message.String "i870");("encrypted",Message.String "enc870")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p870 "comp part summary only2" (match Cp870.part_of_json (Message.Object [("provider",Message.String "p870")]) with
+    Some c -> c.provider | None -> "none");
+  p870 "comp part null" (match Cp870.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p870 "comp resp with usage" (match Cp870.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1740)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b870 (u <> None) | None -> "none");
+  p870 "comp resp scalar" (match Cp870.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p870 "comp can forms2" (String.concat "," (List.map (fun m -> b870 (Cp870.can_compact ?mechanism:m Cp870.no_compact_api))
+    [Some "trigger"; Some "auto870"; None]));
+  p870 "comp unsupported trigger2" (match Cp870.unsupported_compaction ~provider:"p870" ~route:"r870" ~mechanism:"trigger870" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p870 "comp unsupported endpoint2" (match Cp870.unsupported_compaction ~provider:"p870" ~route:"r870" ~mechanism:"auto870" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re870 = A870.Request_encoding in
+  p870 "enc of valid2" (String.concat "," (List.map (fun s -> match Re870.of_string s with Some e -> Re870.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none870"]));
+  p870 "enc threshold2" (string_of_int (Re870.fast_gzip_threshold mod 870));
+  p870 "enc headers gzip" (let (hs, body) = Re870.headers ~encoding:Re870.Gzip "hi870" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p870 "enc compress small" (match Re870.compress "x870" (Some Re870.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p870 "enc compress none enc" (match Re870.compress "" (Some Re870.None_encoding) with Some _ -> "some" | None -> "none");
+  p870 "enc decompress plain" (match Re870.decompress Re870.Zstd "not-zstd870" with Some s -> s | None -> "none");
+  (* route *)
+  let module R870 = A870.Route_adapter in
+  let proto : (Json.t, string, int) R870.protocol = { id="p1740";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R870.http ~name:"n870" ~kind:"k870" ~protocol:proto ~path:"/v870/" in
+  let model = { R870.id="m870"; provider="prov870"; api } in
+  let reqh = R870.request ~model:{model with api=R870.with_base_url api "http://h"} ~prompt:"yo870" in
+  p870 "route compile slash" (match R870.compile reqh with Ok pr -> pr.url ^ " " ^ js870 pr.body | Error e -> e.message);
+  p870 "route terminal ok" (match R870.require_terminal ~route:"r870"
+      [Turn.Text_delta{id="1";text="only870";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p870 "route terminal no finish" (match R870.require_terminal ~route:"r870"
+      [Turn.Text_delta{id="1";text="hi870";native=None}; Turn.Text_delta{id="2";text="more870";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p870 "route stream empty" (match R870.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p870 "route generate finish2" (match R870.generate ~send:(fun ~url:_ ~body:_ -> "x870\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all870 = List.rev !collected870 in
+   let slice870 a870 b870 =
+     List.filteri (fun i870 _ -> i870 >= a870 && i870 < b870) all870
+   in
+   check "D870 1 token sub sum"
+     (slice870 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.301";
+        "0.";
+        "870.";
+        "0.5" ])
+   ;
+   check "D870 2 visible tool-result"
+     (slice870 8 16 =
+      [
+        "1740.";
+        "870.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a870\":true}}";
+        "{\"type\":\"content\",\"value\":\"x870\"}";
+        "{\"type\":\"Error\",\"value\":870}" ])
+   ;
+   check "D870 3 is-value sanitize"
+     (slice870 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D870 4 sanitize json allow repair"
+     (slice870 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D870 5 repair parse-partial"
+     (slice870 32 40 =
+      [
+        "79383730090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b870\"";
+        "{\"\239\191\189k870\":1740}";
+        "{\"a\":[{\"b870\":[{\"c870\":\"870\239\191\189\"}]}]}";
+        "12 0 496 870 384 0 0 10";
+        "{\\\"j\\\":[870,],}" ])
+   ;
+   check "D870 6 parse-partial shapes"
+     (slice870 40 48 =
+      [
+        "{'k':1740}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u870x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[870,1740]";
+        "{\"a\":870}" ])
+   ;
+   check "D870 7 parse-partial allow merge"
+     (slice870 48 56 =
+      [
+        "\"x870\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "870" ])
+   ;
+   check "D870 8 merge cost-matches"
+     (slice870 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s870\"";
+        "[870,1740]";
+        "{}";
+        "[870e-999]";
+        "[870]";
+        "\"s870\"";
+        "870" ])
+   ;
+   check "D870 9 cost-matches ops"
+     (slice870 64 72 =
+      [
+        "true";
+        "[870]";
+        "Infinity";
+        "-Infinity";
+        "870";
+        "[870]";
+        "{\"a\":1740}";
+        "{\"a\":[1740]}" ])
+   ;
+   check "D870 10 override factor"
+     (slice870 72 80 =
+      [
+        "{\"a\":870,\"b\":1740,\"c\":2610}";
+        "{\"a\":870}";
+        "{\"a\":{\"b\":{\"d\":1740},\"c\":1740}}";
+        "{\"a\":1740,\"when\":{\"x\":870}}";
+        "{\"a\":870}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D870 11 factor estimate"
+     (slice870 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D870 12 estimate facts trim encode"
+     (slice870 88 96 =
+      [
+        "false";
+        "{\"price\":870,\"overrides\":\"x870\"}";
+        "{\"price\":870,\"overrides\":[870]}";
+        "{\"price\":2610,\"overrides\":[{\"price\":1740},{\"when\":{},\"price\":2610}],\"when\":{}}";
+        "{\"price\":1740,\"overrides\":[{\"when\":{\"x\":{\"equals\":870}},\"price\":1740},{\"price\":2610}],\"when\":{\"x\":{\"equals\":870}}}";
+        "1.";
+        "1740.";
+        "1." ])
+   ;
+   check "D870 13 encode valid-url"
+     (slice870 96 104 =
+      [
+        "1.";
+        "870.";
+        "1.";
+        "870.";
+        "0.";
+        "1740.";
+        "0.";
+        "870." ])
+   ;
+   check "D870 14 valid-url query endpoint"
+     (slice870 104 112 =
+      [
+        "0.";
+        "1740.";
+        "nan";
+        "serviceTier=priority870,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=870h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1740.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h870/api";
+        "" ])
+   ;
+   check "D870 15 endpoint normalize"
+     (slice870 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~870._-";
+        "x%20y%25z870";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D870 16 normalize fold"
+     (slice870 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=870#frag&z=";
+        "http://h/p?b=v870";
+        "http://h/p?a=870&b=1740";
+        "http://h/p?a=870&a=1740";
+        "http://h/api/v870" ])
+   ;
+   check "D870 17 fold secret auth"
+     (slice870 128 136 =
+      [
+        "http://h/v870/?a=870&a=1740";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first870] | assistant:[call:c870/f870] | tool:[res:c870/f870={\"type\":\"text\",\"value\":\"ok870\"}]";
+        "assistant:[call:870/h870] | tool:[res:870/h870={\"type\":\"text\",\"value\":\"ok870\"}]";
+        "assistant:[call:870/f,call:1740/g] | tool:[res:870/f={\"type\":\"text\",\"value\":\"a870\"},res:1740/g={\"type\":\"text\",\"value\":\"dup870\"}]";
+        "developer:[text:dev870]";
+        "user:[file:{\"uri\":\"u870.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:870/f] | tool:[res:870/f={\"type\":\"text\",\"value\":\"x870\"}]" ])
+   ;
+   check "D870 18 auth headers api-key"
+     (slice870 136 144 =
+      [
+        "user:[text:mid870] | tool:[res:870/f={\"type\":\"text\",\"value\":\"x870\"}]";
+        "T:a870b870,R:r870";
+        "none";
+        "Some:part870";
+        "t870a,t870a";
+        "T:ghost870";
+        "T:fin870b870";
+        "R:r870" ])
+   ;
+   check "D870 19 auth custom media kind"
+     (slice870 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "870";
+        "X-A=870,x-a=1740,x-c=2610";
+        "X-B=1740";
+        "Ok authorization=Bearer  ";
+        "Ok =v870";
+        "Ok authorization=Bearer v870";
+        "Ok " ])
+   ;
+   check "D870 20 media detect extension"
+     (slice870 152 160 =
+      [
+        "Ok authorization=Bearer env870";
+        "Err :Missing auth credential: ";
+        "Ok a=870,b=1740";
+        "Ok b=870";
+        "Authentication:Missing auth credential: ";
+        "Err K870:K870 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D870 21 media data-url base64"
+     (slice870 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D870 22 base64 make inline"
+     (slice870 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/870";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D870 23 inline source asset"
+     (slice870 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D870 24 asset gateway resolve"
+     (slice870 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODcw";
+        "application/octet-stream|url:https://h/x870.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x870.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D870 25 resolve select cache"
+     (slice870 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y870.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f870\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a870.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t870.png";
+        "all" ])
+   ;
+   check "D870 26 cache manual breakpoints"
+     (slice870 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D870 27 breakpoints places partial"
+     (slice870 208 216 =
+      [
+        "true false none";
+        "tools[ns870(1),b870*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t870*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D870 28 partial extraction"
+     (slice870 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi870\"}";
+        "";
+        "none";
+        "new870";
+        "old870";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D870 29 extraction decode response"
+     (slice870 224 232 =
+      [
+        "/a/b/c870|//";
+        "{\"model\":\"m870\",\"state\":\"input870\",\"fields\":{\"h870\":{\"type\":\"text\"},\"i870\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x870\"}";
+        "{\"value\":870.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[870]}" ])
+   ;
+   check "D870 30 compaction encoding"
+     (slice870 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b870\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q870/i870";
+        "none";
+        "none" ])
+   ;
+   check "D870 31 encoding route"
+     (slice870 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger870";
+        "Unknown compaction mechanism: auto870";
+        "gzip,zstd,none,none";
+        "452";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D870 32 route terminal stream"
+     (slice870 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v870/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
