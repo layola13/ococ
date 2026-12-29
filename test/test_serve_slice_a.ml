@@ -461395,5 +461395,816 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D886 Provider_openai hundred-twenty-fifth deep
+     boundary remainder: rotation D883 openai
+     hundred-twenty-fourth/D884 gemini
+     hundred-twenty-fourth/D885 ai_core
+     hundred-twenty-fifth, next openai
+     hundred-twenty-fifth; self-take continuation,
+     D883-D885 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-twenty-fourth prior
+     faces still has a full remainder (159/256
+     values differ from D883 after rotation
+     numeric normalization, generic-numeric
+     136/256), so Provider_openai
+     hundred-twenty-fifth is taken.
+     Pins flipped spellings/shapes with
+     886/1772 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D880
+     direction, opposite D883, no exceptions;
+     e/DBL_MIN literals measured in body883,
+     neither contains ren target 883, see
+     gen886.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body886.inc /
+     labels886.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P886 = Provider_openai in
+  let js886 = P886.json_to_string in
+  let obj886 f886 = Message.Object f886 in
+  let str886 s886 = Message.String s886 in
+  let so886 = function None -> "None" | Some s886 -> "Some " ^ s886 in
+  let fo886 = function
+    | None -> "None" | Some f886 -> "Some " ^ string_of_float f886 in
+  let io886 = function
+    | None -> "None" | Some i886 -> "Some " ^ string_of_int i886 in
+  let b886 = string_of_bool in
+  let req886 ?(provider886 = "openai") ?(base_url886 = "")
+      ?(model886 = "m886") msgs886 =
+    { (P886.default_request ~provider:provider886 ~model:model886 msgs886)
+      with P886.base_url = base_url886 } in
+  let err886 (e886 : P886.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e886.problem e886.message (io886 e886.status) (so886 e886.code)
+      (so886 e886.body)
+      (match e886.http with
+       | None -> "None"
+       | Some h886 ->
+           h886.Provider_error.url ^ "/" ^ string_of_int h886.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k886, v886) -> k886 ^ "=" ^ v886) h886.headers))
+      (io886 e886.retry_after_ms) (so886 e886.cause) in
+  let usage886 = function
+    | None -> "None"
+    | Some (u886 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo886 u886.inputTokens) (fo886 u886.outputTokens)
+          (fo886 u886.nonCachedInputTokens) (fo886 u886.cacheReadInputTokens)
+          (fo886 u886.cacheWriteInputTokens) (fo886 u886.reasoningTokens)
+          (fo886 u886.totalTokens) (fo886 u886.cost_usd)
+          (match u886.cost_source with None -> "-" | Some s886 -> s886) in
+  let ev886 = function
+    | Turn.Text_start t886 -> "Text_start " ^ t886.id
+    | Turn.Text_delta t886 -> "Text_delta " ^ t886.id ^ " " ^ t886.text
+    | Turn.Text_end t886 -> "Text_end " ^ t886.id
+    | Turn.Reasoning_start t886 -> "Reasoning_start " ^ t886.id
+    | Turn.Reasoning_delta t886 ->
+        "Reasoning_delta " ^ t886.id ^ " " ^ t886.text
+    | Turn.Reasoning_end t886 -> "Reasoning_end " ^ t886.id
+    | Turn.Tool_input_start t886 -> "Tool_input_start " ^ t886.id ^ " " ^ t886.name
+    | Turn.Tool_input_delta t886 ->
+        "Tool_input_delta " ^ t886.id ^ " " ^ t886.name ^ " " ^ t886.text
+    | Turn.Tool_input_end t886 -> "Tool_input_end " ^ t886.id ^ " " ^ t886.name
+    | Turn.Tool_input_error t886 ->
+        "Tool_input_error " ^ t886.id ^ " " ^ t886.name ^ " raw=" ^ t886.raw
+    | Turn.Tool_call t886 ->
+        "Tool_call " ^ t886.id ^ " " ^ t886.name ^ " " ^ js886 t886.input
+        ^ " pe=" ^ (match t886.providerExecuted with
+                    | None -> "-" | Some x886 -> b886 x886)
+        ^ " nat=" ^ (match t886.native with
+                     | None -> "-" | Some ns886 -> js886 (obj886 ns886))
+    | Turn.Finish t886 ->
+        "Finish " ^ Turn.finish_reason_to_string t886.finish.Turn.reason
+        ^ " raw=" ^ Option.value t886.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage886 t886.usage
+    | Turn.Raw r886 -> "Raw " ^ js886 r886
+    | _ -> "Other" in
+  let evs886 = function
+    | Ok es886 ->
+        "Ok[" ^ string_of_int (List.length es886) ^ "] "
+        ^ String.concat " | " (List.map ev886 es886)
+    | Error e886 -> "Error " ^ err886 e886 in
+  let seq886 ?(require886 = true) ?(raw886 = false) payloads886 =
+    let parser886 =
+      P886.create_parser ~require_finish_reason:require886
+        ~include_raw:raw886 () in
+    let steps886 =
+      List.map (fun p886 -> evs886 (P886.step parser886 p886)) payloads886 in
+    String.concat " ;; " steps886
+    ^ " ;; finish: " ^ evs886 (P886.finish_events parser886) in
+  let sse886 ?(require886 = true) ?(raw886 = false) body886 =
+    evs886
+      (P886.parse_sse ~require_finish_reason:require886 ~include_raw:raw886
+         body886) in
+  let expl886 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t886 ->
+        "targets[" ^ String.concat "," t886.targets ^ "]cap="
+        ^ io886 t886.max_breakpoints in
+  let asset886 source886 mt886 : Ai_core.Media.asset =
+    { source = source886; media_type = mt886 } in
+  let bytes886 mt886 data886 =
+    asset886 (Ai_core.Media.Bytes { data = data886; media_type = mt886 }) mt886 in
+  let b64_886 mt886 data886 =
+    asset886 (Ai_core.Media.Base64 { data = data886; media_type = mt886 }) mt886 in
+  let url886 mt886 u886 =
+    asset886
+      (Ai_core.Media.Url { url = u886; media_type = Some mt886; expires_at = None })
+      mt886 in
+  let ref886 mt886 =
+    asset886
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt886 })
+      mt886 in
+  let try886 f886 = try js886 (f886 ()) with Failure m886 -> "Failure:" ^ m886 in
+  let text886 t886 = Ai_core.Content_part.Text t886 in
+  let med886 ?filename886 a886 =
+    Ai_core.Content_part.Media { asset = a886; filename = filename886; native = None } in
+  let marker886 = Some (obj886 [ ("type", str886 "ephemeral") ]) in
+  let asst886 ?(text886 = "") ?reasoning886 ?(parts886 = []) ?(calls886 = []) () =
+    P886.Assistant
+      { text = text886; reasoning = reasoning886; reasoning_parts = parts886;
+        tool_calls = calls886 } in
+  let call886 id886 name886 input886 : P886.tool_call =
+    { id = id886; name = name886; input = input886; native = None } in
+  let tool886 name886 =
+    P886.make_tool ~name:name886 ~description:"d" ~input_schema:(obj886 []) () in
+  let body886 r886 = try886 (fun () -> P886.body r886) in
+  let schema886 =
+    obj886
+      [ ("type", str886 "object");
+        ("properties", obj886 [ ("input", obj886 [ ("type", str886 "string") ]) ]);
+        ("required", Message.Array [ str886 "input" ]) ] in
+  let ff886 name886 =
+    P886.make_tool ~name:name886 ~description:"d" ~input_schema:schema886
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl886 r886 = expl886 (P886.explicit_of_request r886) in
+  let fr886 r886 =
+    match P886.map_finish_reason r886 with
+    | Ok f886 -> Turn.finish_reason_to_string f886
+    | Error e886 -> "Error:" ^ e886.problem ^ ":" ^ e886.message in
+   let collected886 = ref [] in
+   let p886 _label886 value886 = collected886 := value886 :: !collected886 in
+  (
+  p886 "consts rev" (P886.adapter ^ "|" ^ P886.path ^ "|" ^ P886.default_base_url);
+  p886 "body empty model slash" (body886 (req886 ~model886:"886~Model?886&z=1772" []));
+  p886 "js float 0" (js886 (Message.Float (886.875)));
+  p886 "js float 1" (js886 (Message.Float (-886.886)));
+  p886 "js float 2" (js886 (Message.Float (-8.86e12)));
+  p886 "js float 3" (js886 (Message.Float (1.772e13)));
+  p886 "js float 4" (js886 (Message.Float (1772.886)));
+  p886 "js float 5" (js886 (Message.Float (3e-323)));
+  p886 "js float 6" (js886 (Message.Float (-8.86e-308)));
+  p886 "js float 7" (js886 (Message.Float (1.7976931348623157e308)));
+  p886 "mj '00'" (js886 (P886.message_of_json (Json.Number "00886")));
+  p886 "mj '-00'" (js886 (P886.message_of_json (Json.Number "-886.5")));
+  p886 "mj '+2'" (js886 (P886.message_of_json (Json.Number "886e-3")));
+  p886 "mj '007'" (js886 (P886.message_of_json (Json.Number "886__886")));
+  p886 "mj '2.'" (js886 (P886.message_of_json (Json.Number ".886e2")));
+  p886 "mj '.25'" (js886 (P886.message_of_json (Json.Number "+.886")));
+  p886 "mj '2e'" (js886 (P886.message_of_json (Json.Number "886E")));
+  p886 "mj '2e-'" (js886 (P886.message_of_json (Json.Number "886E-")));
+  p886 "mj '0x1f'" (js886 (P886.message_of_json (Json.Number "0o17")));
+  p886 "mj '2_000'" (js886 (P886.message_of_json (Json.Number "_886")));
+  p886 "jom 0.2" (Json.to_string (P886.json_of_message (Message.Float (-0.))));
+  p886 "jom 2e6" (Json.to_string (P886.json_of_message (Message.Float (8.86e6))));
+  p886 "jom 2e7" (Json.to_string (P886.json_of_message (Message.Float (-8.86e7))));
+  p886 "jom -2e-7" (Json.to_string (P886.json_of_message (Message.Float (3.141592653589793))));
+  p886 "jom 5.491234886890123" (Json.to_string (P886.json_of_message (Message.Float (-. nan))));
+  p886 "jom nan" (Json.to_string (P886.json_of_message (Message.Float (infinity))));
+  p886 "jom infinity" (Json.to_string (P886.json_of_message (Message.Float (886886.886))));
+  p886 "jom neg_infinity" (Json.to_string (P886.json_of_message (Message.Float (886886886886886886.))));
+  p886 "field shape" (js886 (obj886 (P886.opt_field "zz886" (Some (Message.Array [])) [("yy886", Message.Bool true)])));
+  p886 "field shape" (io886 (P886.int_field "mm886" (obj886 [("mm886", str886 "886")])));
+  p886 "native header" ((match P886.native_header (Some [("a", obj886 [("header", Message.Bool true)])]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "native header" ((match P886.native_header (Some [("a", Message.Int 886)]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "native header" ((match P886.native_header (Some [("a", obj886 [("header", Message.Float 8.86)]); ("b", obj886 [("header", Message.Array [str886 "h886"])])]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "native header" ((match P886.native_header (Some [("a", obj886 [("HEADER", str886 "cap886")])]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "native header" ((match P886.native_header (Some [("a", obj886 [("header", obj886 [("y886", Message.Int 1772)])])]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "native header" ((match P886.native_header (Some [("k886", obj886 [("header", obj886 [("header", str886 "1772")])])]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "native header" ((match P886.native_header (Some [("a", obj886 [("header", str886 "first886"); ("header", str886 "second886")])]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "native header" ((match P886.native_header (Some [("header", str886 "bare886")]) with None -> "None" | Some j886 -> Json.to_string j886));
+  p886 "audio audio/aac886" (P886.audio_format "audio/wav886");
+  p886 "audio audio/x-aac886" (P886.audio_format "audio/x-wav886");
+  p886 "audio audio/xx-aac886" (P886.audio_format "audio/vnd.wav886");
+  p886 "audio audio/X-AAC886" (P886.audio_format "Audio/Wav886");
+  p886 "audio aac" (P886.audio_format "wav");
+  p886 "audio x-flac" (P886.audio_format "x-wav");
+  p886 "audio audio/vnd.wave;codecs=886" (P886.audio_format "audio/webm;codecs=886");
+  p886 "audio audio/" (P886.audio_format "audio/886");
+  p886 "audio /" (P886.audio_format "/886");
+  p886 "audio " (P886.audio_format "");
+  p886 "media" (try886 (fun () -> P886.lower_media_part (bytes886 "image/avif886" "zz886") None));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (b64_886 "image/tiff886" "SUkq") (Some "x886.tiff")));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (url886 "video/mkv886" "http://v886") None));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (bytes886 "video/avi886" "zz886") None));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (ref886 "audio/wav886") None));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (ref886 "image/png886") (Some "n886.png")));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (bytes886 "text/md886" "#886") None));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (url886 "audio/wav" "http://j886") None));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (bytes886 "audio/flac886" "zz886") (Some "a886.flac")));
+  p886 "media" (try886 (fun () -> P886.lower_media_part (b64_886 "audio/aac886" "RklG") None));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content None [text886 "c886"; text886 "d886"; text886 "e886"]));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content marker886 [med886 (bytes886 "image/png" "zz"); text886 "m886"]));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content None [med886 (url886 "image/jpeg" "http://j"); med886 (url886 "image/png" "http://i")]));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content marker886 [med886 (url886 "image/gif" "http://g")]));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content None [text886 " "]));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content None [med886 (url886 "image/png" "http://i"); med886 (url886 "image/gif" "http://g"); text886 "after886"]));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content marker886 [text886 "y886"; text886 "z886"]));
+  p886 "luc" (try886 (fun () -> P886.lower_user_content (Some (obj886 [("type", str886 "ephemeral"); ("ttl", Message.Int 886)])) [text886 "b886"]));
+  p886 "wrap lower" (P886.wrap_system_update "&amp;886;");
+  p886 "wrap lower" (P886.wrap_system_update "'886' & \"x\"");
+  p886 "wrap lower" (P886.wrap_system_update "&lt;886&gt;");
+  p886 "wrap lower" (try886 (fun () -> P886.lower_message (P886.System "\n886")));
+  p886 "wrap lower" (try886 (fun () -> P886.lower_message (P886.User "  u886  ")));
+  p886 "wrap lower" (try886 (fun () -> P886.lower_message (P886.System_update "\t")));
+  p886 "wrap lower" (try886 (fun () -> P886.lower_message ~groq:true (P886.System_update "")));
+  p886 "wrap lower" (try886 (fun () -> P886.lower_message (P886.User_content [text886 ""])));
+  p886 "wrap lower" (try886 (fun () -> P886.lower_message (P886.User_content [text886 "h886"])));
+  p886 "wrap lower" (try886 (fun () -> P886.lower_message ~custom:(P886.custom_tools [ff886 "g886"] ["text"]) (P886.User "u886")));
+  p886 "assistant" (try886 (fun () -> P886.lower_message (asst886 ~reasoning886:"r886" ~text886:"" ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message (asst886 ~text886:"" ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message ~groq:true (asst886 ~text886:"t886" ~reasoning886:"r886" ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message (asst886 ~calls886:[call886 "886" "f886" (Message.Array [])] ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message (asst886 ~text886:"t" ~calls886:[call886 "1" "f" (str886 "raw886")] ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message (asst886 ~calls886:[call886 "1" "f" (Message.Bool true); call886 "22" "g" (Message.Float (-8.86))] ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message ~custom:(P886.custom_tools [ff886 "f886"] ["text"]) (asst886 ~calls886:[call886 "1" "f" (obj886 [("input", str886 "")])] ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message ~custom:(P886.custom_tools [ff886 "f886"] ["text"]) (asst886 ~calls886:[call886 "1" "f" (obj886 [("input", Message.Int 886)])] ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message ~custom:(P886.custom_tools [ff886 "f886"] ["text"]) (asst886 ~calls886:[call886 "1" "g" (obj886 [("input", Message.Array [])])] ())));
+  p886 "assistant" (try886 (fun () -> P886.lower_message (asst886 ~parts886:[("q886", Some [("openai", obj886 [("k886", str886 "v886")])]); ("p886", None)] ~text886:"t886" ())));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Tool_result {id="y886"; content="s886"})));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Tool_result {id=""; content=""})));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Tool_result_content {id="1"; content=[text886 "cap886 head"; med886 (url886 "image/png" "http://i")]})));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Tool_result_content {id="1"; content=[text886 "only886"; text886 "more886"]})));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Assistant_content [text886 ""])));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Assistant_content [med886 (url886 "image/png" "http://i"); text886 "a886"])));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Assistant_compaction {provider="r886"; id=Some "i886"; encrypted=None; text=Some "t886"})));
+  p886 "toolcontent" (try886 (fun () -> P886.lower_message (P886.Effort_update (Some "high886"))));
+  p886 "cached" (try886 (fun () -> P886.lower_message_cached None (P886.System "s886")));
+  p886 "cached" (try886 (fun () -> P886.lower_message_cached marker886 (P886.User_content [text886 "c886"])));
+  p886 "cached" (try886 (fun () -> P886.lower_message_cached None (P886.User "u886")));
+  p886 "cached" (try886 (fun () -> P886.lower_message_cached marker886 (P886.User_content [text886 "b886"; text886 "a886"])));
+  p886 "cached" (try886 (fun () -> P886.lower_message_cached None (asst886 ~text886:"t886" ~reasoning886:"r886" ())));
+  p886 "cached" (try886 (fun () -> P886.lower_message_cached None (P886.Tool_result {id="1"; content="r886"})));
+  p886 "cached" (js886 (Message.Array (P886.lower_messages_cached None (P886.User "u886"))));
+  p886 "cached" (js886 (Message.Array (P886.lower_messages_cached marker886 (P886.Tool_result_content {id="1"; content=[text886 "a886"; text886 "b886"]}))));
+  p886 "cached" (js886 (Message.Array (P886.lower_messages_cached marker886 (P886.User_content [med886 (url886 "image/png" "http://i")]))));
+  p886 "cached" (try886 (fun () -> P886.lower_message_cached None (P886.System_update "x886")));
+  p886 "has tool" (b886 (P886.has_tool_history [P886.User "u886"; P886.Tool_result {id="1"; content="r886"}]));
+  p886 "has tool" (b886 (P886.has_tool_history [asst886 ~text886:"t886" ()]));
+  p886 "has tool" (b886 (P886.has_tool_history [P886.System "s886"]));
+  p886 "has tool" (b886 (P886.has_tool_history [P886.Assistant_content [text886 "a886"]]));
+  p886 "has tool" (b886 (P886.has_tool_history [asst886 ~reasoning886:"r886" ()]));
+  p886 "has tool" (b886 (P886.has_tool_history [P886.Tool_result_content {id="1"; content=[text886 "r886"]}; P886.User "u886"]));
+  p886 "contains" (b886 (P886.contains_sub "8865" "05"));
+  p886 "contains" (b886 (P886.contains_sub "abc886" "c5"));
+  p886 "contains" (b886 (P886.contains_sub "886" ""));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"groq-886" ~base_url886:"" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"groq886" ~base_url886:"" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"groq886" ~base_url886:"" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"openrouter-886" ~base_url886:"" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"openrouter886" ~base_url886:"" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"openrouter886" ~base_url886:"" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"together-886" ~base_url886:"" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"together886" ~base_url886:"" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"together886" ~base_url886:"" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"fireworks-886" ~base_url886:"" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"fireworks886" ~base_url886:"" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"fireworks886" ~base_url886:"" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"cerebras-886" ~base_url886:"" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"cerebras886" ~base_url886:"" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"cerebras886" ~base_url886:"" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"xai-886" ~base_url886:"" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"xai886" ~base_url886:"" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"xai886" ~base_url886:"" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"perplexity-886" ~base_url886:"" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"perplexity886" ~base_url886:"" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"perplexity886" ~base_url886:"" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"x" ~base_url886:"https://api.deepseek.com/v1" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"x" ~base_url886:"https://api.deepseek.com/v1" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"x" ~base_url886:"https://api.deepseek.com/v1" [])));
+  p886 "detect" (P886.max_tokens_field (req886 ~provider886:"x" ~base_url886:"https://api.moonshot.ai/v1" []) ^ "/" ^ b886 (P886.supports_store (req886 ~provider886:"x" ~base_url886:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b886 (P886.supports_strict_mode (req886 ~provider886:"x" ~base_url886:"https://api.z.ai/api/paas/v4" [])));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"openai" ~base_url886:"" ~model886:"gpt-886-mini" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"digitalocean" ~base_url886:"" ~model886:"claude-886" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"openrouter" ~base_url886:"" ~model886:"anthropic/claude-886-sonnet" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"openrouter" ~base_url886:"" ~model886:"openai/gpt-886" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"alibaba" ~base_url886:"" ~model886:"qwen3-886" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"alibaba" ~base_url886:"" ~model886:"qwq-886-max" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"alibaba" ~base_url886:"" ~model886:"glm-886-air" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"x" ~base_url886:"https://openrouter.ai/api/v1" ~model886:"google/gemini-886-pro" []));
+  p886 "explicit" (show_expl886 (req886 ~provider886:"x" ~base_url886:"https://inference.do-ai.run/v1" ~model886:"m886" []));
+  p886 "split" ((let (s886,o886,r886)=P886.split_system [P886.System "a886"; P886.System "b886"] in String.concat "+" s886 ^ "@" ^ string_of_int o886 ^ "/" ^ string_of_int (List.length r886)));
+  p886 "split" ((let (s886,o886,r886)=P886.split_system [P886.User "u"; P886.System "a886"; P886.System_update "x886"] in String.concat "+" s886 ^ "@" ^ string_of_int o886 ^ "/" ^ string_of_int (List.length r886)));
+  p886 "split" ((let (s886,o886,r886)=P886.split_system [P886.System_update "x886"; P886.User "u"] in String.concat "+" s886 ^ "@" ^ string_of_int o886 ^ "/" ^ string_of_int (List.length r886)));
+  p886 "split" ((let (s886,o886,r886)=P886.split_system [P886.System "d886"; P886.User "u"; P886.System ""] in String.concat "+" s886 ^ "@" ^ string_of_int o886 ^ "/" ^ string_of_int (List.length r886)));
+  p886 "abstract" ((let a886=P886.abstract_message (P886.System_update "s886") in a886.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt886 -> pt886.Ai_core.Cache_policy.kind) a886.content)));
+  p886 "abstract" ((let a886=P886.abstract_message (P886.User_content [text886 "u886"]) in a886.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt886 -> pt886.Ai_core.Cache_policy.kind) a886.content)));
+  p886 "abstract" ((let a886=P886.abstract_message (P886.Tool_result_content {id="1"; content=[text886 "r886"]}) in a886.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt886 -> pt886.Ai_core.Cache_policy.kind) a886.content)));
+  p886 "abstract" ((let a886=P886.abstract_message (asst886 ~text886:"a886" ()) in a886.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt886 -> pt886.Ai_core.Cache_policy.kind) a886.content)));
+  p886 "abstract" ((let a886=P886.abstract_message (P886.Effort_update (Some "low886")) in a886.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt886 -> pt886.Ai_core.Cache_policy.kind) a886.content)));
+  p886 "cache" ((let (mm886,tm886)=P886.cache_markers (req886 [P886.System "s886"; P886.User "u886"]) in string_of_int (List.length mm886) ^ "/" ^ string_of_int (List.length tm886)));
+  p886 "cache" ((let (mm886,tm886)=P886.cache_markers { (req886 ~provider886:"openrouter" [P886.User "u"; P886.System "s"]) with P886.tools=[tool886 "f886"; tool886 "g886"] } in String.concat "," (List.map (fun (i886,m886)->string_of_int i886 ^ "=" ^ (match m886 with None->"-"|Some v886->js886 v886)) mm886) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v886->js886 v886) tm886)));
+  p886 "cache" ((let p886=P886.cache_placement { (req886 ~provider886:"digitalocean" [P886.User "u"]) with P886.tools=[tool886 "f886"] } in string_of_int (List.length p886.system_hints) ^ "/" ^ string_of_int (List.length p886.message_hints) ^ "/" ^ string_of_int (List.length p886.tool_hints)));
+  p886 "cache" (body886 { (req886 ~provider886:"openrouter" [P886.User "u"]) with P886.tools=[tool886 "f886"; tool886 "g886"] });
+  p886 "cache" (body886 { (req886 [P886.System "s"; P886.User "u"]) with P886.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p886 "cache" (body886 { (req886 [P886.System "s"; P886.User "u"]) with P886.cache=None; cache_marker_writer=Some true });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.max_tokens=Some 0 });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.temperature=Some 1.886 });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.top_p=Some 1.886; frequency_penalty=Some (-0.886); presence_penalty=Some 0.886 });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.seed=Some (-886); stop=Some ["b886"; "c886"] });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.reasoning_effort=Some "high886" });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.store=Some false });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.parallel_tool_calls=Some true });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex886"; verbosity=Some "high886" });
+  p886 "body opts" (body886 { (req886 [P886.User "u"]) with P886.stream_usage=false });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tools=[] });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tools=[tool886 "g886"; tool886 "f886"]; tool_choice=Some P886.Required });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tools=[tool886 "g886"]; tool_choice=Some P886.Auto });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tools=[tool886 "f886"; tool886 "g886"]; tool_choice=Some P886.None_choice });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tools=[tool886 "f886"]; tool_choice=Some (P886.Function "f886") });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tool_choice=Some P886.Required });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tool_choice=Some (P886.Function "z886") });
+  p886 "body tools" (body886 { (req886 [P886.User "u"]) with P886.tools=[P886.make_tool ~name:"n886" ~description:"d886" ~input_schema:(obj886 []) ()] });
+  p886 "body tools" (body886 { (req886 ~provider886:"groq" [P886.User "u"]) with P886.groq=false; tools=[tool886 "f886"] });
+  p886 "body msgs" (body886 (req886 [P886.User "u886"; asst886 ~text886:"a886" (); P886.System "s886"]));
+  p886 "body msgs" (body886 (req886 [P886.System_update "x886"; P886.User "u"]));
+  p886 "body msgs" (body886 (req886 [P886.System_update "x886"; P886.System "s886"; P886.User "u"]));
+  p886 "body msgs" (body886 (req886 [P886.System "s886"; P886.System ""; P886.User "u"]));
+  p886 "body msgs" (body886 { (req886 [P886.User "u"]) with P886.groq=true; reasoning_format=Some "parsed886"; include_reasoning=Some true; user=None });
+  p886 "body msgs" (body886 { (req886 ~model886:"gpt-oss-886" [P886.User "u"]) with P886.groq=true });
+  p886 "body msgs" (body886 { (req886 [asst886 ~reasoning886:"r886" ()]) with P886.groq=true });
+  p886 "body msgs" (body886 (req886 [P886.User "u886"; P886.Tool_result {id="1"; content="r886"}]));
+  p886 "classify" (err886 (P886.classify ~message:"" ()));
+  p886 "classify" (err886 (P886.classify ~message:"m886" ~status:0 ()));
+  p886 "classify" (err886 (P886.classify ~message:"rate_limit886" ~status:429 ()));
+  p886 "classify" (err886 (P886.classify ~message:"quota886" ~status:403 ()));
+  p886 "classify" (err886 (P886.classify ~message:"m" ~status:886 ~code:"invalid_api_key886" ()));
+  p886 "classify" (err886 (P886.classify ~message:"m" ~status:886 ~code:"model_not_found886" ()));
+  p886 "classify" (err886 (P886.classify ~message:"m" ~status:886 ~retry_after_ms:0 ()));
+  p886 "classify" (err886 (P886.classify ~message:"m" ~status:886 ~headers:[("Retry-After","886")] ~url:"https://api.openai.com/v886" ()));
+  p886 "classify" (err886 (P886.classify ~message:"context_length886" ~status:400 ()));
+  p886 "http ci" (err886 (P886.with_http (P886.classify ~message:"m886" ()) ~url:"https://c886/x" ~status:0 ~headers:[]));
+  p886 "http ci" (err886 (P886.with_http (P886.classify ~message:"m886b" ~status:886 ()) ~url:"https://d886" ~status:886 ~headers:[("Z886","w")]));
+  p886 "http ci" (b886 (P886.contains_ci "World886" "WOR"));
+  p886 "http ci" (b886 (P886.contains_ci "World886" "886x"));
+  p886 "http ci" (b886 (P886.contains_ci "a" "A"));
+  p886 "http ci" (b886 (P886.contains_ci "" ""));
+  p886 "finish stop" (fr886 "Stop");
+  p886 "finish length" (fr886 "LENGTH");
+  p886 "finish tool_calls" (fr886 "tool_calls886");
+  p886 "finish content_filter" (fr886 "content_filter886");
+  p886 "finish function_call" (fr886 "function_call886");
+  p886 "finish eos" (fr886 "eos");
+  p886 "finish end_turn" (fr886 "end_turn886");
+  p886 "finish max_tokens" (fr886 "max_tokens886");
+  p886 "finish refusal" (fr886 "refusal886");
+  p886 "usage" (fo886 (P886.sum_tokens [Some 8.86; Some 886.]));
+  p886 "usage" (fo886 (P886.sum_tokens [Some 886.; Some (-886.)]));
+  p886 "usage" (usage886 (P886.map_usage (Some (obj886 [("prompt_tokens",Message.Int 0)]))));
+  p886 "usage" (usage886 (P886.map_usage None));
+  p886 "usage" (usage886 (P886.map_usage (Some (obj886 [("prompt_tokens",Message.Int 1772);("completion_tokens",Message.Int 886);("total_tokens",Message.Int 886)]))));
+  p886 "usage" (usage886 (P886.map_usage (Some (obj886 [("prompt_tokens",Message.Int 886);("prompt_tokens_details",obj886 [("cached_tokens",Message.Int 1772)])]))));
+  p886 "usage" (usage886 (P886.map_usage (Some (obj886 [("completion_tokens",Message.Int 886);("completion_tokens_details",obj886 [("reasoning_tokens",Message.Int 0)])]))));
+  p886 "usage" (usage886 (P886.map_usage (Some (obj886 [("prompt_tokens",str886 "886");("completion_tokens",Message.Float 886.9)]))));
+  p886 "usage" (usage886 (P886.map_usage (Some (obj886 [("cost",Message.Float (-0.886))]))));
+  p886 "reasoning" ((match P886.reasoning_delta (obj886 [("reasoning_content",str886 "")]) with None->"None"|Some (k886,t886)->k886^"="^t886));
+  p886 "reasoning" ((match P886.reasoning_delta (obj886 [("reasoning_text",str886 "r886")]) with None->"None"|Some (k886,t886)->k886^"="^t886));
+  p886 "reasoning" ((match P886.reasoning_delta (obj886 [("reasoning",str886 "r886");("reasoning_text",str886 "r886b")]) with None->"None"|Some (k886,t886)->k886^"="^t886));
+  p886 "reasoning" ((match P886.reasoning_delta (obj886 [("reasoning",Message.Int 886)]) with None->"None"|Some (k886,t886)->k886^"="^t886));
+  p886 "reasoning" (so886 (P886.reasoning_detail_text (obj886 [("reasoning_details",Message.Array [obj886 [("type",str886 "reasoning.summary");("summary",str886 "S886")]])]) ~hide_summary:false));
+  p886 "reasoning" (so886 (P886.reasoning_detail_text (obj886 [("reasoning_details",Message.Array [obj886 [("type",str886 "reasoning.text");("text",str886 "T886")]])]) ~hide_summary:true));
+  p886 "reasoning" (so886 (P886.reasoning_detail_text (obj886 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p886 "reasoning" (so886 (P886.reasoning_detail_text (obj886 [("reasoning_details",Message.Array [obj886 [("type",str886 "reasoning.encrypted886")]])]) ~hide_summary:false));
+  p886 "step" (seq886 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c886\",\"function\":{\"name\":\"f886\",\"arguments\":\"{\\\"x\\\":886}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p886 "step" (seq886 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p886 "step" (seq886 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p886 "step" (seq886 ["{\"error\":{\"message\":\"boom886\",\"code\":886}}"]);
+  p886 "step" (seq886 ["886garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a886\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p886 "step" (seq886 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p886 "step" (seq886 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p886 "step" (seq886 ["{\"choices\":[{\"delta\":\"x886\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p886 "step" (seq886 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r886\",\"content\":\"a886\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p886 "step usage" (seq886 ["{\"usage\":{\"completion_tokens\":886,\"completion_tokens_details\":{\"reasoning_tokens\":886}}}"; "[DONE]"]);
+  p886 "step usage" (seq886 ["{\"choices\":[{\"delta\":{\"content\":\"a886\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":886}}"; "[DONE]"]);
+  p886 "step usage" (seq886 ~raw886:false ["{\"choices\":[{\"delta\":{\"content\":\"a886\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p886 "step usage" (seq886 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r886\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p886 "step usage" (seq886 ["{\"choices\":[{\"delta\":{\"content\":\"x886\"},\"finish_reason\":\"stop886\"}]}"; "[DONE]"]);
+  p886 "step usage" (seq886 ["{\"choices\":[{\"delta\":{\"content\":\"a886\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.886}}"; "[DONE]"]);
+  p886 "step tools" (seq886 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d886\",\"function\":{\"name\":\"g886\",\"arguments\":\"{\\\"y\\\":886}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p886 "step tools" (seq886 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c886\",\"function\":{\"name\":\"f886\",\"arguments\":\"[886\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"886\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p886 "step tools" (seq886 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c886\",\"function\":{\"name\":\"f886\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c886\",\"function\":{\"name\":\"f886\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p886 "step tools" (seq886 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c886\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p886 "step tools" (seq886 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f886\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p886 "step tools" (seq886 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c886\",\"function\":{\"name\":\"f886\",\"arguments\":\"[886\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p886 "sse" (sse886 "id:886\ndata: {\"choices\":[{\"delta\":{\"content\":\"a886\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p886 "sse" (sse886 "retry:886\ndata: {\"choices\":[{\"delta\":{\"content\":\"b886\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p886 "sse" (sse886 "data:[DONE]\n\n");
+  p886 "sse" (sse886 "\n\n");
+  p886 "sse" (sse886 ~require886:true "data: {\"choices\":[{\"delta\":{\"content\":\"a886\"},\"finish_reason\":\"length\"}]}\n\n");
+  p886 "sse" (sse886 "event:error886\ndata: {\"error\":{\"message\":\"boom886\"}}\n\n");
+  p886 "sse" (sse886 "data: {\"choices\":[{\"delta\":{\"content\":\"a886\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p886 "sse" (sse886 "data: {\"choices\":[{\"delta\":{\"content\":\"a886\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p886 "custom" (String.concat "," (List.map fst (P886.custom_tools [ff886 "f886"] ["grammar886"; "text"])));
+  p886 "custom" (String.concat "," (List.map fst (P886.custom_tools [ff886 "g886"] ["text"; "grammar886"])));
+  p886 "custom" (String.concat "," (List.map fst (P886.custom_tools [] ["text"])));
+  p886 "custom" (body886 { (req886 [P886.User "u"]) with P886.tools=[ff886 "f886"]; freeform_formats=["text"; "grammar886"] });
+  p886 "custom" (body886 { (req886 [P886.User "u"]) with P886.tools=[ff886 "f886"; tool886 "g886"]; freeform_formats=["grammar886"] });
+  p886 "custom" (body886 { (req886 [P886.User "u"; asst886 ~calls886:[call886 "c1" "f886" (obj886 [("input",str886 "bye886")])] ()]) with P886.tools=[ff886 "f886"]; freeform_formats=["text"] });
+  p886 "tail" (body886 (req886 ~provider886:"openrouter" ~base_url886:"https://example.org" ~model886:"m886" [P886.User "u"]));
+  p886 "tail" (js886 (Message.Array [Message.Object [("a886", Message.Int 1772)]; str886 "y886"]));
+  p886 "tail" (seq886 ["{\"choices\":[{\"delta\":{\"content\":\"a886\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1772\"}}"]);
+  p886 "tail" (usage886 (P886.map_usage (Some (obj886 [("cost",Message.Float 8.86);("completion_tokens",Message.Int 886)]))));
+  p886 "tail" (fr886 "stop886");
+  p886 "tail" (P886.audio_format "audio/ogg;codecs=opus");
+  p886 "tail" (try886 (fun () -> P886.lower_message (P886.User_content [text886 "cap886"; med886 (url886 "image/png" "http://i")])));
+  p886 "tail" (body886 { (req886 [P886.User "u"]) with P886.tools=[tool886 "f886"]; parallel_tool_calls=Some true; tool_choice=Some P886.Auto })
+   );
+   let all886 = List.rev !collected886 in
+   let slice886 a886 b886 =
+     List.filteri (fun i886 _ -> i886 >= a886 && i886 < b886) all886
+   in
+   check "D886 1 consts rev"
+     (slice886 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"886~Model?886&z=1772\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "886.875";
+        "-886.886";
+        "-8860000000000.0";
+        "17720000000000.0";
+        "1772.89";
+        "2.96439e-323" ])
+   ;
+   check "D886 2 js float 6"
+     (slice886 8 16 =
+      [
+        "-8.86e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "886";
+        "-886.5";
+        "0.886";
+        "886886";
+        "88.6";
+        "0.886" ])
+   ;
+   check "D886 3 mj '2e'"
+     (slice886 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "886.0";
+        "-0";
+        "8.86e+06";
+        "-8.86e+07";
+        "3.14159" ])
+   ;
+   check "D886 4 jom 5.491234886890123"
+     (slice886 24 32 =
+      [
+        "-nan";
+        "inf";
+        "886887";
+        "8.86887e+17";
+        "{\"yy886\":true,\"zz886\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D886 5 native header"
+     (slice886 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first886\"";
+        "None";
+        "wav886";
+        "wav886" ])
+   ;
+   check "D886 6 audio audio/xx-aac886"
+     (slice886 40 48 =
+      [
+        "vnd.wav886";
+        "Wav886";
+        "wav";
+        "wav";
+        "webm;codecs=886";
+        "886";
+        "886";
+        "" ])
+   ;
+   check "D886 7 media"
+     (slice886 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif886;base64,eno4ODY=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff886;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v886\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi886;base64,eno4ODY=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md886";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D886 8 media"
+     (slice886 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno4ODY=\",\"format\":\"flac886\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac886\"}}";
+        "\"c886d886e886\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m886\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after886\"}]" ])
+   ;
+   check "D886 9 luc"
+     (slice886 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y886\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z886\"}]";
+        "[{\"type\":\"text\",\"text\":\"b886\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":886}}]";
+        "<system-update>\010&amp;amp;886;\010</system-update>";
+        "<system-update>\010'886' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;886&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n886\"}";
+        "{\"role\":\"user\",\"content\":\"  u886  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D886 10 wrap lower"
+     (slice886 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h886\"}";
+        "{\"role\":\"user\",\"content\":\"u886\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r886\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t886\",\"reasoning\":\"r886\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"886\",\"type\":\"function\",\"function\":{\"name\":\"f886\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D886 11 assistant"
+     (slice886 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw886\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-8.86\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":886}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t886\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y886\",\"content\":\"s886\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D886 12 toolcontent"
+     (slice886 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap886 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only886\\nmore886\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s886\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c886\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D886 13 cached"
+     (slice886 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u886\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b886\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a886\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t886\",\"reasoning_content\":\"r886\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r886\"}";
+        "[{\"role\":\"user\",\"content\":\"u886\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a886\\nb886\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx886\\n</system-update>\"}" ])
+   ;
+   check "D886 14 has tool"
+     (slice886 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D886 15 contains"
+     (slice886 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D886 16 detect"
+     (slice886 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D886 17 explicit"
+     (slice886 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a886+b886@2/0";
+        "@0/3";
+        "@0/2";
+        "d886@1/2";
+        "user:text" ])
+   ;
+   check "D886 18 abstract"
+     (slice886 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D886 19 cache"
+     (slice886 144 152 =
+      [
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.886,\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.886,\"frequency_penalty\":-0.886,\"presence_penalty\":0.886,\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-886,\"stop\":[\"b886\",\"c886\"],\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high886\",\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D886 20 body opts"
+     (slice886 152 160 =
+      [
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high886\",\"service_tier\":\"flex886\",\"metadata\":{}}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f886\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D886 21 body tools"
+     (slice886 160 168 =
+      [
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z886\", which is not one of the request's tools";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n886\",\"description\":\"d886\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u886\"},{\"role\":\"assistant\",\"content\":\"a886\"},{\"role\":\"system\",\"content\":\"s886\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx886\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx886\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s886\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"system\",\"content\":\"s886\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D886 22 body msgs"
+     (slice886 168 176 =
+      [
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed886\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r886\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u886\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r886\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m886 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit886 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota886 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D886 23 classify"
+     (slice886 176 184 =
+      [
+        "problem=internal msg=m status=Some 886 code=Some invalid_api_key886 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 886 code=Some model_not_found886 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 886 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 886 code=None body=None http=https://api.openai.com/v886/886/retry-after=886 retry=None cause=None";
+        "problem=invalid-request msg=context_length886 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m886 status=Some 0 code=None body=None http=https://c886/x/0/ retry=None cause=None";
+        "problem=internal msg=m886b status=Some 886 code=None body=None http=https://d886/886/z886=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D886 24 http ci"
+     (slice886 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D886 25 finish eos"
+     (slice886 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 894.86";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D886 26 usage"
+     (slice886 200 208 =
+      [
+        "in=Some 1772. out=Some 886. nonc=Some 1772. cr=None cw=None rs=None tot=Some 886. cost=None src=-";
+        "in=Some 886. out=None nonc=Some 0. cr=Some 1772. cw=None rs=None tot=Some 886. cost=None src=-";
+        "in=None out=Some 886. nonc=None cr=None cw=None rs=Some 0. tot=Some 886. cost=None src=-";
+        "in=None out=Some 886.9 nonc=None cr=None cw=None rs=None tot=Some 886.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r886";
+        "reasoning=r886" ])
+   ;
+   check "D886 27 reasoning"
+     (slice886 208 216 =
+      [
+        "None";
+        "Some S886";
+        "Some T886";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c886 f886 | Tool_input_delta c886 f886 {\"x\":886} ;; Ok[3] Tool_input_end c886 f886 | Tool_call c886 f886 {\"x\":886} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D886 28 step"
+     (slice886 216 224 =
+      [
+        "Error problem=internal msg=boom886 status=Some 886 code=None body=Some {\"error\":{\"message\":\"boom886\",\"code\":886}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a886 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r886 | Text_start text-0 | Text_delta text-0 a886 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a886 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 886. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 886. cost=None src=-" ])
+   ;
+   check "D886 29 step usage"
+     (slice886 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a886 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r886 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x886 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop886 usage=None ;; finish: Ok[1] Finish unknown raw=stop886 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a886 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.886 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.886 src=provider";
+        "Ok[2] Tool_input_start d886 g886 | Tool_input_delta d886 g886 {\"y\":886} ;; Ok[3] Tool_input_end d886 g886 | Tool_call d886 g886 {\"y\":886} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c886 f886 | Tool_input_delta c886 f886 {} | Tool_input_delta c886 f886 {} ;; Ok[3] Tool_input_end c886 f886 | Tool_input_error c886 f886 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D886 30 step tools"
+     (slice886 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c886 f886 | Tool_input_delta c886 f886 [886 ;; Ok[3] Tool_input_end c886 f886 | Tool_input_error c886 f886 raw=[886 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a886 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b886 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a886 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom886 status=None code=None body=Some {\"error\":{\"message\":\"boom886\"}} http=None retry=None cause=None" ])
+   ;
+   check "D886 31 sse"
+     (slice886 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a886 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a886 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f886";
+        "g886";
+        "";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f886\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f886\",\"input\":\"bye886\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f886\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D886 32 tail"
+     (slice886 248 256 =
+      [
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a886\":1772},\"y886\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a886 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1772 status=None code=None body=Some {\"error\":{\"message\":\"late1772\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 886. nonc=None cr=None cw=None rs=None tot=Some 886. cost=Some 8.86 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap886\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m886\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f886\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
