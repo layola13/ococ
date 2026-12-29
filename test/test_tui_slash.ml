@@ -12,12 +12,14 @@ let () =
   assert (
     names
     = [
-        "sessions"; "new"; "clear"; "open"; "models"; "agents"; "usage";
+        "sessions"; "new"; "clear"; "open"; "automations"; "models"; "agents"; "usage";
         "mcps"; "variants"; "connect"; "highlights"; "settings";
         "status"; "update"; "pair"; "restart"; "reload"; "debug";
         "themes"; "help"; "exit"; "cd"; "editor"; "skills"; "worktrees";
         "rename"; "timeline"; "find"; "fork"; "compact"; "undo"; "redo";
         "copy"; "export"; "terminal"; "btw"; "diff"; "plugins"; "stats";
+        (* user additions: /memory /fps /icon-mean /files *)
+        "memory"; "fps"; "icon-mean"; "files";
       ]);
   (* aliases resolve to the same command id *)
   let id name =

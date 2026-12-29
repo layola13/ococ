@@ -1204,6 +1204,14 @@ let web_ui_response ?password request =
     String.length normalized >= String.length prefix
     && String.sub normalized 0 (String.length prefix) = prefix
   in
+  (* preview routes match on the raw path: dot-segment
+     normalization would turn /file-preview/x/../../etc/passwd
+     into the web shell instead of a refusal; the handlers
+     reject every shape but <id>[/raw] themselves *)
+  let raw_starts prefix =
+    String.length raw_path >= String.length prefix
+    && String.sub raw_path 0 (String.length prefix) = prefix
+  in
   if
     (String.length raw_path >= 2 && String.sub raw_path 0 2 = "//")
     || normalized = "/api" || starts "/api/" || starts "/auth/"
@@ -1230,7 +1238,26 @@ let web_ui_response ?password request =
                   ("cache-control", "no-store") ];
               body }
       | None -> Some { status = 404; headers = []; body = "" }
-  else if starts "/image-preview/" then
+  else if raw_starts "/file-preview/" then
+    (* Transcript file-path preview on the same serve port
+       (File_preview); token-gated, registered files only. *)
+    let query =
+      request.query
+      |> List.map (fun (k, v) -> k ^ "=" ^ v)
+      |> String.concat "&"
+    in
+    match File_preview.handle ~path:raw_path ~query with
+    | Some (status, content_type, body) ->
+        Some
+          {
+            status;
+            headers =
+              [ ("content-type", content_type);
+                ("cache-control", "no-store") ];
+            body;
+          }
+    | None -> Some { status = 404; headers = []; body = "" }
+  else if raw_starts "/image-preview/" then
     (* Web-container image gallery on the same serve port
        (Image_web_preview); token-gated, registered files only. *)
     let query =
@@ -1238,7 +1265,7 @@ let web_ui_response ?password request =
       |> List.map (fun (k, v) -> k ^ "=" ^ v)
       |> String.concat "&"
     in
-    match Image_web_preview.handle ~path:normalized ~query with
+    match Image_web_preview.handle ~path:raw_path ~query with
     | Some (status, content_type, body) ->
         Some
           {

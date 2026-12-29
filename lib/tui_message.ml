@@ -1134,10 +1134,14 @@ let visible_width s =
         in
         go (stop (i + 2))
       end
-      else if s.[i] = '\002' then begin
-        (* session-link click marker \002<id>\003 .. \004: zero
+      else if s.[i] = '\002' || s.[i] = '\005' then begin
+        (* session-link click marker \002<id>\003 .. \004 and
+           file-link marker \005<path>\006 .. \004: zero
            visible width, like SGR *)
-        match String.index_from_opt s (i + 1) '\003' with
+        match
+          String.index_from_opt s (i + 1)
+            (if s.[i] = '\002' then '\003' else '\006')
+        with
         | Some stop -> go (stop + 1)
         | None -> go (i + 1)
       end
@@ -1364,13 +1368,20 @@ let wrap_styled width s =
   in
   let rec scan i =
     if i < n then
-      if s.[i] = '\002' && String.index_from_opt s (i + 1) '\003' <> None
+      if
+        (s.[i] = '\002' && String.index_from_opt s (i + 1) '\003' <> None)
+        || (s.[i] = '\005' && String.index_from_opt s (i + 1) '\006' <> None)
       then begin
-        (* session-link click marker: zero-width segment kept
+        (* session/file-link click marker: zero-width segment kept
            atomic with its word (split_word reopens it on the
            next chunk like an SGR, so a wrapped link still
            resolves on every row segment) *)
-        let j = Option.get (String.index_from_opt s (i + 1) '\003') + 1 in
+        let j =
+          Option.get
+            (String.index_from_opt s (i + 1)
+               (if s.[i] = '\002' then '\003' else '\006'))
+          + 1
+        in
         flush_run i;
         if !segs = [] then word_start := i;
         segs := (true, i, j - i, 0) :: !segs;
@@ -1458,10 +1469,17 @@ type 'a inline_dll = {
    pass a resolver; every other caller renders IDs plain. *)
 type session_label = string -> string option
 
+(* File-path click preview (user addition): [Some path] paints
+   the candidate as a link to the resolved absolute [path];
+   [None] (missing file, URL) stays plain text. Only mounts
+   that pass a resolver link paths. *)
+type file_link = string -> string option
+
 let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
     ?(italic_base = false) ?(strike_base = false) ?(_refs = [])
     ?(in_link = false) ?(alt_link = false) ?session_label
-    ?(session_link_targets = false) ~color ~theme ~mode ~base_fg text =
+    ?(session_link_targets = false) ?file_link
+    ?(file_link_targets = false) ~color ~theme ~mode ~base_fg text =
   let md = theme.Tui_theme.markdown in
   let span_ctx (fg, bold, italic, underline, strike) s =
     (* a '\n' in the text is a hard-break sentinel: style each
@@ -1492,6 +1510,22 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
     let _, bold, italic, _, strike = ctx in
     span_ctx (md.link, bold, italic, true, strike)
       (session_link_shown target shown)
+  in
+  (* file-link paint: same link fg + underline; the click-time
+     marked render wraps \005<path>\006 .. \004 *)
+  let file_link_shown target shown =
+    if file_link_targets then "\005" ^ target ^ "\006" ^ shown ^ "\004"
+    else shown
+  in
+  let file_link_ctx ctx target shown =
+    let _, bold, italic, _, strike = ctx in
+    span_ctx (md.link, bold, italic, true, strike)
+      (file_link_shown target shown)
+  in
+  let file_resolve candidate =
+    match file_link with
+    | Some resolve when not in_link -> resolve candidate
+    | _ -> None
   in
   let session_label_of id =
     match session_label with
@@ -2453,13 +2487,32 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                      | None -> None)
                  | None -> None
              in
+             (* a code span holding exactly an existing file path
+                links the same way (fences stay code segments) *)
+             let code_file =
+               if code_mention <> None then None
+               else
+                 match File_preview.candidate_at inner 0 with
+                 | Some (stop, cand) when stop = String.length inner ->
+                     file_resolve cand
+                 | _ -> None
+             in
              let render ctx =
                let _, bold, italic, underline, strike = ctx in
-               match code_mention with
-               | None ->
+               match (code_mention, code_file) with
+               | None, Some target ->
+                   (match mode with
+                    | Rendered -> file_link_ctx ctx target inner
+                    | Source ->
+                        span_ctx (md.code, bold, italic, underline, strike)
+                          "`"
+                        ^ file_link_ctx ctx target inner
+                        ^ span_ctx (md.code, bold, italic, underline, strike)
+                            "`")
+               | None, None ->
                    span_ctx (md.code, bold, italic, underline, strike)
                      shown
-               | Some (_id, label) ->
+               | Some (_id, label), _ ->
                    Session_mention.link_segments
                      ~conceal:(mode = Rendered) ~table_cell:false
                      ~is_link:false ~is_code:true
@@ -2693,21 +2746,27 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
         && parse_link (i + 1) <> None
       then (
         match parse_link (i + 1) with
-        | Some (label, _url, after, raw_inside) ->
+        | Some (label, url, after, raw_inside) ->
             let raw = String.sub text i (after - i) in
+            let file_target = file_resolve url in
             let render ctx =
               let _, bold, italic, _, strike = ctx in
-              match mode with
-              | Rendered ->
-                  span_ctx
-                    (md.link_text, bold, italic, true, strike)
-                    (alt_render label ctx)
-              | Source ->
-                  span_ctx
-                    (md.link_text, bold, italic, true, strike)
-                    ("![" ^ label ^ "]")
-                  ^ span_ctx (md.link, bold, italic, true, strike)
-                      ("(" ^ raw_inside ^ ")")
+              let shown =
+                match mode with
+                | Rendered ->
+                    span_ctx
+                      (md.link_text, bold, italic, true, strike)
+                      (alt_render label ctx)
+                | Source ->
+                    span_ctx
+                      (md.link_text, bold, italic, true, strike)
+                      ("![" ^ label ^ "]")
+                    ^ span_ctx (md.link, bold, italic, true, strike)
+                        ("(" ^ raw_inside ^ ")")
+              in
+              match file_target with
+              | Some target -> file_link_shown target shown
+              | None -> shown
             in
             tokenize after (INAtom (raw, render) :: acc)
         | None -> plain_run i acc)
@@ -2724,22 +2783,30 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
         match parse_link i with
         | Some (label, url, after, raw_inside) ->
             let raw = String.sub text i (after - i) in
+            (* a markdown link whose target is an existing file
+               opens the preview on click (label and shown url) *)
+            let file_target = file_resolve url in
             let render ctx =
               let _, bold, italic, _, strike = ctx in
-              match mode with
-              | Rendered ->
-                  span_ctx
-                    (md.link_text, bold, italic, true, strike)
-                    (label_render label ctx)
-                  ^ span_ctx ctx " ("
-                  ^ span_ctx (md.link, bold, italic, true, strike) url
-                  ^ span_ctx ctx ")"
-              | Source ->
-                  span_ctx
-                    (md.link_text, bold, italic, true, strike)
-                    ("[" ^ label ^ "]")
-                  ^ span_ctx (md.link, bold, italic, true, strike)
-                      ("(" ^ raw_inside ^ ")")
+              let shown =
+                match mode with
+                | Rendered ->
+                    span_ctx
+                      (md.link_text, bold, italic, true, strike)
+                      (label_render label ctx)
+                    ^ span_ctx ctx " ("
+                    ^ span_ctx (md.link, bold, italic, true, strike) url
+                    ^ span_ctx ctx ")"
+                | Source ->
+                    span_ctx
+                      (md.link_text, bold, italic, true, strike)
+                      ("[" ^ label ^ "]")
+                    ^ span_ctx (md.link, bold, italic, true, strike)
+                        ("(" ^ raw_inside ^ ")")
+              in
+              match file_target with
+              | Some target -> file_link_shown target shown
+              | None -> shown
             in
             tokenize after (INAtom (raw, render) :: acc)
         | None -> plain_run i acc)
@@ -2784,7 +2851,8 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                   inline_markdown ~bold_base:bold ~italic_base:italic
                     ~underline_base:underline ~strike_base:true
                     ~in_link ~alt_link ?session_label
-                    ~session_link_targets ~color ~theme ~mode
+                    ~session_link_targets ?file_link ~file_link_targets
+                    ~color ~theme ~mode
                     ~base_fg:theme.Tui_theme.text_muted inner
               | Source when has_labelled_mention inner ->
                   (* source mode keeps the markers but the mention
@@ -2793,7 +2861,8 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                   ^ inline_markdown ~bold_base:bold ~italic_base:italic
                       ~underline_base:underline ~strike_base:true
                       ~in_link ~alt_link ?session_label
-                      ~session_link_targets ~color ~theme ~mode
+                      ~session_link_targets ?file_link ~file_link_targets
+                      ~color ~theme ~mode
                       ~base_fg:theme.Tui_theme.text_muted inner
                   ^ span_ctx strike_ctx "~~"
               | Source -> span_ctx strike_ctx raw
@@ -2819,7 +2888,8 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                   inline_markdown ~bold_base:bold ~italic_base:italic
                     ~underline_base:underline ~strike_base:true
                     ~in_link ~alt_link ?session_label
-                    ~session_link_targets ~color ~theme ~mode
+                    ~session_link_targets ?file_link ~file_link_targets
+                    ~color ~theme ~mode
                     ~base_fg:theme.Tui_theme.text_muted inner
               | Source when has_labelled_mention inner ->
                   (* source mode keeps the markers but the mention
@@ -2828,7 +2898,8 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
                   ^ inline_markdown ~bold_base:bold ~italic_base:italic
                       ~underline_base:underline ~strike_base:true
                       ~in_link ~alt_link ?session_label
-                      ~session_link_targets ~color ~theme ~mode
+                      ~session_link_targets ?file_link ~file_link_targets
+                      ~color ~theme ~mode
                       ~base_fg:theme.Tui_theme.text_muted inner
                   ^ span_ctx strike_ctx "~"
               | Source -> span_ctx strike_ctx raw
@@ -2867,6 +2938,25 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
             in
             tokenize mention.end_ (INAtom (mention.text, render) :: acc)
         | None -> plain_run i acc)
+      else if
+        (* bare file path in prose: paints only when the file
+           exists (resolver), so path-shaped prose stays plain *)
+        file_link <> None && not in_link
+        && File_preview.boundary_before text i
+        && (match File_preview.candidate_at text i with
+            | Some (_, cand) -> file_resolve cand <> None
+            | None -> false)
+      then (
+        match File_preview.candidate_at text i with
+        | Some (stop, cand) -> (
+            match file_resolve cand with
+            | Some target ->
+                tokenize stop
+                  (INAtom
+                     (cand, fun ctx -> file_link_ctx ctx target cand)
+                   :: acc)
+            | None -> plain_run i acc)
+        | None -> plain_run i acc)
       else plain_run i acc
   and plain_run i acc =
     (* plain text up to the next special construct; the first
@@ -2890,6 +2980,15 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
         j > i && session_label <> None && not in_link
         && (text.[j] = 's' || text.[j] = '@')
         && Session_mention.mention_at text j <> None
+      then j
+      else if
+        (* an existing-file path starts here: stop so tokenize
+           paints it as one link atom *)
+        j > i && file_link <> None && not in_link
+        && File_preview.boundary_before text j
+        && (match File_preview.candidate_at text j with
+            | Some (_, cand) -> file_resolve cand <> None
+            | None -> false)
       then j
       else if j = i then stop_at (j + 1)
       else
@@ -4484,7 +4583,8 @@ let markdown_line_cache =
 
 let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(mode = Rendered) ?fg ?(italic = false) ?(at_eof = true)
-    ?session_label ?(session_link_targets = false) ~width text =
+    ?session_label ?(session_link_targets = false) ?file_link
+    ?(file_link_targets = false) ~width text =
   let md = theme.Tui_theme.markdown in
   let base_fg = Option.value fg ~default:md.text in
   let width = max 1 width in
@@ -4495,6 +4595,24 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
        | Some c -> Printf.sprintf "%d,%d,%d" c.Tui_theme.r c.g c.b
        | None -> "-")
       session_link_targets
+    ^ (if file_link_targets then "|ft" else "")
+    ^ (if file_link = None then "" else "|fl")
+  in
+  (* file-link fingerprint for one cache unit: resolved targets
+     of its candidates, so a file appearing/disappearing
+     re-renders exactly the blocks mentioning it *)
+  let file_link_key s =
+    match file_link with
+    | None -> ""
+    | Some resolve ->
+        if not (contains s ".") then ""
+        else
+          File_preview.candidates s
+          |> List.map (fun (_, _, cand) ->
+                 cand ^ "="
+                 ^ Option.value (resolve cand) ~default:"-")
+          |> String.concat "\000"
+          |> fun joined -> if joined = "" then "" else "|file:" ^ joined
   in
   (* session-link label fingerprint for one cache unit (a
      paragraph or a source line): only units holding "ses_"
@@ -4616,7 +4734,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
       | Rendered ->
           inline_markdown ~bold_base:true ~italic_base:italic
             ~underline_base:(level = 1) ?session_label
-            ~session_link_targets ~color ~theme ~mode
+            ~session_link_targets ?file_link ~file_link_targets ~color
+            ~theme ~mode
             ~base_fg:md.heading heading
       | Source ->
           (* conceal=false: the ATX line as typed -- indent,
@@ -5276,14 +5395,18 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
     in
     if trim text = "" then ([], source)
     else
-      let cache_key = key_prefix ^ "para|" ^ session_label_key text ^ "|" ^ text in
+      let cache_key =
+        key_prefix ^ "para|" ^ session_label_key text ^ file_link_key text
+        ^ "|" ^ text
+      in
       match cache_find markdown_line_cache cache_key with
       | Some entry when entry.ml_theme == theme ->
           (entry.ml_lines, source)
       | _ ->
           let rendered =
             inline_markdown ~italic_base:italic ?session_label
-              ~session_link_targets ~color ~theme ~mode ~base_fg text
+              ~session_link_targets ?file_link ~file_link_targets ~color
+              ~theme ~mode ~base_fg text
             |> String.split_on_char '\n'
             |> concat_map_tail (fun piece ->
                    let piece =
@@ -5514,7 +5637,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
            continuation lines: inline spans may cross it, the
            rendered lines may not *)
         inline_markdown ~italic_base:italic ?session_label
-          ~session_link_targets ~color ~theme ~mode ~base_fg item
+          ~session_link_targets ?file_link ~file_link_targets ~color ~theme
+          ~mode ~base_fg item
         |> String.split_on_char '\n'
         |> concat_map_tail (fun piece ->
                let piece =
@@ -6020,7 +6144,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                 chunks
                 |> concat_map_tail (fun chunk ->
                        markdown_lines ~color ~theme ~mode
-                         ?session_label ~session_link_targets
+                         ?session_label ~session_link_targets ?file_link
+                         ~file_link_targets
                          ~fg:md.block_quote ~italic:true
                          ~at_eof:
                            (at_eof && remaining = []
@@ -6062,7 +6187,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
               chunks
               |> concat_map_tail (fun chunk ->
                      markdown_lines ~color ~theme ~mode ?session_label
-                       ~session_link_targets ~fg:base_fg ~italic
+                       ~session_link_targets ?file_link ~file_link_targets
+                       ~fg:base_fg ~italic
                        ~at_eof:
                          (at_eof && remaining = []
                          && chunk == List.nth chunks last_chunk)
@@ -6255,7 +6381,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
       key_prefix
       ^ (if prev_blank then "b|" else "0|")
       ^ (if at_eof && rest = [] then "e|" else "m|")
-      ^ session_label_key line ^ "|" ^ line
+      ^ session_label_key line ^ file_link_key line ^ "|" ^ line
     in
     match cache_find markdown_line_cache cache_key with
     | Some entry when entry.ml_theme == theme ->
@@ -6322,11 +6448,13 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                       match mode with
                       | Rendered ->
                           inline_markdown ~italic_base:true ?session_label
-                            ~session_link_targets ~color ~theme ~mode
+                            ~session_link_targets ?file_link
+                            ~file_link_targets ~color ~theme ~mode
                             ~base_fg:md.block_quote inner
                       | Source ->
                           inline_markdown ~italic_base:true ?session_label
-                            ~session_link_targets ~color ~theme ~mode
+                            ~session_link_targets ?file_link
+                            ~file_link_targets ~color ~theme ~mode
                             ~base_fg:md.block_quote t
                     in
                     let avail = max 1 (width - Tui.text_width prefix) in
@@ -6370,7 +6498,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                             wrap_styled width
                               (inline_markdown ~italic_base:italic
                                  ?session_label ~session_link_targets
-                                 ~color ~theme ~mode ~base_fg line)
+                                 ?file_link ~file_link_targets ~color ~theme
+                                 ~mode ~base_fg line)
                           in
                           finish None false
                             (Some (t, List.length rendered, 0))
@@ -6795,13 +6924,15 @@ let paint_find_lines ~color ~theme ~find ~message_id ~part_id lines =
 
 let text_part_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(mode = Rendered) ?find ?message_id ?part_id ?session_label
-    ?(session_link_targets = false) ~width text =
+    ?(session_link_targets = false) ?file_link
+    ?(file_link_targets = false) ~width text =
   let text = js_trim text in
   if text = "" then []
   else
     let lines =
       markdown_lines ~color ~theme ~mode ?session_label
-        ~session_link_targets ~width:(max 1 (width - 3)) text
+        ~session_link_targets ?file_link ~file_link_targets
+        ~width:(max 1 (width - 3)) text
     in
     let lines =
       match (find, message_id, part_id) with
@@ -9793,7 +9924,8 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
     ?duration ?tokens_per_second ?copy_icon ?diff_view ?diff_wrap
     ?(pending = false) ?find ?(subagent_costs = []) ?(model_names = [])
     ?(subagent_running = []) ?directory ?terminal_width ?session_label
-    ?(session_link_targets = false) ~width (message : Message.t) =
+    ?(session_link_targets = false) ?file_link
+    ?(file_link_targets = false) ~width (message : Message.t) =
   match message with
   | Message.User { base; _ } ->
       user_lines ~color ~theme ~agent_colors ~session_agent ~new_designs
@@ -9836,7 +9968,8 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
             render (index + 1)
               (text_part_lines ~color ~theme ~mode:markdown ?find
                  ~message_id:base.id ~part_id ?session_label
-                 ~session_link_targets ~width text
+                 ~session_link_targets ?file_link ~file_link_targets ~width
+                 text
               :: acc)
               tail
         | (Message.Reasoning _ as part) :: tail ->
@@ -10276,7 +10409,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
         :: indent3
              (* CompactionBody conceal follows markdownMode *)
              (markdown_lines ~color ~theme ~mode:markdown ?session_label
-                ~session_link_targets
+                ~session_link_targets ?file_link ~file_link_targets
                 ~width:(max 1 (width - 3)) summary
              |> fun lines ->
              match find with
@@ -11380,6 +11513,8 @@ type render_ctx = {
      [rc_session_link_targets] is the click-time marked render *)
   rc_session_label : session_label option;
   rc_session_link_targets : bool;
+  rc_file_link : file_link option;
+  rc_file_link_targets : bool;
 }
 
 (* routes/session compaction fold: disclosure key is the
@@ -11495,7 +11630,9 @@ let render_entry ctx entry =
           ~message_id:(Message.id entry.te_message)
           ~part_id:("text:" ^ string_of_int ordinal)
           ?session_label:ctx.rc_session_label
-          ~session_link_targets:ctx.rc_session_link_targets ~width text
+          ~session_link_targets:ctx.rc_session_link_targets
+          ?file_link:ctx.rc_file_link
+          ~file_link_targets:ctx.rc_file_link_targets ~width text
     | Some (Message.Reasoning _ as part) ->
         reasoning_part_lines ~color ~theme ~thinking:ctx.rc_thinking
           ~expanded:ctx.rc_expanded_reasoning ~markdown:ctx.rc_markdown
@@ -11539,7 +11676,9 @@ let render_entry ctx entry =
           ?directory:ctx.rc_directory
           ~terminal_width:ctx.rc_terminal_width
           ?session_label:ctx.rc_session_label
-          ~session_link_targets:ctx.rc_session_link_targets ~width
+          ~session_link_targets:ctx.rc_session_link_targets
+          ?file_link:ctx.rc_file_link
+          ~file_link_targets:ctx.rc_file_link_targets ~width
           entry.te_message
 
 (* activity-summary.ts activitySummary + busyLabel *)
@@ -12698,7 +12837,8 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
     ?(compaction_fold = false) ?hovered_key ?find ?(subagent_costs = [])
     ?(model_names = []) ?(subagent_running = []) ?(pending_tools = [])
     ?directory ?terminal_width ?session_label
-    ?(session_link_targets = false) ~width messages =
+    ?(session_link_targets = false) ?file_link
+    ?(file_link_targets = false) ~width messages =
   {
     rc_color = color;
     rc_theme = theme;
@@ -12739,6 +12879,16 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
     rc_metrics = turn_metrics_map messages;
     rc_session_label = session_label;
     rc_session_link_targets = session_link_targets;
+    (* file paths link by default against the session
+       directory; an explicit resolver overrides *)
+    rc_file_link =
+      (match file_link with
+       | Some _ as given -> given
+       | None ->
+           Option.map
+             (fun directory -> File_preview.resolver ~directory)
+             directory);
+    rc_file_link_targets = file_link_targets;
   }
 
 let message_lines ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
@@ -14266,7 +14416,7 @@ let render_messages_window ?color ?theme ?thinking ?tps ?turn_tokens
    open link across wraps so every row segment of a wrapped
    label resolves. Click-time only; the marked lines are
    scanned, never painted. *)
-let session_link_at_marked_lines ~row ~col lines =
+let link_at_marked_lines ~row ~col lines =
   if row < 0 || col < 0 then None
   else begin
     (* scan rows in order, carrying an open link across wraps *)
@@ -14280,11 +14430,19 @@ let session_link_at_marked_lines ~row ~col lines =
           let cell = ref 0 in
           while !i < n do
             let c = line.[!i] in
-            if c = '\002' then begin
-              match String.index_from_opt line (!i + 1) '\003' with
+            if c = '\002' || c = '\005' then begin
+              match
+                String.index_from_opt line (!i + 1)
+                  (if c = '\002' then '\003' else '\006')
+              with
               | Some stop ->
+                  let target =
+                    String.sub line (!i + 1) (stop - !i - 1)
+                  in
                   open_target :=
-                    Some (String.sub line (!i + 1) (stop - !i - 1));
+                    Some
+                      (if c = '\002' then `Session target
+                       else `File target);
                   i := stop + 1
               | None -> i := n
             end
@@ -14317,6 +14475,34 @@ let session_link_at_marked_lines ~row ~col lines =
     !found
   end
 
+let chunk_lines_of ctx ~message_id messages =
+  let entries =
+    entries_of_messages ~verbosity:ctx.rc_verbosity
+      ~turn_tokens:ctx.rc_turn_tokens messages
+  in
+  let nodes = build_nodes ~pending_tools:ctx.rc_pending_tools entries in
+  let lines = ref [] in
+  List.iter
+    (fun node ->
+      match node_entries node with
+      | [] -> ()
+      | first :: _ ->
+          if Message.id first.te_message = message_id then begin
+            let node_lines, _, _ = render_node ctx node in
+            if node_lines <> [] then begin
+              let node_lines =
+                if
+                  (first.te_footer || first.te_turn_usage <> None)
+                  && !lines <> []
+                then "" :: node_lines
+                else node_lines
+              in
+              lines := append_tail !lines node_lines
+            end
+          end)
+    nodes;
+  !lines
+
 (* session-link.ts targetAt: the session id whose link covers
    ([row], [col]) inside the chunk of [message_id] (row 0-based
    in the chunk, col in terminal cells from the chunk's left
@@ -14345,35 +14531,12 @@ let session_link_at ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
         ?terminal_width ?session_label ~session_link_targets:true ~width
         messages
     in
-    let entries =
-      entries_of_messages ~verbosity:ctx.rc_verbosity
-        ~turn_tokens:ctx.rc_turn_tokens messages
-    in
-    let nodes = build_nodes ~pending_tools:ctx.rc_pending_tools entries in
-    let chunk_lines =
-      let lines = ref [] in
-      List.iter
-        (fun node ->
-          match node_entries node with
-          | [] -> ()
-          | first :: _ ->
-              if Message.id first.te_message = message_id then begin
-                let node_lines, _, _ = render_node ctx node in
-                if node_lines <> [] then begin
-                  let node_lines =
-                    if
-                      (first.te_footer || first.te_turn_usage <> None)
-                      && !lines <> []
-                    then "" :: node_lines
-                    else node_lines
-                  in
-                  lines := append_tail !lines node_lines
-                end
-              end)
-        nodes;
-      !lines
-    in
-    session_link_at_marked_lines ~row ~col chunk_lines
+    match
+      link_at_marked_lines ~row ~col
+        (chunk_lines_of ctx ~message_id messages)
+    with
+    | Some (`Session id) -> Some id
+    | _ -> None
 
 (* session-link.ts targetAt for a bare markdown document (the
    /btw Answer dialog: <markdown conceal ref={useSessionLinks()}>):
@@ -14383,6 +14546,53 @@ let session_link_at ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
 let markdown_session_link_at ?theme ?session_label ~width ~row ~col text =
   if session_label = None || row < 0 || col < 0 then None
   else
-    markdown_lines ~color:false ?theme ~mode:Rendered ?session_label
-      ~session_link_targets:true ~width text
-    |> session_link_at_marked_lines ~row ~col
+    match
+      markdown_lines ~color:false ?theme ~mode:Rendered ?session_label
+        ~session_link_targets:true ~width text
+      |> link_at_marked_lines ~row ~col
+    with
+    | Some (`Session id) -> Some id
+    | _ -> None
+
+(* File-path targetAt, parallel to [session_link_at]: the
+   resolved absolute path whose file link covers ([row], [col])
+   inside the chunk of [message_id]. Re-renders only that chunk
+   with file targets marked (\005<path>\006 shown \004). *)
+let file_link_at ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors
+    ?session_agent ?new_designs ?model_name ?duration ?copy_icons
+    ?copied_id ?diff_view ?diff_wrap ?verbosity ?grouping
+    ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names
+    ?subagent_running ?pending_tools ?directory ?terminal_width
+    ?session_label ?file_link ~width ~message_id ~row ~col messages =
+  if row < 0 || col < 0 then None
+  else
+    let ctx =
+      make_render_ctx ~color:false ?theme ?thinking ?tps ?turn_tokens
+        ?expanded_reasoning ?expanded_groups ?markdown ?animations
+        ?frame ?agent_colors ?session_agent ?new_designs ?model_name
+        ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap ?verbosity
+        ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
+        ?model_names ?subagent_running ?pending_tools ?directory
+        ?terminal_width ?session_label ?file_link
+        ~file_link_targets:true ~width messages
+    in
+    if ctx.rc_file_link = None then None
+    else
+      match
+        link_at_marked_lines ~row ~col
+          (chunk_lines_of ctx ~message_id messages)
+      with
+      | Some (`File path) -> Some path
+      | _ -> None
+
+let markdown_file_link_at ?theme ?file_link ~width ~row ~col text =
+  if file_link = None || row < 0 || col < 0 then None
+  else
+    match
+      markdown_lines ~color:false ?theme ~mode:Rendered ?file_link
+        ~file_link_targets:true ~width text
+      |> link_at_marked_lines ~row ~col
+    with
+    | Some (`File path) -> Some path
+    | _ -> None
