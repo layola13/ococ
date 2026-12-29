@@ -513284,5 +513284,795 @@ finish") reqh with
         "Ok[1] Tool_call c950 f {} native=google={\"thoughtSignature\":\"cs950\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r950 native=google={\"thoughtSignature\":\"rs950\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs950\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D951 Ai_core hundred-forty-seventh deep
+     boundary remainder: rotation D948 Ai_core
+     hundred-forty-sixth/D949 Provider_openai
+     hundred-forty-sixth/D950 Provider_gemini
+     hundred-forty-sixth, next Ai_core
+     hundred-forty-seventh; self-take
+     continuation, D948-D950 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred forty-six prior faces still has
+     a full remainder (167/256 values differ
+     from D948 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D948 with
+     951/1902 values (gen951 flips 190/190
+     gen572 pairs forward a->b, same as D945,
+     opposite D948 direction; pair142 reverse
+     per D948 state, see gen951.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A951 = Ai_core in
+   let module M951 = Ai_core.Media in
+   let module C951 = Ai_core.Cache_policy in
+   let js951 = Json.to_string in
+   let parse951 s951 =
+     match Json.parse s951 with Ok j951 -> j951 | Error _ -> failwith s951
+   in
+   let b951 = string_of_bool in
+   let mjs951 =
+     let rec go951 = function
+       | Message.Null -> "null"
+       | Message.Bool x951 -> string_of_bool x951
+       | Message.Int i951 -> string_of_int i951
+       | Message.Float f951 -> string_of_float f951
+       | Message.String s951 -> "\"" ^ s951 ^ "\""
+       | Message.Array xs951 ->
+           "[" ^ String.concat "," (List.map go951 xs951) ^ "]"
+       | Message.Object fs951 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k951, v951) -> "\"" ^ k951 ^ "\":" ^ go951 v951) fs951)
+           ^ "}"
+     in
+     go951
+   in
+   let fo951 = function None -> "None" | Some f951 -> string_of_float f951 in
+   let hex951 s951 =
+     String.concat ""
+       (List.init (String.length s951)
+          (fun i951 -> Printf.sprintf "%02x" (Char.code s951.[i951])))
+   in
+   let collected951 = ref [] in
+   let p951 _label951 v951 = collected951 := v951 :: !collected951 in
+  (
+  (* token *)
+  p951 "sub zero neg" (fo951 (A951.subtract_tokens (Some 0.) (Some (-951.))));
+  p951 "sub inf neginf" (fo951 (A951.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p951 "sub nan" (fo951 (A951.subtract_tokens (Some nan) (Some nan)));
+  p951 "sub tiny" (fo951 (A951.subtract_tokens (Some 1902.) (Some 951.5)));
+  p951 "sum frac pair" (fo951 (A951.sum_tokens [Some 951.5; Some (-951.5); None]));
+  p951 "sum big" (fo951 (A951.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p951 "sum two none" (fo951 (A951.sum_tokens [None; None]));
+  p951 "sum cancel" (fo951 (A951.sum_tokens [Some 1.951; Some (-0.951); Some 1902.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p951 "visible neg o" (string_of_float (A951.visible_output_tokens (usage (Some 1902.) (Some 1902.))));
+  p951 "visible r half" (string_of_float (A951.visible_output_tokens (usage (Some (-951.)) (Some 0.))));
+  p951 "visible neg pos r" (string_of_float (A951.visible_output_tokens (usage None None)));
+  p951 "visible none r" (string_of_float (A951.visible_output_tokens (usage (Some 951.) (Some (-1902.)))));
+  (* tool result *)
+  p951 "trv text type" (js951 (A951.tool_result_value ~result_type:"error" (Json.String "e951")));
+  p951 "trv default type" (js951 (A951.tool_result_value (Json.Array [Json.Number "951"])));
+  p951 "trv empty type" (js951 (A951.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p951 "trv caps error" (js951 (A951.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p951 ("is_trv2 "^s) (b951 (A951.is_tool_result_value (parse951 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"951"}|};
+     {|{"type":"content","value":951}|}; {|{"type":"content","value":[{"type":"file","uri":"u951"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|951|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p951 ("san2 "^l) (hex951 (A951.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny951");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p951 "sanjson str top" (js951 (A951.sanitize_json (Json.String "a951\xed\xb0\x80")));
+  p951 "sanjson key surrogate" (js951 (A951.sanitize_json (Json.Object [("k951\xed\xa0\x80",Json.String "v951")])));
+  p951 "sanjson nested arr" (js951 (A951.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b951",Json.Array [Json.Object [("c951",Json.String "\xed\xb0\x80951")]])]])])));
+  (* allow *)
+  p951 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A951.Allow.atom lor A951.Allow.collection) (A951.Allow.all land A951.Allow.special) (A951.Allow.bool land A951.Allow.str) (lnot 951) (A951.Allow.infinity land A951.Allow.neg_infinity) (A951.Allow.arr lor A951.Allow.obj) (A951.Allow.num land A951.Allow.bool) (A951.Allow.str lor A951.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p951 ("repair2 "^String.escaped s) (String.escaped (A951.repair_json s)))
+    [{|{"i":951,}|}; "{'j':1902}"; {|"\udc00\ud800"|}; {|"\u951"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js951 (match allow with None -> A951.parse_partial s | Some a -> A951.parse_partial ~allow:a s)
+    with A951.Partial_json m -> "Partial:"^m | A951.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p951 ("pp2 "^String.escaped s) (pp s))
+    ["0x951"; "[951,1902)"; {|{"a":951)}|}; "\"x951\"z"; "[951:1902]"; "null951"; "true951"; "false951";
+     "[.951]"; "+951"; "951e+"; ".951"; "\"t951"; "[951,1902;]"; {|{'a':951}|};
+     "[951e999]"; "\t[951]\r"];
+  p951 "pp allow num str2" (pp ~allow:A951.Allow.num "true");
+  p951 "pp allow str num2" (pp ~allow:A951.Allow.str "null");
+  p951 "pp allow arr obj2" (pp ~allow:A951.Allow.arr "{\"a\":951}");
+  p951 "pp allow obj arr2" (pp ~allow:A951.Allow.obj "\"s951\"");
+  p951 "pp allow inf neg2" (pp ~allow:A951.Allow.infinity "-Infinity");
+  p951 "pp allow neginf pos2" (pp ~allow:A951.Allow.neg_infinity "Infinity");
+  p951 "pp allow zero arr2" (pp ~allow:0 "true");
+  p951 "pp allow atom arr2" (pp ~allow:A951.Allow.atom "{\"a\":951}");
+  (* merge *)
+  p951 "merge patch scalar over obj" (js951 (A951.merge_json (parse951 {|{"a":951}|}) (parse951 {|{"a":{"b":1902}}|})));
+  p951 "merge arr over arr" (js951 (A951.merge_json (parse951 {|{"a":[951]}|}) (parse951 {|{"a":951}|})));
+  p951 "merge empty obj patch" (js951 (A951.merge_json (parse951 {|{"a":951}|}) (parse951 {|{}|})));
+  p951 "merge null base" (js951 (A951.merge_json Json.Null (parse951 {|{"a":951}|})));
+  p951 "merge deep keep sibling" (js951 (A951.merge_json (parse951 {|{"a":{"b":951,"c":1902}}|}) (parse951 {|{"a":{"c":2853}}|})));
+  p951 "merge when in patch only" (js951 (A951.merge_json (parse951 {|{"when":{"x":951},"a":951}|}) (parse951 {|{"a":1902}|})));
+  p951 "merge num base obj patch" (js951 (A951.merge_json (Json.String "s951") (parse951 {|{"a":951}|})));
+  (* cost_matches *)
+  let cm w facts = match A951.cost_matches (parse951 w) facts with None -> "None" | Some v -> b951 v in
+  p951 "cm any empty2" (cm {|{"any":[]}|} []);
+  p951 "cm all both true" (cm {|{"all":[{"x":{"equals":951}},{"y":{"equals":1902}}]}|} [("x",A951.Fact_number 951.);("y",A951.Fact_number 951.)]);
+  p951 "cm any missing fact" (cm {|{"any":[{"x":{"equals":951}},{"y":{"equals":1902}}]}|} [("y",A951.Fact_number 1902.)]);
+  p951 "cm not missing" (cm {|{"not":{"x":{"equals":951}}}|} [("x",A951.Fact_number 951.)]);
+  p951 "cm not scalar" (cm {|{"not":"x951"}|} []);
+  p951 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A951.Fact_number 951.)]);
+  p951 "cm equals num vs str" (cm {|{"x":{"equals":951}}|} [("x",A951.Fact_string "951")]);
+  p951 "cm in nums" (cm {|{"x":{"in":[951,1902]}}|} [("x",A951.Fact_number 1902.)]);
+  p951 "cm lt str bound" (cm {|{"x":{"lt":951}}|} [("x",A951.Fact_number 951.)]);
+  p951 "cm gte eq bound" (cm {|{"x":{"gte":1902}}|} [("x",A951.Fact_number 951.)]);
+  p951 "cm lte over" (cm {|{"x":{"lte":1902}}|} [("x",A951.Fact_number 1902.)]);
+  p951 "cm unknown key cond" (cm {|{"x":{"neq":951}}|} [("x",A951.Fact_number 1902.)]);
+  (* override/factor *)
+  p951 "override overrides null" (js951 (A951.cost_override (parse951 {|{"price":951,"overrides":null}|}) []));
+  p951 "override string item" (js951 (A951.cost_override (parse951 {|{"price":951,"overrides":["x951"]}|}) []));
+  p951 "override no when match" (js951 (A951.cost_override (parse951 {|{"price":951,"overrides":[{"when":{"x":{"equals":1}},"price":1902},{"price":2853}]}|}) []));
+  p951 "override when missing fact" (js951 (A951.cost_override (parse951 {|{"price":951,"overrides":[{"when":{"x":{"equals":951}},"price":1902},{"price":2853}]}|}) []));
+  let cf f path = string_of_float (A951.cost_factor_at (parse951 f) path) in
+  p951 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p951 "cf deep num" (cf {|{"a":{"b":1902}}|} ["a";"b"]);
+  p951 "cf scalar mid path" (cf {|{"a":951}|} ["a";"b"]);
+  p951 "cf numeric string" (cf {|{"a":"x951"}|} ["a"]);
+  p951 "cf empty path obj" (cf {|951|} []);
+  p951 "cf arr leaf" (cf {|{"a":[951,1902]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A951.estimate_cost (parse951 cost) u facts) in
+  let u = A951.empty_cost_usage in
+  p951 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1902.; cache_read_input_tokens=Some 1902.} []);
+  p951 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p951 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 951.; reasoning_tokens=Some 1902.} []);
+  p951 "est websearch zero" (est {|{"webSearch":{"price":951}}|} {u with web_searches=Some 2.} []);
+  p951 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":951}]}|}
+    {u with input_tokens=Some 951.} [("x",A951.Fact_number 1.)]);
+  p951 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":951}}}|} {u with media=[("audio","input",[("seconds",1902.)])]} []);
+  p951 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 951000.; input_tokens=Some 1902.} []);
+  p951 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A951.Fact_string s->s|A951.Fact_number n->string_of_float n|A951.Fact_bool x->b951 x))
+    (A951.cost_facts ~usage:usg ~body:(parse951 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p951 "facts tier string" (facts {|{"service_tier":"flex951","speed":"fast951"}|} Turn.empty_usage None);
+  p951 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p951 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1902.; cacheReadInputTokens=Some 1902.} None);
+  p951 "trim no slash" (String.escaped (A951.trim_base_url "http://h951/api/"));
+  p951 "trim empty" (String.escaped (A951.trim_base_url "/"));
+  p951 "encode reserved" (A951.encode_uri_component "a+b=c&d");
+  p951 "encode tilde bang" (A951.encode_uri_component "!951*()");
+  p951 "encode space pct" (A951.encode_uri_component "x@y:z951");
+  List.iter (fun s -> p951 ("valid2 "^s) (b951 (A951.valid_url s)))
+    ["http://h951:80/x"; "wss://h/x951"; "https://h/%2"; "http://h951-";
+     "https://h/p#951"; "http://[::1]"; "http://h:0"; "http://.h951"];
+  p951 "query append second" (A951.apply_query "http://h/p#frag" [("z",["951"])]);
+  p951 "query empty val" (A951.apply_query "http://h/p?b=0" [("b",[""])]);
+  p951 "query dup keys list" (A951.apply_query "http://h/p?a=0" [("a",["951";"1902"])]);
+  p951 "query multi vals2" (A951.apply_query "http://h/p" [("a",[]);("b",["951"])]);
+  p951 "render slash path" (match A951.endpoint_render ~base_url:"http://h/api/" ~path:"v951" () with Ok s->s|Error e->e);
+  p951 "render query list" (match A951.endpoint_render ~base_url:"http://h/" ~path:"/v951" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p951 "render no base path" (match A951.endpoint_render ~base_url:"" ~path:"/v951" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A951.history_message = { role; content } in
+  let call id name ns pe = A951.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A951.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A951.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A951.History_text t -> "text:"^t | A951.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A951.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js951 r.result | A951.History_file j -> "file:"^js951 j) m.content)^"]") msgs) in
+  let txt v = parse951 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p951 "norm call result same msg" (show (A951.normalize_tool_history [msg "assistant" [A951.History_text "first951"]; msg "assistant" [call "c951" "f951" None false];
+    msg "tool" [res "c951" "f951" None false (txt "ok951")]]));
+  p951 "norm pe call only" (show (A951.normalize_tool_history [msg "assistant" [call "951" "h951" (Some "ns951") true]; msg "tool" [res "951" "h951" (Some "ns951") true (txt "ok951")]]));
+  p951 "norm dup result" (show (A951.normalize_tool_history [msg "assistant" [call "951" "f" None false; call "1902" "g" None true];
+    msg "tool" [res "951" "f" None false (txt "a951"); res "1902" "g" None true (txt "dup951")]]));
+  p951 "norm system only" (show (A951.normalize_tool_history [msg "system" [A951.History_text "dev951"]]));
+  p951 "norm file part" (show (A951.normalize_tool_history [msg "user" [A951.History_file (parse951 {|{"uri":"u951.png","mime":"image/png"}|})]]));
+  p951 "norm ns mismatch" (show (A951.normalize_tool_history [msg "assistant" [call "951" "f" (Some "a951") false];
+    msg "tool" [res "951" "f" None false (txt "x951")]]));
+  p951 "norm assistant mid" (show (A951.normalize_tool_history [msg "assistant" [A951.History_text "mid951"]; msg "tool" [res "951" "f" None false (txt "x951")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A951.Fold_text t -> "T:"^t.text | A951.Fold_reasoning r -> "R:"^r.text
+    | A951.Fold_tool_call c -> "C:"^c.id^":"^c.name | A951.Fold_tool_result r -> "Res:"^r.id
+    | A951.Fold_compaction c -> "Comp:"^c.provider) (A951.fold_content st)) in
+  let fold evs = let st = A951.fold_empty () in List.iter (fun e -> ignore (A951.fold_reduce st e)) evs; st in
+  p951 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="951";text="a951";native=None};
+    Turn.Reasoning_delta{id="1902";text="r951";native=None}; Turn.Text_delta{id="951";text="b951";native=None}]));
+  p951 "fold complete stop" (match A951.fold_complete (fold [Turn.Text_delta{id="1";text="yo951";native=None};
+    Turn.Text_delta{id="1";text="more951";native=None}]) with Some _ -> "some" | None -> "none");
+  p951 "fold partial reasoning" (match A951.partial_of_fold (fold [Turn.Reasoning_delta{id="951";text="part951";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p951 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t951a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t951b";name="g951";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A951.fold_tool_call) -> c.id) (A951.fold_tool_calls st)));
+  p951 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p951 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b951";native=None}]));
+  p951 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au951 = A951.Auth in
+  p951 "secret placeholder2" (b951 (A951.Secret.is_placeholder (A951.Secret.make "placeholder951")) ^ b951 (A951.Secret.is_placeholder (A951.Secret.make ""))
+    ^ A951.Secret.to_string (A951.Secret.make "sk-951") ^ js951 (A951.Secret.to_json (A951.Secret.make "sk-951")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au951.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p951 "auth get header exact" (match Au951.get_header [("X-A","951");("x-a","1902")] "x-a" with Some v -> v | None -> "none");
+  p951 "auth set replace dup" (hdrs (Au951.set_header [("X-A","951");("x-a","1902")] "X-A" "2853"));
+  p951 "auth remove exact" (hdrs (Au951.remove_header [("X-A","951");("X-B","1902")] "x-b"));
+  p951 "auth bearer value" (apply (Au951.bearer "tok951") []);
+  p951 "auth header empty name" (apply (Au951.header "X-951" "") []);
+  p951 "auth api_key env first" (apply (Au951.from_authentication ~env:(fun n -> if n="K2" then Some "v951" else None) (Au951.api_key ["K1";"K2"]) None) []);
+  p951 "auth api_key env none" (apply (Au951.from_authentication ~env:(fun _ -> Some "env951") (Au951.api_key ["K951"]) None) []);
+  p951 "auth api_key explicit none" (apply (Au951.from_authentication ~env:(fun _ -> Some "env951") (Au951.api_key ["K"]) (Some (Some "tok951"))) []);
+  p951 "auth custom error" (apply (Au951.custom (fun hs -> Ok hs)) [("a951","b951")]);
+  p951 "auth and_then both ok" (apply (Au951.and_then (Au951.header "a" "951") (Au951.header "a" "1902")) []);
+  p951 "auth or_else second" (apply (Au951.or_else (Au951.custom (fun _ -> Error (Au951.missing "x951"))) (Au951.header "c" "1902")) []);
+  p951 "auth to_ai_error named" (let (t,m) = Au951.to_ai_error (Au951.missing "K951") in t^":"^m);
+  p951 "auth config env set" (apply (Au951.credential_bearer (Au951.config ~env:(fun _ -> Some "env951") "K951")) []);
+  (* media *)
+  p951 "kind forms4" (String.concat "," (List.map M951.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p951 ("detect2 "^l) (match M951.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf951","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p951 ("ext2 "^s) (match M951.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p951 "filetype upper ext" (match M951.file_media_type "junk951" "photo951.PNG" with Some t -> t | None -> "none");
+  p951 "filetype dotfile" (match M951.file_media_type "junk951" "noext951" with Some t -> t | None -> "none");
+  let asset a = a.M951.media_type ^ "|" ^ (match a.M951.source with M951.Bytes r -> "bytes:"^hex951 r.data | M951.Base64 r -> "b64:"^r.data | M951.Url r -> "url:"^r.url | M951.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M951.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p951 ("dataurl4 "^s) (tryasset (fun () -> M951.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p951 "parse data url b64" (match M951.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p951 ("isb64d "^String.escaped s) (b951 (M951.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p951 ("decodeheadd "^String.escaped s) (hex951 (M951.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p951 "b64 encode3" (String.concat "," (List.map M951.base64_encode [""; "a"; "ab"; "\x00\x01"; "1902"]));
+  p951 "make string url" (tryasset (fun () -> M951.make (M951.String_input "https://h/x951.jpg")));
+  p951 "make bytes png" (tryasset (fun () -> M951.make (M951.Bytes_input "GIF89a951")));
+  p951 "image data url" (tryasset (fun () -> M951.image (M951.String_input "https://h/x951.mp4")));
+  p951 "inline bytes2" (match M951.inline (M951.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p951 "inline url" (match M951.inline (M951.url ~media_type:"video/mp4" "https://h/i951.mp4") with Some _ -> "some" | None -> "none");
+  p951 "is_image forms2" (String.concat "," (List.map (fun mt -> b951 (M951.is_image_asset (M951.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p951 "source b64 json" (js951 (M951.source_to_json (M951.Base64 {data="QQ==";media_type="image/gif"})));
+  p951 "source ref json" (js951 (M951.source_to_json (M951.Ref {provider="openai";id="f951";media_type=Some "image/png"})));
+  p951 "source of json ref" (match M951.source_of_json (parse951 {|{"type":"url","url":"https://h/z951.png"}|}) with Some s -> js951 (M951.source_to_json s) | None -> "none");
+  p951 "asset json plain" (js951 (M951.asset_to_json (M951.bytes ~media_type:"image/gif" "GIF89a")));
+  p951 "local https ok" (match M951.local_file_rejection (M951.url "file:///tmp/x951.png") with Some m -> m | None -> "none");
+  p951 "expires set" (fo951 (M951.expires_at (M951.url ~expires_at:951. "https://h/x")));
+  p951 "from tool file https" (asset (M951.from_tool_file ~uri:"https://h/t951.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C951.No_explicit -> "none" | C951.Explicit_all -> "all" | C951.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p951 ("gateway4 "^s) (expl (C951.gateway_cache s)))
+    ["anthropic/claude-951"; "azure/gpt-951"; "vertex/gemini-951"; "cohere/x951"; "xai/x951"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C951.r_tools r.C951.r_system
+    (match r.C951.r_messages with None -> "none" | Some C951.Latest_user_message -> "user" | Some C951.Latest_assistant -> "asst" | Some (C951.Tail n) -> "tail"^string_of_int n) in
+  p951 "resolve object tail" (resolved (C951.resolve (Some (C951.Object {tools=Some true;system=Some true;messages=Some (Some (C951.Tail 0));ttl=Some "1h"}))));
+  p951 "resolve object none-msg" (resolved (C951.resolve (Some (C951.Object {tools=Some true;system=Some true;messages=Some (Some C951.Latest_assistant);ttl=Some "24h"}))));
+  p951 "resolve absent" (resolved (C951.resolve None));
+  p951 "select no-explicit auto" (resolved (C951.select_policy C951.No_explicit None));
+  p951 "select targets auto2" (resolved (C951.select_policy (C951.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C951.part = { kind; cache } in
+  let hint ttl : C951.hint = { ttl } in
+  let req tools system messages cache explicit : C951.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p951:C951.part) = p951.kind^(match p951.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C951.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C951.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C951.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C951.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C951.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C951.messages)^"]" in
+  let msgc role kinds : C951.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p951 "cache auto tools sys" (showreq (C951.apply (req [C951.Tool{name="b951";cache=None};C951.Namespace{name="ns951";tools=[C951.Tool{name="a951";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C951.Auto) C951.Explicit_all)));
+  p951 "cache manual tool hint2" (showreq (C951.with_manual (req [C951.Tool{name="t951";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C951.Explicit_all)
+    {C951.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p951 "cache manual mixed oob" (showreq (C951.with_manual (req [] [] [] None C951.Explicit_all)
+    {C951.tool_hints=[(-1,hint None)];system_hints=[(951,hint None)];message_hints=[((0,951),hint None)]}));
+  p951 "breakpoints cap0" (let bp = C951.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C951.max_breakpoints);
+  p951 "cache control hint5m" (let bp = C951.new_breakpoints () in
+    match C951.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs951 j | None -> "none");
+  p951 "cache control drain" (let bp = C951.new_breakpoints ~cap:2 () in
+    let first = C951.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C951.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p951 "places none policy" (b951 (C951.places_markers (req [] [] [] None C951.No_explicit)));
+  p951 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs951 v) (C951.openai_ttl_fields C951.Explicit_all (Some (C951.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p951 "manual of applied2" (let r = C951.apply (req [C951.Tool{name="t951";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C951.Auto) C951.Explicit_all) in
+    let m = C951.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p951 "partial to json2" (js951 (A951.partial_to_json {A951.text=""}));
+  p951 "partial of json text" (match A951.partial_of_json (parse951 {|{"text":"hi951"}|}) with Some x -> x.text | None -> "none");
+  p951 "partial of json scalar" (match A951.partial_of_json (parse951 {|{"text":951}|}) with Some x -> x.text | None -> "none");
+  p951 "with partial set" (let e = {A951.reason_tag="Y951";message="m951";partial=None} in
+    match (A951.with_partial e (Some {A951.text=""})).partial with Some x -> x.text | None -> "none");
+  p951 "with partial keep" (let e = {A951.reason_tag="Y951";message="m951";partial=Some {A951.text=""}} in
+    match (A951.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E951 = A951.Extraction in
+  p951 "ext consts2" (E951.provider ^ "|" ^ E951.route_name ^ "|" ^ string_of_int (List.length E951.answer_types));
+  p951 "ext endpoint plain" (E951.endpoint_path "/a/b951/" ^ "|" ^ E951.endpoint_path "");
+  p951 "ext body plain" (js951 (E951.body ~model_id:"m951" ~input:"" ~fields:[] ()));
+  p951 "ext validate bogus" (match E951.validate_fields [("f951", parse951 {|{"type":"bogus951"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p951 "ext is answer3" (String.concat "," (List.map (fun t -> b951 (E951.is_answer_type t)) ["boolean";"estimate";"bogus951";""]));
+  let dec t s = match E951.decode_answer t (parse951 s) with Ok j -> js951 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p951 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":951}|}); ("number",{|{"value":"951"}|});
+     ("date",{|{"value":951}|}); ("list",{|{"value":"x951"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E951.decode_response ~fields (parse951 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js951 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo951 u.inputTokens^"/"^fo951 u.outputTokens^"/"^fo951 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p951 "ext resp two fields" (resp [("f",parse951 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b951"}}}}|});
+  p951 "ext resp extra answer" (resp [("f",parse951 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":951}}}}|});
+  p951 "ext resp empty env" (resp [("f",parse951 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp951 = A951.Compaction in
+  p951 "comp part full" (match Cp951.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q951");("encrypted",Message.String "enc951")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p951 "comp part summary only2" (match Cp951.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p951")]) with
+    Some c -> c.provider | None -> "none");
+  p951 "comp part null" (match Cp951.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p951 "comp resp with usage" (match Cp951.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b951 (u <> None) | None -> "none");
+  p951 "comp resp scalar" (match Cp951.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p951 "comp can forms2" (String.concat "," (List.map (fun m -> b951 (Cp951.can_compact ?mechanism:m Cp951.no_compact_api))
+    [Some "endpoint"; Some "trigger951"; Some ""]));
+  p951 "comp unsupported trigger2" (match Cp951.unsupported_compaction ~provider:"p951" ~route:"r951" ~mechanism:"endpoint951" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p951 "comp unsupported endpoint2" (match Cp951.unsupported_compaction ~provider:"p951" ~route:"r951" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re951 = A951.Request_encoding in
+  p951 "enc of valid2" (String.concat "," (List.map (fun s -> match Re951.of_string s with Some e -> Re951.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p951 "enc threshold2" (string_of_int (Re951.fast_gzip_threshold / 951));
+  p951 "enc headers gzip" (let (hs, body) = Re951.headers ~encoding:Re951.Zstd "hi951" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p951 "enc compress small" (match Re951.compress "x951" (Some Re951.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p951 "enc compress none enc" (match Re951.compress "x951" (Some Re951.None_encoding) with Some _ -> "some" | None -> "none");
+  p951 "enc decompress plain" (match Re951.decompress Re951.Gzip "not-gzip951" with Some s -> s | None -> "none");
+  (* route *)
+  let module R951 = A951.Route_adapter in
+  let proto : (Json.t, string, int) R951.protocol = { id="p951";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R951.http ~name:"n951" ~kind:"k951" ~protocol:proto ~path:"v951" in
+  let model = { R951.id="m951"; provider="prov951"; api } in
+  let reqh = R951.request ~model:{model with api=R951.with_base_url api "http://h/base951/"} ~prompt:"hi951" in
+  p951 "route compile slash" (match R951.compile reqh with Ok pr -> pr.url ^ " " ^ js951 pr.body | Error e -> e.message);
+  p951 "route terminal ok" (match R951.require_terminal ~route:"r951"
+      [Turn.Text_delta{id="1";text="hi951";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p951 "route terminal no finish" (match R951.require_terminal ~route:"r951"
+      [Turn.Text_delta{id="1";text="hi951";native=None}; Turn.Text_delta{id="2";text="more951";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p951 "route stream empty" (match R951.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p951 "route generate finish2" (match R951.generate ~send:(fun ~url:_ ~body:_ -> "a951\nb951\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all951 = List.rev !collected951 in
+   let slice951 a951 b951 =
+     List.filteri (fun i951 _ -> i951 >= a951 && i951 < b951) all951
+   in
+   check "D951 1 token sub sum"
+     (slice951 0 8 =
+      [
+        "951.";
+        "0.";
+        "nan";
+        "950.5";
+        "0.";
+        "-inf";
+        "None";
+        "1903." ])
+   ;
+   check "D951 2 visible tool-result"
+     (slice951 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2853.";
+        "{\"type\":\"error\",\"value\":\"e951\"}";
+        "{\"type\":\"json\",\"value\":[951]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D951 3 is-value sanitize"
+     (slice951 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D951 4 sanitize json allow repair"
+     (slice951 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D951 5 repair parse-partial"
+     (slice951 32 40 =
+      [
+        "780d0a79393531";
+        "0b1b";
+        "e29da4";
+        "\"a951\239\191\189\"";
+        "{\"k951\239\191\189\":\"v951\"}";
+        "{\"a\":[{\"b951\":[{\"c951\":\"\239\191\189951\"}]}]}";
+        "511 496 0 -952 0 12 0 13";
+        "{\\\"i\\\":951,}" ])
+   ;
+   check "D951 6 parse-partial shapes"
+     (slice951 40 48 =
+      [
+        "{'j':1902}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u951\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[951]";
+        "{}" ])
+   ;
+   check "D951 7 parse-partial allow merge"
+     (slice951 48 56 =
+      [
+        "\"x951\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "951" ])
+   ;
+   check "D951 8 merge cost-matches"
+     (slice951 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t951\"";
+        "[951]";
+        "{}";
+        "[951e999]";
+        "[951]";
+        "true";
+        "null" ])
+   ;
+   check "D951 9 cost-matches ops"
+     (slice951 64 72 =
+      [
+        "{\"a\":951}";
+        "\"s951\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":951}";
+        "{\"a\":{\"b\":1902}}";
+        "{\"a\":951}" ])
+   ;
+   check "D951 10 override factor"
+     (slice951 72 80 =
+      [
+        "{\"a\":951}";
+        "{\"a\":951}";
+        "{\"a\":{\"b\":951,\"c\":2853}}";
+        "{\"when\":{\"x\":951},\"a\":1902}";
+        "{\"a\":951}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D951 11 factor estimate"
+     (slice951 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D951 12 estimate facts trim encode"
+     (slice951 88 96 =
+      [
+        "false";
+        "{\"price\":951,\"overrides\":null}";
+        "{\"price\":951,\"overrides\":[\"x951\"]}";
+        "{\"price\":951,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1902},{\"price\":2853}]}";
+        "{\"price\":951,\"overrides\":[{\"when\":{\"x\":{\"equals\":951}},\"price\":1902},{\"price\":2853}]}";
+        "1.";
+        "1902.";
+        "951." ])
+   ;
+   check "D951 13 encode valid-url"
+     (slice951 96 104 =
+      [
+        "1.";
+        "951.";
+        "1.";
+        "0.";
+        "0.";
+        "1902.";
+        "1.902";
+        "1902." ])
+   ;
+   check "D951 14 valid-url query endpoint"
+     (slice951 104 112 =
+      [
+        "1808802.";
+        "951.";
+        "inf";
+        "serviceTier=flex951,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1902.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h951/api";
+        "" ])
+   ;
+   check "D951 15 endpoint normalize"
+     (slice951 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!951*()";
+        "x%40y%3Az951";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D951 16 normalize fold"
+     (slice951 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=951";
+        "http://h/p?b=";
+        "http://h/p?a=951&a=1902";
+        "http://h/p?b=951";
+        "http://h/apiv951" ])
+   ;
+   check "D951 17 fold secret auth"
+     (slice951 128 136 =
+      [
+        "http://h/v951?";
+        "InvalidRequest: Invalid request URL: /v951";
+        "assistant:[text:first951] | assistant:[call:c951/f951] | tool:[res:c951/f951={\"type\":\"text\",\"value\":\"ok951\"}]";
+        "assistant:[call:951/h951] | tool:[res:951/h951={\"type\":\"text\",\"value\":\"ok951\"}]";
+        "assistant:[call:951/f,call:1902/g] | tool:[res:951/f={\"type\":\"text\",\"value\":\"a951\"},res:1902/g={\"type\":\"text\",\"value\":\"dup951\"}]";
+        "system:[text:dev951]";
+        "user:[file:{\"uri\":\"u951.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:951/f] | tool:[res:951/f={\"type\":\"text\",\"value\":\"x951\"}]" ])
+   ;
+   check "D951 18 auth headers api-key"
+     (slice951 136 144 =
+      [
+        "assistant:[text:mid951] | tool:[res:951/f={\"type\":\"text\",\"value\":\"x951\"}]";
+        "T:a951b951,R:r951";
+        "none";
+        "None";
+        "t951a,t951b";
+        "";
+        "T:ab951";
+        "R:r" ])
+   ;
+   check "D951 19 auth custom media kind"
+     (slice951 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "951";
+        "x-a=2853";
+        "X-A=951";
+        "Ok authorization=Bearer tok951";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v951";
+        "Ok authorization=Bearer env951" ])
+   ;
+   check "D951 20 media detect extension"
+     (slice951 152 160 =
+      [
+        "Ok authorization=Bearer tok951";
+        "Ok a951=b951";
+        "Ok a=1902";
+        "Ok c=1902";
+        "Authentication:Missing auth credential: K951";
+        "Ok authorization=Bearer env951";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D951 21 media data-url base64"
+     (slice951 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D951 22 base64 make inline"
+     (slice951 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D951 23 inline source asset"
+     (slice951 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D951 24 asset gateway resolve"
+     (slice951 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTkwMg==";
+        "application/octet-stream|url:https://h/x951.jpg";
+        "image/gif|bytes:474946383961393531";
+        "application/octet-stream|url:https://h/x951.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D951 25 resolve select cache"
+     (slice951 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f951\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z951.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "951.";
+        "audio/mpeg|url:https://h/t951.mp3";
+        "all" ])
+   ;
+   check "D951 26 cache manual breakpoints"
+     (slice951 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D951 27 breakpoints places partial"
+     (slice951 208 216 =
+      [
+        "false true none";
+        "tools[b951,ns951(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t951] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D951 28 partial extraction"
+     (slice951 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi951";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D951 29 extraction decode response"
+     (slice951 224 232 =
+      [
+        "//a/b951/|/";
+        "{\"model\":\"m951\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D951 30 compaction encoding"
+     (slice951 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b951\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q951/-";
+        "none";
+        "none" ])
+   ;
+   check "D951 31 encoding route"
+     (slice951 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint951";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2205";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D951 32 route terminal stream"
+     (slice951 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base951/v951 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
