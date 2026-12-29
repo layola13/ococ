@@ -3776,15 +3776,43 @@ let group_write srv op args =
                                                     Unix.fsync
                                                       dst));
                                             (match
-                                               D.check_rename_target
-                                                 (Option.value
-                                                    write_path
-                                                    ~default:
-                                                      srv.db_path)
+                                               Result.bind
+                                                 (D.check_rename_target
+                                                    (Option.value
+                                                       write_path
+                                                       ~default:
+                                                         srv.db_path))
+                                                 (fun () ->
+                                                   D.check_rename_writable
+                                                     (Option.value
+                                                        write_path
+                                                        ~default:
+                                                          srv.db_path))
                                              with
                                              | Ok () -> ()
                                              | Error _ ->
                                                  raise Exit);
+                                            (* phase 299: swap
+                                               preserves the db
+                                               file's bits *)
+                                            (try
+                                               let tfd =
+                                                 Unix.openfile tmp
+                                                   [ Unix.O_CLOEXEC;
+                                                     Unix.O_RDONLY ]
+                                                   0
+                                               in
+                                               Fun.protect
+                                                 ~finally:(fun () ->
+                                                   Unix.close tfd)
+                                                 (fun () ->
+                                                   D.apply_preserved_perm
+                                                     tfd
+                                                     (Option.value
+                                                        write_path
+                                                        ~default:
+                                                          srv.db_path))
+                                             with _ -> ());
                                             Unix.rename tmp
                                               (Option.value
                                                  write_path
@@ -5033,7 +5061,7 @@ let try_acquire db_path =
   else
     let lock_path = db_path ^ ".serve.lock" in
     match
-      Unix.openfile lock_path [ Unix.O_CLOEXEC; Unix.O_CREAT; Unix.O_RDWR ] 0o644
+      Unix.openfile lock_path [ Unix.O_CLOEXEC; Unix.O_CREAT; Unix.O_RDWR ] 0o600
     with
     | exception Unix.Unix_error (_, _, _) ->
         Mutex.lock registry_mutex;
@@ -6288,6 +6316,12 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                   ignore (D.unlink_stale_socket socket_path))
                 (fun () ->
                   Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
+                  (* phase 299: the socket is full database
+                     access; bind leaves it at umask mode
+                     (srwxr-xr-x under umask 022), so settle
+                     it private before listening *)
+                  (try Unix.chmod socket_path 0o600
+                   with Unix.Unix_error _ -> ());
                   Unix.listen listen_fd 128;
                   (* Phase 190: a daemon process (CLI serve /
                      auto-spawned) unlinks its socket on

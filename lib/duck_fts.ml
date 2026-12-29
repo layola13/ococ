@@ -6078,9 +6078,13 @@ let persist mgr =
            List.iter
              (fun (s, off, len) -> write_all s off len)
              parts;
-           (try Unix.fchmod fd 0o600
-            with Unix.Unix_error _ -> ()));
-       (match D.check_rename_target path with
+           (* phase 299: preserve an existing sidecar's
+              bits; a fresh sidecar stays 0600 *)
+           D.apply_preserved_perm fd path);
+       (match
+          Result.bind (D.check_rename_target path) (fun () ->
+              D.check_rename_writable path)
+        with
         | Ok () -> ()
         | Error _ -> raise Exit);
        Unix.rename tmp_name path;

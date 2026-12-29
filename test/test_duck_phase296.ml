@@ -710,9 +710,10 @@ let () =
      && kv out "reload_fi296" = Some "1");
 
   (* ENOSPC 5: directory fsync after rename fails.
-     Probe: current fsync_dir is best-effort, so the
-     compact acks; pin whichever the probe shows and
-     record the bound in docs. *)
+     Phase299 lion ruling superseded the best-effort
+     bound pinned here originally: compact hard-fails
+     before ack, the landed snapshot is exact, and a
+     retry confirms. *)
   let dfsync_dir = Filename.concat dir "snapd296" in
   Unix.mkdir dfsync_dir 0o700;
   let dfsync_file = Filename.concat dfsync_dir "db.duck" in
@@ -721,8 +722,9 @@ let () =
   Printf.printf "bench296 dfsync probe compact1=%s unchanged=%s\n%!"
     (Option.value (kv out "compact1") ~default:"?")
     (Option.value (kv out "file_unchanged") ~default:"?");
-  check "enospc dir-fsync compact acks (best-effort bound)"
-    (code = 0 && kv out "compact1" = Some "ok"
+  check "enospc dir-fsync compact hard-fails (phase299 ruling)"
+    (code = 0 && is_err_io (kv out "compact1")
+     && kv out "compact2" = Some "ok"
      && kv out "reload_fi296" = Some "1");
 
   (* ENOSPC 6: backup destination mid-write; old dst

@@ -29,6 +29,7 @@ let help =
       "COMMANDS";
       "  integrity-check <db>          PRAGMA integrity_check analogue";
       "  recover <src> <dst>           .recover: salvage into a new file";
+      "  truncate-invalid-tail <db>    explicit: drop complete-invalid journal tail";
       "  dump <db> [file]              .dump: SQL-style export";
       "  import <dump> <dst>           rebuild a db from a dump";
       "  import-sqlite/export-sqlite <src> <dst> [--schema-from <sqlite>]";
@@ -96,6 +97,18 @@ let recover src dst =
       print_lines (D.recover_report_to_lines report);
       Printf.printf "recovered %d rows into %s\n%!"
         report.D.rr_rows_recovered dst;
+      0
+
+(* Phase 299: explicit complete-invalid tail recovery.
+   Default load refuses; only this deliberate command
+   truncates at the first invalid journal frame. *)
+let truncate_invalid_tail path =
+  match D.truncate_invalid_tail path with
+  | Error e -> classified_exit e
+  | Ok dropped ->
+      Printf.printf
+        "truncated %d complete-invalid tail bytes from %s\n%!"
+        dropped path;
       0
 
 let dump path file =
@@ -875,6 +888,10 @@ let fts_serve ~db_path ~socket_path =
       ignore (D.unlink_stale_socket socket_path))
     (fun () ->
       Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
+      (* phase 299: helper socket private before listen,
+         same rule as the daemon socket *)
+      (try Unix.chmod socket_path 0o600
+       with Unix.Unix_error _ -> ());
       Unix.listen listen_fd 16;
       let rec accept_loop () =
         if not (wait_readable listen_fd) then Ok ()
@@ -1074,6 +1091,8 @@ let run args =
       | ("integrity-check" | "integrity" | "quick-check"), [ path ] ->
           integrity_check path
       | ("recover" | "salvage"), [ src; dst ] -> recover src dst
+      | "truncate-invalid-tail", [ path ] ->
+          truncate_invalid_tail path
       | ("dump" | "export"), [ path ] -> dump path None
       | ("dump" | "export"), [ path; file ] -> dump path (Some file)
       | ("import" | "restore" | "read"), [ dump_path; dst ] ->

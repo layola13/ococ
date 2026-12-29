@@ -30088,7 +30088,16 @@ fsync 语义未改。
   删 socket inode、lock/log 派生名拒绝或
   回退），不再挂死或静默替换节点；零字节
   文件保持 corrupt bad magic（sqlite 当空
-  库打开，偏离明列不静默清空截断文件）。
+  库打开，偏离明列不静默清空截断文件）；
+  phase299 文件权限/只读（rename/append
+  写保留原权限位与组、无写位或不可写
+  目标分类拒绝不动原物、新文件恒 0600、
+  daemon/helper socket 与 serve lock
+  0600）与 lion 两界裁定落地
+  （complete-invalid 尾默认拒绝带偏移 +
+  显式 truncate-invalid-tail 恢复入口；
+  ack 路径目录 fsync 硬失败）；EMFILE
+  入口分类报错亲测。
 
 挂着（已知落后未清，如实列）：
 - resolve miss 双 hash（find_opt+add）：
@@ -30119,16 +30128,15 @@ fsync 语义未改。
 - geopoly 无差分 oracle（本机 sqlite 无
   模块，期望人工推导）；真断电介质未验
   （phase296 fsync 顺序审计 + fault
-  injection 补一轮，余界明列：complete-
-  but-invalid 尾帧 phase42 口径拒绝打开
-  不自动丢——扇区撕裂尺寸已扩展而
-  payload 零/垃圾时与 acked 尾帧 bit
-  rot 不可区分，sqlite WAL 则丢尾打开，
-  改口径待 lion 裁定；rename 后目录
-  fsync best-effort，目录 fsync 失败仍
-  ack，断电 rename 可能回退至旧一致
-  状态、acked 提交可丢不损坏，改口径
-  须区分 Windows 目录打不开，待裁定；
+  injection 补一轮；两界 phase299 经
+  lion 裁定落地：complete-but-invalid
+  尾帧默认拒绝打开带 journal 偏移不
+  自动丢，显式 truncate-invalid-tail
+  入口校验前缀 exact 后才截断，sealed
+  无截断入口统一拒绝明列；ack 路径
+  rename 后目录 fsync 硬失败不再
+  best-effort ack，清理 unlink 的目录
+  fsync 保持 best-effort 有据明列；
   FTS sidecar 无 fsync 可重建，phase259
   既有界）。
 - 多机共享同一库文件不支持（stale-base
@@ -33850,3 +33858,210 @@ test_duck_* 281 文件（非并行、
 OPENCODE_DUCK_DAEMON=off）281 pass/
 0 fail，单次顺序亲跑。TMPDIR 钉
 .tmp298 并清理。
+
+## 第二百九十九阶段（2026-12-29，lion 维护排序正确性维度：文件权限/只读（rename 写保留权限位、0444 分类拒绝、socket/lock 私有）+ lion 两界裁定落地（complete-invalid 显式恢复入口、目录 fsync ack 前硬失败）+ EMFILE；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段自选正确性维度：文件权限/
+只读语义，对照 sqlite；并入 lion 本日
+两界裁定与 EMFILE 资源耗尽。两真阻塞
+（真实 opencode.db 本体差分、Win/mac CI
+实跑）等用户裁定，不触发 CI、不碰真实
+库。合成数据；ack 前 fsync 语义未降。
+本机以 root 运行，权限探针以 nobody
+子进程亲测（root 绕过权限），套件内
+只读目录/oracle 形同样 fork nobody。
+
+真洞一族已修（nobody 探针 + sqlite
+oracle 同条件）：rename 型写把 temp
+rename 到目标本身、不看目标模式——
+chmod 0444 的库被 vacuum/backup dst/
+dump dst/checkpoint fold/pragma 写/seal
+dst 全部 rc=0 静默替换并变回 0600，
+只读保护被绕过（sqlite 一律 attempt
+to write a readonly database）；0640/
+0644 库每次 snapshot 被收紧为 0600，
+组/其他读丢失（append 本保留，sqlite
+全程保留）；daemon socket 在 umask 022
+下 srwxr-xr-x 世界可连（socket 即全库
+权限）、serve.lock 0644。修复：
+check_rename_writable（lstat，显式
+symlink dst 保持 phase193 替换链接不
+碰目标）与 check_append_writable
+（stat 跟随）——目标无任何写位、或本
+进程 access W_OK 失败（他人 0644 在
+我目录）即分类拒绝 read-only file、
+原物逐字节不动，模式位检查对 root
+同样生效；apply_preserved_perm 在
+fsync 前把 temp 设为被替换文件的
+权限位（0o777 掩码，setuid/setgid/
+sticky 丢弃不带到新内容）并尽力保留
+组，新文件恒 0600 不随 umask（sqlite
+0644&~umask，偏离明列，私密默认）。
+接线：write_atomic/write_atomic_with
+（dump/seal/unseal/reseal/intent/ptr/
+.bak）/save_snapshot（save/compact/
+vacuum/checkpoint/backup dst）/
+txn_copy_atomic（restore/跨文件）/
+FTS sidecar persist（0444 跳过 persist
+搜索 exact）/daemon checkpoint swap/
+append save/sealed append+truncate。
+daemon/helper socket bind 后 listen 前
+chmod 0600，serve.lock 创建 0600。
+只读目录 0555（nobody）：snapshot/
+vacuum/backup 新建分类拒绝不动，
+append 到可写文件照常落地（无
+sidecar，sqlite 须 journal 故拒绝，
+偏离明列），恢复可写后重试 exact；
+daemon 在只读目录启动因 lock/socket
+建不出分类退出（database is locked），
+0444 库 daemon 照常服务读、写分类
+拒绝文件不动。ACL/xattr 随 rename
+换 inode 丢失、所有者变写者（组尽力
+保留）为明列界，sqlite 原地写保留。
+
+lion 裁定一 complete-invalid 尾：
+默认 load/open 维持 Corrupt 拒绝、绝不
+自动截断，报错本已带 journal offset
+（六形亲测样本：log record length out
+of range / frame checksum mismatch at
+journal offset N (file size M)）。新增
+显式恢复入口 Duck_db.truncate_
+invalid_tail + CLI duck truncate-
+invalid-tail <db>：仅用户显式调用才
+截断；截断前校验全文件确在 journal
+偏移处 complete-invalid 拒绝、且偏移
+前前缀流式拷至 temp 加载 exact，valid
+数据不误截；valid 尾与 torn（不完整）
+尾调用均为分类 no-op 拒绝文件不动
+（torn 仍由 load 丢弃）；截断后文件
+fsync + 目录 fsync 硬 + 重载校验，
+返回丢弃字节，后续 save 落地。六形
+（零填/0xff/翻 payload/翻 trailer/
+垃圾长度/零长度）默认拒绝带偏移、
+显式恢复后 exact 全亲测。sealed 尾
+同形维持统一拒绝、无截断入口（无
+密钥不可区分篡改与损坏、截断破认证
+链），明列界。
+
+lion 裁定二目录 fsync ENOSPC：ack
+路径改硬失败不再 best-effort ack。
+fsync_dir_hard 接线 write_atomic/
+write_atomic_with（sealed reseal/seal/
+unseal/intent/ptr）/save_snapshot
+（compact/vacuum/checkpoint/backup
+dst）/txn_copy_atomic（restore/跨文件
+参与者）/recover/import link 落地；
+rename 已落地后目录 fsync 失败返回
+分类 Io_error（directory fsync after
+rename failed: No space left on
+device; snapshot landed but rename
+durability unconfirmed），内存状态
+先结算到已落地文件再报错——不给
+成功 ack、重试不双写（save 重试为
+no-op 确认、backup 重试重写 exact）。
+保持 best-effort 有据明列：txn 清理
+unlink（ptr/backup/intent，恢复幂等
+重跑）、backup-rotate 删除、sealed
+私有 work 文件、daemon background
+checkpoint swap（非 ack 路径，写已由
+append fsync ack）、FTS sidecar 无
+fsync 可重建（phase259）。亲测
+phase296 LD_PRELOAD shim 'd' 形注入
+目录 fsync ENOSPC：vacuum 与 backup
+硬失败分类、落地快照 exact、重试
+落地；phase296 旧 best-effort pin
+同步改新裁定。sqlite 对照：目录
+fsync 失败口径无同形 oracle（WAL
+checkpoint 不 rename 主库），如实记。
+
+EMFILE 并入：fork 子进程耗尽 fd
+（4084 个）后 load/vacuum/write_
+atomic 全分类 Io_error 不挂死不
+损坏，释放后重试 exact、原文件逐
+字节不动。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25601KiB（约 25.0MiB），create 中位
+108.3ms、first 约 5.9ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB
+粗回归界（loadavg 约 0.9）。
+fts_create 委托中位 108.3ms 对 sqlite
+external-content FTS5 rebuild 中位
+160.2ms（WAL+synchronous=FULL 含 commit
+fsync，本轮 load 偏高）：本轮 duck 低，
+历轮互有高低，不报稳定反超，口径差异
+明记，挂着不摘。checkpoint 尾界默认
+倍数单 rep：8x50 写 p50/p95/max
+30.5/106.1/327.8ms、checkpoints 13、
+file 5413585B、reload 2.8ms，默认 16
+不变（单 rep 不作趋势）。CJK 小样本
+同 phase279-298：含 CJK 叶查询 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.30ms / on 4.38ms（20MiB 一次性约
++4.1ms），append save off 40.83 / on
+41.27ms（fsync 方差内）。指纹失配比对
+O(base) 界不变。hardlink 界复钉
+（append 共享、snapshot 断链）。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变；文件
+权限/只读、两界裁定、EMFILE 入守成
+耐久行，complete-invalid 与目录 fsync
+两界自挂着真断电行改为已裁定落地；
+lion 维护模式不开新性能 phase；热态
+峰幅度、checkpoint 16x、含 CJK 叶查询
+超集、fts_create/build 口径仍挂；其余
+挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.0MiB、历轮至约
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 30.5ms）；
+含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮
+108.3 对 160.2、历轮互有高低不报稳定
+反超）；大 base load 全区哈希约
++4.6ms/20MiB、指纹失配比对 O(base)；
+新文件 0600 对 sqlite umask 0644 偏离
+明列；只读目录 append 落地对 sqlite
+拒绝偏离明列；sealed complete-invalid
+无截断入口明列；ACL/xattr rename 丢失
+界明列；零字节文件拒绝（sqlite 开空
+库）偏离明列；hardlink snapshot 断链
+界明列；identical rename 重绑定界
+（off 臂/torn/表级内部 fold）明列；
+其余挂着项同 phase275 清单。真阻塞
+仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（权限位/socket chmod 为 POSIX，
+Windows ACL 形未验）；粗粒度时间戳
+fs 真机未验；真断电介质未验（kill-9
+与 fault injection 亲测，ack 前 fsync
+未改，两界如上已裁定落地）；geopoly
+无 oracle；全量 runtest 未跑（本地只
+跑 test_duck_*）；多机共享同一库文件
+不支持；不声称 lion 合并门槛满足，不
+声称全面超越 sqlite。
+
+验证：新增 test_duck_phase299 72/72
+（docs/PIE、权限维度、complete-invalid
+六形+显式恢复+CLI、目录 fsync 注入、
+EMFILE、sqlite 权限 oracle、hardlink
+复钉、热峰/fts_create 对照/checkpoint/
+CJK/大 base load 守成）。相关 phase193
+36/36、292 45/45、293 57/57、294
+76/76、295 78/78、296 58/58（目录
+fsync pin 改新裁定）、297 33/33、298
+50/50。顺序全量 test_duck_* 282
+文件（非并行、OPENCODE_DUCK_DAEMON=
+off）282 pass/0 fail，单次顺序亲跑。
+TMPDIR 钉 .tmp299 并清理。

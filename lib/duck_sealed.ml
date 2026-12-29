@@ -2113,6 +2113,10 @@ let unseal_to_work s ~passphrase ~machine_id ?pinned_mode
    verified): without this the next append would land
    after the torn bytes and corrupt the frame chain. *)
 let truncate_sealed db_path len =
+  (* phase 299: never truncate a read-only sealed file *)
+  match D.check_append_writable db_path with
+  | Error _ as e -> e
+  | Ok () ->
   try
     let fd = D.open_write_regular db_path in
     Fun.protect
@@ -2467,6 +2471,9 @@ let append_journal_frame s db_path delta =
   match frame with
   | None -> other "sealed mode: journal frame encryption failed"
   | Some (header, pieces, frame_len) -> (
+      (match D.check_append_writable db_path with
+       | Error _ as e -> e
+       | Ok () ->
       try
         let fd =
           D.open_regular db_path [ Unix.O_WRONLY; Unix.O_APPEND ]
@@ -2510,7 +2517,7 @@ let append_journal_frame s db_path delta =
       with
       | D.Classified_error e -> Error e
       | Unix.Unix_error (e, _, _) ->
-          Error (D.classified D.Io_error (Unix.error_message e)))
+          Error (D.classified D.Io_error (Unix.error_message e))))
 
 let read_work_range s offset len =
   let fd = Unix.openfile s.s_work_path [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0 in

@@ -1681,6 +1681,84 @@ let check_rename_target path =
       | Unix.S_REG | Unix.S_LNK -> Ok ()
       | kind -> Error (not_regular_error path kind))
 
+(* ---- Phase 299: file permissions / read-only ----
+   Rename-based writes used to replace any regular
+   file the directory let us unlink, whatever its
+   mode: a [chmod 0444] database (sqlite: "attempt
+   to write a readonly database") was silently
+   vacuumed / backed up over / checkpoint-folded
+   and came back [0600], and a group-readable
+   [0640]/[0644] database lost its group/other read
+   bits on every snapshot (append preserved them).
+   Rules now, sqlite-shaped: an existing regular
+   target with no write bit at all, or not writable
+   by this process ([access W_OK] -- another user's
+   [0644] in our directory), is refused classified
+   and left byte-identical; the mode-bit test runs
+   even for root, whose [access] always succeeds,
+   so [0444] means read-only for every writer.
+   A rename that lands preserves the replaced
+   file's permission bits ([0o777] mask: setuid /
+   setgid / sticky are dropped, never carried onto
+   fresh content) and, best-effort, its group; a
+   brand-new file is still created [0600] whatever
+   the umask (sqlite creates [0644 & ~umask] -- duck
+   keeps the private default, pinned divergence).
+   Explicit destinations (backup/dump/seal dst)
+   follow the same preserve rule as sqlite backup;
+   a symlink destination keeps the phase193 rule
+   (the link is replaced, its target untouched), so
+   the rename check lstats and a link always passes.
+   Append writes stat through the link instead.
+   ACLs/xattrs on the replaced inode are still lost
+   (rename creates a fresh inode; sqlite in-place
+   writes keep them) -- bound, documented. *)
+let readonly_target_error path =
+  classified Io_error
+    (Printf.sprintf
+       "read-only file: %s; refusing to write (chmod +w to retry)"
+       path)
+
+let check_writable_stat path st =
+  if st.Unix.st_kind <> Unix.S_REG then Ok ()
+  else if st.Unix.st_perm land 0o222 = 0 then
+    Error (readonly_target_error path)
+  else
+    try
+      Unix.access path [ Unix.W_OK ];
+      Ok ()
+    with Unix.Unix_error _ -> Error (readonly_target_error path)
+
+(* Rename target: lstat, so an explicit symlink dst
+   (link replaced, target untouched) passes. *)
+let check_rename_writable path =
+  match Unix.lstat path with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+  | exception Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error (Unix.error_message e))
+  | st -> check_writable_stat path st
+
+(* Append target: stat, the write follows links. *)
+let check_append_writable path =
+  match Unix.stat path with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+  | exception Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error (Unix.error_message e))
+  | st -> check_writable_stat path st
+
+(* Settle the temp's mode before fsync+rename
+   (phase217 ordering): preserve the replaced
+   regular file's bits/group, else private 0600. *)
+let apply_preserved_perm fd path =
+  match Unix.lstat path with
+  | st when st.Unix.st_kind = Unix.S_REG ->
+      (try Unix.fchown fd (-1) st.Unix.st_gid
+       with Unix.Unix_error _ -> ());
+      (try Unix.fchmod fd (st.Unix.st_perm land 0o777)
+       with Unix.Unix_error _ -> ())
+  | _ | (exception Unix.Unix_error _) ->
+      (try Unix.fchmod fd 0o600 with Unix.Unix_error _ -> ())
+
 (* Stale-socket cleanup that never deletes a stranger's
    file: only an actual socket inode is unlinked.
    A regular file/FIFO/symlink/directory at the socket
@@ -20769,6 +20847,28 @@ let fsync_dirname dir =
 
 let fsync_dir path = fsync_dirname (Filename.dirname path)
 
+(* Phase 299 (lion ruling): directory fsync after a
+   rename on an ack path is hard-fail, not
+   best-effort.  Compact/vacuum/checkpoint/snapshot,
+   sealed reseal, backup/dump/seal dst and restore
+   copy all ack only after the rename is durable;
+   an ENOSPC here returns a classified error (the
+   rename has landed, in-memory state is settled to
+   the landed file, and a retry confirms).  Cleanup
+   unlinks (txn pointers/backups/intent, backup
+   rotation deletes, sealed private work file) keep
+   best-effort [fsync_dir]: recovery is idempotent
+   and re-runs the cleanup, so no ack depends on
+   those directory entries. *)
+let fsync_dir_hard path =
+  let fd =
+    Unix.openfile (Filename.dirname path)
+      [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+  in
+  Fun.protect
+    ~finally:(fun () -> Unix.close fd)
+    (fun () -> Unix.fsync fd)
+
 (* Phase 297: rename-based writes to a database's own
    path must follow a symlinked destination the way
    append/open (and sqlite) do.  Before this,
@@ -20817,7 +20917,8 @@ let resolve_symlink_path path =
 let write_atomic path data =
   match
     Result.bind (validate_write_path ~headroom:27 path) (fun () ->
-        check_rename_target path)
+        Result.bind (check_rename_target path) (fun () ->
+            check_rename_writable path))
   with
   | Error _ as e -> e
   | Ok () ->
@@ -20838,10 +20939,10 @@ let write_atomic path data =
            the fsync and rename -- a chmod after the rename
            is metadata a power cut can lose, leaving the
            renamed file at the umask-stripped temp mode *)
-        (try Unix.fchmod fd 0o600 with Unix.Unix_error _ -> ());
+        apply_preserved_perm fd path;
         Unix.fsync fd);
     Unix.rename tmp_name path;
-    fsync_dir path;
+    fsync_dir_hard path;
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
@@ -20876,7 +20977,10 @@ let write_atomic_with ?(follow_symlink = false) path produce =
     let path =
       if follow_symlink then resolve_symlink_path path else path
     in
-    (match check_rename_target path with
+    (match
+       Result.bind (check_rename_target path) (fun () ->
+           check_rename_writable path)
+     with
      | Ok () -> ()
      | Error e -> raise (Classified_error e));
     let tmp_name, fd = open_unique_tmp path in
@@ -20888,8 +20992,7 @@ let write_atomic_with ?(follow_symlink = false) path produce =
           match produce fd with
           | Error _ as e -> e
           | Ok () ->
-              (try Unix.fchmod fd 0o600
-               with Unix.Unix_error _ -> ());
+              apply_preserved_perm fd path;
               Unix.fsync fd;
               Ok ())
     in
@@ -20899,7 +21002,7 @@ let write_atomic_with ?(follow_symlink = false) path produce =
          e
      | Ok () ->
          Unix.rename tmp_name path;
-         fsync_dir path;
+         fsync_dir_hard path;
          Ok ())
   with
   | Unix.Unix_error (e, _, _) ->
@@ -21961,7 +22064,10 @@ let txn_copy_atomic ?(follow_symlink = false) src dst =
     let dst =
       if follow_symlink then resolve_symlink_path dst else dst
     in
-    (match check_rename_target dst with
+    (match
+       Result.bind (check_rename_target dst) (fun () ->
+           check_rename_writable dst)
+     with
      | Ok () -> ()
      | Error e -> raise (Classified_error e));
     let tmp_name, out_fd = open_unique_tmp dst in
@@ -21979,12 +22085,12 @@ let txn_copy_atomic ?(follow_symlink = false) src dst =
           end
         in
         go ());
-    (try Unix.fchmod out_fd 0o600 with Unix.Unix_error _ -> ());
+    apply_preserved_perm out_fd dst;
     Unix.fsync out_fd;
     Unix.close out_fd;
     Unix.rename tmp_name dst;
     tmp := None;
-    fsync_dir dst;
+    fsync_dir_hard dst;
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
@@ -22350,7 +22456,10 @@ let save_snapshot ?(follow_symlink = true) db path =
     let write_path =
       if follow_symlink then resolve_symlink_path path else path
     in
-    (match check_rename_target write_path with
+    (match
+       Result.bind (check_rename_target write_path) (fun () ->
+           check_rename_writable write_path)
+     with
      | Ok () -> ()
      | Error e -> raise (Classified_error e));
     let tmp_name, fd = open_unique_tmp write_path in
@@ -23160,10 +23269,22 @@ let save_snapshot ?(follow_symlink = true) db path =
           if db.snapshot_len > !cursor then
             punch_gap db.snapshot_len
         end;
-        (try Unix.fchmod fd 0o600 with Unix.Unix_error _ -> ());
+        apply_preserved_perm fd write_path;
         Unix.fsync fd);
     Unix.rename tmp_name write_path;
-    fsync_dir write_path;
+    tmp := None;
+    (* phase 299: directory fsync hard-fail (lion
+       ruling).  The rename has landed, so settle
+       in-memory state to the landed snapshot below
+       and only then report the error: no success
+       ack, no double-apply on retry (retry save is
+       a no-op confirm), file content exact. *)
+    let dir_fsync_error =
+      try
+        fsync_dir_hard write_path;
+        None
+      with Unix.Unix_error (e, _, _) -> Some e
+    in
     clear_journal db;
     db.journal_base_frames <- 0;
     db.journal_base_real_frames <- 0;
@@ -23383,7 +23504,14 @@ let save_snapshot ?(follow_symlink = true) db path =
            | None -> None))
       db.indexes;
     release_plan plan;
-    Ok ()
+    (match dir_fsync_error with
+     | None -> Ok ()
+     | Some e ->
+         Error
+           (classified Io_error
+              ("save: directory fsync after rename failed: "
+               ^ Unix.error_message e
+               ^ "; snapshot landed but rename durability                   unconfirmed, retry save to confirm")))
   with
   | Unix.Unix_error (e, _, _) ->
       Option.iter release_plan !plan_ref;
@@ -23878,6 +24006,12 @@ let save_append db path =
          ("save: cross-file transaction recovery pending for "
           ^ path ^ "; reopen the database to recover"))
   else
+  (* phase 299: append onto a read-only file refused
+     classified, journal retained (root's open would
+     otherwise succeed and grow a 0444 file) *)
+  match check_append_writable path with
+  | Error _ as e -> e
+  | Ok () ->
   try save_append_inner db path
   with Corrupt msg ->
     Error (classified Other_error ("save: " ^ msg))
@@ -24649,6 +24783,131 @@ let load_classified path =
 let load path =
   Result.map_error classified_error_to_string (load_classified path)
 
+(* Phase 299 (lion ruling): complete-but-invalid
+   journal tail.  Default load/open keeps refusing
+   Corrupt with the journal offset and never
+   auto-truncates (bit rot in an acked frame is
+   indistinguishable from appended garbage).  This
+   is the explicit operator recovery entry: only a
+   deliberate call truncates at the first invalid
+   frame.  Proof before any byte moves: the full
+   file refuses Corrupt at a journal offset, and
+   the prefix before that offset loads exact from
+   a streamed temp copy -- so valid data is never
+   truncated, and a healthy or merely torn
+   (incomplete) tail is a classified no-op refusal
+   with the file untouched.  After truncation the
+   file fsyncs, the directory fsyncs hard, and a
+   reload must succeed; returns dropped bytes. *)
+let truncate_invalid_tail path =
+  match check_append_writable path with
+  | Error _ as e -> e
+  | Ok () -> (
+      match load_classified path with
+      | Ok _ ->
+          Error
+            (classified Other_error
+               ("truncate-invalid-tail: no complete-invalid \
+                 tail in " ^ path
+                ^ "; file left untouched"))
+      | Error e when e.kind <> Corrupt_file -> Error e
+      | Error e -> (
+          let marker = "at journal offset " in
+          let rec find i =
+            if i + String.length marker > String.length e.message
+            then None
+            else if
+              String.sub e.message i (String.length marker)
+              = marker
+            then Some (i + String.length marker)
+            else find (i + 1)
+          in
+          match find 0 with
+          | None -> Error e
+          | Some start -> (
+              let stop = ref start in
+              while
+                !stop < String.length e.message
+                && e.message.[!stop] >= '0'
+                && e.message.[!stop] <= '9'
+              do
+                incr stop
+              done;
+              match
+                int_of_string_opt
+                  (String.sub e.message start (!stop - start))
+              with
+              | None -> Error e
+              | Some offset -> (
+                  try
+                    let fd = open_read_regular path in
+                    let file_size =
+                      Fun.protect
+                        ~finally:(fun () -> Unix.close fd)
+                        (fun () -> (Unix.fstat fd).Unix.st_size)
+                    in
+                    if offset <= 0 || offset >= file_size then
+                      Error e
+                    else begin
+                      (* verify the prefix loads exact *)
+                      let tmp_name, tmp_fd = open_unique_tmp path in
+                      let prefix_ok =
+                        Fun.protect
+                          ~finally:(fun () ->
+                            (try Unix.unlink tmp_name
+                             with Unix.Unix_error _ -> ()))
+                          (fun () ->
+                            let in_fd = open_read_regular path in
+                            Fun.protect
+                              ~finally:(fun () ->
+                                Unix.close in_fd;
+                                Unix.close tmp_fd)
+                              (fun () ->
+                                let buf = Bytes.create 65536 in
+                                let remaining = ref offset in
+                                while !remaining > 0 do
+                                  let want =
+                                    min !remaining
+                                      (Bytes.length buf)
+                                  in
+                                  let n =
+                                    Unix.read in_fd buf 0 want
+                                  in
+                                  if n = 0 then raise Short_write;
+                                  write_all_bytes tmp_fd buf 0 n;
+                                  remaining := !remaining - n
+                                done;
+                                Unix.fsync tmp_fd);
+                            match load_classified_inner tmp_name with
+                            | Ok _ -> true
+                            | Error _ -> false)
+                      in
+                      if not prefix_ok then Error e
+                      else begin
+                        let wfd = open_write_regular path in
+                        Fun.protect
+                          ~finally:(fun () -> Unix.close wfd)
+                          (fun () ->
+                            Unix.ftruncate wfd offset;
+                            Unix.fsync wfd);
+                        fsync_dir_hard path;
+                        match load_classified path with
+                        | Ok _ -> Ok (file_size - offset)
+                        | Error e2 -> Error e2
+                      end
+                    end
+                  with
+                  | Classified_error e2 -> Error e2
+                  | Short_write ->
+                      Error
+                        (classified Io_error
+                           "truncate-invalid-tail: short read")
+                  | Unix.Unix_error (err, _, _) ->
+                      Error
+                        (classified Io_error
+                           ("truncate-invalid-tail: "
+                            ^ Unix.error_message err))))))
+
 (* Open [path]: load if it exists, otherwise a fresh db with the kv
    table.  A corrupt existing file is an honest error, never a
    silently emptied db.  A missing file is a fresh db, not an
@@ -25349,7 +25608,7 @@ let recover_file src dst =
                    Unix.link tmp dst;
                    (try Unix.unlink tmp
                     with Unix.Unix_error _ -> ());
-                   fsync_dir dst;
+                   fsync_dir_hard dst;
                    (try Unix.chmod dst 0o600
                     with Unix.Unix_error _ -> ());
                    Ok ()
@@ -26728,7 +26987,7 @@ let import_dump_file dump_path dst =
                     try
                       Unix.link tmp_name dst;
                       unlink_tmp ();
-                      fsync_dir dst;
+                      fsync_dir_hard dst;
                       (try Unix.chmod dst 0o600
                        with Unix.Unix_error _ -> ());
                       Ok report
