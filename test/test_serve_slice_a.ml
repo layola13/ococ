@@ -484543,5 +484543,795 @@ finish") reqh with
         "Ok[1] Tool_call c914 f {} native=google={\"thoughtSignature\":\"cs914\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r914 native=google={\"thoughtSignature\":\"rs914\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs914\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D915 Ai_core hundred-thirty-fifth deep
+     boundary remainder: rotation D912 Ai_core
+     hundred-thirty-fourth/D913 Provider_openai
+     hundred-thirty-fourth/D914 Provider_gemini
+     hundred-thirty-fourth, next Ai_core
+     hundred-thirty-fifth; self-take
+     continuation, D912-D914 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred thirty-four prior faces still has
+     a full remainder (167/256 values differ
+     from D912 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D912 with
+     915/1830 values (gen915 flips 190/190
+     gen572 pairs forward a->b, same as D909,
+     opposite D912 direction; pair142 reverse
+     per D912 state, see gen915.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A915 = Ai_core in
+   let module M915 = Ai_core.Media in
+   let module C915 = Ai_core.Cache_policy in
+   let js915 = Json.to_string in
+   let parse915 s915 =
+     match Json.parse s915 with Ok j915 -> j915 | Error _ -> failwith s915
+   in
+   let b915 = string_of_bool in
+   let mjs915 =
+     let rec go915 = function
+       | Message.Null -> "null"
+       | Message.Bool x915 -> string_of_bool x915
+       | Message.Int i915 -> string_of_int i915
+       | Message.Float f915 -> string_of_float f915
+       | Message.String s915 -> "\"" ^ s915 ^ "\""
+       | Message.Array xs915 ->
+           "[" ^ String.concat "," (List.map go915 xs915) ^ "]"
+       | Message.Object fs915 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k915, v915) -> "\"" ^ k915 ^ "\":" ^ go915 v915) fs915)
+           ^ "}"
+     in
+     go915
+   in
+   let fo915 = function None -> "None" | Some f915 -> string_of_float f915 in
+   let hex915 s915 =
+     String.concat ""
+       (List.init (String.length s915)
+          (fun i915 -> Printf.sprintf "%02x" (Char.code s915.[i915])))
+   in
+   let collected915 = ref [] in
+   let p915 _label915 v915 = collected915 := v915 :: !collected915 in
+  (
+  (* token *)
+  p915 "sub zero neg" (fo915 (A915.subtract_tokens (Some 0.) (Some (-915.))));
+  p915 "sub inf neginf" (fo915 (A915.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p915 "sub nan" (fo915 (A915.subtract_tokens (Some nan) (Some nan)));
+  p915 "sub tiny" (fo915 (A915.subtract_tokens (Some 1830.) (Some 915.5)));
+  p915 "sum frac pair" (fo915 (A915.sum_tokens [Some 915.5; Some (-915.5); None]));
+  p915 "sum big" (fo915 (A915.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p915 "sum two none" (fo915 (A915.sum_tokens [None; None]));
+  p915 "sum cancel" (fo915 (A915.sum_tokens [Some 1.915; Some (-0.915); Some 1830.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p915 "visible neg o" (string_of_float (A915.visible_output_tokens (usage (Some 1830.) (Some 1830.))));
+  p915 "visible r half" (string_of_float (A915.visible_output_tokens (usage (Some (-915.)) (Some 0.))));
+  p915 "visible neg pos r" (string_of_float (A915.visible_output_tokens (usage None None)));
+  p915 "visible none r" (string_of_float (A915.visible_output_tokens (usage (Some 915.) (Some (-1830.)))));
+  (* tool result *)
+  p915 "trv text type" (js915 (A915.tool_result_value ~result_type:"error" (Json.String "e915")));
+  p915 "trv default type" (js915 (A915.tool_result_value (Json.Array [Json.Number "915"])));
+  p915 "trv empty type" (js915 (A915.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p915 "trv caps error" (js915 (A915.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p915 ("is_trv2 "^s) (b915 (A915.is_tool_result_value (parse915 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"915"}|};
+     {|{"type":"content","value":915}|}; {|{"type":"content","value":[{"type":"file","uri":"u915"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|915|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p915 ("san2 "^l) (hex915 (A915.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny915");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p915 "sanjson str top" (js915 (A915.sanitize_json (Json.String "a915\xed\xb0\x80")));
+  p915 "sanjson key surrogate" (js915 (A915.sanitize_json (Json.Object [("k915\xed\xa0\x80",Json.String "v915")])));
+  p915 "sanjson nested arr" (js915 (A915.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b915",Json.Array [Json.Object [("c915",Json.String "\xed\xb0\x80915")]])]])])));
+  (* allow *)
+  p915 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A915.Allow.atom lor A915.Allow.collection) (A915.Allow.all land A915.Allow.special) (A915.Allow.bool land A915.Allow.str) (lnot 915) (A915.Allow.infinity land A915.Allow.neg_infinity) (A915.Allow.arr lor A915.Allow.obj) (A915.Allow.num land A915.Allow.bool) (A915.Allow.str lor A915.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p915 ("repair2 "^String.escaped s) (String.escaped (A915.repair_json s)))
+    [{|{"i":915,}|}; "{'j':1830}"; {|"\udc00\ud800"|}; {|"\u915"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js915 (match allow with None -> A915.parse_partial s | Some a -> A915.parse_partial ~allow:a s)
+    with A915.Partial_json m -> "Partial:"^m | A915.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p915 ("pp2 "^String.escaped s) (pp s))
+    ["0x915"; "[915,1830)"; {|{"a":915)}|}; "\"x915\"z"; "[915:1830]"; "null915"; "true915"; "false915";
+     "[.915]"; "+915"; "915e+"; ".915"; "\"t915"; "[915,1830;]"; {|{'a':915}|};
+     "[915e999]"; "\t[915]\r"];
+  p915 "pp allow num str2" (pp ~allow:A915.Allow.num "true");
+  p915 "pp allow str num2" (pp ~allow:A915.Allow.str "null");
+  p915 "pp allow arr obj2" (pp ~allow:A915.Allow.arr "{\"a\":915}");
+  p915 "pp allow obj arr2" (pp ~allow:A915.Allow.obj "\"s915\"");
+  p915 "pp allow inf neg2" (pp ~allow:A915.Allow.infinity "-Infinity");
+  p915 "pp allow neginf pos2" (pp ~allow:A915.Allow.neg_infinity "Infinity");
+  p915 "pp allow zero arr2" (pp ~allow:0 "true");
+  p915 "pp allow atom arr2" (pp ~allow:A915.Allow.atom "{\"a\":915}");
+  (* merge *)
+  p915 "merge patch scalar over obj" (js915 (A915.merge_json (parse915 {|{"a":915}|}) (parse915 {|{"a":{"b":1830}}|})));
+  p915 "merge arr over arr" (js915 (A915.merge_json (parse915 {|{"a":[915]}|}) (parse915 {|{"a":915}|})));
+  p915 "merge empty obj patch" (js915 (A915.merge_json (parse915 {|{"a":915}|}) (parse915 {|{}|})));
+  p915 "merge null base" (js915 (A915.merge_json Json.Null (parse915 {|{"a":915}|})));
+  p915 "merge deep keep sibling" (js915 (A915.merge_json (parse915 {|{"a":{"b":915,"c":1830}}|}) (parse915 {|{"a":{"c":2745}}|})));
+  p915 "merge when in patch only" (js915 (A915.merge_json (parse915 {|{"when":{"x":915},"a":915}|}) (parse915 {|{"a":1830}|})));
+  p915 "merge num base obj patch" (js915 (A915.merge_json (Json.String "s915") (parse915 {|{"a":915}|})));
+  (* cost_matches *)
+  let cm w facts = match A915.cost_matches (parse915 w) facts with None -> "None" | Some v -> b915 v in
+  p915 "cm any empty2" (cm {|{"any":[]}|} []);
+  p915 "cm all both true" (cm {|{"all":[{"x":{"equals":915}},{"y":{"equals":1830}}]}|} [("x",A915.Fact_number 915.);("y",A915.Fact_number 915.)]);
+  p915 "cm any missing fact" (cm {|{"any":[{"x":{"equals":915}},{"y":{"equals":1830}}]}|} [("y",A915.Fact_number 1830.)]);
+  p915 "cm not missing" (cm {|{"not":{"x":{"equals":915}}}|} [("x",A915.Fact_number 915.)]);
+  p915 "cm not scalar" (cm {|{"not":"x915"}|} []);
+  p915 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A915.Fact_number 915.)]);
+  p915 "cm equals num vs str" (cm {|{"x":{"equals":915}}|} [("x",A915.Fact_string "915")]);
+  p915 "cm in nums" (cm {|{"x":{"in":[915,1830]}}|} [("x",A915.Fact_number 1830.)]);
+  p915 "cm lt str bound" (cm {|{"x":{"lt":915}}|} [("x",A915.Fact_number 915.)]);
+  p915 "cm gte eq bound" (cm {|{"x":{"gte":1830}}|} [("x",A915.Fact_number 915.)]);
+  p915 "cm lte over" (cm {|{"x":{"lte":1830}}|} [("x",A915.Fact_number 1830.)]);
+  p915 "cm unknown key cond" (cm {|{"x":{"neq":915}}|} [("x",A915.Fact_number 1830.)]);
+  (* override/factor *)
+  p915 "override overrides null" (js915 (A915.cost_override (parse915 {|{"price":915,"overrides":null}|}) []));
+  p915 "override string item" (js915 (A915.cost_override (parse915 {|{"price":915,"overrides":["x915"]}|}) []));
+  p915 "override no when match" (js915 (A915.cost_override (parse915 {|{"price":915,"overrides":[{"when":{"x":{"equals":1}},"price":1830},{"price":2745}]}|}) []));
+  p915 "override when missing fact" (js915 (A915.cost_override (parse915 {|{"price":915,"overrides":[{"when":{"x":{"equals":915}},"price":1830},{"price":2745}]}|}) []));
+  let cf f path = string_of_float (A915.cost_factor_at (parse915 f) path) in
+  p915 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p915 "cf deep num" (cf {|{"a":{"b":1830}}|} ["a";"b"]);
+  p915 "cf scalar mid path" (cf {|{"a":915}|} ["a";"b"]);
+  p915 "cf numeric string" (cf {|{"a":"x915"}|} ["a"]);
+  p915 "cf empty path obj" (cf {|915|} []);
+  p915 "cf arr leaf" (cf {|{"a":[915,1830]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A915.estimate_cost (parse915 cost) u facts) in
+  let u = A915.empty_cost_usage in
+  p915 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1830.; cache_read_input_tokens=Some 1830.} []);
+  p915 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p915 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 915.; reasoning_tokens=Some 1830.} []);
+  p915 "est websearch zero" (est {|{"webSearch":{"price":915}}|} {u with web_searches=Some 2.} []);
+  p915 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":915}]}|}
+    {u with input_tokens=Some 915.} [("x",A915.Fact_number 1.)]);
+  p915 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":915}}}|} {u with media=[("audio","input",[("seconds",1830.)])]} []);
+  p915 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 915000.; input_tokens=Some 1830.} []);
+  p915 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A915.Fact_string s->s|A915.Fact_number n->string_of_float n|A915.Fact_bool x->b915 x))
+    (A915.cost_facts ~usage:usg ~body:(parse915 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p915 "facts tier string" (facts {|{"service_tier":"flex915","speed":"fast915"}|} Turn.empty_usage None);
+  p915 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p915 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1830.; cacheReadInputTokens=Some 1830.} None);
+  p915 "trim no slash" (String.escaped (A915.trim_base_url "http://h915/api/"));
+  p915 "trim empty" (String.escaped (A915.trim_base_url "/"));
+  p915 "encode reserved" (A915.encode_uri_component "a+b=c&d");
+  p915 "encode tilde bang" (A915.encode_uri_component "!915*()");
+  p915 "encode space pct" (A915.encode_uri_component "x@y:z915");
+  List.iter (fun s -> p915 ("valid2 "^s) (b915 (A915.valid_url s)))
+    ["http://h915:80/x"; "wss://h/x915"; "https://h/%2"; "http://h915-";
+     "https://h/p#915"; "http://[::1]"; "http://h:0"; "http://.h915"];
+  p915 "query append second" (A915.apply_query "http://h/p#frag" [("z",["915"])]);
+  p915 "query empty val" (A915.apply_query "http://h/p?b=0" [("b",[""])]);
+  p915 "query dup keys list" (A915.apply_query "http://h/p?a=0" [("a",["915";"1830"])]);
+  p915 "query multi vals2" (A915.apply_query "http://h/p" [("a",[]);("b",["915"])]);
+  p915 "render slash path" (match A915.endpoint_render ~base_url:"http://h/api/" ~path:"v915" () with Ok s->s|Error e->e);
+  p915 "render query list" (match A915.endpoint_render ~base_url:"http://h/" ~path:"/v915" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p915 "render no base path" (match A915.endpoint_render ~base_url:"" ~path:"/v915" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A915.history_message = { role; content } in
+  let call id name ns pe = A915.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A915.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A915.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A915.History_text t -> "text:"^t | A915.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A915.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js915 r.result | A915.History_file j -> "file:"^js915 j) m.content)^"]") msgs) in
+  let txt v = parse915 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p915 "norm call result same msg" (show (A915.normalize_tool_history [msg "assistant" [A915.History_text "first915"]; msg "assistant" [call "c915" "f915" None false];
+    msg "tool" [res "c915" "f915" None false (txt "ok915")]]));
+  p915 "norm pe call only" (show (A915.normalize_tool_history [msg "assistant" [call "915" "h915" (Some "ns915") true]; msg "tool" [res "915" "h915" (Some "ns915") true (txt "ok915")]]));
+  p915 "norm dup result" (show (A915.normalize_tool_history [msg "assistant" [call "915" "f" None false; call "1830" "g" None true];
+    msg "tool" [res "915" "f" None false (txt "a915"); res "1830" "g" None true (txt "dup915")]]));
+  p915 "norm system only" (show (A915.normalize_tool_history [msg "system" [A915.History_text "dev915"]]));
+  p915 "norm file part" (show (A915.normalize_tool_history [msg "user" [A915.History_file (parse915 {|{"uri":"u915.png","mime":"image/png"}|})]]));
+  p915 "norm ns mismatch" (show (A915.normalize_tool_history [msg "assistant" [call "915" "f" (Some "a915") false];
+    msg "tool" [res "915" "f" None false (txt "x915")]]));
+  p915 "norm assistant mid" (show (A915.normalize_tool_history [msg "assistant" [A915.History_text "mid915"]; msg "tool" [res "915" "f" None false (txt "x915")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A915.Fold_text t -> "T:"^t.text | A915.Fold_reasoning r -> "R:"^r.text
+    | A915.Fold_tool_call c -> "C:"^c.id^":"^c.name | A915.Fold_tool_result r -> "Res:"^r.id
+    | A915.Fold_compaction c -> "Comp:"^c.provider) (A915.fold_content st)) in
+  let fold evs = let st = A915.fold_empty () in List.iter (fun e -> ignore (A915.fold_reduce st e)) evs; st in
+  p915 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="915";text="a915";native=None};
+    Turn.Reasoning_delta{id="1830";text="r915";native=None}; Turn.Text_delta{id="915";text="b915";native=None}]));
+  p915 "fold complete stop" (match A915.fold_complete (fold [Turn.Text_delta{id="1";text="yo915";native=None};
+    Turn.Text_delta{id="1";text="more915";native=None}]) with Some _ -> "some" | None -> "none");
+  p915 "fold partial reasoning" (match A915.partial_of_fold (fold [Turn.Reasoning_delta{id="915";text="part915";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p915 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t915a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t915b";name="g915";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A915.fold_tool_call) -> c.id) (A915.fold_tool_calls st)));
+  p915 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p915 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b915";native=None}]));
+  p915 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au915 = A915.Auth in
+  p915 "secret placeholder2" (b915 (A915.Secret.is_placeholder (A915.Secret.make "placeholder915")) ^ b915 (A915.Secret.is_placeholder (A915.Secret.make ""))
+    ^ A915.Secret.to_string (A915.Secret.make "sk-915") ^ js915 (A915.Secret.to_json (A915.Secret.make "sk-915")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au915.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p915 "auth get header exact" (match Au915.get_header [("X-A","915");("x-a","1830")] "x-a" with Some v -> v | None -> "none");
+  p915 "auth set replace dup" (hdrs (Au915.set_header [("X-A","915");("x-a","1830")] "X-A" "2745"));
+  p915 "auth remove exact" (hdrs (Au915.remove_header [("X-A","915");("X-B","1830")] "x-b"));
+  p915 "auth bearer value" (apply (Au915.bearer "tok915") []);
+  p915 "auth header empty name" (apply (Au915.header "X-915" "") []);
+  p915 "auth api_key env first" (apply (Au915.from_authentication ~env:(fun n -> if n="K2" then Some "v915" else None) (Au915.api_key ["K1";"K2"]) None) []);
+  p915 "auth api_key env none" (apply (Au915.from_authentication ~env:(fun _ -> Some "env915") (Au915.api_key ["K915"]) None) []);
+  p915 "auth api_key explicit none" (apply (Au915.from_authentication ~env:(fun _ -> Some "env915") (Au915.api_key ["K"]) (Some (Some "tok915"))) []);
+  p915 "auth custom error" (apply (Au915.custom (fun hs -> Ok hs)) [("a915","b915")]);
+  p915 "auth and_then both ok" (apply (Au915.and_then (Au915.header "a" "915") (Au915.header "a" "1830")) []);
+  p915 "auth or_else second" (apply (Au915.or_else (Au915.custom (fun _ -> Error (Au915.missing "x915"))) (Au915.header "c" "1830")) []);
+  p915 "auth to_ai_error named" (let (t,m) = Au915.to_ai_error (Au915.missing "K915") in t^":"^m);
+  p915 "auth config env set" (apply (Au915.credential_bearer (Au915.config ~env:(fun _ -> Some "env915") "K915")) []);
+  (* media *)
+  p915 "kind forms4" (String.concat "," (List.map M915.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p915 ("detect2 "^l) (match M915.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf915","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p915 ("ext2 "^s) (match M915.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p915 "filetype upper ext" (match M915.file_media_type "junk915" "photo915.PNG" with Some t -> t | None -> "none");
+  p915 "filetype dotfile" (match M915.file_media_type "junk915" "noext915" with Some t -> t | None -> "none");
+  let asset a = a.M915.media_type ^ "|" ^ (match a.M915.source with M915.Bytes r -> "bytes:"^hex915 r.data | M915.Base64 r -> "b64:"^r.data | M915.Url r -> "url:"^r.url | M915.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M915.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p915 ("dataurl4 "^s) (tryasset (fun () -> M915.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p915 "parse data url b64" (match M915.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p915 ("isb64d "^String.escaped s) (b915 (M915.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p915 ("decodeheadd "^String.escaped s) (hex915 (M915.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p915 "b64 encode3" (String.concat "," (List.map M915.base64_encode [""; "a"; "ab"; "\x00\x01"; "1830"]));
+  p915 "make string url" (tryasset (fun () -> M915.make (M915.String_input "https://h/x915.jpg")));
+  p915 "make bytes png" (tryasset (fun () -> M915.make (M915.Bytes_input "GIF89a915")));
+  p915 "image data url" (tryasset (fun () -> M915.image (M915.String_input "https://h/x915.mp4")));
+  p915 "inline bytes2" (match M915.inline (M915.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p915 "inline url" (match M915.inline (M915.url ~media_type:"video/mp4" "https://h/i915.mp4") with Some _ -> "some" | None -> "none");
+  p915 "is_image forms2" (String.concat "," (List.map (fun mt -> b915 (M915.is_image_asset (M915.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p915 "source b64 json" (js915 (M915.source_to_json (M915.Base64 {data="QQ==";media_type="image/gif"})));
+  p915 "source ref json" (js915 (M915.source_to_json (M915.Ref {provider="openai";id="f915";media_type=Some "image/png"})));
+  p915 "source of json ref" (match M915.source_of_json (parse915 {|{"type":"url","url":"https://h/z915.png"}|}) with Some s -> js915 (M915.source_to_json s) | None -> "none");
+  p915 "asset json plain" (js915 (M915.asset_to_json (M915.bytes ~media_type:"image/gif" "GIF89a")));
+  p915 "local https ok" (match M915.local_file_rejection (M915.url "file:///tmp/x915.png") with Some m -> m | None -> "none");
+  p915 "expires set" (fo915 (M915.expires_at (M915.url ~expires_at:915. "https://h/x")));
+  p915 "from tool file https" (asset (M915.from_tool_file ~uri:"https://h/t915.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C915.No_explicit -> "none" | C915.Explicit_all -> "all" | C915.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p915 ("gateway4 "^s) (expl (C915.gateway_cache s)))
+    ["anthropic/claude-915"; "azure/gpt-915"; "vertex/gemini-915"; "cohere/x915"; "xai/x915"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C915.r_tools r.C915.r_system
+    (match r.C915.r_messages with None -> "none" | Some C915.Latest_user_message -> "user" | Some C915.Latest_assistant -> "asst" | Some (C915.Tail n) -> "tail"^string_of_int n) in
+  p915 "resolve object tail" (resolved (C915.resolve (Some (C915.Object {tools=Some true;system=Some true;messages=Some (Some (C915.Tail 0));ttl=Some "1h"}))));
+  p915 "resolve object none-msg" (resolved (C915.resolve (Some (C915.Object {tools=Some true;system=Some true;messages=Some (Some C915.Latest_assistant);ttl=Some "24h"}))));
+  p915 "resolve absent" (resolved (C915.resolve None));
+  p915 "select no-explicit auto" (resolved (C915.select_policy C915.No_explicit None));
+  p915 "select targets auto2" (resolved (C915.select_policy (C915.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C915.part = { kind; cache } in
+  let hint ttl : C915.hint = { ttl } in
+  let req tools system messages cache explicit : C915.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p915:C915.part) = p915.kind^(match p915.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C915.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C915.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C915.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C915.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C915.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C915.messages)^"]" in
+  let msgc role kinds : C915.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p915 "cache auto tools sys" (showreq (C915.apply (req [C915.Tool{name="b915";cache=None};C915.Namespace{name="ns915";tools=[C915.Tool{name="a915";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C915.Auto) C915.Explicit_all)));
+  p915 "cache manual tool hint2" (showreq (C915.with_manual (req [C915.Tool{name="t915";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C915.Explicit_all)
+    {C915.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p915 "cache manual mixed oob" (showreq (C915.with_manual (req [] [] [] None C915.Explicit_all)
+    {C915.tool_hints=[(-1,hint None)];system_hints=[(915,hint None)];message_hints=[((0,915),hint None)]}));
+  p915 "breakpoints cap0" (let bp = C915.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C915.max_breakpoints);
+  p915 "cache control hint5m" (let bp = C915.new_breakpoints () in
+    match C915.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs915 j | None -> "none");
+  p915 "cache control drain" (let bp = C915.new_breakpoints ~cap:2 () in
+    let first = C915.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C915.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p915 "places none policy" (b915 (C915.places_markers (req [] [] [] None C915.No_explicit)));
+  p915 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs915 v) (C915.openai_ttl_fields C915.Explicit_all (Some (C915.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p915 "manual of applied2" (let r = C915.apply (req [C915.Tool{name="t915";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C915.Auto) C915.Explicit_all) in
+    let m = C915.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p915 "partial to json2" (js915 (A915.partial_to_json {A915.text=""}));
+  p915 "partial of json text" (match A915.partial_of_json (parse915 {|{"text":"hi915"}|}) with Some x -> x.text | None -> "none");
+  p915 "partial of json scalar" (match A915.partial_of_json (parse915 {|{"text":915}|}) with Some x -> x.text | None -> "none");
+  p915 "with partial set" (let e = {A915.reason_tag="Y915";message="m915";partial=None} in
+    match (A915.with_partial e (Some {A915.text=""})).partial with Some x -> x.text | None -> "none");
+  p915 "with partial keep" (let e = {A915.reason_tag="Y915";message="m915";partial=Some {A915.text=""}} in
+    match (A915.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E915 = A915.Extraction in
+  p915 "ext consts2" (E915.provider ^ "|" ^ E915.route_name ^ "|" ^ string_of_int (List.length E915.answer_types));
+  p915 "ext endpoint plain" (E915.endpoint_path "/a/b915/" ^ "|" ^ E915.endpoint_path "");
+  p915 "ext body plain" (js915 (E915.body ~model_id:"m915" ~input:"" ~fields:[] ()));
+  p915 "ext validate bogus" (match E915.validate_fields [("f915", parse915 {|{"type":"bogus915"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p915 "ext is answer3" (String.concat "," (List.map (fun t -> b915 (E915.is_answer_type t)) ["boolean";"estimate";"bogus915";""]));
+  let dec t s = match E915.decode_answer t (parse915 s) with Ok j -> js915 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p915 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":915}|}); ("number",{|{"value":"915"}|});
+     ("date",{|{"value":915}|}); ("list",{|{"value":"x915"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E915.decode_response ~fields (parse915 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js915 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo915 u.inputTokens^"/"^fo915 u.outputTokens^"/"^fo915 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p915 "ext resp two fields" (resp [("f",parse915 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b915"}}}}|});
+  p915 "ext resp extra answer" (resp [("f",parse915 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":915}}}}|});
+  p915 "ext resp empty env" (resp [("f",parse915 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp915 = A915.Compaction in
+  p915 "comp part full" (match Cp915.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q915");("encrypted",Message.String "enc915")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p915 "comp part summary only2" (match Cp915.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p915")]) with
+    Some c -> c.provider | None -> "none");
+  p915 "comp part null" (match Cp915.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p915 "comp resp with usage" (match Cp915.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b915 (u <> None) | None -> "none");
+  p915 "comp resp scalar" (match Cp915.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p915 "comp can forms2" (String.concat "," (List.map (fun m -> b915 (Cp915.can_compact ?mechanism:m Cp915.no_compact_api))
+    [Some "endpoint"; Some "trigger915"; Some ""]));
+  p915 "comp unsupported trigger2" (match Cp915.unsupported_compaction ~provider:"p915" ~route:"r915" ~mechanism:"endpoint915" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p915 "comp unsupported endpoint2" (match Cp915.unsupported_compaction ~provider:"p915" ~route:"r915" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re915 = A915.Request_encoding in
+  p915 "enc of valid2" (String.concat "," (List.map (fun s -> match Re915.of_string s with Some e -> Re915.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p915 "enc threshold2" (string_of_int (Re915.fast_gzip_threshold / 915));
+  p915 "enc headers gzip" (let (hs, body) = Re915.headers ~encoding:Re915.Zstd "hi915" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p915 "enc compress small" (match Re915.compress "x915" (Some Re915.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p915 "enc compress none enc" (match Re915.compress "x915" (Some Re915.None_encoding) with Some _ -> "some" | None -> "none");
+  p915 "enc decompress plain" (match Re915.decompress Re915.Gzip "not-gzip915" with Some s -> s | None -> "none");
+  (* route *)
+  let module R915 = A915.Route_adapter in
+  let proto : (Json.t, string, int) R915.protocol = { id="p915";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R915.http ~name:"n915" ~kind:"k915" ~protocol:proto ~path:"v915" in
+  let model = { R915.id="m915"; provider="prov915"; api } in
+  let reqh = R915.request ~model:{model with api=R915.with_base_url api "http://h/base915/"} ~prompt:"hi915" in
+  p915 "route compile slash" (match R915.compile reqh with Ok pr -> pr.url ^ " " ^ js915 pr.body | Error e -> e.message);
+  p915 "route terminal ok" (match R915.require_terminal ~route:"r915"
+      [Turn.Text_delta{id="1";text="hi915";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p915 "route terminal no finish" (match R915.require_terminal ~route:"r915"
+      [Turn.Text_delta{id="1";text="hi915";native=None}; Turn.Text_delta{id="2";text="more915";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p915 "route stream empty" (match R915.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p915 "route generate finish2" (match R915.generate ~send:(fun ~url:_ ~body:_ -> "a915\nb915\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all915 = List.rev !collected915 in
+   let slice915 a915 b915 =
+     List.filteri (fun i915 _ -> i915 >= a915 && i915 < b915) all915
+   in
+   check "D915 1 token sub sum"
+     (slice915 0 8 =
+      [
+        "915.";
+        "0.";
+        "nan";
+        "914.5";
+        "0.";
+        "-inf";
+        "None";
+        "1831." ])
+   ;
+   check "D915 2 visible tool-result"
+     (slice915 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2745.";
+        "{\"type\":\"error\",\"value\":\"e915\"}";
+        "{\"type\":\"json\",\"value\":[915]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D915 3 is-value sanitize"
+     (slice915 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D915 4 sanitize json allow repair"
+     (slice915 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D915 5 repair parse-partial"
+     (slice915 32 40 =
+      [
+        "780d0a79393135";
+        "0b1b";
+        "e29da4";
+        "\"a915\239\191\189\"";
+        "{\"k915\239\191\189\":\"v915\"}";
+        "{\"a\":[{\"b915\":[{\"c915\":\"\239\191\189915\"}]}]}";
+        "511 496 0 -916 0 12 0 13";
+        "{\\\"i\\\":915,}" ])
+   ;
+   check "D915 6 parse-partial shapes"
+     (slice915 40 48 =
+      [
+        "{'j':1830}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u915\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[915]";
+        "{}" ])
+   ;
+   check "D915 7 parse-partial allow merge"
+     (slice915 48 56 =
+      [
+        "\"x915\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "915" ])
+   ;
+   check "D915 8 merge cost-matches"
+     (slice915 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t915\"";
+        "[915]";
+        "{}";
+        "[915e999]";
+        "[915]";
+        "true";
+        "null" ])
+   ;
+   check "D915 9 cost-matches ops"
+     (slice915 64 72 =
+      [
+        "{\"a\":915}";
+        "\"s915\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":915}";
+        "{\"a\":{\"b\":1830}}";
+        "{\"a\":915}" ])
+   ;
+   check "D915 10 override factor"
+     (slice915 72 80 =
+      [
+        "{\"a\":915}";
+        "{\"a\":915}";
+        "{\"a\":{\"b\":915,\"c\":2745}}";
+        "{\"when\":{\"x\":915},\"a\":1830}";
+        "{\"a\":915}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D915 11 factor estimate"
+     (slice915 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D915 12 estimate facts trim encode"
+     (slice915 88 96 =
+      [
+        "false";
+        "{\"price\":915,\"overrides\":null}";
+        "{\"price\":915,\"overrides\":[\"x915\"]}";
+        "{\"price\":915,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1830},{\"price\":2745}]}";
+        "{\"price\":915,\"overrides\":[{\"when\":{\"x\":{\"equals\":915}},\"price\":1830},{\"price\":2745}]}";
+        "1.";
+        "1830.";
+        "915." ])
+   ;
+   check "D915 13 encode valid-url"
+     (slice915 96 104 =
+      [
+        "1.";
+        "915.";
+        "1.";
+        "0.";
+        "0.";
+        "1830.";
+        "1.83";
+        "1830." ])
+   ;
+   check "D915 14 valid-url query endpoint"
+     (slice915 104 112 =
+      [
+        "1674450.";
+        "915.";
+        "inf";
+        "serviceTier=flex915,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1830.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h915/api";
+        "" ])
+   ;
+   check "D915 15 endpoint normalize"
+     (slice915 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!915*()";
+        "x%40y%3Az915";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D915 16 normalize fold"
+     (slice915 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=915";
+        "http://h/p?b=";
+        "http://h/p?a=915&a=1830";
+        "http://h/p?b=915";
+        "http://h/apiv915" ])
+   ;
+   check "D915 17 fold secret auth"
+     (slice915 128 136 =
+      [
+        "http://h/v915?";
+        "InvalidRequest: Invalid request URL: /v915";
+        "assistant:[text:first915] | assistant:[call:c915/f915] | tool:[res:c915/f915={\"type\":\"text\",\"value\":\"ok915\"}]";
+        "assistant:[call:915/h915] | tool:[res:915/h915={\"type\":\"text\",\"value\":\"ok915\"}]";
+        "assistant:[call:915/f,call:1830/g] | tool:[res:915/f={\"type\":\"text\",\"value\":\"a915\"},res:1830/g={\"type\":\"text\",\"value\":\"dup915\"}]";
+        "system:[text:dev915]";
+        "user:[file:{\"uri\":\"u915.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:915/f] | tool:[res:915/f={\"type\":\"text\",\"value\":\"x915\"}]" ])
+   ;
+   check "D915 18 auth headers api-key"
+     (slice915 136 144 =
+      [
+        "assistant:[text:mid915] | tool:[res:915/f={\"type\":\"text\",\"value\":\"x915\"}]";
+        "T:a915b915,R:r915";
+        "none";
+        "None";
+        "t915a,t915b";
+        "";
+        "T:ab915";
+        "R:r" ])
+   ;
+   check "D915 19 auth custom media kind"
+     (slice915 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "915";
+        "x-a=2745";
+        "X-A=915";
+        "Ok authorization=Bearer tok915";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v915";
+        "Ok authorization=Bearer env915" ])
+   ;
+   check "D915 20 media detect extension"
+     (slice915 152 160 =
+      [
+        "Ok authorization=Bearer tok915";
+        "Ok a915=b915";
+        "Ok a=1830";
+        "Ok c=1830";
+        "Authentication:Missing auth credential: K915";
+        "Ok authorization=Bearer env915";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D915 21 media data-url base64"
+     (slice915 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D915 22 base64 make inline"
+     (slice915 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D915 23 inline source asset"
+     (slice915 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D915 24 asset gateway resolve"
+     (slice915 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTgzMA==";
+        "application/octet-stream|url:https://h/x915.jpg";
+        "image/gif|bytes:474946383961393135";
+        "application/octet-stream|url:https://h/x915.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D915 25 resolve select cache"
+     (slice915 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f915\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z915.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "915.";
+        "audio/mpeg|url:https://h/t915.mp3";
+        "all" ])
+   ;
+   check "D915 26 cache manual breakpoints"
+     (slice915 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D915 27 breakpoints places partial"
+     (slice915 208 216 =
+      [
+        "false true none";
+        "tools[b915,ns915(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t915] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D915 28 partial extraction"
+     (slice915 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi915";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D915 29 extraction decode response"
+     (slice915 224 232 =
+      [
+        "//a/b915/|/";
+        "{\"model\":\"m915\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D915 30 compaction encoding"
+     (slice915 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b915\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q915/-";
+        "none";
+        "none" ])
+   ;
+   check "D915 31 encoding route"
+     (slice915 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint915";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2291";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D915 32 route terminal stream"
+     (slice915 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base915/v915 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
