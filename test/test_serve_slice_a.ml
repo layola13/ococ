@@ -534838,5 +534838,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r977 native=google={\"thoughtSignature\":\"rs977\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs977\"} | Tool_call c977 f {} native=google={\"thoughtSignature\":\"cs977\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D978 Ai_core hundred-fifty-sixth deep
+     boundary remainder: rotation D975 Ai_core
+     hundred-fifty-fifth/D976 Provider_openai
+     hundred-fifty-fifth/D977 Provider_gemini
+     hundred-fifty-fifth, next Ai_core
+     hundred-fifty-sixth; self-take
+     continuation, D975-D977 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred fifty-five prior faces still has
+     a full remainder (167/256 values differ
+     from D975 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D975 with
+     978/1956 values (gen978 flips 190/190
+     gen572 pairs reverse b->a, same as D972,
+     opposite D975 direction; pair142 forward
+     per D975 state, see gen978.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A978 = Ai_core in
+   let module M978 = Ai_core.Media in
+   let module C978 = Ai_core.Cache_policy in
+   let js978 = Json.to_string in
+   let parse978 s978 =
+     match Json.parse s978 with Ok j978 -> j978 | Error _ -> failwith s978
+   in
+   let b978 = string_of_bool in
+   let mjs978 =
+     let rec go978 = function
+       | Message.Null -> "null"
+       | Message.Bool x978 -> string_of_bool x978
+       | Message.Int i978 -> string_of_int i978
+       | Message.Float f978 -> string_of_float f978
+       | Message.String s978 -> "\"" ^ s978 ^ "\""
+       | Message.Array xs978 ->
+           "[" ^ String.concat "," (List.map go978 xs978) ^ "]"
+       | Message.Object fs978 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k978, v978) -> "\"" ^ k978 ^ "\":" ^ go978 v978) fs978)
+           ^ "}"
+     in
+     go978
+   in
+   let fo978 = function None -> "None" | Some f978 -> string_of_float f978 in
+   let hex978 s978 =
+     String.concat ""
+       (List.init (String.length s978)
+          (fun i978 -> Printf.sprintf "%02x" (Char.code s978.[i978])))
+   in
+   let collected978 = ref [] in
+   let p978 _label978 v978 = collected978 := v978 :: !collected978 in
+  (
+  (* token *)
+  p978 "sub zero neg" (fo978 (A978.subtract_tokens (Some (-978.)) (Some 978.)));
+  p978 "sub inf neginf" (fo978 (A978.subtract_tokens (Some infinity) (Some infinity)));
+  p978 "sub nan" (fo978 (A978.subtract_tokens (Some 978.) (Some nan)));
+  p978 "sub tiny" (fo978 (A978.subtract_tokens (Some 978.5) (Some 1956.)));
+  p978 "sum frac pair" (fo978 (A978.sum_tokens [Some 0.978; Some 0.431; Some (-1.)]));
+  p978 "sum big" (fo978 (A978.sum_tokens [Some 1e308; Some (-1e308)]));
+  p978 "sum two none" (fo978 (A978.sum_tokens [None; Some 978.; None]));
+  p978 "sum cancel" (fo978 (A978.sum_tokens [Some (-978.); Some 978.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p978 "visible neg o" (string_of_float (A978.visible_output_tokens (usage (Some 2934.) (Some 978.))));
+  p978 "visible r half" (string_of_float (A978.visible_output_tokens (usage (Some 0.) (Some (-978.)))));
+  p978 "visible neg pos r" (string_of_float (A978.visible_output_tokens (usage None (Some 978.))));
+  p978 "visible none r" (string_of_float (A978.visible_output_tokens (usage (Some (-1956.)) (Some (-978.)))));
+  (* tool result *)
+  p978 "trv text type" (js978 (A978.tool_result_value ~result_type:"json" (Json.Array [])));
+  p978 "trv default type" (js978 (A978.tool_result_value (Json.Object [("a978", Json.Bool true)])));
+  p978 "trv empty type" (js978 (A978.tool_result_value ~result_type:"content" (Json.String "x978")));
+  p978 "trv caps error" (js978 (A978.tool_result_value ~result_type:"Error" (Json.Number "978")));
+  List.iter (fun s -> p978 ("is_trv2 "^s) (b978 (A978.is_tool_result_value (parse978 s))))
+    [{|{"type":"error","value":978}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"978"}|}; {|{"type":"content","value":[{"type":"file","id":"f978"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":978}]}|};
+     {|{"type":978,"value":"x"}|};
+     {|[]|}; {|"x978"|}; {|{"value":978}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p978 ("san2 "^l) (hex978 (A978.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y978\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p978 "sanjson str top" (js978 (A978.sanitize_json (Json.String "\xed\xa0\x80b978")));
+  p978 "sanjson key surrogate" (js978 (A978.sanitize_json (Json.Object [("\xed\xb0\x80k978",Json.Number "1956")])));
+  p978 "sanjson nested arr" (js978 (A978.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b978",Json.Array [Json.Object [("c978",Json.String "978\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p978 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A978.Allow.all land lnot A978.Allow.atom) (A978.Allow.atom land A978.Allow.collection) (A978.Allow.special lor A978.Allow.bool) 978 (A978.Allow.neg_infinity lor A978.Allow.infinity) (A978.Allow.obj land A978.Allow.arr) (A978.Allow.str land A978.Allow.bool) (A978.Allow.num lor A978.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p978 ("repair2 "^String.escaped s) (String.escaped (A978.repair_json s)))
+    [{|{"j":[978,],}|}; "{'k':1956}"; {|"\ud800\udc00"|}; {|"\u978x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js978 (match allow with None -> A978.parse_partial s | Some a -> A978.parse_partial ~allow:a s)
+    with A978.Partial_json m -> "Partial:"^m | A978.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p978 ("pp2 "^String.escaped s) (pp s))
+    ["0b978"; "[978,1956}"; {|{"a":978]|}; "\"x978\"y"; "[978;1956]"; "nul978"; "tru978"; "fals978";
+     "[978.]"; "-.978"; "978e-"; "978."; "\"s978"; "[978,1956,]"; {|{a:978}|};
+     "[978e-999]"; "\n [ 978 ] \n"];
+  p978 "pp allow num str2" (pp ~allow:A978.Allow.num "\"s978\"");
+  p978 "pp allow str num2" (pp ~allow:A978.Allow.str "978");
+  p978 "pp allow arr obj2" (pp ~allow:A978.Allow.arr "true");
+  p978 "pp allow obj arr2" (pp ~allow:A978.Allow.obj "[978]");
+  p978 "pp allow inf neg2" (pp ~allow:A978.Allow.infinity "Infinity");
+  p978 "pp allow neginf pos2" (pp ~allow:A978.Allow.neg_infinity "-Infinity");
+  p978 "pp allow zero arr2" (pp ~allow:0 "978");
+  p978 "pp allow atom arr2" (pp ~allow:A978.Allow.atom "[978]");
+  (* merge *)
+  p978 "merge patch scalar over obj" (js978 (A978.merge_json (parse978 {|{"a":{"b":978,"c":1956}}|}) (parse978 {|{"a":1956}|})));
+  p978 "merge arr over arr" (js978 (A978.merge_json (parse978 {|{"a":[978,1956]}|}) (parse978 {|{"a":[1956]}|})));
+  p978 "merge empty obj patch" (js978 (A978.merge_json (parse978 {|{"a":978,"b":1956}|}) (parse978 {|{"c":2934}|})));
+  p978 "merge null base" (js978 (A978.merge_json (Json.Array [Json.Number "978"]) (parse978 {|{"a":978}|})));
+  p978 "merge deep keep sibling" (js978 (A978.merge_json (parse978 {|{"a":{"b":{"d":978},"c":1956}}|}) (parse978 {|{"a":{"b":{"d":1956}}}|})));
+  p978 "merge when in patch only" (js978 (A978.merge_json (parse978 {|{"a":978}|}) (parse978 {|{"when":{"x":978},"a":1956}|})));
+  p978 "merge num base obj patch" (js978 (A978.merge_json (Json.Number "978") (parse978 {|{"a":978}|})));
+  (* cost_matches *)
+  let cm w facts = match A978.cost_matches (parse978 w) facts with None -> "None" | Some v -> b978 v in
+  p978 "cm any empty2" (cm {|{"all":[]}|} []);
+  p978 "cm all both true" (cm {|{"all":[{"x":{"equals":978}},{"y":{"equals":1956}}]}|} [("x",A978.Fact_number 978.);("y",A978.Fact_number 1956.)]);
+  p978 "cm any missing fact" (cm {|{"any":[{"x":{"equals":978}},{"y":{"equals":1956}}]}|} [("x",A978.Fact_number 978.)]);
+  p978 "cm not missing" (cm {|{"not":{"x":{"equals":978}}}|} []);
+  p978 "cm not scalar" (cm {|{"not":978}|} []);
+  p978 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A978.Fact_number 978.)]);
+  p978 "cm equals num vs str" (cm {|{"x":{"equals":"s978"}}|} [("x",A978.Fact_number 978.)]);
+  p978 "cm in nums" (cm {|{"x":{"in":["a978","b978"]}}|} [("x",A978.Fact_string "c978")]);
+  p978 "cm lt str bound" (cm {|{"x":{"lt":"1956"}}|} [("x",A978.Fact_number 978.)]);
+  p978 "cm gte eq bound" (cm {|{"x":{"gte":1956}}|} [("x",A978.Fact_number 1956.)]);
+  p978 "cm lte over" (cm {|{"x":{"lte":978}}|} [("x",A978.Fact_number 1956.)]);
+  p978 "cm unknown key cond" (cm {|{"x":{"between":978}}|} [("x",A978.Fact_number 1956.)]);
+  (* override/factor *)
+  p978 "override overrides null" (js978 (A978.cost_override (parse978 {|{"price":978,"overrides":"x978"}|}) []));
+  p978 "override string item" (js978 (A978.cost_override (parse978 {|{"price":978,"overrides":[978]}|}) []));
+  p978 "override no when match" (js978 (A978.cost_override (parse978 {|{"price":978,"overrides":[{"price":1956},{"when":{},"price":2934}]}|}) []));
+  p978 "override when missing fact" (js978 (A978.cost_override (parse978 {|{"price":978,"overrides":[{"when":{"x":{"equals":978}},"price":1956},{"price":2934}]}|}) [("x",A978.Fact_number 978.)]));
+  let cf f path = string_of_float (A978.cost_factor_at (parse978 f) path) in
+  p978 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p978 "cf deep num" (cf {|{"a":{"b":1956}}|} ["a";"b";"c"]);
+  p978 "cf scalar mid path" (cf {|{"a":[978]}|} ["a";"b"]);
+  p978 "cf numeric string" (cf {|{"a":"978.5x"}|} ["a"]);
+  p978 "cf empty path obj" (cf {|{"a":978}|} []);
+  p978 "cf arr leaf" (cf {|{"a":[978,1956]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A978.estimate_cost (parse978 cost) u facts) in
+  let u = A978.empty_cost_usage in
+  p978 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1956.; cache_read_input_tokens=Some 978.} []);
+  p978 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-978.)} []);
+  p978 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1956.; reasoning_tokens=Some 978.} []);
+  p978 "est websearch zero" (est {|{"webSearch":{"price":978}}|} {u with web_searches=Some 0.} []);
+  p978 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":978}]}|}
+    {u with input_tokens=Some 978.} [("x",A978.Fact_number 2.)]);
+  p978 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":978}}}|} {u with media=[("audio","input",[("minutes",1956.)])]} []);
+  p978 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1956000.; input_tokens=Some 1956.} []);
+  p978 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A978.Fact_string s->s|A978.Fact_number n->string_of_float n|A978.Fact_bool x->b978 x))
+    (A978.cost_facts ~usage:usg ~body:(parse978 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p978 "facts tier string" (facts {|{"service_tier":"priority978","speed":"slow978"}|} Turn.empty_usage None);
+  p978 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "978h"));
+  p978 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1956.; cacheReadInputTokens=Some 978.} None);
+  p978 "trim no slash" (String.escaped (A978.trim_base_url "http://h978/api"));
+  p978 "trim empty" (String.escaped (A978.trim_base_url ""));
+  p978 "encode reserved" (A978.encode_uri_component "a/b?c#d");
+  p978 "encode tilde bang" (A978.encode_uri_component "~978._-");
+  p978 "encode space pct" (A978.encode_uri_component "x y%z978");
+  List.iter (fun s -> p978 ("valid2 "^s) (b978 (A978.valid_url s)))
+    ["https://h978:443/x"; "ws://h/x978"; "http://h/%zz"; "http://-h978";
+     "https://h/p?978"; "http://[::1]:978"; "http://h:978x"; "http://h..978"];
+  p978 "query append second" (A978.apply_query "http://h/p?x=978#frag" [("z",[""])]);
+  p978 "query empty val" (A978.apply_query "http://h/p" [("b",["v978"])]);
+  p978 "query dup keys list" (A978.apply_query "http://h/p?a=0&a=1" [("a",["978"]);("b",["1956"])]);
+  p978 "query multi vals2" (A978.apply_query "http://h/p" [("a",["978";"1956"]);("b",[])]);
+  p978 "render slash path" (match A978.endpoint_render ~base_url:"http://h/api" ~path:"/v978" () with Ok s->s|Error e->e);
+  p978 "render query list" (match A978.endpoint_render ~base_url:"http://h" ~path:"/v978/" ~query:[("a",["978";"1956"])] () with Ok s->s|Error e->e);
+  p978 "render no base path" (match A978.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A978.history_message = { role; content } in
+  let call id name ns pe = A978.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A978.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A978.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A978.History_text t -> "text:"^t | A978.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A978.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js978 r.result | A978.History_file j -> "file:"^js978 j) m.content)^"]") msgs) in
+  let txt v = parse978 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p978 "norm call result same msg" (show (A978.normalize_tool_history [msg "user" [A978.History_text "first978"]; msg "assistant" [call "c978" "f978" None false];
+    msg "tool" [res "c978" "f978" None false (txt "ok978")]]));
+  p978 "norm pe call only" (show (A978.normalize_tool_history [msg "assistant" [call "978" "h978" None true]; msg "tool" [res "978" "h978" None true (txt "ok978")]]));
+  p978 "norm dup result" (show (A978.normalize_tool_history [msg "assistant" [call "978" "f" None false; call "1956" "g" None false];
+    msg "tool" [res "978" "f" None false (txt "a978"); res "1956" "g" None false (txt "dup978")]]));
+  p978 "norm system only" (show (A978.normalize_tool_history [msg "developer" [A978.History_text "dev978"]]));
+  p978 "norm file part" (show (A978.normalize_tool_history [msg "user" [A978.History_file (parse978 {|{"uri":"u978.pdf","mime":"application/pdf"}|})]]));
+  p978 "norm ns mismatch" (show (A978.normalize_tool_history [msg "assistant" [call "978" "f" (Some "a978") false];
+    msg "tool" [res "978" "f" (Some "b978") false (txt "x978")]]));
+  p978 "norm assistant mid" (show (A978.normalize_tool_history [msg "user" [A978.History_text "mid978"]; msg "tool" [res "978" "f" None false (txt "x978")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A978.Fold_text t -> "T:"^t.text | A978.Fold_reasoning r -> "R:"^r.text
+    | A978.Fold_tool_call c -> "C:"^c.id^":"^c.name | A978.Fold_tool_result r -> "Res:"^r.id
+    | A978.Fold_compaction c -> "Comp:"^c.provider) (A978.fold_content st)) in
+  let fold evs = let st = A978.fold_empty () in List.iter (fun e -> ignore (A978.fold_reduce st e)) evs; st in
+  p978 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="978";text="a978";native=None};
+    Turn.Reasoning_delta{id="978";text="r978";native=None}; Turn.Text_delta{id="978";text="b978";native=None}]));
+  p978 "fold complete stop" (match A978.fold_complete (fold [Turn.Text_delta{id="1";text="yo978";native=None};
+    Turn.Text_delta{id="2";text="more978";native=None}]) with Some _ -> "some" | None -> "none");
+  p978 "fold partial reasoning" (match A978.partial_of_fold (fold [Turn.Text_delta{id="978";text="part978";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p978 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t978a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t978a";name="g978";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A978.fold_tool_call) -> c.id) (A978.fold_tool_calls st)));
+  p978 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost978";native=None}]));
+  p978 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin978";native=None}; Turn.Text_delta{id="1";text="b978";native=None}]));
+  p978 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r978";native=None}]));
+  (* secret/auth *)
+  let module Au978 = A978.Auth in
+  p978 "secret placeholder2" (b978 (A978.Secret.is_placeholder (A978.Secret.make "changeme978")) ^ b978 (A978.Secret.is_placeholder (A978.Secret.make "978"))
+    ^ A978.Secret.to_string (A978.Secret.make "sk-real") ^ js978 (A978.Secret.to_json (A978.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au978.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p978 "auth get header exact" (match Au978.get_header [("X-A","978");("x-a","1956")] "X-A" with Some v -> v | None -> "none");
+  p978 "auth set replace dup" (hdrs (Au978.set_header [("X-A","978");("x-a","1956")] "X-C" "2934"));
+  p978 "auth remove exact" (hdrs (Au978.remove_header [("X-A","978");("X-B","1956")] "X-A"));
+  p978 "auth bearer value" (apply (Au978.bearer " ") []);
+  p978 "auth header empty name" (apply (Au978.header "" "v978") []);
+  p978 "auth api_key env first" (apply (Au978.from_authentication ~env:(fun n -> if n="K1" then Some "v978" else None) (Au978.api_key ["K1";"K2"]) None) []);
+  p978 "auth api_key env none" (apply (Au978.from_authentication ~env:(fun _ -> Some "env978") (Au978.api_key ["K978"]) (Some None)) []);
+  p978 "auth api_key explicit none" (apply (Au978.from_authentication ~env:(fun _ -> Some "env978") (Au978.api_key ["K"]) (Some (Some ""))) []);
+  p978 "auth custom error" (apply (Au978.custom (fun _ -> Error (Au978.missing ""))) [("a978","b978")]);
+  p978 "auth and_then both ok" (apply (Au978.and_then (Au978.header "a" "978") (Au978.header "b" "1956")) []);
+  p978 "auth or_else second" (apply (Au978.or_else (Au978.header "b" "978") (Au978.header "c" "1956")) []);
+  p978 "auth to_ai_error named" (let (t,m) = Au978.to_ai_error (Au978.missing "") in t^":"^m);
+  p978 "auth config env set" (apply (Au978.credential_bearer (Au978.config ~env:(fun _ -> None) "K978")) []);
+  (* media *)
+  p978 "kind forms4" (String.concat "," (List.map M978.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p978 ("detect2 "^l) (match M978.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf978","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p978 ("ext2 "^s) (match M978.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p978 "filetype upper ext" (match M978.file_media_type "junk978" "photo978.JPG" with Some t -> t | None -> "none");
+  p978 "filetype dotfile" (match M978.file_media_type "junk978" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M978.media_type ^ "|" ^ (match a.M978.source with M978.Bytes r -> "bytes:"^hex978 r.data | M978.Base64 r -> "b64:"^r.data | M978.Url r -> "url:"^r.url | M978.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M978.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p978 ("dataurl4 "^s) (tryasset (fun () -> M978.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/978"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi978"];
+  p978 "parse data url b64" (match M978.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p978 ("isb64d "^String.escaped s) (b978 (M978.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p978 ("decodeheadd "^String.escaped s) (hex978 (M978.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p978 "b64 encode3" (String.concat "," (List.map M978.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "978"]));
+  p978 "make string url" (tryasset (fun () -> M978.make (M978.String_input "https://h/x978.png")));
+  p978 "make bytes png" (tryasset (fun () -> M978.make (M978.Bytes_input "\x89PNG978")));
+  p978 "image data url" (tryasset (fun () -> M978.image (M978.String_input "https://h/x978.gif")));
+  p978 "inline bytes2" (match M978.inline (M978.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p978 "inline url" (match M978.inline (M978.url ~media_type:"image/png" "https://h/i978.png") with Some _ -> "some" | None -> "none");
+  p978 "is_image forms2" (String.concat "," (List.map (fun mt -> b978 (M978.is_image_asset (M978.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p978 "source b64 json" (js978 (M978.source_to_json (M978.Bytes {data="";media_type="image/png"})));
+  p978 "source ref json" (js978 (M978.source_to_json (M978.Url {url="https://h/y978.png";media_type=None;expires_at=None})));
+  p978 "source of json ref" (match M978.source_of_json (parse978 {|{"type":"ref","provider":"google","id":"f978"}|}) with Some s -> js978 (M978.source_to_json s) | None -> "none");
+  p978 "asset json plain" (js978 (M978.asset_to_json (M978.url ~media_type:"image/png" "https://h/a978.png")));
+  p978 "local https ok" (match M978.local_file_rejection (M978.url "https://h/x978.png") with Some m -> m | None -> "none");
+  p978 "expires set" (fo978 (M978.expires_at (M978.url "https://h/x")));
+  p978 "from tool file https" (asset (M978.from_tool_file ~uri:"https://h/t978.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C978.No_explicit -> "none" | C978.Explicit_all -> "all" | C978.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p978 ("gateway4 "^s) (expl (C978.gateway_cache s)))
+    ["anthropic/claude-978"; "openai/gpt-978"; "google/gemini-978"; "mistral/x978"; "groq/x978"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C978.r_tools r.C978.r_system
+    (match r.C978.r_messages with None -> "none" | Some C978.Latest_user_message -> "user" | Some C978.Latest_assistant -> "asst" | Some (C978.Tail n) -> "tail"^string_of_int n) in
+  p978 "resolve object tail" (resolved (C978.resolve (Some (C978.Object {tools=Some true;system=Some true;messages=Some (Some (C978.Tail 3));ttl=Some "5m"}))));
+  p978 "resolve object none-msg" (resolved (C978.resolve (Some (C978.Object {tools=Some true;system=Some true;messages=Some (Some C978.Latest_user_message);ttl=Some "1h"}))));
+  p978 "resolve absent" (resolved (C978.resolve (Some (C978.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p978 "select no-explicit auto" (resolved (C978.select_policy C978.Explicit_all None));
+  p978 "select targets auto2" (resolved (C978.select_policy (C978.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C978.part = { kind; cache } in
+  let hint ttl : C978.hint = { ttl } in
+  let req tools system messages cache explicit : C978.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p978:C978.part) = p978.kind^(match p978.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C978.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C978.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C978.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C978.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C978.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C978.messages)^"]" in
+  let msgc role kinds : C978.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p978 "cache auto tools sys" (showreq (C978.apply (req [C978.Namespace{name="ns978";tools=[C978.Tool{name="a978";cache=None}]};C978.Tool{name="b978";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C978.Auto) C978.Explicit_all)));
+  p978 "cache manual tool hint2" (showreq (C978.with_manual (req [C978.Tool{name="t978";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C978.Explicit_all)
+    {C978.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p978 "cache manual mixed oob" (showreq (C978.with_manual (req [] [] [] None C978.Explicit_all)
+    {C978.tool_hints=[(978,hint None)];system_hints=[(-1,hint None)];message_hints=[((978,0),hint None)]}));
+  p978 "breakpoints cap0" (let bp = C978.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C978.max_breakpoints);
+  p978 "cache control hint5m" (let bp = C978.new_breakpoints () in
+    match C978.cache_control bp (Some (hint None)) with Some j -> mjs978 j | None -> "none");
+  p978 "cache control drain" (let bp = C978.new_breakpoints ~cap:1 () in
+    let first = C978.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C978.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p978 "places none policy" (b978 (C978.places_markers (req [] [] [] (Some C978.Auto) C978.Explicit_all)));
+  p978 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs978 v) (C978.openai_ttl_fields C978.Explicit_all (Some (C978.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p978 "manual of applied2" (let r = C978.apply (req [C978.Tool{name="t978";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C978.Auto) C978.Explicit_all) in
+    let m = C978.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p978 "partial to json2" (js978 (A978.partial_to_json {A978.text="hi978"}));
+  p978 "partial of json text" (match A978.partial_of_json (parse978 {|{"text":"","extra":978}|}) with Some x -> x.text | None -> "none");
+  p978 "partial of json scalar" (match A978.partial_of_json (parse978 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p978 "with partial set" (let e = {A978.reason_tag="Y978";message="m978";partial=None} in
+    match (A978.with_partial e (Some {A978.text="new978"})).partial with Some x -> x.text | None -> "none");
+  p978 "with partial keep" (let e = {A978.reason_tag="Y978";message="m978";partial=Some {A978.text="old978"}} in
+    match (A978.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E978 = A978.Extraction in
+  p978 "ext consts2" (E978.provider ^ "|" ^ E978.route_name ^ "|" ^ string_of_int (List.length E978.answer_types));
+  p978 "ext endpoint plain" (E978.endpoint_path "a/b/c978" ^ "|" ^ E978.endpoint_path "/");
+  p978 "ext body plain" (js978 (E978.body ~model_id:"m978" ~input:"input978" ~fields:[("h978", parse978 {|{"type":"text"}|});("i978", parse978 {|{"type":"list"}|})] ()));
+  p978 "ext validate bogus" (match E978.validate_fields [("f978", parse978 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p978 "ext is answer3" (String.concat "," (List.map (fun t -> b978 (E978.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E978.decode_answer t (parse978 s) with Ok j -> js978 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p978 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x978"}|}); ("number",{|{"value":978.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[978]}|});
+     ("estimate",{|{"value":978}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E978.decode_response ~fields (parse978 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js978 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo978 u.inputTokens^"/"^fo978 u.outputTokens^"/"^fo978 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p978 "ext resp two fields" (resp [("f",parse978 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b978"}},"usage":{"inputTokens":978,"outputTokens":1956,"totalTokens":2934}}}|});
+  p978 "ext resp extra answer" (resp [("f",parse978 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x978"}}}}|});
+  p978 "ext resp empty env" (resp [("f",parse978 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp978 = A978.Compaction in
+  p978 "comp part full" (match Cp978.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q978");("id",Message.String "i978");("encrypted",Message.String "enc978")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p978 "comp part summary only2" (match Cp978.part_of_json (Message.Object [("provider",Message.String "p978")]) with
+    Some c -> c.provider | None -> "none");
+  p978 "comp part null" (match Cp978.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p978 "comp resp with usage" (match Cp978.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1956)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b978 (u <> None) | None -> "none");
+  p978 "comp resp scalar" (match Cp978.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p978 "comp can forms2" (String.concat "," (List.map (fun m -> b978 (Cp978.can_compact ?mechanism:m Cp978.no_compact_api))
+    [Some "trigger"; Some "auto978"; None]));
+  p978 "comp unsupported trigger2" (match Cp978.unsupported_compaction ~provider:"p978" ~route:"r978" ~mechanism:"trigger978" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p978 "comp unsupported endpoint2" (match Cp978.unsupported_compaction ~provider:"p978" ~route:"r978" ~mechanism:"auto978" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re978 = A978.Request_encoding in
+  p978 "enc of valid2" (String.concat "," (List.map (fun s -> match Re978.of_string s with Some e -> Re978.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none978"]));
+  p978 "enc threshold2" (string_of_int (Re978.fast_gzip_threshold mod 978));
+  p978 "enc headers gzip" (let (hs, body) = Re978.headers ~encoding:Re978.Gzip "hi978" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p978 "enc compress small" (match Re978.compress "x978" (Some Re978.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p978 "enc compress none enc" (match Re978.compress "" (Some Re978.None_encoding) with Some _ -> "some" | None -> "none");
+  p978 "enc decompress plain" (match Re978.decompress Re978.Zstd "not-zstd978" with Some s -> s | None -> "none");
+  (* route *)
+  let module R978 = A978.Route_adapter in
+  let proto : (Json.t, string, int) R978.protocol = { id="p1956";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R978.http ~name:"n978" ~kind:"k978" ~protocol:proto ~path:"/v978/" in
+  let model = { R978.id="m978"; provider="prov978"; api } in
+  let reqh = R978.request ~model:{model with api=R978.with_base_url api "http://h"} ~prompt:"yo978" in
+  p978 "route compile slash" (match R978.compile reqh with Ok pr -> pr.url ^ " " ^ js978 pr.body | Error e -> e.message);
+  p978 "route terminal ok" (match R978.require_terminal ~route:"r978"
+      [Turn.Text_delta{id="1";text="only978";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p978 "route terminal no finish" (match R978.require_terminal ~route:"r978"
+      [Turn.Text_delta{id="1";text="hi978";native=None}; Turn.Text_delta{id="2";text="more978";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p978 "route stream empty" (match R978.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p978 "route generate finish2" (match R978.generate ~send:(fun ~url:_ ~body:_ -> "x978\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all978 = List.rev !collected978 in
+   let slice978 a978 b978 =
+     List.filteri (fun i978 _ -> i978 >= a978 && i978 < b978) all978
+   in
+   check "D978 1 token sub sum"
+     (slice978 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.409";
+        "0.";
+        "978.";
+        "0.5" ])
+   ;
+   check "D978 2 visible tool-result"
+     (slice978 8 16 =
+      [
+        "1956.";
+        "978.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a978\":true}}";
+        "{\"type\":\"content\",\"value\":\"x978\"}";
+        "{\"type\":\"Error\",\"value\":978}" ])
+   ;
+   check "D978 3 is-value sanitize"
+     (slice978 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D978 4 sanitize json allow repair"
+     (slice978 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D978 5 repair parse-partial"
+     (slice978 32 40 =
+      [
+        "79393738090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b978\"";
+        "{\"\239\191\189k978\":1956}";
+        "{\"a\":[{\"b978\":[{\"c978\":\"978\239\191\189\"}]}]}";
+        "12 0 496 978 384 0 0 10";
+        "{\\\"j\\\":[978,],}" ])
+   ;
+   check "D978 6 parse-partial shapes"
+     (slice978 40 48 =
+      [
+        "{'k':1956}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u978x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[978,1956]";
+        "{\"a\":978}" ])
+   ;
+   check "D978 7 parse-partial allow merge"
+     (slice978 48 56 =
+      [
+        "\"x978\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "978" ])
+   ;
+   check "D978 8 merge cost-matches"
+     (slice978 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s978\"";
+        "[978,1956]";
+        "{}";
+        "[978e-999]";
+        "[978]";
+        "\"s978\"";
+        "978" ])
+   ;
+   check "D978 9 cost-matches ops"
+     (slice978 64 72 =
+      [
+        "true";
+        "[978]";
+        "Infinity";
+        "-Infinity";
+        "978";
+        "[978]";
+        "{\"a\":1956}";
+        "{\"a\":[1956]}" ])
+   ;
+   check "D978 10 override factor"
+     (slice978 72 80 =
+      [
+        "{\"a\":978,\"b\":1956,\"c\":2934}";
+        "{\"a\":978}";
+        "{\"a\":{\"b\":{\"d\":1956},\"c\":1956}}";
+        "{\"a\":1956,\"when\":{\"x\":978}}";
+        "{\"a\":978}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D978 11 factor estimate"
+     (slice978 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D978 12 estimate facts trim encode"
+     (slice978 88 96 =
+      [
+        "false";
+        "{\"price\":978,\"overrides\":\"x978\"}";
+        "{\"price\":978,\"overrides\":[978]}";
+        "{\"price\":2934,\"overrides\":[{\"price\":1956},{\"when\":{},\"price\":2934}],\"when\":{}}";
+        "{\"price\":1956,\"overrides\":[{\"when\":{\"x\":{\"equals\":978}},\"price\":1956},{\"price\":2934}],\"when\":{\"x\":{\"equals\":978}}}";
+        "1.";
+        "1956.";
+        "1." ])
+   ;
+   check "D978 13 encode valid-url"
+     (slice978 96 104 =
+      [
+        "1.";
+        "978.";
+        "1.";
+        "978.";
+        "0.";
+        "1956.";
+        "0.";
+        "978." ])
+   ;
+   check "D978 14 valid-url query endpoint"
+     (slice978 104 112 =
+      [
+        "0.";
+        "1956.";
+        "nan";
+        "serviceTier=priority978,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=978h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1956.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h978/api";
+        "" ])
+   ;
+   check "D978 15 endpoint normalize"
+     (slice978 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~978._-";
+        "x%20y%25z978";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D978 16 normalize fold"
+     (slice978 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=978#frag&z=";
+        "http://h/p?b=v978";
+        "http://h/p?a=978&b=1956";
+        "http://h/p?a=978&a=1956";
+        "http://h/api/v978" ])
+   ;
+   check "D978 17 fold secret auth"
+     (slice978 128 136 =
+      [
+        "http://h/v978/?a=978&a=1956";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first978] | assistant:[call:c978/f978] | tool:[res:c978/f978={\"type\":\"text\",\"value\":\"ok978\"}]";
+        "assistant:[call:978/h978] | tool:[res:978/h978={\"type\":\"text\",\"value\":\"ok978\"}]";
+        "assistant:[call:978/f,call:1956/g] | tool:[res:978/f={\"type\":\"text\",\"value\":\"a978\"},res:1956/g={\"type\":\"text\",\"value\":\"dup978\"}]";
+        "developer:[text:dev978]";
+        "user:[file:{\"uri\":\"u978.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:978/f] | tool:[res:978/f={\"type\":\"text\",\"value\":\"x978\"}]" ])
+   ;
+   check "D978 18 auth headers api-key"
+     (slice978 136 144 =
+      [
+        "user:[text:mid978] | tool:[res:978/f={\"type\":\"text\",\"value\":\"x978\"}]";
+        "T:a978b978,R:r978";
+        "none";
+        "Some:part978";
+        "t978a,t978a";
+        "T:ghost978";
+        "T:fin978b978";
+        "R:r978" ])
+   ;
+   check "D978 19 auth custom media kind"
+     (slice978 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "978";
+        "X-A=978,x-a=1956,x-c=2934";
+        "X-B=1956";
+        "Ok authorization=Bearer  ";
+        "Ok =v978";
+        "Ok authorization=Bearer v978";
+        "Ok " ])
+   ;
+   check "D978 20 media detect extension"
+     (slice978 152 160 =
+      [
+        "Ok authorization=Bearer env978";
+        "Err :Missing auth credential: ";
+        "Ok a=978,b=1956";
+        "Ok b=978";
+        "Authentication:Missing auth credential: ";
+        "Err K978:K978 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D978 21 media data-url base64"
+     (slice978 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D978 22 base64 make inline"
+     (slice978 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/978";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D978 23 inline source asset"
+     (slice978 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D978 24 asset gateway resolve"
+     (slice978 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTc4";
+        "application/octet-stream|url:https://h/x978.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x978.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D978 25 resolve select cache"
+     (slice978 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y978.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f978\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a978.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t978.png";
+        "all" ])
+   ;
+   check "D978 26 cache manual breakpoints"
+     (slice978 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D978 27 breakpoints places partial"
+     (slice978 208 216 =
+      [
+        "true false none";
+        "tools[ns978(1),b978*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t978*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D978 28 partial extraction"
+     (slice978 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi978\"}";
+        "";
+        "none";
+        "new978";
+        "old978";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D978 29 extraction decode response"
+     (slice978 224 232 =
+      [
+        "/a/b/c978|//";
+        "{\"model\":\"m978\",\"state\":\"input978\",\"fields\":{\"h978\":{\"type\":\"text\"},\"i978\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x978\"}";
+        "{\"value\":978.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[978]}" ])
+   ;
+   check "D978 30 compaction encoding"
+     (slice978 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b978\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q978/i978";
+        "none";
+        "none" ])
+   ;
+   check "D978 31 encoding route"
+     (slice978 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger978";
+        "Unknown compaction mechanism: auto978";
+        "gzip,zstd,none,none";
+        "320";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D978 32 route terminal stream"
+     (slice978 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v978/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
