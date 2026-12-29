@@ -6128,6 +6128,12 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             true
         | Tui_app.Open_editor _ when not idle ->
             idle_action_queue := !idle_action_queue @ [ action ];
+            state :=
+              Tui_app.show_toast !state
+                (Tui_screens.toast_make
+                   ~variant:Tui_screens.Toast_info ~duration_ms:5000
+                   "Editor queued \xe2\x80\x94 opens when this turn \
+                    finishes");
             true
          | Shell_command command ->
              ignore (hooks.on_shell command);
@@ -6196,7 +6202,14 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     (* spawn failed: never leave busy stuck --
                        the idle loop now waits on it *)
                     plugin_command_release ();
-                    raise exn);
+                    raise exn)
+               else
+                 state :=
+                   Tui_app.show_toast !state
+                     (Tui_screens.toast_make
+                        ~variant:Tui_screens.Toast_info
+                        ~duration_ms:5000
+                        "Plugin panel already open");
                true
              end
              else if starts "model.favorite:" then begin
