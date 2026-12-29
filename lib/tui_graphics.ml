@@ -8,16 +8,17 @@
    APC (_G ... _\) with base64 RGBA chunked at 4096 bytes, Sixel
    DCS (P q ... P\) with a 256-color palette in 6-pixel bands. *)
 
-type protocol = Kitty | Sixel | Blocks
+type protocol = Kitty | Sixel | Iterm2 | Blocks
 
 let protocol_name = function
   | Kitty -> "kitty"
   | Sixel -> "sixel"
+  | Iterm2 -> "iterm2"
   | Blocks -> "blocks"
 
 (* media.tsx THUMBNAIL_FPS: each frame redraws every cell of a block
    thumbnail and re-encodes a Sixel one, so those play slower. *)
-let thumbnail_fps = function Kitty -> 15 | Sixel -> 10 | Blocks -> 12
+let thumbnail_fps = function Kitty -> 15 | Sixel -> 10 | Iterm2 -> 10 | Blocks -> 12
 
 (* OpenTUI learns capabilities from the terminal's replies; the
    environment names the same terminals. Kitty graphics: kitty,
@@ -43,6 +44,7 @@ let protocol_of_env getenv =
     || program = "wezterm" || get "WEZTERM_PANE" <> ""
     || contains term "konsole" || program = "warpterminal"
   then Kitty
+  else if program = "iterm.app" || get "ITERM_SESSION_ID" <> "" then Iterm2
   else if
     contains term "foot" || contains term "mlterm"
     || contains term "contour" || contains term "rio"
@@ -218,3 +220,9 @@ let sixel_encode ~width ~height pixels =
     done;
     Buffer.add_string buffer "\x1b\\";
     Buffer.contents buffer
+
+(* iTerm2 inline images: OSC 1337 File=inline=1 with the original
+   encoded bytes (the terminal decodes PNG/JPEG/GIF itself). *)
+let iterm2_encode ~cols ~rows bytes =
+  Printf.sprintf "\x1b]1337;File=inline=1;width=%d;height=%d;preserveAspectRatio=1:%s\x07"
+    cols rows (base64_encode bytes)

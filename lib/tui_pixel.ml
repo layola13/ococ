@@ -972,7 +972,24 @@ let image_bytes_of_uri uri =
             (Option.value (Tui_screens.media_percent_decode_opt payload)
                ~default:payload)
     | None -> None
-  else if starts "media:" || starts "http://" || starts "https://" then None
+  else if starts "media:" then
+    (* session blob externalization: bytes live under
+       <data>/blobs/<sha256> (Session_blob) *)
+    match Session_blob.hash_of_ref uri with
+    | None -> None
+    | Some hash -> (
+        let path =
+          Filename.concat
+            (Filename.concat (Platform.Paths.current ()).data "blobs")
+            hash
+        in
+        try
+          let ic = open_in_bin path in
+          let bytes = really_input_string ic (in_channel_length ic) in
+          close_in ic;
+          Some bytes
+        with _ -> None)
+  else if starts "http://" || starts "https://" then None
   else
     let path =
       if starts "file:" then
@@ -1058,7 +1075,9 @@ let image_of_uri ~theme ~width ~height uri =
       (* decoded images are the largest retained objects in the
          TUI; cap entries (clear-all is fine, preview re-decodes) *)
       if Hashtbl.length image_cache >= 32 then Hashtbl.clear image_cache;
-      Hashtbl.replace image_cache key result;
+      (match result with
+       | Some _ -> Hashtbl.replace image_cache key result
+       | None -> ());
       result
 
 let image_of_item ~theme ~width ~height item =
@@ -1224,6 +1243,8 @@ let image_preview_graphics ?protocol ~width ~height ~failed ~index
                           samples;
                         Tui_graphics.sixel_encode ~width:cols
                           ~height:(rows * 2) (Bytes.to_string sampled)
+                    | Tui_graphics.Iterm2 ->
+                        Tui_graphics.iterm2_encode ~cols ~rows bytes
                     | Tui_graphics.Blocks -> ""
                   in
                   if escape = "" then None

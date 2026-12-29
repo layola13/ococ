@@ -108,7 +108,7 @@ let () =
   assert_true "pty pid" (info.pid > 0);
   wait_until "pty output" (fun () ->
       match Pty.attach registry info.id ~cursor:None
-              ~on_data:(fun _ -> ()) ~on_end:(fun _ -> ()) with
+              ~on_data:(fun _ _ -> ()) ~on_end:(fun _ -> ()) with
       | Ok attachment ->
           let found = contains attachment.Pty.replay "hello-pty" in
           attachment.detach ();
@@ -116,10 +116,13 @@ let () =
       | Error _ -> false);
   (* Attach, write, receive live output; cursor replay tails. *)
   let received = Buffer.create 256 in
+  let live_cursor = ref 0 in
   let attachment =
     match
       Pty.attach registry info.id ~cursor:(Some (-1))
-        ~on_data:(Buffer.add_string received)
+        ~on_data:(fun chunk cursor ->
+          Buffer.add_string received chunk;
+          live_cursor := cursor)
         ~on_end:(fun _ -> ())
     with
     | Ok attachment -> attachment
@@ -132,6 +135,44 @@ let () =
       Pty.poll registry;
       contains (Buffer.contents received) "ping-123");
   attachment.detach ();
+  (* Live chunks carry the byte cursor past them: attach cursor
+     plus every live byte received, nothing skipped or doubled.
+     That cursor is what a disconnected client resumes from. *)
+  assert_eq "live cursor tracks displayed bytes"
+    (string_of_int (attachment.cursor + Buffer.length received))
+    (string_of_int !live_cursor);
+  assert_true "live cursor advanced" (!live_cursor > attachment.cursor);
+  (* Output produced while detached replays from the resume
+     cursor only: missed bytes arrive, displayed bytes do not
+     repeat (same-session reconnect). *)
+  assert_true "write while detached" (Pty.write registry info.id "missed-456\n");
+  wait_until "pty missed replay" (fun () ->
+      match
+        Pty.attach registry info.id ~cursor:(Some !live_cursor)
+          ~on_data:(fun _ _ -> ()) ~on_end:(fun _ -> ())
+      with
+      | Ok resumed ->
+          let ok =
+            contains resumed.Pty.replay "missed-456"
+            && not (contains resumed.Pty.replay "ping-123")
+            && resumed.Pty.replay_start = !live_cursor
+            && resumed.Pty.cursor
+               = !live_cursor + String.length resumed.Pty.replay
+          in
+          resumed.detach ();
+          ok
+      | Error _ -> false);
+  (match
+     Pty.attach registry info.id ~cursor:(Some 999999999)
+       ~on_data:(fun _ _ -> ()) ~on_end:(fun _ -> ())
+   with
+   | Ok clamped ->
+       assert_eq "cursor past tail clamps replay" "" clamped.Pty.replay;
+       assert_eq "cursor past tail clamps start"
+         (string_of_int clamped.Pty.cursor)
+         (string_of_int clamped.Pty.replay_start);
+       clamped.detach ()
+   | Error _ -> failwith "attach clamped cursor");
   let updated =
     Pty.update registry info.id ~title:(Some "renamed") ~size:(Some (100, 30))
   in
@@ -164,7 +205,7 @@ let () =
       | Some info -> info.status = "exited" && info.exit_code = Some 7
       | None -> false);
   (match
-     Pty.attach registry exited.id ~cursor:None ~on_data:(fun _ -> ())
+     Pty.attach registry exited.id ~cursor:None ~on_data:(fun _ _ -> ())
        ~on_end:(fun _ -> ())
    with
    | Error `Exited -> ()
@@ -530,7 +571,7 @@ let () =
       Pty.poll ws_registry;
       match
         Pty.attach ws_registry ws_info.id ~cursor:None
-          ~on_data:(fun _ -> ()) ~on_end:(fun _ -> ())
+          ~on_data:(fun _ _ -> ()) ~on_end:(fun _ -> ())
       with
       | Ok attachment ->
           let found = contains attachment.replay "ws-hello" in
