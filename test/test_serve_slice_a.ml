@@ -542028,5 +542028,795 @@ finish") reqh with
         "Ok[1] Tool_call c986 f {} native=google={\"thoughtSignature\":\"cs986\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r986 native=google={\"thoughtSignature\":\"rs986\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs986\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D987 Ai_core hundred-fifty-ninth deep
+     boundary remainder: rotation D984 Ai_core
+     hundred-fifty-eighth/D985 Provider_openai
+     hundred-fifty-eighth/D986 Provider_gemini
+     hundred-fifty-eighth, next Ai_core
+     hundred-fifty-ninth; self-take
+     continuation, D984-D986 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred fifty-eight prior faces still has
+     a full remainder (167/256 values differ
+     from D984 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D984 with
+     987/1974 values (gen987 flips 190/190
+     gen572 pairs forward a->b, same as D981,
+     opposite D984 direction; pair142 reverse
+     per D984 state, see gen987.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A987 = Ai_core in
+   let module M987 = Ai_core.Media in
+   let module C987 = Ai_core.Cache_policy in
+   let js987 = Json.to_string in
+   let parse987 s987 =
+     match Json.parse s987 with Ok j987 -> j987 | Error _ -> failwith s987
+   in
+   let b987 = string_of_bool in
+   let mjs987 =
+     let rec go987 = function
+       | Message.Null -> "null"
+       | Message.Bool x987 -> string_of_bool x987
+       | Message.Int i987 -> string_of_int i987
+       | Message.Float f987 -> string_of_float f987
+       | Message.String s987 -> "\"" ^ s987 ^ "\""
+       | Message.Array xs987 ->
+           "[" ^ String.concat "," (List.map go987 xs987) ^ "]"
+       | Message.Object fs987 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k987, v987) -> "\"" ^ k987 ^ "\":" ^ go987 v987) fs987)
+           ^ "}"
+     in
+     go987
+   in
+   let fo987 = function None -> "None" | Some f987 -> string_of_float f987 in
+   let hex987 s987 =
+     String.concat ""
+       (List.init (String.length s987)
+          (fun i987 -> Printf.sprintf "%02x" (Char.code s987.[i987])))
+   in
+   let collected987 = ref [] in
+   let p987 _label987 v987 = collected987 := v987 :: !collected987 in
+  (
+  (* token *)
+  p987 "sub zero neg" (fo987 (A987.subtract_tokens (Some 0.) (Some (-987.))));
+  p987 "sub inf neginf" (fo987 (A987.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p987 "sub nan" (fo987 (A987.subtract_tokens (Some nan) (Some nan)));
+  p987 "sub tiny" (fo987 (A987.subtract_tokens (Some 1974.) (Some 987.5)));
+  p987 "sum frac pair" (fo987 (A987.sum_tokens [Some 987.5; Some (-987.5); None]));
+  p987 "sum big" (fo987 (A987.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p987 "sum two none" (fo987 (A987.sum_tokens [None; None]));
+  p987 "sum cancel" (fo987 (A987.sum_tokens [Some 1.987; Some (-0.987); Some 1974.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p987 "visible neg o" (string_of_float (A987.visible_output_tokens (usage (Some 1974.) (Some 1974.))));
+  p987 "visible r half" (string_of_float (A987.visible_output_tokens (usage (Some (-987.)) (Some 0.))));
+  p987 "visible neg pos r" (string_of_float (A987.visible_output_tokens (usage None None)));
+  p987 "visible none r" (string_of_float (A987.visible_output_tokens (usage (Some 987.) (Some (-1974.)))));
+  (* tool result *)
+  p987 "trv text type" (js987 (A987.tool_result_value ~result_type:"error" (Json.String "e987")));
+  p987 "trv default type" (js987 (A987.tool_result_value (Json.Array [Json.Number "987"])));
+  p987 "trv empty type" (js987 (A987.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p987 "trv caps error" (js987 (A987.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p987 ("is_trv2 "^s) (b987 (A987.is_tool_result_value (parse987 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"987"}|};
+     {|{"type":"content","value":987}|}; {|{"type":"content","value":[{"type":"file","uri":"u987"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|987|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p987 ("san2 "^l) (hex987 (A987.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny987");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p987 "sanjson str top" (js987 (A987.sanitize_json (Json.String "a987\xed\xb0\x80")));
+  p987 "sanjson key surrogate" (js987 (A987.sanitize_json (Json.Object [("k987\xed\xa0\x80",Json.String "v987")])));
+  p987 "sanjson nested arr" (js987 (A987.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b987",Json.Array [Json.Object [("c987",Json.String "\xed\xb0\x80987")]])]])])));
+  (* allow *)
+  p987 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A987.Allow.atom lor A987.Allow.collection) (A987.Allow.all land A987.Allow.special) (A987.Allow.bool land A987.Allow.str) (lnot 987) (A987.Allow.infinity land A987.Allow.neg_infinity) (A987.Allow.arr lor A987.Allow.obj) (A987.Allow.num land A987.Allow.bool) (A987.Allow.str lor A987.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p987 ("repair2 "^String.escaped s) (String.escaped (A987.repair_json s)))
+    [{|{"i":987,}|}; "{'j':1974}"; {|"\udc00\ud800"|}; {|"\u987"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js987 (match allow with None -> A987.parse_partial s | Some a -> A987.parse_partial ~allow:a s)
+    with A987.Partial_json m -> "Partial:"^m | A987.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p987 ("pp2 "^String.escaped s) (pp s))
+    ["0x987"; "[987,1974)"; {|{"a":987)}|}; "\"x987\"z"; "[987:1974]"; "null987"; "true987"; "false987";
+     "[.987]"; "+987"; "987e+"; ".987"; "\"t987"; "[987,1974;]"; {|{'a':987}|};
+     "[987e999]"; "\t[987]\r"];
+  p987 "pp allow num str2" (pp ~allow:A987.Allow.num "true");
+  p987 "pp allow str num2" (pp ~allow:A987.Allow.str "null");
+  p987 "pp allow arr obj2" (pp ~allow:A987.Allow.arr "{\"a\":987}");
+  p987 "pp allow obj arr2" (pp ~allow:A987.Allow.obj "\"s987\"");
+  p987 "pp allow inf neg2" (pp ~allow:A987.Allow.infinity "-Infinity");
+  p987 "pp allow neginf pos2" (pp ~allow:A987.Allow.neg_infinity "Infinity");
+  p987 "pp allow zero arr2" (pp ~allow:0 "true");
+  p987 "pp allow atom arr2" (pp ~allow:A987.Allow.atom "{\"a\":987}");
+  (* merge *)
+  p987 "merge patch scalar over obj" (js987 (A987.merge_json (parse987 {|{"a":987}|}) (parse987 {|{"a":{"b":1974}}|})));
+  p987 "merge arr over arr" (js987 (A987.merge_json (parse987 {|{"a":[987]}|}) (parse987 {|{"a":987}|})));
+  p987 "merge empty obj patch" (js987 (A987.merge_json (parse987 {|{"a":987}|}) (parse987 {|{}|})));
+  p987 "merge null base" (js987 (A987.merge_json Json.Null (parse987 {|{"a":987}|})));
+  p987 "merge deep keep sibling" (js987 (A987.merge_json (parse987 {|{"a":{"b":987,"c":1974}}|}) (parse987 {|{"a":{"c":2961}}|})));
+  p987 "merge when in patch only" (js987 (A987.merge_json (parse987 {|{"when":{"x":987},"a":987}|}) (parse987 {|{"a":1974}|})));
+  p987 "merge num base obj patch" (js987 (A987.merge_json (Json.String "s987") (parse987 {|{"a":987}|})));
+  (* cost_matches *)
+  let cm w facts = match A987.cost_matches (parse987 w) facts with None -> "None" | Some v -> b987 v in
+  p987 "cm any empty2" (cm {|{"any":[]}|} []);
+  p987 "cm all both true" (cm {|{"all":[{"x":{"equals":987}},{"y":{"equals":1974}}]}|} [("x",A987.Fact_number 987.);("y",A987.Fact_number 987.)]);
+  p987 "cm any missing fact" (cm {|{"any":[{"x":{"equals":987}},{"y":{"equals":1974}}]}|} [("y",A987.Fact_number 1974.)]);
+  p987 "cm not missing" (cm {|{"not":{"x":{"equals":987}}}|} [("x",A987.Fact_number 987.)]);
+  p987 "cm not scalar" (cm {|{"not":"x987"}|} []);
+  p987 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A987.Fact_number 987.)]);
+  p987 "cm equals num vs str" (cm {|{"x":{"equals":987}}|} [("x",A987.Fact_string "987")]);
+  p987 "cm in nums" (cm {|{"x":{"in":[987,1974]}}|} [("x",A987.Fact_number 1974.)]);
+  p987 "cm lt str bound" (cm {|{"x":{"lt":987}}|} [("x",A987.Fact_number 987.)]);
+  p987 "cm gte eq bound" (cm {|{"x":{"gte":1974}}|} [("x",A987.Fact_number 987.)]);
+  p987 "cm lte over" (cm {|{"x":{"lte":1974}}|} [("x",A987.Fact_number 1974.)]);
+  p987 "cm unknown key cond" (cm {|{"x":{"neq":987}}|} [("x",A987.Fact_number 1974.)]);
+  (* override/factor *)
+  p987 "override overrides null" (js987 (A987.cost_override (parse987 {|{"price":987,"overrides":null}|}) []));
+  p987 "override string item" (js987 (A987.cost_override (parse987 {|{"price":987,"overrides":["x987"]}|}) []));
+  p987 "override no when match" (js987 (A987.cost_override (parse987 {|{"price":987,"overrides":[{"when":{"x":{"equals":1}},"price":1974},{"price":2961}]}|}) []));
+  p987 "override when missing fact" (js987 (A987.cost_override (parse987 {|{"price":987,"overrides":[{"when":{"x":{"equals":987}},"price":1974},{"price":2961}]}|}) []));
+  let cf f path = string_of_float (A987.cost_factor_at (parse987 f) path) in
+  p987 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p987 "cf deep num" (cf {|{"a":{"b":1974}}|} ["a";"b"]);
+  p987 "cf scalar mid path" (cf {|{"a":987}|} ["a";"b"]);
+  p987 "cf numeric string" (cf {|{"a":"x987"}|} ["a"]);
+  p987 "cf empty path obj" (cf {|987|} []);
+  p987 "cf arr leaf" (cf {|{"a":[987,1974]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A987.estimate_cost (parse987 cost) u facts) in
+  let u = A987.empty_cost_usage in
+  p987 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1974.; cache_read_input_tokens=Some 1974.} []);
+  p987 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p987 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 987.; reasoning_tokens=Some 1974.} []);
+  p987 "est websearch zero" (est {|{"webSearch":{"price":987}}|} {u with web_searches=Some 2.} []);
+  p987 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":987}]}|}
+    {u with input_tokens=Some 987.} [("x",A987.Fact_number 1.)]);
+  p987 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":987}}}|} {u with media=[("audio","input",[("seconds",1974.)])]} []);
+  p987 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 987000.; input_tokens=Some 1974.} []);
+  p987 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A987.Fact_string s->s|A987.Fact_number n->string_of_float n|A987.Fact_bool x->b987 x))
+    (A987.cost_facts ~usage:usg ~body:(parse987 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p987 "facts tier string" (facts {|{"service_tier":"flex987","speed":"fast987"}|} Turn.empty_usage None);
+  p987 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p987 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1974.; cacheReadInputTokens=Some 1974.} None);
+  p987 "trim no slash" (String.escaped (A987.trim_base_url "http://h987/api/"));
+  p987 "trim empty" (String.escaped (A987.trim_base_url "/"));
+  p987 "encode reserved" (A987.encode_uri_component "a+b=c&d");
+  p987 "encode tilde bang" (A987.encode_uri_component "!987*()");
+  p987 "encode space pct" (A987.encode_uri_component "x@y:z987");
+  List.iter (fun s -> p987 ("valid2 "^s) (b987 (A987.valid_url s)))
+    ["http://h987:80/x"; "wss://h/x987"; "https://h/%2"; "http://h987-";
+     "https://h/p#987"; "http://[::1]"; "http://h:0"; "http://.h987"];
+  p987 "query append second" (A987.apply_query "http://h/p#frag" [("z",["987"])]);
+  p987 "query empty val" (A987.apply_query "http://h/p?b=0" [("b",[""])]);
+  p987 "query dup keys list" (A987.apply_query "http://h/p?a=0" [("a",["987";"1974"])]);
+  p987 "query multi vals2" (A987.apply_query "http://h/p" [("a",[]);("b",["987"])]);
+  p987 "render slash path" (match A987.endpoint_render ~base_url:"http://h/api/" ~path:"v987" () with Ok s->s|Error e->e);
+  p987 "render query list" (match A987.endpoint_render ~base_url:"http://h/" ~path:"/v987" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p987 "render no base path" (match A987.endpoint_render ~base_url:"" ~path:"/v987" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A987.history_message = { role; content } in
+  let call id name ns pe = A987.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A987.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A987.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A987.History_text t -> "text:"^t | A987.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A987.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js987 r.result | A987.History_file j -> "file:"^js987 j) m.content)^"]") msgs) in
+  let txt v = parse987 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p987 "norm call result same msg" (show (A987.normalize_tool_history [msg "assistant" [A987.History_text "first987"]; msg "assistant" [call "c987" "f987" None false];
+    msg "tool" [res "c987" "f987" None false (txt "ok987")]]));
+  p987 "norm pe call only" (show (A987.normalize_tool_history [msg "assistant" [call "987" "h987" (Some "ns987") true]; msg "tool" [res "987" "h987" (Some "ns987") true (txt "ok987")]]));
+  p987 "norm dup result" (show (A987.normalize_tool_history [msg "assistant" [call "987" "f" None false; call "1974" "g" None true];
+    msg "tool" [res "987" "f" None false (txt "a987"); res "1974" "g" None true (txt "dup987")]]));
+  p987 "norm system only" (show (A987.normalize_tool_history [msg "system" [A987.History_text "dev987"]]));
+  p987 "norm file part" (show (A987.normalize_tool_history [msg "user" [A987.History_file (parse987 {|{"uri":"u987.png","mime":"image/png"}|})]]));
+  p987 "norm ns mismatch" (show (A987.normalize_tool_history [msg "assistant" [call "987" "f" (Some "a987") false];
+    msg "tool" [res "987" "f" None false (txt "x987")]]));
+  p987 "norm assistant mid" (show (A987.normalize_tool_history [msg "assistant" [A987.History_text "mid987"]; msg "tool" [res "987" "f" None false (txt "x987")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A987.Fold_text t -> "T:"^t.text | A987.Fold_reasoning r -> "R:"^r.text
+    | A987.Fold_tool_call c -> "C:"^c.id^":"^c.name | A987.Fold_tool_result r -> "Res:"^r.id
+    | A987.Fold_compaction c -> "Comp:"^c.provider) (A987.fold_content st)) in
+  let fold evs = let st = A987.fold_empty () in List.iter (fun e -> ignore (A987.fold_reduce st e)) evs; st in
+  p987 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="987";text="a987";native=None};
+    Turn.Reasoning_delta{id="1974";text="r987";native=None}; Turn.Text_delta{id="987";text="b987";native=None}]));
+  p987 "fold complete stop" (match A987.fold_complete (fold [Turn.Text_delta{id="1";text="yo987";native=None};
+    Turn.Text_delta{id="1";text="more987";native=None}]) with Some _ -> "some" | None -> "none");
+  p987 "fold partial reasoning" (match A987.partial_of_fold (fold [Turn.Reasoning_delta{id="987";text="part987";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p987 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t987a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t987b";name="g987";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A987.fold_tool_call) -> c.id) (A987.fold_tool_calls st)));
+  p987 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p987 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b987";native=None}]));
+  p987 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au987 = A987.Auth in
+  p987 "secret placeholder2" (b987 (A987.Secret.is_placeholder (A987.Secret.make "placeholder987")) ^ b987 (A987.Secret.is_placeholder (A987.Secret.make ""))
+    ^ A987.Secret.to_string (A987.Secret.make "sk-987") ^ js987 (A987.Secret.to_json (A987.Secret.make "sk-987")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au987.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p987 "auth get header exact" (match Au987.get_header [("X-A","987");("x-a","1974")] "x-a" with Some v -> v | None -> "none");
+  p987 "auth set replace dup" (hdrs (Au987.set_header [("X-A","987");("x-a","1974")] "X-A" "2961"));
+  p987 "auth remove exact" (hdrs (Au987.remove_header [("X-A","987");("X-B","1974")] "x-b"));
+  p987 "auth bearer value" (apply (Au987.bearer "tok987") []);
+  p987 "auth header empty name" (apply (Au987.header "X-987" "") []);
+  p987 "auth api_key env first" (apply (Au987.from_authentication ~env:(fun n -> if n="K2" then Some "v987" else None) (Au987.api_key ["K1";"K2"]) None) []);
+  p987 "auth api_key env none" (apply (Au987.from_authentication ~env:(fun _ -> Some "env987") (Au987.api_key ["K987"]) None) []);
+  p987 "auth api_key explicit none" (apply (Au987.from_authentication ~env:(fun _ -> Some "env987") (Au987.api_key ["K"]) (Some (Some "tok987"))) []);
+  p987 "auth custom error" (apply (Au987.custom (fun hs -> Ok hs)) [("a987","b987")]);
+  p987 "auth and_then both ok" (apply (Au987.and_then (Au987.header "a" "987") (Au987.header "a" "1974")) []);
+  p987 "auth or_else second" (apply (Au987.or_else (Au987.custom (fun _ -> Error (Au987.missing "x987"))) (Au987.header "c" "1974")) []);
+  p987 "auth to_ai_error named" (let (t,m) = Au987.to_ai_error (Au987.missing "K987") in t^":"^m);
+  p987 "auth config env set" (apply (Au987.credential_bearer (Au987.config ~env:(fun _ -> Some "env987") "K987")) []);
+  (* media *)
+  p987 "kind forms4" (String.concat "," (List.map M987.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p987 ("detect2 "^l) (match M987.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf987","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p987 ("ext2 "^s) (match M987.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p987 "filetype upper ext" (match M987.file_media_type "junk987" "photo987.PNG" with Some t -> t | None -> "none");
+  p987 "filetype dotfile" (match M987.file_media_type "junk987" "noext987" with Some t -> t | None -> "none");
+  let asset a = a.M987.media_type ^ "|" ^ (match a.M987.source with M987.Bytes r -> "bytes:"^hex987 r.data | M987.Base64 r -> "b64:"^r.data | M987.Url r -> "url:"^r.url | M987.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M987.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p987 ("dataurl4 "^s) (tryasset (fun () -> M987.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p987 "parse data url b64" (match M987.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p987 ("isb64d "^String.escaped s) (b987 (M987.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p987 ("decodeheadd "^String.escaped s) (hex987 (M987.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p987 "b64 encode3" (String.concat "," (List.map M987.base64_encode [""; "a"; "ab"; "\x00\x01"; "1974"]));
+  p987 "make string url" (tryasset (fun () -> M987.make (M987.String_input "https://h/x987.jpg")));
+  p987 "make bytes png" (tryasset (fun () -> M987.make (M987.Bytes_input "GIF89a987")));
+  p987 "image data url" (tryasset (fun () -> M987.image (M987.String_input "https://h/x987.mp4")));
+  p987 "inline bytes2" (match M987.inline (M987.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p987 "inline url" (match M987.inline (M987.url ~media_type:"video/mp4" "https://h/i987.mp4") with Some _ -> "some" | None -> "none");
+  p987 "is_image forms2" (String.concat "," (List.map (fun mt -> b987 (M987.is_image_asset (M987.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p987 "source b64 json" (js987 (M987.source_to_json (M987.Base64 {data="QQ==";media_type="image/gif"})));
+  p987 "source ref json" (js987 (M987.source_to_json (M987.Ref {provider="openai";id="f987";media_type=Some "image/png"})));
+  p987 "source of json ref" (match M987.source_of_json (parse987 {|{"type":"url","url":"https://h/z987.png"}|}) with Some s -> js987 (M987.source_to_json s) | None -> "none");
+  p987 "asset json plain" (js987 (M987.asset_to_json (M987.bytes ~media_type:"image/gif" "GIF89a")));
+  p987 "local https ok" (match M987.local_file_rejection (M987.url "file:///tmp/x987.png") with Some m -> m | None -> "none");
+  p987 "expires set" (fo987 (M987.expires_at (M987.url ~expires_at:987. "https://h/x")));
+  p987 "from tool file https" (asset (M987.from_tool_file ~uri:"https://h/t987.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C987.No_explicit -> "none" | C987.Explicit_all -> "all" | C987.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p987 ("gateway4 "^s) (expl (C987.gateway_cache s)))
+    ["anthropic/claude-987"; "azure/gpt-987"; "vertex/gemini-987"; "cohere/x987"; "xai/x987"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C987.r_tools r.C987.r_system
+    (match r.C987.r_messages with None -> "none" | Some C987.Latest_user_message -> "user" | Some C987.Latest_assistant -> "asst" | Some (C987.Tail n) -> "tail"^string_of_int n) in
+  p987 "resolve object tail" (resolved (C987.resolve (Some (C987.Object {tools=Some true;system=Some true;messages=Some (Some (C987.Tail 0));ttl=Some "1h"}))));
+  p987 "resolve object none-msg" (resolved (C987.resolve (Some (C987.Object {tools=Some true;system=Some true;messages=Some (Some C987.Latest_assistant);ttl=Some "24h"}))));
+  p987 "resolve absent" (resolved (C987.resolve None));
+  p987 "select no-explicit auto" (resolved (C987.select_policy C987.No_explicit None));
+  p987 "select targets auto2" (resolved (C987.select_policy (C987.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C987.part = { kind; cache } in
+  let hint ttl : C987.hint = { ttl } in
+  let req tools system messages cache explicit : C987.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p987:C987.part) = p987.kind^(match p987.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C987.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C987.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C987.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C987.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C987.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C987.messages)^"]" in
+  let msgc role kinds : C987.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p987 "cache auto tools sys" (showreq (C987.apply (req [C987.Tool{name="b987";cache=None};C987.Namespace{name="ns987";tools=[C987.Tool{name="a987";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C987.Auto) C987.Explicit_all)));
+  p987 "cache manual tool hint2" (showreq (C987.with_manual (req [C987.Tool{name="t987";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C987.Explicit_all)
+    {C987.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p987 "cache manual mixed oob" (showreq (C987.with_manual (req [] [] [] None C987.Explicit_all)
+    {C987.tool_hints=[(-1,hint None)];system_hints=[(987,hint None)];message_hints=[((0,987),hint None)]}));
+  p987 "breakpoints cap0" (let bp = C987.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C987.max_breakpoints);
+  p987 "cache control hint5m" (let bp = C987.new_breakpoints () in
+    match C987.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs987 j | None -> "none");
+  p987 "cache control drain" (let bp = C987.new_breakpoints ~cap:2 () in
+    let first = C987.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C987.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p987 "places none policy" (b987 (C987.places_markers (req [] [] [] None C987.No_explicit)));
+  p987 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs987 v) (C987.openai_ttl_fields C987.Explicit_all (Some (C987.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p987 "manual of applied2" (let r = C987.apply (req [C987.Tool{name="t987";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C987.Auto) C987.Explicit_all) in
+    let m = C987.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p987 "partial to json2" (js987 (A987.partial_to_json {A987.text=""}));
+  p987 "partial of json text" (match A987.partial_of_json (parse987 {|{"text":"hi987"}|}) with Some x -> x.text | None -> "none");
+  p987 "partial of json scalar" (match A987.partial_of_json (parse987 {|{"text":987}|}) with Some x -> x.text | None -> "none");
+  p987 "with partial set" (let e = {A987.reason_tag="Y987";message="m987";partial=None} in
+    match (A987.with_partial e (Some {A987.text=""})).partial with Some x -> x.text | None -> "none");
+  p987 "with partial keep" (let e = {A987.reason_tag="Y987";message="m987";partial=Some {A987.text=""}} in
+    match (A987.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E987 = A987.Extraction in
+  p987 "ext consts2" (E987.provider ^ "|" ^ E987.route_name ^ "|" ^ string_of_int (List.length E987.answer_types));
+  p987 "ext endpoint plain" (E987.endpoint_path "/a/b987/" ^ "|" ^ E987.endpoint_path "");
+  p987 "ext body plain" (js987 (E987.body ~model_id:"m987" ~input:"" ~fields:[] ()));
+  p987 "ext validate bogus" (match E987.validate_fields [("f987", parse987 {|{"type":"bogus987"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p987 "ext is answer3" (String.concat "," (List.map (fun t -> b987 (E987.is_answer_type t)) ["boolean";"estimate";"bogus987";""]));
+  let dec t s = match E987.decode_answer t (parse987 s) with Ok j -> js987 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p987 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":987}|}); ("number",{|{"value":"987"}|});
+     ("date",{|{"value":987}|}); ("list",{|{"value":"x987"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E987.decode_response ~fields (parse987 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js987 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo987 u.inputTokens^"/"^fo987 u.outputTokens^"/"^fo987 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p987 "ext resp two fields" (resp [("f",parse987 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b987"}}}}|});
+  p987 "ext resp extra answer" (resp [("f",parse987 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":987}}}}|});
+  p987 "ext resp empty env" (resp [("f",parse987 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp987 = A987.Compaction in
+  p987 "comp part full" (match Cp987.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q987");("encrypted",Message.String "enc987")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p987 "comp part summary only2" (match Cp987.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p987")]) with
+    Some c -> c.provider | None -> "none");
+  p987 "comp part null" (match Cp987.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p987 "comp resp with usage" (match Cp987.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b987 (u <> None) | None -> "none");
+  p987 "comp resp scalar" (match Cp987.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p987 "comp can forms2" (String.concat "," (List.map (fun m -> b987 (Cp987.can_compact ?mechanism:m Cp987.no_compact_api))
+    [Some "endpoint"; Some "trigger987"; Some ""]));
+  p987 "comp unsupported trigger2" (match Cp987.unsupported_compaction ~provider:"p987" ~route:"r987" ~mechanism:"endpoint987" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p987 "comp unsupported endpoint2" (match Cp987.unsupported_compaction ~provider:"p987" ~route:"r987" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re987 = A987.Request_encoding in
+  p987 "enc of valid2" (String.concat "," (List.map (fun s -> match Re987.of_string s with Some e -> Re987.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p987 "enc threshold2" (string_of_int (Re987.fast_gzip_threshold / 987));
+  p987 "enc headers gzip" (let (hs, body) = Re987.headers ~encoding:Re987.Zstd "hi987" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p987 "enc compress small" (match Re987.compress "x987" (Some Re987.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p987 "enc compress none enc" (match Re987.compress "x987" (Some Re987.None_encoding) with Some _ -> "some" | None -> "none");
+  p987 "enc decompress plain" (match Re987.decompress Re987.Gzip "not-gzip987" with Some s -> s | None -> "none");
+  (* route *)
+  let module R987 = A987.Route_adapter in
+  let proto : (Json.t, string, int) R987.protocol = { id="p987";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R987.http ~name:"n987" ~kind:"k987" ~protocol:proto ~path:"v987" in
+  let model = { R987.id="m987"; provider="prov987"; api } in
+  let reqh = R987.request ~model:{model with api=R987.with_base_url api "http://h/base987/"} ~prompt:"hi987" in
+  p987 "route compile slash" (match R987.compile reqh with Ok pr -> pr.url ^ " " ^ js987 pr.body | Error e -> e.message);
+  p987 "route terminal ok" (match R987.require_terminal ~route:"r987"
+      [Turn.Text_delta{id="1";text="hi987";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p987 "route terminal no finish" (match R987.require_terminal ~route:"r987"
+      [Turn.Text_delta{id="1";text="hi987";native=None}; Turn.Text_delta{id="2";text="more987";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p987 "route stream empty" (match R987.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p987 "route generate finish2" (match R987.generate ~send:(fun ~url:_ ~body:_ -> "a987\nb987\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all987 = List.rev !collected987 in
+   let slice987 a987 b987 =
+     List.filteri (fun i987 _ -> i987 >= a987 && i987 < b987) all987
+   in
+   check "D987 1 token sub sum"
+     (slice987 0 8 =
+      [
+        "987.";
+        "0.";
+        "nan";
+        "986.5";
+        "0.";
+        "-inf";
+        "None";
+        "1975." ])
+   ;
+   check "D987 2 visible tool-result"
+     (slice987 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2961.";
+        "{\"type\":\"error\",\"value\":\"e987\"}";
+        "{\"type\":\"json\",\"value\":[987]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D987 3 is-value sanitize"
+     (slice987 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D987 4 sanitize json allow repair"
+     (slice987 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D987 5 repair parse-partial"
+     (slice987 32 40 =
+      [
+        "780d0a79393837";
+        "0b1b";
+        "e29da4";
+        "\"a987\239\191\189\"";
+        "{\"k987\239\191\189\":\"v987\"}";
+        "{\"a\":[{\"b987\":[{\"c987\":\"\239\191\189987\"}]}]}";
+        "511 496 0 -988 0 12 0 13";
+        "{\\\"i\\\":987,}" ])
+   ;
+   check "D987 6 parse-partial shapes"
+     (slice987 40 48 =
+      [
+        "{'j':1974}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u987\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[987]";
+        "{}" ])
+   ;
+   check "D987 7 parse-partial allow merge"
+     (slice987 48 56 =
+      [
+        "\"x987\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "987" ])
+   ;
+   check "D987 8 merge cost-matches"
+     (slice987 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t987\"";
+        "[987]";
+        "{}";
+        "[987e999]";
+        "[987]";
+        "true";
+        "null" ])
+   ;
+   check "D987 9 cost-matches ops"
+     (slice987 64 72 =
+      [
+        "{\"a\":987}";
+        "\"s987\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":987}";
+        "{\"a\":{\"b\":1974}}";
+        "{\"a\":987}" ])
+   ;
+   check "D987 10 override factor"
+     (slice987 72 80 =
+      [
+        "{\"a\":987}";
+        "{\"a\":987}";
+        "{\"a\":{\"b\":987,\"c\":2961}}";
+        "{\"when\":{\"x\":987},\"a\":1974}";
+        "{\"a\":987}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D987 11 factor estimate"
+     (slice987 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D987 12 estimate facts trim encode"
+     (slice987 88 96 =
+      [
+        "false";
+        "{\"price\":987,\"overrides\":null}";
+        "{\"price\":987,\"overrides\":[\"x987\"]}";
+        "{\"price\":987,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1974},{\"price\":2961}]}";
+        "{\"price\":987,\"overrides\":[{\"when\":{\"x\":{\"equals\":987}},\"price\":1974},{\"price\":2961}]}";
+        "1.";
+        "1974.";
+        "987." ])
+   ;
+   check "D987 13 encode valid-url"
+     (slice987 96 104 =
+      [
+        "1.";
+        "987.";
+        "1.";
+        "0.";
+        "0.";
+        "1974.";
+        "1.974";
+        "1974." ])
+   ;
+   check "D987 14 valid-url query endpoint"
+     (slice987 104 112 =
+      [
+        "1948338.";
+        "987.";
+        "inf";
+        "serviceTier=flex987,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1974.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h987/api";
+        "" ])
+   ;
+   check "D987 15 endpoint normalize"
+     (slice987 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!987*()";
+        "x%40y%3Az987";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D987 16 normalize fold"
+     (slice987 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=987";
+        "http://h/p?b=";
+        "http://h/p?a=987&a=1974";
+        "http://h/p?b=987";
+        "http://h/apiv987" ])
+   ;
+   check "D987 17 fold secret auth"
+     (slice987 128 136 =
+      [
+        "http://h/v987?";
+        "InvalidRequest: Invalid request URL: /v987";
+        "assistant:[text:first987] | assistant:[call:c987/f987] | tool:[res:c987/f987={\"type\":\"text\",\"value\":\"ok987\"}]";
+        "assistant:[call:987/h987] | tool:[res:987/h987={\"type\":\"text\",\"value\":\"ok987\"}]";
+        "assistant:[call:987/f,call:1974/g] | tool:[res:987/f={\"type\":\"text\",\"value\":\"a987\"},res:1974/g={\"type\":\"text\",\"value\":\"dup987\"}]";
+        "system:[text:dev987]";
+        "user:[file:{\"uri\":\"u987.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:987/f] | tool:[res:987/f={\"type\":\"text\",\"value\":\"x987\"}]" ])
+   ;
+   check "D987 18 auth headers api-key"
+     (slice987 136 144 =
+      [
+        "assistant:[text:mid987] | tool:[res:987/f={\"type\":\"text\",\"value\":\"x987\"}]";
+        "T:a987b987,R:r987";
+        "none";
+        "None";
+        "t987a,t987b";
+        "";
+        "T:ab987";
+        "R:r" ])
+   ;
+   check "D987 19 auth custom media kind"
+     (slice987 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "987";
+        "x-a=2961";
+        "X-A=987";
+        "Ok authorization=Bearer tok987";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v987";
+        "Ok authorization=Bearer env987" ])
+   ;
+   check "D987 20 media detect extension"
+     (slice987 152 160 =
+      [
+        "Ok authorization=Bearer tok987";
+        "Ok a987=b987";
+        "Ok a=1974";
+        "Ok c=1974";
+        "Authentication:Missing auth credential: K987";
+        "Ok authorization=Bearer env987";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D987 21 media data-url base64"
+     (slice987 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D987 22 base64 make inline"
+     (slice987 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D987 23 inline source asset"
+     (slice987 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D987 24 asset gateway resolve"
+     (slice987 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTk3NA==";
+        "application/octet-stream|url:https://h/x987.jpg";
+        "image/gif|bytes:474946383961393837";
+        "application/octet-stream|url:https://h/x987.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D987 25 resolve select cache"
+     (slice987 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f987\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z987.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "987.";
+        "audio/mpeg|url:https://h/t987.mp3";
+        "all" ])
+   ;
+   check "D987 26 cache manual breakpoints"
+     (slice987 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D987 27 breakpoints places partial"
+     (slice987 208 216 =
+      [
+        "false true none";
+        "tools[b987,ns987(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t987] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D987 28 partial extraction"
+     (slice987 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi987";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D987 29 extraction decode response"
+     (slice987 224 232 =
+      [
+        "//a/b987/|/";
+        "{\"model\":\"m987\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D987 30 compaction encoding"
+     (slice987 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b987\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q987/-";
+        "none";
+        "none" ])
+   ;
+   check "D987 31 encoding route"
+     (slice987 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint987";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2124";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D987 32 route terminal stream"
+     (slice987 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base987/v987 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
