@@ -520468,5 +520468,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r959 native=google={\"thoughtSignature\":\"rs959\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs959\"} | Tool_call c959 f {} native=google={\"thoughtSignature\":\"cs959\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D960 Ai_core hundred-fiftieth deep
+     boundary remainder: rotation D957 Ai_core
+     hundred-forty-ninth/D958 Provider_openai
+     hundred-forty-ninth/D959 Provider_gemini
+     hundred-forty-ninth, next Ai_core
+     hundred-fiftieth; self-take
+     continuation, D957-D959 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred forty-nine prior faces still has
+     a full remainder (167/256 values differ
+     from D957 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D957 with
+     960/1920 values (gen960 flips 190/190
+     gen572 pairs reverse b->a, same as D954,
+     opposite D957 direction; pair142 forward
+     per D957 state, see gen960.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A960 = Ai_core in
+   let module M960 = Ai_core.Media in
+   let module C960 = Ai_core.Cache_policy in
+   let js960 = Json.to_string in
+   let parse960 s960 =
+     match Json.parse s960 with Ok j960 -> j960 | Error _ -> failwith s960
+   in
+   let b960 = string_of_bool in
+   let mjs960 =
+     let rec go960 = function
+       | Message.Null -> "null"
+       | Message.Bool x960 -> string_of_bool x960
+       | Message.Int i960 -> string_of_int i960
+       | Message.Float f960 -> string_of_float f960
+       | Message.String s960 -> "\"" ^ s960 ^ "\""
+       | Message.Array xs960 ->
+           "[" ^ String.concat "," (List.map go960 xs960) ^ "]"
+       | Message.Object fs960 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k960, v960) -> "\"" ^ k960 ^ "\":" ^ go960 v960) fs960)
+           ^ "}"
+     in
+     go960
+   in
+   let fo960 = function None -> "None" | Some f960 -> string_of_float f960 in
+   let hex960 s960 =
+     String.concat ""
+       (List.init (String.length s960)
+          (fun i960 -> Printf.sprintf "%02x" (Char.code s960.[i960])))
+   in
+   let collected960 = ref [] in
+   let p960 _label960 v960 = collected960 := v960 :: !collected960 in
+  (
+  (* token *)
+  p960 "sub zero neg" (fo960 (A960.subtract_tokens (Some (-960.)) (Some 960.)));
+  p960 "sub inf neginf" (fo960 (A960.subtract_tokens (Some infinity) (Some infinity)));
+  p960 "sub nan" (fo960 (A960.subtract_tokens (Some 960.) (Some nan)));
+  p960 "sub tiny" (fo960 (A960.subtract_tokens (Some 960.5) (Some 1920.)));
+  p960 "sum frac pair" (fo960 (A960.sum_tokens [Some 0.960; Some 0.431; Some (-1.)]));
+  p960 "sum big" (fo960 (A960.sum_tokens [Some 1e308; Some (-1e308)]));
+  p960 "sum two none" (fo960 (A960.sum_tokens [None; Some 960.; None]));
+  p960 "sum cancel" (fo960 (A960.sum_tokens [Some (-960.); Some 960.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p960 "visible neg o" (string_of_float (A960.visible_output_tokens (usage (Some 2880.) (Some 960.))));
+  p960 "visible r half" (string_of_float (A960.visible_output_tokens (usage (Some 0.) (Some (-960.)))));
+  p960 "visible neg pos r" (string_of_float (A960.visible_output_tokens (usage None (Some 960.))));
+  p960 "visible none r" (string_of_float (A960.visible_output_tokens (usage (Some (-1920.)) (Some (-960.)))));
+  (* tool result *)
+  p960 "trv text type" (js960 (A960.tool_result_value ~result_type:"json" (Json.Array [])));
+  p960 "trv default type" (js960 (A960.tool_result_value (Json.Object [("a960", Json.Bool true)])));
+  p960 "trv empty type" (js960 (A960.tool_result_value ~result_type:"content" (Json.String "x960")));
+  p960 "trv caps error" (js960 (A960.tool_result_value ~result_type:"Error" (Json.Number "960")));
+  List.iter (fun s -> p960 ("is_trv2 "^s) (b960 (A960.is_tool_result_value (parse960 s))))
+    [{|{"type":"error","value":960}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"960"}|}; {|{"type":"content","value":[{"type":"file","id":"f960"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":960}]}|};
+     {|{"type":960,"value":"x"}|};
+     {|[]|}; {|"x960"|}; {|{"value":960}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p960 ("san2 "^l) (hex960 (A960.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y960\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p960 "sanjson str top" (js960 (A960.sanitize_json (Json.String "\xed\xa0\x80b960")));
+  p960 "sanjson key surrogate" (js960 (A960.sanitize_json (Json.Object [("\xed\xb0\x80k960",Json.Number "1920")])));
+  p960 "sanjson nested arr" (js960 (A960.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b960",Json.Array [Json.Object [("c960",Json.String "960\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p960 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A960.Allow.all land lnot A960.Allow.atom) (A960.Allow.atom land A960.Allow.collection) (A960.Allow.special lor A960.Allow.bool) 960 (A960.Allow.neg_infinity lor A960.Allow.infinity) (A960.Allow.obj land A960.Allow.arr) (A960.Allow.str land A960.Allow.bool) (A960.Allow.num lor A960.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p960 ("repair2 "^String.escaped s) (String.escaped (A960.repair_json s)))
+    [{|{"j":[960,],}|}; "{'k':1920}"; {|"\ud800\udc00"|}; {|"\u960x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js960 (match allow with None -> A960.parse_partial s | Some a -> A960.parse_partial ~allow:a s)
+    with A960.Partial_json m -> "Partial:"^m | A960.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p960 ("pp2 "^String.escaped s) (pp s))
+    ["0b960"; "[960,1920}"; {|{"a":960]|}; "\"x960\"y"; "[960;1920]"; "nul960"; "tru960"; "fals960";
+     "[960.]"; "-.960"; "960e-"; "960."; "\"s960"; "[960,1920,]"; {|{a:960}|};
+     "[960e-999]"; "\n [ 960 ] \n"];
+  p960 "pp allow num str2" (pp ~allow:A960.Allow.num "\"s960\"");
+  p960 "pp allow str num2" (pp ~allow:A960.Allow.str "960");
+  p960 "pp allow arr obj2" (pp ~allow:A960.Allow.arr "true");
+  p960 "pp allow obj arr2" (pp ~allow:A960.Allow.obj "[960]");
+  p960 "pp allow inf neg2" (pp ~allow:A960.Allow.infinity "Infinity");
+  p960 "pp allow neginf pos2" (pp ~allow:A960.Allow.neg_infinity "-Infinity");
+  p960 "pp allow zero arr2" (pp ~allow:0 "960");
+  p960 "pp allow atom arr2" (pp ~allow:A960.Allow.atom "[960]");
+  (* merge *)
+  p960 "merge patch scalar over obj" (js960 (A960.merge_json (parse960 {|{"a":{"b":960,"c":1920}}|}) (parse960 {|{"a":1920}|})));
+  p960 "merge arr over arr" (js960 (A960.merge_json (parse960 {|{"a":[960,1920]}|}) (parse960 {|{"a":[1920]}|})));
+  p960 "merge empty obj patch" (js960 (A960.merge_json (parse960 {|{"a":960,"b":1920}|}) (parse960 {|{"c":2880}|})));
+  p960 "merge null base" (js960 (A960.merge_json (Json.Array [Json.Number "960"]) (parse960 {|{"a":960}|})));
+  p960 "merge deep keep sibling" (js960 (A960.merge_json (parse960 {|{"a":{"b":{"d":960},"c":1920}}|}) (parse960 {|{"a":{"b":{"d":1920}}}|})));
+  p960 "merge when in patch only" (js960 (A960.merge_json (parse960 {|{"a":960}|}) (parse960 {|{"when":{"x":960},"a":1920}|})));
+  p960 "merge num base obj patch" (js960 (A960.merge_json (Json.Number "960") (parse960 {|{"a":960}|})));
+  (* cost_matches *)
+  let cm w facts = match A960.cost_matches (parse960 w) facts with None -> "None" | Some v -> b960 v in
+  p960 "cm any empty2" (cm {|{"all":[]}|} []);
+  p960 "cm all both true" (cm {|{"all":[{"x":{"equals":960}},{"y":{"equals":1920}}]}|} [("x",A960.Fact_number 960.);("y",A960.Fact_number 1920.)]);
+  p960 "cm any missing fact" (cm {|{"any":[{"x":{"equals":960}},{"y":{"equals":1920}}]}|} [("x",A960.Fact_number 960.)]);
+  p960 "cm not missing" (cm {|{"not":{"x":{"equals":960}}}|} []);
+  p960 "cm not scalar" (cm {|{"not":960}|} []);
+  p960 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A960.Fact_number 960.)]);
+  p960 "cm equals num vs str" (cm {|{"x":{"equals":"s960"}}|} [("x",A960.Fact_number 960.)]);
+  p960 "cm in nums" (cm {|{"x":{"in":["a960","b960"]}}|} [("x",A960.Fact_string "c960")]);
+  p960 "cm lt str bound" (cm {|{"x":{"lt":"1920"}}|} [("x",A960.Fact_number 960.)]);
+  p960 "cm gte eq bound" (cm {|{"x":{"gte":1920}}|} [("x",A960.Fact_number 1920.)]);
+  p960 "cm lte over" (cm {|{"x":{"lte":960}}|} [("x",A960.Fact_number 1920.)]);
+  p960 "cm unknown key cond" (cm {|{"x":{"between":960}}|} [("x",A960.Fact_number 1920.)]);
+  (* override/factor *)
+  p960 "override overrides null" (js960 (A960.cost_override (parse960 {|{"price":960,"overrides":"x960"}|}) []));
+  p960 "override string item" (js960 (A960.cost_override (parse960 {|{"price":960,"overrides":[960]}|}) []));
+  p960 "override no when match" (js960 (A960.cost_override (parse960 {|{"price":960,"overrides":[{"price":1920},{"when":{},"price":2880}]}|}) []));
+  p960 "override when missing fact" (js960 (A960.cost_override (parse960 {|{"price":960,"overrides":[{"when":{"x":{"equals":960}},"price":1920},{"price":2880}]}|}) [("x",A960.Fact_number 960.)]));
+  let cf f path = string_of_float (A960.cost_factor_at (parse960 f) path) in
+  p960 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p960 "cf deep num" (cf {|{"a":{"b":1920}}|} ["a";"b";"c"]);
+  p960 "cf scalar mid path" (cf {|{"a":[960]}|} ["a";"b"]);
+  p960 "cf numeric string" (cf {|{"a":"960.5x"}|} ["a"]);
+  p960 "cf empty path obj" (cf {|{"a":960}|} []);
+  p960 "cf arr leaf" (cf {|{"a":[960,1920]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A960.estimate_cost (parse960 cost) u facts) in
+  let u = A960.empty_cost_usage in
+  p960 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1920.; cache_read_input_tokens=Some 960.} []);
+  p960 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-960.)} []);
+  p960 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1920.; reasoning_tokens=Some 960.} []);
+  p960 "est websearch zero" (est {|{"webSearch":{"price":960}}|} {u with web_searches=Some 0.} []);
+  p960 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":960}]}|}
+    {u with input_tokens=Some 960.} [("x",A960.Fact_number 2.)]);
+  p960 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":960}}}|} {u with media=[("audio","input",[("minutes",1920.)])]} []);
+  p960 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1920000.; input_tokens=Some 1920.} []);
+  p960 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A960.Fact_string s->s|A960.Fact_number n->string_of_float n|A960.Fact_bool x->b960 x))
+    (A960.cost_facts ~usage:usg ~body:(parse960 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p960 "facts tier string" (facts {|{"service_tier":"priority960","speed":"slow960"}|} Turn.empty_usage None);
+  p960 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "960h"));
+  p960 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1920.; cacheReadInputTokens=Some 960.} None);
+  p960 "trim no slash" (String.escaped (A960.trim_base_url "http://h960/api"));
+  p960 "trim empty" (String.escaped (A960.trim_base_url ""));
+  p960 "encode reserved" (A960.encode_uri_component "a/b?c#d");
+  p960 "encode tilde bang" (A960.encode_uri_component "~960._-");
+  p960 "encode space pct" (A960.encode_uri_component "x y%z960");
+  List.iter (fun s -> p960 ("valid2 "^s) (b960 (A960.valid_url s)))
+    ["https://h960:443/x"; "ws://h/x960"; "http://h/%zz"; "http://-h960";
+     "https://h/p?960"; "http://[::1]:960"; "http://h:960x"; "http://h..960"];
+  p960 "query append second" (A960.apply_query "http://h/p?x=960#frag" [("z",[""])]);
+  p960 "query empty val" (A960.apply_query "http://h/p" [("b",["v960"])]);
+  p960 "query dup keys list" (A960.apply_query "http://h/p?a=0&a=1" [("a",["960"]);("b",["1920"])]);
+  p960 "query multi vals2" (A960.apply_query "http://h/p" [("a",["960";"1920"]);("b",[])]);
+  p960 "render slash path" (match A960.endpoint_render ~base_url:"http://h/api" ~path:"/v960" () with Ok s->s|Error e->e);
+  p960 "render query list" (match A960.endpoint_render ~base_url:"http://h" ~path:"/v960/" ~query:[("a",["960";"1920"])] () with Ok s->s|Error e->e);
+  p960 "render no base path" (match A960.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A960.history_message = { role; content } in
+  let call id name ns pe = A960.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A960.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A960.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A960.History_text t -> "text:"^t | A960.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A960.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js960 r.result | A960.History_file j -> "file:"^js960 j) m.content)^"]") msgs) in
+  let txt v = parse960 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p960 "norm call result same msg" (show (A960.normalize_tool_history [msg "user" [A960.History_text "first960"]; msg "assistant" [call "c960" "f960" None false];
+    msg "tool" [res "c960" "f960" None false (txt "ok960")]]));
+  p960 "norm pe call only" (show (A960.normalize_tool_history [msg "assistant" [call "960" "h960" None true]; msg "tool" [res "960" "h960" None true (txt "ok960")]]));
+  p960 "norm dup result" (show (A960.normalize_tool_history [msg "assistant" [call "960" "f" None false; call "1920" "g" None false];
+    msg "tool" [res "960" "f" None false (txt "a960"); res "1920" "g" None false (txt "dup960")]]));
+  p960 "norm system only" (show (A960.normalize_tool_history [msg "developer" [A960.History_text "dev960"]]));
+  p960 "norm file part" (show (A960.normalize_tool_history [msg "user" [A960.History_file (parse960 {|{"uri":"u960.pdf","mime":"application/pdf"}|})]]));
+  p960 "norm ns mismatch" (show (A960.normalize_tool_history [msg "assistant" [call "960" "f" (Some "a960") false];
+    msg "tool" [res "960" "f" (Some "b960") false (txt "x960")]]));
+  p960 "norm assistant mid" (show (A960.normalize_tool_history [msg "user" [A960.History_text "mid960"]; msg "tool" [res "960" "f" None false (txt "x960")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A960.Fold_text t -> "T:"^t.text | A960.Fold_reasoning r -> "R:"^r.text
+    | A960.Fold_tool_call c -> "C:"^c.id^":"^c.name | A960.Fold_tool_result r -> "Res:"^r.id
+    | A960.Fold_compaction c -> "Comp:"^c.provider) (A960.fold_content st)) in
+  let fold evs = let st = A960.fold_empty () in List.iter (fun e -> ignore (A960.fold_reduce st e)) evs; st in
+  p960 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="960";text="a960";native=None};
+    Turn.Reasoning_delta{id="960";text="r960";native=None}; Turn.Text_delta{id="960";text="b960";native=None}]));
+  p960 "fold complete stop" (match A960.fold_complete (fold [Turn.Text_delta{id="1";text="yo960";native=None};
+    Turn.Text_delta{id="2";text="more960";native=None}]) with Some _ -> "some" | None -> "none");
+  p960 "fold partial reasoning" (match A960.partial_of_fold (fold [Turn.Text_delta{id="960";text="part960";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p960 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t960a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t960a";name="g960";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A960.fold_tool_call) -> c.id) (A960.fold_tool_calls st)));
+  p960 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost960";native=None}]));
+  p960 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin960";native=None}; Turn.Text_delta{id="1";text="b960";native=None}]));
+  p960 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r960";native=None}]));
+  (* secret/auth *)
+  let module Au960 = A960.Auth in
+  p960 "secret placeholder2" (b960 (A960.Secret.is_placeholder (A960.Secret.make "changeme960")) ^ b960 (A960.Secret.is_placeholder (A960.Secret.make "960"))
+    ^ A960.Secret.to_string (A960.Secret.make "sk-real") ^ js960 (A960.Secret.to_json (A960.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au960.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p960 "auth get header exact" (match Au960.get_header [("X-A","960");("x-a","1920")] "X-A" with Some v -> v | None -> "none");
+  p960 "auth set replace dup" (hdrs (Au960.set_header [("X-A","960");("x-a","1920")] "X-C" "2880"));
+  p960 "auth remove exact" (hdrs (Au960.remove_header [("X-A","960");("X-B","1920")] "X-A"));
+  p960 "auth bearer value" (apply (Au960.bearer " ") []);
+  p960 "auth header empty name" (apply (Au960.header "" "v960") []);
+  p960 "auth api_key env first" (apply (Au960.from_authentication ~env:(fun n -> if n="K1" then Some "v960" else None) (Au960.api_key ["K1";"K2"]) None) []);
+  p960 "auth api_key env none" (apply (Au960.from_authentication ~env:(fun _ -> Some "env960") (Au960.api_key ["K960"]) (Some None)) []);
+  p960 "auth api_key explicit none" (apply (Au960.from_authentication ~env:(fun _ -> Some "env960") (Au960.api_key ["K"]) (Some (Some ""))) []);
+  p960 "auth custom error" (apply (Au960.custom (fun _ -> Error (Au960.missing ""))) [("a960","b960")]);
+  p960 "auth and_then both ok" (apply (Au960.and_then (Au960.header "a" "960") (Au960.header "b" "1920")) []);
+  p960 "auth or_else second" (apply (Au960.or_else (Au960.header "b" "960") (Au960.header "c" "1920")) []);
+  p960 "auth to_ai_error named" (let (t,m) = Au960.to_ai_error (Au960.missing "") in t^":"^m);
+  p960 "auth config env set" (apply (Au960.credential_bearer (Au960.config ~env:(fun _ -> None) "K960")) []);
+  (* media *)
+  p960 "kind forms4" (String.concat "," (List.map M960.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p960 ("detect2 "^l) (match M960.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf960","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p960 ("ext2 "^s) (match M960.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p960 "filetype upper ext" (match M960.file_media_type "junk960" "photo960.JPG" with Some t -> t | None -> "none");
+  p960 "filetype dotfile" (match M960.file_media_type "junk960" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M960.media_type ^ "|" ^ (match a.M960.source with M960.Bytes r -> "bytes:"^hex960 r.data | M960.Base64 r -> "b64:"^r.data | M960.Url r -> "url:"^r.url | M960.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M960.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p960 ("dataurl4 "^s) (tryasset (fun () -> M960.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/960"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi960"];
+  p960 "parse data url b64" (match M960.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p960 ("isb64d "^String.escaped s) (b960 (M960.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p960 ("decodeheadd "^String.escaped s) (hex960 (M960.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p960 "b64 encode3" (String.concat "," (List.map M960.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "960"]));
+  p960 "make string url" (tryasset (fun () -> M960.make (M960.String_input "https://h/x960.png")));
+  p960 "make bytes png" (tryasset (fun () -> M960.make (M960.Bytes_input "\x89PNG960")));
+  p960 "image data url" (tryasset (fun () -> M960.image (M960.String_input "https://h/x960.gif")));
+  p960 "inline bytes2" (match M960.inline (M960.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p960 "inline url" (match M960.inline (M960.url ~media_type:"image/png" "https://h/i960.png") with Some _ -> "some" | None -> "none");
+  p960 "is_image forms2" (String.concat "," (List.map (fun mt -> b960 (M960.is_image_asset (M960.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p960 "source b64 json" (js960 (M960.source_to_json (M960.Bytes {data="";media_type="image/png"})));
+  p960 "source ref json" (js960 (M960.source_to_json (M960.Url {url="https://h/y960.png";media_type=None;expires_at=None})));
+  p960 "source of json ref" (match M960.source_of_json (parse960 {|{"type":"ref","provider":"google","id":"f960"}|}) with Some s -> js960 (M960.source_to_json s) | None -> "none");
+  p960 "asset json plain" (js960 (M960.asset_to_json (M960.url ~media_type:"image/png" "https://h/a960.png")));
+  p960 "local https ok" (match M960.local_file_rejection (M960.url "https://h/x960.png") with Some m -> m | None -> "none");
+  p960 "expires set" (fo960 (M960.expires_at (M960.url "https://h/x")));
+  p960 "from tool file https" (asset (M960.from_tool_file ~uri:"https://h/t960.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C960.No_explicit -> "none" | C960.Explicit_all -> "all" | C960.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p960 ("gateway4 "^s) (expl (C960.gateway_cache s)))
+    ["anthropic/claude-960"; "openai/gpt-960"; "google/gemini-960"; "mistral/x960"; "groq/x960"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C960.r_tools r.C960.r_system
+    (match r.C960.r_messages with None -> "none" | Some C960.Latest_user_message -> "user" | Some C960.Latest_assistant -> "asst" | Some (C960.Tail n) -> "tail"^string_of_int n) in
+  p960 "resolve object tail" (resolved (C960.resolve (Some (C960.Object {tools=Some true;system=Some true;messages=Some (Some (C960.Tail 3));ttl=Some "5m"}))));
+  p960 "resolve object none-msg" (resolved (C960.resolve (Some (C960.Object {tools=Some true;system=Some true;messages=Some (Some C960.Latest_user_message);ttl=Some "1h"}))));
+  p960 "resolve absent" (resolved (C960.resolve (Some (C960.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p960 "select no-explicit auto" (resolved (C960.select_policy C960.Explicit_all None));
+  p960 "select targets auto2" (resolved (C960.select_policy (C960.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C960.part = { kind; cache } in
+  let hint ttl : C960.hint = { ttl } in
+  let req tools system messages cache explicit : C960.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p960:C960.part) = p960.kind^(match p960.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C960.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C960.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C960.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C960.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C960.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C960.messages)^"]" in
+  let msgc role kinds : C960.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p960 "cache auto tools sys" (showreq (C960.apply (req [C960.Namespace{name="ns960";tools=[C960.Tool{name="a960";cache=None}]};C960.Tool{name="b960";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C960.Auto) C960.Explicit_all)));
+  p960 "cache manual tool hint2" (showreq (C960.with_manual (req [C960.Tool{name="t960";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C960.Explicit_all)
+    {C960.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p960 "cache manual mixed oob" (showreq (C960.with_manual (req [] [] [] None C960.Explicit_all)
+    {C960.tool_hints=[(960,hint None)];system_hints=[(-1,hint None)];message_hints=[((960,0),hint None)]}));
+  p960 "breakpoints cap0" (let bp = C960.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C960.max_breakpoints);
+  p960 "cache control hint5m" (let bp = C960.new_breakpoints () in
+    match C960.cache_control bp (Some (hint None)) with Some j -> mjs960 j | None -> "none");
+  p960 "cache control drain" (let bp = C960.new_breakpoints ~cap:1 () in
+    let first = C960.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C960.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p960 "places none policy" (b960 (C960.places_markers (req [] [] [] (Some C960.Auto) C960.Explicit_all)));
+  p960 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs960 v) (C960.openai_ttl_fields C960.Explicit_all (Some (C960.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p960 "manual of applied2" (let r = C960.apply (req [C960.Tool{name="t960";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C960.Auto) C960.Explicit_all) in
+    let m = C960.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p960 "partial to json2" (js960 (A960.partial_to_json {A960.text="hi960"}));
+  p960 "partial of json text" (match A960.partial_of_json (parse960 {|{"text":"","extra":960}|}) with Some x -> x.text | None -> "none");
+  p960 "partial of json scalar" (match A960.partial_of_json (parse960 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p960 "with partial set" (let e = {A960.reason_tag="Y960";message="m960";partial=None} in
+    match (A960.with_partial e (Some {A960.text="new960"})).partial with Some x -> x.text | None -> "none");
+  p960 "with partial keep" (let e = {A960.reason_tag="Y960";message="m960";partial=Some {A960.text="old960"}} in
+    match (A960.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E960 = A960.Extraction in
+  p960 "ext consts2" (E960.provider ^ "|" ^ E960.route_name ^ "|" ^ string_of_int (List.length E960.answer_types));
+  p960 "ext endpoint plain" (E960.endpoint_path "a/b/c960" ^ "|" ^ E960.endpoint_path "/");
+  p960 "ext body plain" (js960 (E960.body ~model_id:"m960" ~input:"input960" ~fields:[("h960", parse960 {|{"type":"text"}|});("i960", parse960 {|{"type":"list"}|})] ()));
+  p960 "ext validate bogus" (match E960.validate_fields [("f960", parse960 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p960 "ext is answer3" (String.concat "," (List.map (fun t -> b960 (E960.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E960.decode_answer t (parse960 s) with Ok j -> js960 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p960 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x960"}|}); ("number",{|{"value":960.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[960]}|});
+     ("estimate",{|{"value":960}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E960.decode_response ~fields (parse960 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js960 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo960 u.inputTokens^"/"^fo960 u.outputTokens^"/"^fo960 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p960 "ext resp two fields" (resp [("f",parse960 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b960"}},"usage":{"inputTokens":960,"outputTokens":1920,"totalTokens":2880}}}|});
+  p960 "ext resp extra answer" (resp [("f",parse960 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x960"}}}}|});
+  p960 "ext resp empty env" (resp [("f",parse960 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp960 = A960.Compaction in
+  p960 "comp part full" (match Cp960.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q960");("id",Message.String "i960");("encrypted",Message.String "enc960")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p960 "comp part summary only2" (match Cp960.part_of_json (Message.Object [("provider",Message.String "p960")]) with
+    Some c -> c.provider | None -> "none");
+  p960 "comp part null" (match Cp960.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p960 "comp resp with usage" (match Cp960.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1920)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b960 (u <> None) | None -> "none");
+  p960 "comp resp scalar" (match Cp960.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p960 "comp can forms2" (String.concat "," (List.map (fun m -> b960 (Cp960.can_compact ?mechanism:m Cp960.no_compact_api))
+    [Some "trigger"; Some "auto960"; None]));
+  p960 "comp unsupported trigger2" (match Cp960.unsupported_compaction ~provider:"p960" ~route:"r960" ~mechanism:"trigger960" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p960 "comp unsupported endpoint2" (match Cp960.unsupported_compaction ~provider:"p960" ~route:"r960" ~mechanism:"auto960" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re960 = A960.Request_encoding in
+  p960 "enc of valid2" (String.concat "," (List.map (fun s -> match Re960.of_string s with Some e -> Re960.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none960"]));
+  p960 "enc threshold2" (string_of_int (Re960.fast_gzip_threshold mod 960));
+  p960 "enc headers gzip" (let (hs, body) = Re960.headers ~encoding:Re960.Gzip "hi960" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p960 "enc compress small" (match Re960.compress "x960" (Some Re960.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p960 "enc compress none enc" (match Re960.compress "" (Some Re960.None_encoding) with Some _ -> "some" | None -> "none");
+  p960 "enc decompress plain" (match Re960.decompress Re960.Zstd "not-zstd960" with Some s -> s | None -> "none");
+  (* route *)
+  let module R960 = A960.Route_adapter in
+  let proto : (Json.t, string, int) R960.protocol = { id="p1920";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R960.http ~name:"n960" ~kind:"k960" ~protocol:proto ~path:"/v960/" in
+  let model = { R960.id="m960"; provider="prov960"; api } in
+  let reqh = R960.request ~model:{model with api=R960.with_base_url api "http://h"} ~prompt:"yo960" in
+  p960 "route compile slash" (match R960.compile reqh with Ok pr -> pr.url ^ " " ^ js960 pr.body | Error e -> e.message);
+  p960 "route terminal ok" (match R960.require_terminal ~route:"r960"
+      [Turn.Text_delta{id="1";text="only960";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p960 "route terminal no finish" (match R960.require_terminal ~route:"r960"
+      [Turn.Text_delta{id="1";text="hi960";native=None}; Turn.Text_delta{id="2";text="more960";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p960 "route stream empty" (match R960.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p960 "route generate finish2" (match R960.generate ~send:(fun ~url:_ ~body:_ -> "x960\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all960 = List.rev !collected960 in
+   let slice960 a960 b960 =
+     List.filteri (fun i960 _ -> i960 >= a960 && i960 < b960) all960
+   in
+   check "D960 1 token sub sum"
+     (slice960 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.391";
+        "0.";
+        "960.";
+        "0.5" ])
+   ;
+   check "D960 2 visible tool-result"
+     (slice960 8 16 =
+      [
+        "1920.";
+        "960.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a960\":true}}";
+        "{\"type\":\"content\",\"value\":\"x960\"}";
+        "{\"type\":\"Error\",\"value\":960}" ])
+   ;
+   check "D960 3 is-value sanitize"
+     (slice960 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D960 4 sanitize json allow repair"
+     (slice960 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D960 5 repair parse-partial"
+     (slice960 32 40 =
+      [
+        "79393630090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b960\"";
+        "{\"\239\191\189k960\":1920}";
+        "{\"a\":[{\"b960\":[{\"c960\":\"960\239\191\189\"}]}]}";
+        "12 0 496 960 384 0 0 10";
+        "{\\\"j\\\":[960,],}" ])
+   ;
+   check "D960 6 parse-partial shapes"
+     (slice960 40 48 =
+      [
+        "{'k':1920}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u960x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[960,1920]";
+        "{\"a\":960}" ])
+   ;
+   check "D960 7 parse-partial allow merge"
+     (slice960 48 56 =
+      [
+        "\"x960\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "960" ])
+   ;
+   check "D960 8 merge cost-matches"
+     (slice960 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s960\"";
+        "[960,1920]";
+        "{}";
+        "[960e-999]";
+        "[960]";
+        "\"s960\"";
+        "960" ])
+   ;
+   check "D960 9 cost-matches ops"
+     (slice960 64 72 =
+      [
+        "true";
+        "[960]";
+        "Infinity";
+        "-Infinity";
+        "960";
+        "[960]";
+        "{\"a\":1920}";
+        "{\"a\":[1920]}" ])
+   ;
+   check "D960 10 override factor"
+     (slice960 72 80 =
+      [
+        "{\"a\":960,\"b\":1920,\"c\":2880}";
+        "{\"a\":960}";
+        "{\"a\":{\"b\":{\"d\":1920},\"c\":1920}}";
+        "{\"a\":1920,\"when\":{\"x\":960}}";
+        "{\"a\":960}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D960 11 factor estimate"
+     (slice960 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D960 12 estimate facts trim encode"
+     (slice960 88 96 =
+      [
+        "false";
+        "{\"price\":960,\"overrides\":\"x960\"}";
+        "{\"price\":960,\"overrides\":[960]}";
+        "{\"price\":2880,\"overrides\":[{\"price\":1920},{\"when\":{},\"price\":2880}],\"when\":{}}";
+        "{\"price\":1920,\"overrides\":[{\"when\":{\"x\":{\"equals\":960}},\"price\":1920},{\"price\":2880}],\"when\":{\"x\":{\"equals\":960}}}";
+        "1.";
+        "1920.";
+        "1." ])
+   ;
+   check "D960 13 encode valid-url"
+     (slice960 96 104 =
+      [
+        "1.";
+        "960.";
+        "1.";
+        "960.";
+        "0.";
+        "1920.";
+        "0.";
+        "960." ])
+   ;
+   check "D960 14 valid-url query endpoint"
+     (slice960 104 112 =
+      [
+        "0.";
+        "1920.";
+        "nan";
+        "serviceTier=priority960,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=960h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1920.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h960/api";
+        "" ])
+   ;
+   check "D960 15 endpoint normalize"
+     (slice960 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~960._-";
+        "x%20y%25z960";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D960 16 normalize fold"
+     (slice960 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=960#frag&z=";
+        "http://h/p?b=v960";
+        "http://h/p?a=960&b=1920";
+        "http://h/p?a=960&a=1920";
+        "http://h/api/v960" ])
+   ;
+   check "D960 17 fold secret auth"
+     (slice960 128 136 =
+      [
+        "http://h/v960/?a=960&a=1920";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first960] | assistant:[call:c960/f960] | tool:[res:c960/f960={\"type\":\"text\",\"value\":\"ok960\"}]";
+        "assistant:[call:960/h960] | tool:[res:960/h960={\"type\":\"text\",\"value\":\"ok960\"}]";
+        "assistant:[call:960/f,call:1920/g] | tool:[res:960/f={\"type\":\"text\",\"value\":\"a960\"},res:1920/g={\"type\":\"text\",\"value\":\"dup960\"}]";
+        "developer:[text:dev960]";
+        "user:[file:{\"uri\":\"u960.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:960/f] | tool:[res:960/f={\"type\":\"text\",\"value\":\"x960\"}]" ])
+   ;
+   check "D960 18 auth headers api-key"
+     (slice960 136 144 =
+      [
+        "user:[text:mid960] | tool:[res:960/f={\"type\":\"text\",\"value\":\"x960\"}]";
+        "T:a960b960,R:r960";
+        "none";
+        "Some:part960";
+        "t960a,t960a";
+        "T:ghost960";
+        "T:fin960b960";
+        "R:r960" ])
+   ;
+   check "D960 19 auth custom media kind"
+     (slice960 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "960";
+        "X-A=960,x-a=1920,x-c=2880";
+        "X-B=1920";
+        "Ok authorization=Bearer  ";
+        "Ok =v960";
+        "Ok authorization=Bearer v960";
+        "Ok " ])
+   ;
+   check "D960 20 media detect extension"
+     (slice960 152 160 =
+      [
+        "Ok authorization=Bearer env960";
+        "Err :Missing auth credential: ";
+        "Ok a=960,b=1920";
+        "Ok b=960";
+        "Authentication:Missing auth credential: ";
+        "Err K960:K960 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D960 21 media data-url base64"
+     (slice960 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D960 22 base64 make inline"
+     (slice960 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/960";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D960 23 inline source asset"
+     (slice960 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D960 24 asset gateway resolve"
+     (slice960 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,OTYw";
+        "application/octet-stream|url:https://h/x960.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x960.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D960 25 resolve select cache"
+     (slice960 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y960.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f960\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a960.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t960.png";
+        "all" ])
+   ;
+   check "D960 26 cache manual breakpoints"
+     (slice960 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D960 27 breakpoints places partial"
+     (slice960 208 216 =
+      [
+        "true false none";
+        "tools[ns960(1),b960*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t960*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D960 28 partial extraction"
+     (slice960 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi960\"}";
+        "";
+        "none";
+        "new960";
+        "old960";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D960 29 extraction decode response"
+     (slice960 224 232 =
+      [
+        "/a/b/c960|//";
+        "{\"model\":\"m960\",\"state\":\"input960\",\"fields\":{\"h960\":{\"type\":\"text\"},\"i960\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x960\"}";
+        "{\"value\":960.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[960]}" ])
+   ;
+   check "D960 30 compaction encoding"
+     (slice960 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b960\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q960/i960";
+        "none";
+        "none" ])
+   ;
+   check "D960 31 encoding route"
+     (slice960 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger960";
+        "Unknown compaction mechanism: auto960";
+        "gzip,zstd,none,none";
+        "512";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D960 32 route terminal stream"
+     (slice960 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v960/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
