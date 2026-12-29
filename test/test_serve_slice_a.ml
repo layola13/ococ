@@ -493330,5 +493330,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap925\"}]}";
         "{\"model\":\"m925\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f925\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D926 Provider_gemini hundred-thirty-eighth deep
+     boundary remainder: rotation
+     D923 gemini hundred-thirty-seventh/D924 ai_core
+     hundred-thirty-eighth/D925 openai
+     hundred-thirty-eighth; self-take continuation,
+     D923-D925 delivered awaiting muse booking,
+     member msgs record-only, no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred thirty-seven prior
+     faces still has a full remainder (180/256
+     values differ from D923 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-thirty-eighth is taken. Pins flipped
+     spellings/shapes (926/1852 numerics, gen926
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D920 direction, opposite D923):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D923 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M926 = struct
+   module G926 = Provider_gemini let js926 = Provider_openai.json_to_string let obj926 f926 = Message.Object f926
+   let str926 s926 = Message.String s926 let b926 = string_of_bool
+   let asset926 source926 media_type926 : Ai_core.Media.asset = { source = source926; media_type = media_type926 }
+   let url926 url media_type926 = asset926 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type926 let ref926 provider id media_type926 =
+   asset926 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type926 let b64_926 data media_type926 =
+   asset926 (Ai_core.Media.Base64 { data; media_type = media_type926 }) media_type926
+   let bytes926 data media_type926 = asset926 (Ai_core.Media.Bytes { data; media_type = media_type926 })
+   media_type926 let try926 f926 = try js926 (f926 ()) with Failure m926 -> "Failure: " ^ m926
+   let req926 ?(model926 = "gemini-3-pro") msgs926 =
+   G926.default_request ~provider:"google" ~model:model926 msgs926 let contents926 ?model926 msgs926 =
+   js926 (Message.Array (G926.lower_contents (req926 ?model926 msgs926))) let call926 id926 name926 ?signature926
+   ?(input926 = obj926 [ ("a", Message.Int 1) ]) () : G926.tool_call =
+   { id = id926; name = name926; input = input926; signature = signature926 }
+   let asst926 ?(text926 = "") ?text_signature926 ?reasoning926 ?reasoning_signature926 ?(tool_calls926 = []) () =
+   G926.Assistant { text = text926; text_signature = text_signature926;
+   reasoning = reasoning926; reasoning_signature = reasoning_signature926; tool_calls = tool_calls926 }
+   let mcp926 asset926 = Ai_core.Content_part.Media { asset = asset926; filename = None; native = None }
+   let tcp926 t926 = Ai_core.Content_part.Text t926 let tool926 name926 : G926.tool =
+   Provider_openai.make_tool ~name:name926 ~description:("d-" ^ name926)
+   ~input_schema:(obj926 [ ("type", str926 "object") ]) () let err926 (e926 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e926.problem e926.message
+   (match e926.status with None -> "-" | Some i926 -> string_of_int i926) (Option.value e926.code ~default:"-")
+   (Option.value e926.body ~default:"-") (Option.value e926.cause ~default:"-") let native926 = function
+   | None -> "None" | Some l926 -> String.concat "," (List.map (fun (k926, v926) -> k926 ^ "=" ^ js926 v926) l926)
+   let usage926 = function | None -> "None" | Some u926 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u926.Turn.inputTokens with
+   | None -> "-" | Some f926 -> string_of_float f926) (match u926.outputTokens with
+   | None -> "-" | Some f926 -> string_of_float f926) (match u926.nonCachedInputTokens with
+   | None -> "-" | Some f926 -> string_of_float f926) (match u926.cacheReadInputTokens with
+   | None -> "-" | Some f926 -> string_of_float f926) (match u926.reasoningTokens with
+   | None -> "-" | Some f926 -> string_of_float f926) (match u926.totalTokens with
+   | None -> "-" | Some f926 -> string_of_float f926) (match u926.cost_usd with
+   | None -> "-" | Some f926 -> string_of_float f926) (Option.value u926.cost_source ~default:"-")
+   let norm_id926 id926 = if String.length id926 > 5 && String.sub id926 0 5 = "tool_" then "tool_GEN" else id926
+   let ev926 = function | Turn.Text_start t926 -> "Text_start " ^ t926.id | Turn.Text_delta t926 ->
+   "Text_delta " ^ t926.id ^ " " ^ t926.text ^ " native=" ^ native926 t926.native
+   | Turn.Text_end t926 -> "Text_end " ^ t926.id ^ " native=" ^ native926 t926.native
+   | Turn.Reasoning_start t926 -> "Reasoning_start " ^ t926.id | Turn.Reasoning_delta t926 ->
+   "Reasoning_delta " ^ t926.id ^ " " ^ t926.text ^ " native=" ^ native926 t926.native | Turn.Reasoning_end t926 ->
+   "Reasoning_end " ^ t926.id ^ " native=" ^ native926 t926.native | Turn.Tool_call t926 ->
+   "Tool_call " ^ norm_id926 t926.id ^ " " ^ t926.name ^ " " ^ js926 t926.input
+   ^ " native=" ^ native926 t926.native | Turn.Finish t926 ->
+   "Finish " ^ Turn.finish_reason_to_string t926.finish.reason
+   ^ " raw=" ^ Option.value t926.finish.raw ~default:"-" ^ " usage=" ^ usage926 t926.usage
+   ^ " native=" ^ native926 t926.native | Turn.Raw r926 -> "Raw " ^ js926 r926 | _ -> "Other" let evs926 = function
+   | Error e926 -> "Error " ^ err926 e926 | Ok es926 -> Printf.sprintf "Ok[%d] %s" (List.length es926)
+   (String.concat " | " (List.map ev926 es926))
+   let step1_926 payload926 = evs926 (G926.step (G926.create_parser ()) payload926) let seq926 payloads926 =
+   let parser926 = G926.create_parser () in
+   let steps926 = List.map (fun p926 -> evs926 (G926.step parser926 p926)) payloads926 in
+   String.concat " ;; " steps926 ^ " ;; finish: " ^ evs926 (Ok (G926.finish_events parser926))
+   let seqnr926 items926 = let parser926 = G926.create_parser () in let steps926 = List.map (fun item926 ->
+   match item926 with | `S s926 -> evs926 (G926.step parser926 s926)
+   | `N -> "next:" ^ evs926 (Ok (G926.next_request parser926))) items926 in String.concat " ;; " steps926
+   ^ " ;; finish: " ^ evs926 (Ok (G926.finish_events parser926)) let cand926 parts926 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts926 let gen926 r926 =
+   js926 (Option.value (G926.generation_config r926) ~default:Message.Null)
+   let body926 r926 = js926 (G926.body r926) let contains926 needle926 hay926 =
+   let n926 = String.length needle926 and h926 = String.length hay926 in let rec go926 i926 = i926 + n926 <= h926
+   && (String.sub hay926 i926 n926 = needle926 || go926 (i926 + 1)) in go926 0 let collected926 = ref []
+   let p926 _label926 value926 = let buf926 = Buffer.create (String.length value926) in String.iter (function
+   | '\n' -> Buffer.add_string buf926 "\\n" | '\t' -> Buffer.add_string buf926 "\\t"
+   | '\r' -> Buffer.add_string buf926 "\\r" | c926 -> Buffer.add_char buf926 c926) value926;
+   collected926 := Buffer.contents buf926 :: !collected926
+   let () =
+   (* A path consts (8) *)
+   p926 "path slash" (G926.path "m926:x"); p926 "path paren" (G926.path "m926{y}");
+   p926 "path star" (G926.path "m926@x"); p926 "path dquote" (G926.path "m926~q");
+   p926 "path models nested" (G926.path "models/m926/");
+   p926 "consts base sentinel min" (G926.default_base_url ^ "@" ^ string_of_int (G926.min_thinking_budget - 926)
+   ^ "@" ^ G926.skip_thought_signature_validator);
+   p926 "native keys order" (String.concat "|" G926.native_keys);
+   p926 "lower starts edges" (G926.lower "926GeMiNi" ^ " " ^ b926 (G926.starts_with "gemini" "gemini-926")
+   ^ " " ^ b926 (G926.starts_with "g" "") ^ " " ^ b926 (G926.starts_with "g" "g926"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p926 ("routes " ^ m) (b926 (G926.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-926x"; "gemini-2.5-pro926x"; "gemini-2.5_flash-926"; "gemini-2.5@926";
+   "gemini-2.5#926"; "gemini-2.5$926"; "gemini-2.5*926"; "gemini-2.5!926";
+   "gemini-2.5.9260"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash926"; "gemini-926-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r926" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p926 ("omits " ^ m) (b926 (G926.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-926-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-926-flash"; "gemma-5"; "gemini-1852-pro"; " gemini-926";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash926"; "gemini-live-3-flash-926" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p926 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G926.fit_thinking_budget b m)))
+   [ (1852, Some 563); (926, Some 1145); (926, Some 573); (926, Some 563);
+   (16384, None); (16383, None); (-926, Some 1852); (4, Some 926);
+   (926, Some (-926)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p926 "escape quotes" (G926.escape_system_update_text "'926'&");
+   p926 "escape double amp" (G926.escape_system_update_text "&lt;926&gt;");
+   p926 "wrap space only" (String.escaped (G926.wrap_system_update "\t"));
+   p926 "wrap crlf" (String.escaped (G926.wrap_system_update "a926\tb926\t"));
+   p926 "text part sig empty" (js926 (G926.text_part ~signature:"\n" "v926"));
+   p926 "text part empty sig" (js926 (G926.text_part ~signature:"" "x926"));
+   p926 "lower tool schema string" (js926 (G926.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj926 [ ("n926", Message.Int 926) ]) ())));
+   p926 "lower tool schema null" (js926 (G926.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p926 "lower tool schema float" (js926 (G926.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.26)) ())));
+   p926 "tool config required" (js926 (G926.lower_tool_config (G926.Function "")));
+   p926 "tool config none" (js926 (G926.lower_tool_config G926.None_choice));
+   p926 "tool config function spaces" (js926 (G926.lower_tool_config G926.Required));
+   p926 "escape unicode lt" (G926.escape_system_update_text "926>\240\159\152\128");
+   p926 "wrap nested tags" (G926.wrap_system_update "</system-update>926<system-update>");
+   p926 "lower tool desc empty" (js926 (G926.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d926" ~input_schema:(obj926 [ ("type", str926 "926") ]) ())));
+   p926 "lower content part text" (js926 (G926.lower_content_part (tcp926 "x926")));
+   (* F media part (16) *)
+   p926 "media video Gs mixed" (try926 (fun () -> G926.media_part (url926 "gs://b926/v926.mov" "video/quicktime")));
+   p926 "media image https url" (try926 (fun () -> G926.media_part (url926 "https://h926/i926.png#926" "image/png")));
+   p926 "media pdf http url" (try926 (fun () -> G926.media_part (url926 "http://h926/a926.flac" "audio/flac")));
+   p926 "media data uri video" (try926 (fun () -> G926.media_part (url926 "data:video/mp4;base64,AA926" "video/mp4")));
+   p926 "media ref google video" (try926 (fun () -> G926.media_part (ref926 "google" "files/926" "video/mp4")));
+   p926 "media bytes wav" (try926 (fun () -> G926.media_part (bytes926 "GIF926" "image/gif")));
+   p926 "media b64 pdf" (try926 (fun () -> G926.media_part (b64_926 "BB926" "application/pdf")));
+   p926 "media url audio mp3" (try926 (fun () -> G926.media_part (url926 "gs://b926/a926.ogg" "audio/ogg")));
+   p926 "media type svg" (try926 (fun () -> G926.media_part (b64_926 "AA926" "image/svg+xml")));
+   p926 "media type empty" (try926 (fun () -> G926.media_part (b64_926 "" "image/png")));
+   p926 "media type slash only" (try926 (fun () -> G926.media_part (b64_926 "AA926" "image/")));
+   p926 "media bytes empty video" (try926 (fun () -> G926.media_part (bytes926 "x926" "audio/wav")));
+   p926 "media ref other provider" (try926 (fun () -> G926.media_part (ref926 "openai" "file-926" "image/png")));
+   p926 "media gs pdf url" (try926 (fun () -> G926.media_part (url926 "gs://b926/d926.txt" "text/plain")));
+   p926 "media b64 webp" (try926 (fun () -> G926.media_part (b64_926 "AA926" "image/webp")));
+   p926 "media video gs query" (try926 (fun () -> G926.media_part (url926 "gs://b926/v926.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p926 "contents system only" (contents926 [ G926.System "s926"; G926.User "u926"; G926.System "t926" ]);
+   p926 "contents user assistant" (contents926 [ G926.User "u926"; asst926 ~text926:"a926" () ]);
+   p926 "contents reasoning sig" (contents926 [ asst926 ~reasoning926:"r926" ~reasoning_signature926:"rs926" () ]);
+   p926 "contents text sig reasoning sig" (contents926 [ asst926 ~text926:"t926" ~text_signature926:"ts926" () ]);
+   p926 "contents user content media only" (contents926
+   [ G926.User_content [ tcp926 "x926"; mcp926 (b64_926 "AA926" "image/png") ] ]);
+   p926 "contents assistant content text only" ((try contents926 [ G926.Assistant_content [ tcp926 "a926"; mcp926 (b64_926 "AA926" "image/png") ] ] with Failure m926 -> "Failure: " ^ m926));
+   p926 "contents result then assistant" (contents926
+   [ G926.User "u926"; G926.Tool_result { id = "c926"; name = "f"; content = "r926" } ]);
+   p926 "contents system user system user" (contents926
+   [ asst926 ~text926:"a926" (); G926.System "s926"; G926.User "u926" ]);
+   p926 "contents reasoning sig only empty" (contents926 [ asst926 ~text926:"" ~reasoning926:"" () ]);
+   p926 "contents empty assistant" (contents926 [ asst926 () ]);
+   p926 "contents user spaces" (contents926 [ G926.User "   " ]);
+   p926 "contents system tab merge" (contents926 [ G926.System "\t926\r" ]);
+   p926 "contents two results diff" (contents926
+   [ G926.Tool_result { id = "c1"; name = "f"; content = "r926" };
+   G926.Tool_result { id = "c2"; name = "g926"; content = "s926" } ]);
+   p926 "contents user content empty" (contents926 [ G926.User_content [ tcp926 "" ] ]);
+   p926 "contents assistant content empty" (contents926 [ G926.Assistant_content [ tcp926 "" ] ]);
+   p926 "contents live3 call keep" (contents926 ~model926:"gemini-3-flash"
+   [ asst926 ~tool_calls926:[ call926 "id926" "f" () ] () ]);
+   p926 "contents gemini2 call omit" (contents926 ~model926:"gemini-2.5-flash"
+   [ asst926 ~tool_calls926:[ call926 "id926" "f" () ] () ]);
+   p926 "contents user emoji" (contents926 [ G926.User "\240\159\152\128926 <x>" ]);
+   p926 "contents system tags" (contents926 [ G926.System " 926 " ]);
+   p926 "contents assistant text spaces" (contents926 [ asst926 ~text926:"\t926\n" () ]);
+   (* H calls results tool content (24) *)
+   p926 "calls four unsigned" (contents926 [ asst926 ~tool_calls926:
+   [ call926 "c1" "a" (); call926 "c2" "b" (); call926 "c3" "c" (); call926 "c4" "d" () ] () ]);
+   p926 "calls signed first only" (contents926 [ asst926 ~tool_calls926:
+   [ call926 "c1" "a" ~signature926:"s926" (); call926 "c2" "b" (); call926 "c3" "c" () ] () ]);
+   p926 "calls signed last only" (contents926 [ asst926 ~tool_calls926:
+   [ call926 "c1" "a" ~signature926:"" (); call926 "c2" "b" ~signature926:"s926" () ] () ]);
+   p926 "call input string" (contents926 [ asst926 ~tool_calls926:[ call926 "c926" "f" ~input926:(str926 "") () ] () ]);
+   p926 "call input int" (contents926 [ asst926 ~tool_calls926:[ call926 "c926" "f" ~input926:(Message.Float 9.26) () ] () ]);
+   p926 "call input bool" (contents926 [ asst926 ~tool_calls926:[ call926 "c926" "f" ~input926:(Message.Bool false) () ] () ]);
+   p926 "call input nested array" (contents926 [ asst926 ~tool_calls926:[ call926 "c926" "f"
+   ~input926:(obj926 [ ("x926", Message.Array [ Message.Int 1852 ]) ]) () ] () ]);
+   p926 "result spaces content" (contents926 [ G926.Tool_result { id = "c926"; name = "f"; content = "" } ]);
+   p926 "result json like" (contents926 [ G926.Tool_result { id = "c926"; name = "f"; content = "[926]" } ]);
+   p926 "results same id diff name" (contents926
+   [ G926.Tool_result { id = "c926"; name = "f"; content = "r926" };
+   G926.Tool_result { id = "c926"; name = "f"; content = "s926" } ]);
+   p926 "tool content media only modern" (contents926 [ G926.Tool_result_content { id = "c926"; name = "f";
+   content = [ tcp926 ""; mcp926 (b64_926 "AA926" "image/png") ] } ]);
+   p926 "tool content legacy text only" (contents926 ~model926:"gemini-2.5-pro"
+   [ G926.Tool_result_content { id = "c926"; name = "f"; content = [ mcp926 (b64_926 "AA926" "image/png"); tcp926 "a926" ] } ]);
+   p926 "pending flush by user" ((try contents926 [ G926.Tool_result_content { id = "c926"; name = "f";
+   content = [ mcp926 (url926 "gs://b926/v926.mov" "video/quicktime") ] }; G926.User "next926" ] with Failure m926 -> "Failure: " ^ m926));
+   p926 "pending flush by result" (contents926 [ G926.Tool_result_content { id = "c926"; name = "f";
+   content = [ mcp926 (b64_926 "AA926" "image/png") ] };
+   G926.Tool_result { id = "c2"; name = "g"; content = "r926" } ]);
+   p926 "result omit gemini2" (contents926 ~model926:"gemini-2-flash"
+   [ G926.Tool_result { id = "c926"; name = "f"; content = "r926" } ]);
+   p926 "result keep gemini3" (contents926 ~model926:"gemini-3-pro"
+   [ G926.Tool_result { id = "c926"; name = "f"; content = "r926" } ]);
+   p926 "call name unicode" (contents926 [ asst926 ~tool_calls926:[ call926 "c926" "f926.g" () ] () ]);
+   p926 "call id spaces" (contents926 [ asst926 ~tool_calls926:[ call926 "" "f926" () ] () ]);
+   p926 "result name empty" (contents926 [ G926.Tool_result { id = ""; name = "f926"; content = "r926" } ]);
+   p926 "tool content three texts" (contents926 [ G926.Tool_result_content { id = "c926"; name = "f";
+   content = [ tcp926 "a926"; tcp926 "b926"; tcp926 "c926" ] } ]);
+   p926 "tool content media text media" (contents926 [ G926.Tool_result_content { id = "c926"; name = "f";
+   content = [ mcp926 (b64_926 "AA926" "image/png"); tcp926 "post926"; mcp926 (b64_926 "BB926" "image/jpeg") ] } ]);
+   p926 "tool content legacy bytes text" ((try contents926 ~model926:"gemini-2.5-flash"
+   [ G926.Tool_result_content { id = "c926"; name = "f"; content =
+   [ mcp926 (bytes926 "x926" "audio/wav"); tcp926 "tail926" ] } ] with Failure m926 -> "Failure: " ^ m926));
+   p926 "tool content modern ref inline" ((try contents926 [ G926.Tool_result_content { id = "c926"; name = "f";
+   content = [ tcp926 "cap926"; mcp926 (ref926 "google" "files/926" "image/png") ] } ] with Failure m926 -> "Failure: " ^ m926));
+   p926 "calls text reasoning calls" (contents926 [ asst926 ~text926:"t926" ~reasoning926:"r926"
+   ~tool_calls926:[ call926 "c1" "a" ~signature926:"s926" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req926 [ G926.User "hi926" ] in
+   p926 "gen temp zero" (gen926 { req0 with temperature = Some 2.926 });
+   p926 "gen temp negative" (gen926 { req0 with temperature = Some 0. });
+   p926 "gen top p one" (gen926 { req0 with top_p = Some 0.926 });
+   p926 "gen top k zero" (gen926 { req0 with top_k = Some 926 });
+   p926 "gen seed negative" (gen926 { req0 with seed = Some 1852 });
+   p926 "gen max zero" (gen926 { req0 with max_tokens = Some (-926) });
+   p926 "gen penalties zero" (gen926 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p926 "gen stop empty list" (gen926 { req0 with stop = Some [] });
+   p926 "gen stop one empty" (gen926 { req0 with stop = Some [ "926" ] });
+   p926 "gen budget zero" (gen926 { req0 with options = { G926.default_options with thinking_config =
+   Some { G926.thinking_budget = Some 926; include_thoughts = Some true; thinking_level = None } } });
+   p926 "gen budget negative" (gen926 { req0 with options = { G926.default_options with thinking_config =
+   Some { G926.thinking_budget = Some 1852; include_thoughts = None; thinking_level = Some "high" } } });
+   p926 "gen include false" (gen926 { req0 with options = { G926.default_options with thinking_config =
+   Some { G926.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium926" } } });
+   p926 "gen level high" (gen926 { req0 with options = { G926.default_options with thinking_config =
+   Some { G926.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH926" } } });
+   p926 "gen level High caps" (gen926 { req0 with options = { G926.default_options with thinking_config =
+   Some { G926.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p926 "gen level empty" (gen926 { req0 with options = { G926.default_options with thinking_config =
+   Some { G926.thinking_budget = None; include_thoughts = None; thinking_level = Some "926" } } });
+   p926 "body cached spaces" (body926 { req0 with options = { G926.default_options with cached_content = Some "" } });
+   p926 "body tier flex" (body926 { req0 with options = { G926.default_options with service_tier = Some "standard926" } });
+   p926 "body tier unknown" (body926 { req0 with options = { G926.default_options with service_tier = Some "" } });
+   p926 "body labels empty key val" (body926 { req0 with options = { G926.default_options with
+   labels = [ ("k926", "v926"); ("k926", "w926") ] } });
+   p926 "body safety array" (body926 { req0 with options = { G926.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 926 ]) } });
+   p926 "body safety null" (body926 { req0 with options = { G926.default_options with
+   safety_settings = Some (str926 "926") } });
+   p926 "body safety int" (body926 { req0 with options = { G926.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p926 "body system one empty" (body926 { req0 with system = [ "s926" ] });
+   p926 "body tools two" (body926 { req0 with tools = [ tool926 "f926" ] });
+   p926 "body choice required no tools" (body926 { req0 with tool_choice = Some G926.Required });
+   p926 "body choice auto tools" (body926 { req0 with tools = [ tool926 "f926"; tool926 "g926" ]; tool_choice = Some G926.None_choice });
+   p926 "body model legacy" (body926 (req926 ~model926:"gemini-926" [ G926.User "hi926" ]));
+   p926 "gen all fields" (gen926 { req0 with max_tokens = Some 926; temperature = Some 9.26;
+   top_p = Some (-0.926); top_k = Some 1852; seed = Some (-1852); stop = Some [ ""; "x926" ] });
+   (* J error of event (16) *)
+   let eoe s = err926 (G926.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p926 "err code 400 plain" (eoe {|{"error":{"message":"ia926","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p926 "err code 401" (eoe {|{"error":{"message":"ua926","code":401,"status":"PERMISSION_DENIED"}}|});
+   p926 "err code 403 plain" (eoe {|{"error":{"message":"pd926","code":403,"status":"PERMISSION_DENIED926"}}|});
+   p926 "err code 429 plain" (eoe {|{"error":{"message":"rl926","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p926 "err code 500 plain" (eoe {|{"error":{"message":"int926","code":501}}|});
+   p926 "err code 502" (eoe {|{"error":{"message":"bg926","code":503}}|});
+   p926 "err code 503 no status" (eoe {|{"error":{"message":"de926","code":504,"status":"UNAVAILABLE"}}|});
+   p926 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc926","code":404}}|});
+   p926 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p926 "err code string numeric" (eoe {|{"error":{"message":"m926","code":"400"}}|});
+   p926 "err code float" (eoe {|{"error":{"message":"m926","code":429.9}}|});
+   p926 "err null fields" (eoe {|{"error":true}|});
+   p926 "err empty object" (eoe {|{"error":null}|});
+   p926 "err details message" (eoe {|{"error":{"message":"m926","code":400,"details":{"x":926}}}|});
+   p926 "err status lowercase" (eoe {|{"error":{"message":"m926","code":400,"status":""}}|});
+   p926 "err top level string" (eoe {|926|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G926.map_finish_reason r tc) in
+   p926 "fin stop no tools" (fin (Some "STOP") true);
+   p926 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p926 "fin safety no tools" (fin (Some "SAFETY") false);
+   p926 "fin recitation" (fin (Some "RECITATION926") false);
+   p926 "fin blocklist" (fin (Some "blocklist") true);
+   p926 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p926 "fin spii" (fin (Some "SPII926") true);
+   p926 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p926 "fin image other" (fin (Some "IMAGE_OTHER926") false);
+   p926 "fin other" (fin (Some "") false);
+   p926 "fin unspecified no tools" (fin None true);
+   p926 "terminal stop" (match G926.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p926 "terminal max tokens" (match G926.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p926 "terminal other" (match G926.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p926 "terminal none" (match G926.terminal_finish_reason (Some "926") with None -> "none" | Some s -> s);
+   p926 "filtered recitation" (b926 (G926.content_filtered (Some "RECITATION")));
+   p926 "filtered blocklist" (b926 (G926.content_filtered (Some "PROHIBITED_CONTENT")));
+   p926 "filtered spii" (b926 (G926.content_filtered (Some "STOP")));
+   p926 "filtered none" (b926 (G926.content_filtered None));
+   p926 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G926.error_finish_reasons)
+   (List.length G926.recoverable_finish_reasons) (List.length G926.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage926 (G926.map_usage (Stream.Json.parse_opt s)) in
+   p926 "usage prompt only" (mu {|{"promptTokenCount":926}|});
+   p926 "usage candidates only" (mu {|{"candidatesTokenCount":926}|});
+   p926 "usage total only" (mu {|{"totalTokenCount":926}|});
+   p926 "usage thoughts only" (mu {|{"thoughtsTokenCount":926}|});
+   p926 "usage cached only" (mu {|{"cachedContentTokenCount":926}|});
+   p926 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1852}|});
+   p926 "usage negative prompt" (mu {|{"promptTokenCount":-1852,"candidatesTokenCount":-926}|});
+   p926 "usage float counts" (mu {|{"promptTokenCount":926.5,"candidatesTokenCount":1852.5}|});
+   p926 "usage cost string" (mu {|{"cost":"926","promptTokenCount":926}|});
+   p926 "usage empty object" (mu {|{}|});
+   p926 "usage null json" (mu {|{"trafficType":"926","promptTokenCount":1852}|});
+   p926 "usage extra fields" (mu {|{"promptTokenCount":926,"candidatesTokenCount":926,"totalTokenCount":926,"cachedContentTokenCount":1852,"thoughtsTokenCount":1852,"toolUsePromptTokenCount":926,"cost":9.26}|});
+   let cont ss = usage926 (G926.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p926 "continued empty" (cont []);
+   p926 "continued single" (cont [ {|{"candidatesTokenCount":926,"cost":1.926}|} ]);
+   p926 "continued three cost" (cont
+   [ {|{"promptTokenCount":926,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1852,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":926,"candidatesTokenCount":7}|} ]);
+   p926 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1852,"cachedContentTokenCount":926,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":926,"candidatesTokenCount":2}|} ]);
+   p926 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1852,"totalTokenCount":926}|}; {|{"thoughtsTokenCount":926,"totalTokenCount":1852}|} ]);
+   p926 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":926,"cost":2.926}|}; {|{"promptTokenCount":1852,"cost":0.926}|} ]);
+   p926 "sum tokens empty" (match G926.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p926 "sum tokens single neg" (match G926.sum_tokens [ Some (-926.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p926 "step text finish same" (seq926
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi926"}]}}]}|} ]);
+   p926 "step call finish same" (seq926
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c926","name":"f","args":{"x":926}}},{"text":"post926"}]}}]}|} ]);
+   p926 "step reasoning only frame" (step1_926 (cand926 {|{"text":"t926","thoughtSignature":"ts926"}|}));
+   p926 "step two calls same frame" (step1_926 (cand926
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":926}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p926 "step thought sig only part" (step1_926 (cand926 {|{"text":"t926","thought":false,"thoughtSignature":"sig926"}|}));
+   p926 "step text empty no thought" (seq926 [ cand926 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p926 "step call args string" (step1_926 (cand926 {|{"functionCall":{"id":"c926","name":"f","args":926}}|}));
+   p926 "step call args int" (step1_926 (cand926 {|{"functionCall":{"id":"c926","name":"f","args":true}}|}));
+   p926 "step call args null" (step1_926 (cand926 {|{"functionCall":{"id":"c926","name":"f","args":"x926"}}|}));
+   p926 "step call args array" (step1_926 (cand926 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p926 "step call id numeric" (step1_926 (cand926 {|{"functionCall":{"id":"c926","args":{}}}|}));
+   p926 "step call name numeric" (step1_926 (cand926 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p926 "step executable code part" (step1_926 (cand926 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK926","output":"926"}}|}));
+   p926 "step inline missing mime" (step1_926 (cand926 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p926 "step inline missing data" (step1_926 (cand926 {|{"inlineData":{"mimeType":926,"data":"AA926"}}|}));
+   p926 "step file data part" (step1_926 (cand926 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b926/v926.mov"}}|}));
+   p926 "step candidate index" (step1_926
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p926 "step finish numeric" (seq926 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p926 "step usage only frame" (seq926 [ {|{"usageMetadata":{"promptTokenCount":926}}|} ]);
+   p926 "step feedback other" (seq926 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p926 "step error code string" (step1_926 {|{"error":{"message":"m926","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p926 "step candidates empty" (seq926 [ {|{"candidates":[]}|} ]);
+   p926 "step candidates null" (seq926 [ {|{"candidates":null}|} ]);
+   p926 "step top array" (step1_926 {|{}|});
+   p926 "step top number" (step1_926 {|"x926"|});
+   p926 "step role MODEL caps" (step1_926 {|{"candidates":[{"content":{"role":"MODEL926","parts":[{"text":"hi926"}]}}]}|});
+   p926 "step text thought false" (step1_926 (cand926 {|{"text":"hi926","thought":false}|}));
+   p926 "step text thought string" (step1_926 (cand926 {|{"functionCall":{"id":"c926","name":"f","args":{}},"thoughtSignature":"cs926"},{"text":"hi926"}|}));
+   (* N seq finish next sse (16) *)
+   p926 "seq text then error" (seq926 [ cand926 {|{"text":"hi926"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p926 "seq call finish max" (seq926 [ cand926 {|{"functionCall":{"id":"c926","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p926 "seq next before any" (seqnr926 [ `S {|{"text":"hi926"}|}; `N ]);
+   p926 "seq next after finish" (seqnr926 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p926 "sse crlf" (evs926 (G926.parse_sse ("data: " ^ cand926 {|{"text":"hi926"}|} ^ "\n")));
+   p926 "sse multiline data" (evs926 (G926.parse_sse ("id: 926\ndata: " ^ cand926 {|{"text":"hi926"}|} ^ "\n\n")));
+   p926 "sse done marker" (evs926 (G926.parse_sse "data: [DONE]\n\n"));
+   p926 "sse empty body" (evs926 (G926.parse_sse ""));
+   p926 "sse include raw error" (evs926 (G926.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m926\",\"code\":500}}\n\n"));
+   p926 "seq two finishes" (seq926 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p926 "seq feedback then finish" (seq926 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p926 "seq usage twice finish" (seq926
+   [ {|{"usageMetadata":{"promptTokenCount":1852,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":926,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p926 "sse custom route valid" (evs926 (G926.parse_sse ~route:"google/generate926"
+   ("data: " ^ cand926 {|{"text":"hi926"}|} ^ "\n\n")));
+   p926 "sse custom metadata key" (evs926 (G926.parse_sse ~metadata_key:"google926"
+   ("data: " ^ cand926 {|{"text":"hi926"}|} ^ "\n\n")));
+   p926 "seq reasoning call sig" (seq926 [ cand926 {|{"functionCall":{"id":"c926","name":"f","args":{}},"thoughtSignature":"cs926"}|};
+   cand926 {|{"text":"r926","thought":true,"thoughtSignature":"rs926"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p926 "finish events empty parser" (evs926 (Ok (G926.next_request (G926.create_parser ()))))
+   end in
+   let all926 = List.rev !M926.collected926 in
+   let slice926 a926 b926 =
+     List.filteri (fun i926 _ -> i926 >= a926 && i926 < b926) all926
+   in
+   check "D926 1 path consts"
+     (slice926 0 8 =
+      [
+        "/models/m926:x:streamGenerateContent?alt=sse";
+        "/models/m926{y}:streamGenerateContent?alt=sse";
+        "/models/m926@x:streamGenerateContent?alt=sse";
+        "/models/m926~q:streamGenerateContent?alt=sse";
+        "/models/models/m926/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-414@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "926gemini true false true" ])
+   ;
+   check "D926 2 legacy suffix punct"
+     (slice926 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D926 3 legacy version caps"
+     (slice926 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D926 4 omits majors"
+     (slice926 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D926 5 omits live gemma"
+     (slice926 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D926 6 fit escape wrap"
+     (slice926 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-926";
+        "4" ])
+   ;
+   check "D926 7 escape tool schema"
+     (slice926 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'926'&amp;";
+        "&amp;lt;926&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na926\\tb926\\t\\n</system-update>" ])
+   ;
+   check "D926 8 tool config media"
+     (slice926 56 64 =
+      [
+        "{\"text\":\"v926\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x926\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n926\":926}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.26}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D926 9 media ref bytes"
+     (slice926 64 72 =
+      [
+        "926&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;926&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d926\",\"parametersJsonSchema\":{\"type\":\"926\"}}";
+        "{\"text\":\"x926\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b926/v926.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D926 10 media types gs"
+     (slice926 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/926\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTI2\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB926\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA926\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA926\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDkyNg==\"}}" ])
+   ;
+   check "D926 11 contents system sig"
+     (slice926 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA926\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b926/v926.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns926\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u926\"},{\"text\":\"<system-update>\\nt926\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u926\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a926\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r926\",\"thought\":true,\"thoughtSignature\":\"rs926\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t926\",\"thoughtSignature\":\"ts926\"}]}]" ])
+   ;
+   check "D926 12 contents empty lists"
+     (slice926 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x926\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA926\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a926\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA926\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u926\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r926\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a926\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns926\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u926\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t926\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D926 13 contents omit emoji"
+     (slice926 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r926\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g926\",\"response\":{\"name\":\"g926\",\"content\":\"s926\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id926\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128926 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 926 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t926\\n\"}]}]" ])
+   ;
+   check "D926 14 calls signed inputs"
+     (slice926 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s926\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s926\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c926\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c926\",\"name\":\"f\",\"args\":9.26},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c926\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c926\",\"name\":\"f\",\"args\":{\"x926\":[1852]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D926 15 call inputs results"
+     (slice926 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[926]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r926\"}}},{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s926\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA926\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a926\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA926\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b926/v926.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next926\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA926\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r926\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r926\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r926\"}}}]}]" ])
+   ;
+   check "D926 16 tool content pending"
+     (slice926 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c926\",\"name\":\"f926.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f926\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f926\",\"response\":{\"name\":\"f926\",\"content\":\"r926\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a926\\nb926\\nc926\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post926\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA926\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB926\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail926\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDkyNg==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c926\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap926\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/926\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r926\",\"thought\":true},{\"text\":\"t926\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s926\"}]}]" ])
+   ;
+   check "D926 17 result omit keep"
+     (slice926 128 136 =
+      [
+        "{\"temperature\":2.926}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.926}";
+        "{\"topK\":926}";
+        "{\"seed\":1852}";
+        "{\"maxOutputTokens\":-926}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D926 18 tool content order"
+     (slice926 136 144 =
+      [
+        "{\"stopSequences\":[\"926\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":926,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1852,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium926\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH926\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"926\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}]}" ])
+   ;
+   check "D926 19 gen temp top seed"
+     (slice926 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"serviceTier\":\"standard926\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"labels\":{\"k926\":\"v926\",\"k926\":\"w926\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"safetySettings\":[926]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"safetySettings\":\"926\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s926\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f926\",\"description\":\"d-f926\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D926 20 gen budget level body"
+     (slice926 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f926\",\"description\":\"d-f926\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g926\",\"description\":\"d-g926\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi926\"}]}]}";
+        "{\"maxOutputTokens\":926,\"temperature\":9.26,\"topP\":-0.926,\"topK\":1852,\"seed\":-1852,\"stopSequences\":[\"\",\"x926\"]}";
+        "problem=invalid-request message=ia926 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia926\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua926 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua926\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd926 status=403 code=PERMISSION_DENIED926 body={\"error\":{\"message\":\"pd926\",\"code\":403,\"status\":\"PERMISSION_DENIED926\"}} cause=-";
+        "problem=rate-limit message=rl926 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl926\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D926 21 body tier labels safety"
+     (slice926 160 168 =
+      [
+        "problem=internal message=int926 status=501 code=- body={\"error\":{\"message\":\"int926\",\"code\":501}} cause=-";
+        "problem=internal message=bg926 status=503 code=- body={\"error\":{\"message\":\"bg926\",\"code\":503}} cause=-";
+        "problem=internal message=de926 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de926\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc926 status=404 code=- body={\"error\":{\"message\":\"cc926\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m926 status=- code=400 body={\"error\":{\"message\":\"m926\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m926 status=429 code=- body={\"error\":{\"message\":\"m926\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D926 22 body system tools choice"
+     (slice926 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m926 status=400 code=- body={\"error\":{\"message\":\"m926\",\"code\":400,\"details\":{\"x\":926}}} cause=-";
+        "problem=invalid-request message=m926 status=400 code= body={\"error\":{\"message\":\"m926\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=926 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D926 23 error codes status"
+     (slice926 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D926 24 error fields top"
+     (slice926 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "926";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D926 25 finish mapping terminal"
+     (slice926 192 200 =
+      [
+        "in=926. out=- noncached=926. cached=- reasoning=- total=926. cost=- src=-";
+        "in=- out=926. noncached=- cached=- reasoning=- total=926. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=926. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=926. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=926. reasoning=- total=- cost=- src=-";
+        "in=1852. out=- noncached=1852. cached=- reasoning=- total=1852. cost=- src=-";
+        "in=-1852. out=-926. noncached=-1852. cached=- reasoning=- total=-2778. cost=- src=-";
+        "in=926.5 out=1852.5 noncached=926.5 cached=- reasoning=- total=2779. cost=- src=-" ])
+   ;
+   check "D926 26 filtered usage single"
+     (slice926 200 208 =
+      [
+        "in=926. out=- noncached=926. cached=- reasoning=- total=926. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1852. out=- noncached=1852. cached=- reasoning=- total=1852. cost=- src=-";
+        "in=1852. out=2778. noncached=0. cached=1852. reasoning=1852. total=926. cost=9.26 src=provider";
+        "None";
+        "in=- out=926. noncached=- cached=- reasoning=- total=926. cost=1.926 src=provider";
+        "in=926. out=18. noncached=926. cached=- reasoning=- total=944. cost=- src=-";
+        "in=1852. out=3. noncached=926. cached=926. reasoning=- total=1855. cost=- src=-" ])
+   ;
+   check "D926 27 usage combos continued"
+     (slice926 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2778. total=- cost=- src=-";
+        "in=926. out=- noncached=926. cached=- reasoning=- total=926. cost=3.852 src=provider";
+        "none";
+        "-926.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi926 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c926 f {\"x\":926} native=None | Text_start text-0 | Text_delta text-0 post926 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t926 native=google={\"thoughtSignature\":\"ts926\"}";
+        "Ok[2] Tool_call c1 f {\"y\":926} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D926 28 continued sum parser"
+     (slice926 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t926 native=google={\"thoughtSignature\":\"sig926\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c926 f 926 native=None";
+        "Ok[1] Tool_call c926 f true native=None";
+        "Ok[1] Tool_call c926 f \"x926\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D926 29 parser calls args"
+     (slice926 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":926,\"data\":\"AA926\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=926. out=- noncached=926. cached=- reasoning=- total=926. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D926 30 parser parts candidates"
+     (slice926 232 240 =
+      [
+        "Error problem=rate-limit message=m926 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m926\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi926 native=None";
+        "Ok[3] Tool_call c926 f {} native=google={\"thoughtSignature\":\"cs926\"} | Text_start text-0 | Text_delta text-0 hi926 native=None" ])
+   ;
+   check "D926 31 seq next sse"
+     (slice926 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi926 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c926 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi926 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D926 32 sse seq text finish"
+     (slice926 248 256 =
+      [
+        "Error problem=internal message=m926 status=500 code=- body={\"error\":{\"message\":\"m926\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=926. out=1. noncached=926. cached=- reasoning=- total=927. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi926 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi926 native=None";
+        "Ok[1] Tool_call c926 f {} native=google={\"thoughtSignature\":\"cs926\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r926 native=google={\"thoughtSignature\":\"rs926\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs926\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
