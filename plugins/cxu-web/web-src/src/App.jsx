@@ -8,6 +8,7 @@ import { api, asArray, errText, pick, post, unwrap } from "./lib/api.js";
 import { I18N, store } from "./lib/i18n.js";
 import { THEMES, applyTheme, themeById } from "./lib/theme.js";
 import { classifyEvent, normModels, normSession } from "./lib/normalize.js";
+import { mentionFiles, mergeMentioned } from "./lib/mention.js";
 
 // Workbench composition mirroring cxu shell/: top bar,
 // history sidebar, conversation panes (split), right
@@ -132,16 +133,20 @@ export default function App() {
       let sessionId = pane.sessionId;
       if (!sessionId) sessionId = await createSession(pane);
       const cur = panesRef.current[pane.idx];
+      // Mentioned paths are relative to the fs/find workspace
+      // root captured at pick time; mentionFiles joins them
+      // into absolute file:// URIs (original caliber). An
+      // unresolvable mention fails visibly here, before any
+      // chip is cleared, instead of as a backend 400.
+      const mentioned = mentionFiles(cur.mentioned, text);
+      if (mentioned.error !== undefined) {
+        toast(t("sendFailed") + ": @" + mentioned.error, "error");
+        return false;
+      }
       const files = [...cur.attachments.map((a) => ({ uri: a.uri, name: a.name })),
-        ...cur.mentioned.map((p) => {
-          // Backend Prompt.Mention requires {start,end,text}.
-          const tag = "@" + p;
-          const at = text.indexOf(tag);
-          const start = at >= 0 ? at : text.length;
-          return { uri: "file:" + p, name: p,
-            mention: { start, end: start + tag.length, text: tag } };
-        })];
+        ...mentioned.files];
       const sentAttachments = cur.attachments;
+      const sentMentioned = cur.mentioned;
       updatePane(pane.idx, (p) => ({ ...p, sessionId, running: true, liveText: "", liveReasoning: "", liveTools: {},
         attachments: [], mentioned: [],
         messages: [...p.messages, { role: "user", parts: [...(text ? [{ type: "text", text }] : []),
@@ -150,7 +155,12 @@ export default function App() {
         await post("/api/session/" + encodeURIComponent(sessionId) + "/prompt", files.length ? { text, files } : { text });
         return true;
       } catch (e) {
-        updatePane(pane.idx, (p) => ({ ...p, running: false, attachments: sentAttachments }));
+        // Restore chips (attachments and mentioned) so a
+        // failed send loses nothing; merge keeps anything
+        // picked while the send was in flight.
+        updatePane(pane.idx, (p) => ({ ...p, running: false,
+          attachments: [...sentAttachments, ...p.attachments],
+          mentioned: mergeMentioned(sentMentioned, p.mentioned) }));
         toast(t("sendFailed") + ": " + errText(e), "error");
         return false;
       }

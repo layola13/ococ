@@ -4,6 +4,7 @@ import assert from "node:assert";
 import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
+import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentioned } from "./src/lib/mention.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
 import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
@@ -3297,5 +3298,37 @@ ok(expireSyncOutput(syTA.term, 2000) && termText(syTA.term).includes("A-new")
 ok(xq(dx, ["Sync"])
   === `\x1bP1+r${hx("Sync")}=${hx("\x1b[?2026%?%p1%{1}%-%tl%eh%;")}\x1b\\`,
   "XTGETTCAP Sync terminfo value (tmux form)");
+
+// @mention uri construction (P0 2026-12-29): fs/find relative
+// path + location.directory -> absolute file:// URI, original
+// serverFileURL caliber; bare file:relative resolved at "/".
+const mf = (path, directory = "/tmp/ws") =>
+  mentionFile({ path, directory }, "look @" + path + " please");
+ok(mf("hello.txt").uri === "file:///tmp/ws/hello.txt", "mention root uri");
+ok(mf("sub/nested.txt").uri === "file:///tmp/ws/sub/nested.txt", "mention subdir uri");
+ok(mf("sp ace.txt").uri === "file:///tmp/ws/sp%20ace.txt", "mention space encoded");
+ok(mf("中文.txt").uri === "file:///tmp/ws/%E4%B8%AD%E6%96%87.txt", "mention chinese encoded");
+ok(mf("a#b?c%d.txt").uri === "file:///tmp/ws/a%23b%3Fc%25d.txt", "mention #?% encoded not truncated");
+ok(mf("%41.txt").uri === "file:///tmp/ws/%2541.txt", "mention literal %41 stays literal");
+ok(mf("hello.txt", "/tmp/ws/").uri === "file:///tmp/ws/hello.txt", "mention trailing slash root");
+ok(mf("hello.txt", "/").uri === "file:///hello.txt", "mention fs root workspace");
+ok(mf("hello.txt").name === "hello.txt"
+  && mf("hello.txt").mention.start === 5 && mf("hello.txt").mention.end === 15
+  && mf("hello.txt").mention.text === "@hello.txt", "mention name+range");
+ok(mentionFile({ path: "hello.txt", directory: "" }, "@hello.txt") === null,
+  "mention relative without root unresolvable");
+ok(mentionFile("hello.txt", "@hello.txt") === null, "mention legacy string unresolvable");
+ok(mentionFiles([{ path: "a.txt", directory: "/w" }, { path: "b.txt", directory: "" }], "@a.txt @b.txt").error === "b.txt",
+  "mentionFiles surfaces first unresolvable");
+ok(mentionFiles([], "hi").files.length === 0, "mentionFiles empty");
+ok(mf("/elsewhere/x.txt", "").uri === "file:///elsewhere/x.txt", "mention absolute path passthrough");
+ok(joinServerPath("/tmp/ws", "./sub/../hello.txt") === "/tmp/ws/hello.txt", "joinServerPath dot segments");
+ok(serverFileURL("C:\\ws\\a b.txt").href === "file:///C:/ws/a%20b.txt", "serverFileURL windows drive");
+ok(serverFileURL("\\\\host\\share\\a.txt").href === "file://host/share/a.txt", "serverFileURL UNC");
+ok(mergeMentioned([{ path: "a.txt", directory: "/w" }],
+    [{ path: "a.txt", directory: "/w" }, { path: "b.txt", directory: "/w" }]).length === 2,
+  "mergeMentioned restore dedupes, keeps in-flight picks");
+ok(mergeMentioned([{ path: "a.txt", directory: "/w" }], [])[0].path === "a.txt",
+  "mergeMentioned restores sent chips");
 
 console.log(`cxu-web web-src tests: ${n} passed`);
