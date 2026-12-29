@@ -587568,5 +587568,796 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1043 native=google={\"thoughtSignature\":\"rs1043\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1043\"} | Tool_call c1043 f {} native=google={\"thoughtSignature\":\"cs1043\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1044 Ai_core hundred-seventy-eighth deep
+     boundary remainder: rotation D1041 Ai_core
+     hundred-seventy-seventh/D1042 Provider_openai
+     hundred-seventy-seventh/D1043 Provider_gemini
+     hundred-seventy-seventh, next Ai_core
+     hundred-seventy-eighth; self-take
+     continuation, D1041-D1043 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred seventy-seven prior faces still has
+     a full remainder (167/256 values differ
+     from D1041 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1041 with
+     1044/2088 values (gen1044 flips 190/190
+     gen572 pairs reverse b->a, same as D1038,
+     opposite D1041 direction; pair142 forward
+     per D1041 state, see gen1044.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1044 = Ai_core in
+   let module M1044 = Ai_core.Media in
+   let module C1044 = Ai_core.Cache_policy in
+   let js1044 = Json.to_string in
+   let parse1044 s1044 =
+     match Json.parse s1044 with Ok j1044 -> j1044 | Error _ -> failwith s1044
+   in
+   let b1044 = string_of_bool in
+   let mjs1044 =
+     let rec go1044 = function
+       | Message.Null -> "null"
+       | Message.Bool x1044 -> string_of_bool x1044
+       | Message.Int i1044 -> string_of_int i1044
+       | Message.Float f1044 -> string_of_float f1044
+       | Message.String s1044 -> "\"" ^ s1044 ^ "\""
+       | Message.Array xs1044 ->
+           "[" ^ String.concat "," (List.map go1044 xs1044) ^ "]"
+       | Message.Object fs1044 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1044, v1044) -> "\"" ^ k1044 ^ "\":" ^ go1044 v1044) fs1044)
+           ^ "}"
+     in
+     go1044
+   in
+   let fo1044 = function None -> "None" | Some f1044 -> string_of_float f1044 in
+   let hex1044 s1044 =
+     String.concat ""
+       (List.init (String.length s1044)
+          (fun i1044 -> Printf.sprintf "%02x" (Char.code s1044.[i1044])))
+   in
+   let collected1044 = ref [] in
+   let p1044 _label1044 v1044 = collected1044 := v1044 :: !collected1044 in
+  (
+  (* token *)
+  p1044 "sub zero neg" (fo1044 (A1044.subtract_tokens (Some (-1044.)) (Some 1044.)));
+  p1044 "sub inf neginf" (fo1044 (A1044.subtract_tokens (Some infinity) (Some infinity)));
+  p1044 "sub nan" (fo1044 (A1044.subtract_tokens (Some 1044.) (Some nan)));
+  p1044 "sub tiny" (fo1044 (A1044.subtract_tokens (Some 1044.5) (Some 2088.)));
+  p1044 "sum frac pair" (fo1044 (A1044.sum_tokens [Some 1.044; Some 0.431; Some (-1.)]));
+  p1044 "sum big" (fo1044 (A1044.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1044 "sum two none" (fo1044 (A1044.sum_tokens [None; Some 1044.; None]));
+  p1044 "sum cancel" (fo1044 (A1044.sum_tokens [Some (-1044.); Some 1044.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1044 "visible neg o" (string_of_float (A1044.visible_output_tokens (usage (Some 3132.) (Some 1044.))));
+  p1044 "visible r half" (string_of_float (A1044.visible_output_tokens (usage (Some 0.) (Some (-1044.)))));
+  p1044 "visible neg pos r" (string_of_float (A1044.visible_output_tokens (usage None (Some 1044.))));
+  p1044 "visible none r" (string_of_float (A1044.visible_output_tokens (usage (Some (-2088.)) (Some (-1044.)))));
+  (* tool result *)
+  p1044 "trv text type" (js1044 (A1044.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1044 "trv default type" (js1044 (A1044.tool_result_value (Json.Object [("a1044", Json.Bool true)])));
+  p1044 "trv empty type" (js1044 (A1044.tool_result_value ~result_type:"content" (Json.String "x1044")));
+  p1044 "trv caps error" (js1044 (A1044.tool_result_value ~result_type:"Error" (Json.Number "1044")));
+  List.iter (fun s -> p1044 ("is_trv2 "^s) (b1044 (A1044.is_tool_result_value (parse1044 s))))
+    [{|{"type":"error","value":1044}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1044"}|}; {|{"type":"content","value":[{"type":"file","id":"f1044"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1044}]}|};
+     {|{"type":1044,"value":"x"}|};
+     {|[]|}; {|"x1044"|}; {|{"value":1044}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1044 ("san2 "^l) (hex1044 (A1044.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1044\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1044 "sanjson str top" (js1044 (A1044.sanitize_json (Json.String "\xed\xa0\x80b1044")));
+  p1044 "sanjson key surrogate" (js1044 (A1044.sanitize_json (Json.Object [("\xed\xb0\x80k1044",Json.Number "2088")])));
+  p1044 "sanjson nested arr" (js1044 (A1044.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1044",Json.Array [Json.Object [("c1044",Json.String "1044\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1044 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1044.Allow.all land lnot A1044.Allow.atom) (A1044.Allow.atom land A1044.Allow.collection) (A1044.Allow.special lor A1044.Allow.bool) 1044 (A1044.Allow.neg_infinity lor A1044.Allow.infinity) (A1044.Allow.obj land A1044.Allow.arr) (A1044.Allow.str land A1044.Allow.bool) (A1044.Allow.num lor A1044.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1044 ("repair2 "^String.escaped s) (String.escaped (A1044.repair_json s)))
+    [{|{"j":[1044,],}|}; "{'k':2088}"; {|"\ud800\udc00"|}; {|"\u1044x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1044 (match allow with None -> A1044.parse_partial s | Some a -> A1044.parse_partial ~allow:a s)
+    with A1044.Partial_json m -> "Partial:"^m | A1044.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1044 ("pp2 "^String.escaped s) (pp s))
+    ["0b1044"; "[1044,2088}"; {|{"a":1044]|}; "\"x1044\"y"; "[1044;2088]"; "nul1044"; "tru1044"; "fals1044";
+     "[1044.]"; "-.1044"; "1044e-"; "1044."; "\"s1044"; "[1044,2088,]"; {|{a:1044}|};
+     "[1044e-999]"; "\n [ 1044 ] \n"];
+  p1044 "pp allow num str2" (pp ~allow:A1044.Allow.num "\"s1044\"");
+  p1044 "pp allow str num2" (pp ~allow:A1044.Allow.str "1044");
+  p1044 "pp allow arr obj2" (pp ~allow:A1044.Allow.arr "true");
+  p1044 "pp allow obj arr2" (pp ~allow:A1044.Allow.obj "[1044]");
+  p1044 "pp allow inf neg2" (pp ~allow:A1044.Allow.infinity "Infinity");
+  p1044 "pp allow neginf pos2" (pp ~allow:A1044.Allow.neg_infinity "-Infinity");
+  p1044 "pp allow zero arr2" (pp ~allow:0 "1044");
+  p1044 "pp allow atom arr2" (pp ~allow:A1044.Allow.atom "[1044]");
+  (* merge *)
+  p1044 "merge patch scalar over obj" (js1044 (A1044.merge_json (parse1044 {|{"a":{"b":1044,"c":2088}}|}) (parse1044 {|{"a":2088}|})));
+  p1044 "merge arr over arr" (js1044 (A1044.merge_json (parse1044 {|{"a":[1044,2088]}|}) (parse1044 {|{"a":[2088]}|})));
+  p1044 "merge empty obj patch" (js1044 (A1044.merge_json (parse1044 {|{"a":1044,"b":2088}|}) (parse1044 {|{"c":3132}|})));
+  p1044 "merge null base" (js1044 (A1044.merge_json (Json.Array [Json.Number "1044"]) (parse1044 {|{"a":1044}|})));
+  p1044 "merge deep keep sibling" (js1044 (A1044.merge_json (parse1044 {|{"a":{"b":{"d":1044},"c":2088}}|}) (parse1044 {|{"a":{"b":{"d":2088}}}|})));
+  p1044 "merge when in patch only" (js1044 (A1044.merge_json (parse1044 {|{"a":1044}|}) (parse1044 {|{"when":{"x":1044},"a":2088}|})));
+  p1044 "merge num base obj patch" (js1044 (A1044.merge_json (Json.Number "1044") (parse1044 {|{"a":1044}|})));
+  (* cost_matches *)
+  let cm w facts = match A1044.cost_matches (parse1044 w) facts with None -> "None" | Some v -> b1044 v in
+  p1044 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1044 "cm all both true" (cm {|{"all":[{"x":{"equals":1044}},{"y":{"equals":2088}}]}|} [("x",A1044.Fact_number 1044.);("y",A1044.Fact_number 2088.)]);
+  p1044 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1044}},{"y":{"equals":2088}}]}|} [("x",A1044.Fact_number 1044.)]);
+  p1044 "cm not missing" (cm {|{"not":{"x":{"equals":1044}}}|} []);
+  p1044 "cm not scalar" (cm {|{"not":1044}|} []);
+  p1044 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1044.Fact_number 1044.)]);
+  p1044 "cm equals num vs str" (cm {|{"x":{"equals":"s1044"}}|} [("x",A1044.Fact_number 1044.)]);
+  p1044 "cm in nums" (cm {|{"x":{"in":["a1044","b1044"]}}|} [("x",A1044.Fact_string "c1044")]);
+  p1044 "cm lt str bound" (cm {|{"x":{"lt":"2088"}}|} [("x",A1044.Fact_number 1044.)]);
+  p1044 "cm gte eq bound" (cm {|{"x":{"gte":2088}}|} [("x",A1044.Fact_number 2088.)]);
+  p1044 "cm lte over" (cm {|{"x":{"lte":1044}}|} [("x",A1044.Fact_number 2088.)]);
+  p1044 "cm unknown key cond" (cm {|{"x":{"between":1044}}|} [("x",A1044.Fact_number 2088.)]);
+  (* override/factor *)
+  p1044 "override overrides null" (js1044 (A1044.cost_override (parse1044 {|{"price":1044,"overrides":"x1044"}|}) []));
+  p1044 "override string item" (js1044 (A1044.cost_override (parse1044 {|{"price":1044,"overrides":[1044]}|}) []));
+  p1044 "override no when match" (js1044 (A1044.cost_override (parse1044 {|{"price":1044,"overrides":[{"price":2088},{"when":{},"price":3132}]}|}) []));
+  p1044 "override when missing fact" (js1044 (A1044.cost_override (parse1044 {|{"price":1044,"overrides":[{"when":{"x":{"equals":1044}},"price":2088},{"price":3132}]}|}) [("x",A1044.Fact_number 1044.)]));
+  let cf f path = string_of_float (A1044.cost_factor_at (parse1044 f) path) in
+  p1044 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1044 "cf deep num" (cf {|{"a":{"b":2088}}|} ["a";"b";"c"]);
+  p1044 "cf scalar mid path" (cf {|{"a":[1044]}|} ["a";"b"]);
+  p1044 "cf numeric string" (cf {|{"a":"1044.5x"}|} ["a"]);
+  p1044 "cf empty path obj" (cf {|{"a":1044}|} []);
+  p1044 "cf arr leaf" (cf {|{"a":[1044,2088]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1044.estimate_cost (parse1044 cost) u facts) in
+  let u = A1044.empty_cost_usage in
+  p1044 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2088.; cache_read_input_tokens=Some 1044.} []);
+  p1044 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1044.)} []);
+  p1044 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2088.; reasoning_tokens=Some 1044.} []);
+  p1044 "est websearch zero" (est {|{"webSearch":{"price":1044}}|} {u with web_searches=Some 0.} []);
+  p1044 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1044}]}|}
+    {u with input_tokens=Some 1044.} [("x",A1044.Fact_number 2.)]);
+  p1044 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1044}}}|} {u with media=[("audio","input",[("minutes",2088.)])]} []);
+  p1044 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2088000.; input_tokens=Some 2088.} []);
+  p1044 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1044.Fact_string s->s|A1044.Fact_number n->string_of_float n|A1044.Fact_bool x->b1044 x))
+    (A1044.cost_facts ~usage:usg ~body:(parse1044 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1044 "facts tier string" (facts {|{"service_tier":"priority1044","speed":"slow1044"}|} Turn.empty_usage None);
+  p1044 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1044h"));
+  p1044 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2088.; cacheReadInputTokens=Some 1044.} None);
+  p1044 "trim no slash" (String.escaped (A1044.trim_base_url "http://h1044/api"));
+  p1044 "trim empty" (String.escaped (A1044.trim_base_url ""));
+  p1044 "encode reserved" (A1044.encode_uri_component "a/b?c#d");
+  p1044 "encode tilde bang" (A1044.encode_uri_component "~1044._-");
+  p1044 "encode space pct" (A1044.encode_uri_component "x y%z1044");
+  List.iter (fun s -> p1044 ("valid2 "^s) (b1044 (A1044.valid_url s)))
+    ["https://h1044:443/x"; "ws://h/x1044"; "http://h/%zz"; "http://-h1044";
+     "https://h/p?1044"; "http://[::1]:1044"; "http://h:1044x"; "http://h..1044"];
+  p1044 "query append second" (A1044.apply_query "http://h/p?x=1044#frag" [("z",[""])]);
+  p1044 "query empty val" (A1044.apply_query "http://h/p" [("b",["v1044"])]);
+  p1044 "query dup keys list" (A1044.apply_query "http://h/p?a=0&a=1" [("a",["1044"]);("b",["2088"])]);
+  p1044 "query multi vals2" (A1044.apply_query "http://h/p" [("a",["1044";"2088"]);("b",[])]);
+  p1044 "render slash path" (match A1044.endpoint_render ~base_url:"http://h/api" ~path:"/v1044" () with Ok s->s|Error e->e);
+  p1044 "render query list" (match A1044.endpoint_render ~base_url:"http://h" ~path:"/v1044/" ~query:[("a",["1044";"2088"])] () with Ok s->s|Error e->e);
+  p1044 "render no base path" (match A1044.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1044.history_message = { role; content } in
+  let call id name ns pe = A1044.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1044.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1044.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1044.History_text t -> "text:"^t | A1044.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1044.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1044 r.result | A1044.History_file j -> "file:"^js1044 j) m.content)^"]") msgs) in
+  let txt v = parse1044 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1044 "norm call result same msg" (show (A1044.normalize_tool_history [msg "user" [A1044.History_text "first1044"]; msg "assistant" [call "c1044" "f1044" None false];
+    msg "tool" [res "c1044" "f1044" None false (txt "ok1044")]]));
+  p1044 "norm pe call only" (show (A1044.normalize_tool_history [msg "assistant" [call "1044" "h1044" None true]; msg "tool" [res "1044" "h1044" None true (txt "ok1044")]]));
+  p1044 "norm dup result" (show (A1044.normalize_tool_history [msg "assistant" [call "1044" "f" None false; call "2088" "g" None false];
+    msg "tool" [res "1044" "f" None false (txt "a1044"); res "2088" "g" None false (txt "dup1044")]]));
+  p1044 "norm system only" (show (A1044.normalize_tool_history [msg "developer" [A1044.History_text "dev1044"]]));
+  p1044 "norm file part" (show (A1044.normalize_tool_history [msg "user" [A1044.History_file (parse1044 {|{"uri":"u1044.pdf","mime":"application/pdf"}|})]]));
+  p1044 "norm ns mismatch" (show (A1044.normalize_tool_history [msg "assistant" [call "1044" "f" (Some "a1044") false];
+    msg "tool" [res "1044" "f" (Some "b1044") false (txt "x1044")]]));
+  p1044 "norm assistant mid" (show (A1044.normalize_tool_history [msg "user" [A1044.History_text "mid1044"]; msg "tool" [res "1044" "f" None false (txt "x1044")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1044.Fold_text t -> "T:"^t.text | A1044.Fold_reasoning r -> "R:"^r.text
+    | A1044.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1044.Fold_tool_result r -> "Res:"^r.id
+    | A1044.Fold_compaction c -> "Comp:"^c.provider) (A1044.fold_content st)) in
+  let fold evs = let st = A1044.fold_empty () in List.iter (fun e -> ignore (A1044.fold_reduce st e)) evs; st in
+  p1044 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1044";text="a1044";native=None};
+    Turn.Reasoning_delta{id="1044";text="r1044";native=None}; Turn.Text_delta{id="1044";text="b1044";native=None}]));
+  p1044 "fold complete stop" (match A1044.fold_complete (fold [Turn.Text_delta{id="1";text="yo1044";native=None};
+    Turn.Text_delta{id="2";text="more1044";native=None}]) with Some _ -> "some" | None -> "none");
+  p1044 "fold partial reasoning" (match A1044.partial_of_fold (fold [Turn.Text_delta{id="1044";text="part1044";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1044 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1044a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1044a";name="g1044";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1044.fold_tool_call) -> c.id) (A1044.fold_tool_calls st)));
+  p1044 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1044";native=None}]));
+  p1044 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1044";native=None}; Turn.Text_delta{id="1";text="b1044";native=None}]));
+  p1044 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1044";native=None}]));
+  (* secret/auth *)
+  let module Au1044 = A1044.Auth in
+  p1044 "secret placeholder2" (b1044 (A1044.Secret.is_placeholder (A1044.Secret.make "changeme1044")) ^ b1044 (A1044.Secret.is_placeholder (A1044.Secret.make "1044"))
+    ^ A1044.Secret.to_string (A1044.Secret.make "sk-real") ^ js1044 (A1044.Secret.to_json (A1044.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1044.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1044 "auth get header exact" (match Au1044.get_header [("X-A","1044");("x-a","2088")] "X-A" with Some v -> v | None -> "none");
+  p1044 "auth set replace dup" (hdrs (Au1044.set_header [("X-A","1044");("x-a","2088")] "X-C" "3132"));
+  p1044 "auth remove exact" (hdrs (Au1044.remove_header [("X-A","1044");("X-B","2088")] "X-A"));
+  p1044 "auth bearer value" (apply (Au1044.bearer " ") []);
+  p1044 "auth header empty name" (apply (Au1044.header "" "v1044") []);
+  p1044 "auth api_key env first" (apply (Au1044.from_authentication ~env:(fun n -> if n="K1" then Some "v1044" else None) (Au1044.api_key ["K1";"K2"]) None) []);
+  p1044 "auth api_key env none" (apply (Au1044.from_authentication ~env:(fun _ -> Some "env1044") (Au1044.api_key ["K1044"]) (Some None)) []);
+  p1044 "auth api_key explicit none" (apply (Au1044.from_authentication ~env:(fun _ -> Some "env1044") (Au1044.api_key ["K"]) (Some (Some ""))) []);
+  p1044 "auth custom error" (apply (Au1044.custom (fun _ -> Error (Au1044.missing ""))) [("a1044","b1044")]);
+  p1044 "auth and_then both ok" (apply (Au1044.and_then (Au1044.header "a" "1044") (Au1044.header "b" "2088")) []);
+  p1044 "auth or_else second" (apply (Au1044.or_else (Au1044.header "b" "1044") (Au1044.header "c" "2088")) []);
+  p1044 "auth to_ai_error named" (let (t,m) = Au1044.to_ai_error (Au1044.missing "") in t^":"^m);
+  p1044 "auth config env set" (apply (Au1044.credential_bearer (Au1044.config ~env:(fun _ -> None) "K1044")) []);
+  (* media *)
+  p1044 "kind forms4" (String.concat "," (List.map M1044.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1044 ("detect2 "^l) (match M1044.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1044","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1044 ("ext2 "^s) (match M1044.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1044 "filetype upper ext" (match M1044.file_media_type "junk1044" "photo1044.JPG" with Some t -> t | None -> "none");
+  p1044 "filetype dotfile" (match M1044.file_media_type "junk1044" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1044.media_type ^ "|" ^ (match a.M1044.source with M1044.Bytes r -> "bytes:"^hex1044 r.data | M1044.Base64 r -> "b64:"^r.data | M1044.Url r -> "url:"^r.url | M1044.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1044.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1044 ("dataurl4 "^s) (tryasset (fun () -> M1044.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1044"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1044"];
+  p1044 "parse data url b64" (match M1044.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1044 ("isb64d "^String.escaped s) (b1044 (M1044.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1044 ("decodeheadd "^String.escaped s) (hex1044 (M1044.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1044 "b64 encode3" (String.concat "," (List.map M1044.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1044"]));
+  p1044 "make string url" (tryasset (fun () -> M1044.make (M1044.String_input "https://h/x1044.png")));
+  p1044 "make bytes png" (tryasset (fun () -> M1044.make (M1044.Bytes_input "\x89PNG1044")));
+  p1044 "image data url" (tryasset (fun () -> M1044.image (M1044.String_input "https://h/x1044.gif")));
+  p1044 "inline bytes2" (match M1044.inline (M1044.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1044 "inline url" (match M1044.inline (M1044.url ~media_type:"image/png" "https://h/i1044.png") with Some _ -> "some" | None -> "none");
+  p1044 "is_image forms2" (String.concat "," (List.map (fun mt -> b1044 (M1044.is_image_asset (M1044.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1044 "source b64 json" (js1044 (M1044.source_to_json (M1044.Bytes {data="";media_type="image/png"})));
+  p1044 "source ref json" (js1044 (M1044.source_to_json (M1044.Url {url="https://h/y1044.png";media_type=None;expires_at=None})));
+  p1044 "source of json ref" (match M1044.source_of_json (parse1044 {|{"type":"ref","provider":"google","id":"f1044"}|}) with Some s -> js1044 (M1044.source_to_json s) | None -> "none");
+  p1044 "asset json plain" (js1044 (M1044.asset_to_json (M1044.url ~media_type:"image/png" "https://h/a1044.png")));
+  p1044 "local https ok" (match M1044.local_file_rejection (M1044.url "https://h/x1044.png") with Some m -> m | None -> "none");
+  p1044 "expires set" (fo1044 (M1044.expires_at (M1044.url "https://h/x")));
+  p1044 "from tool file https" (asset (M1044.from_tool_file ~uri:"https://h/t1044.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1044.No_explicit -> "none" | C1044.Explicit_all -> "all" | C1044.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1044 ("gateway4 "^s) (expl (C1044.gateway_cache s)))
+    ["anthropic/claude-1044"; "openai/gpt-1044"; "google/gemini-1044"; "mistral/x1044"; "groq/x1044"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1044.r_tools r.C1044.r_system
+    (match r.C1044.r_messages with None -> "none" | Some C1044.Latest_user_message -> "user" | Some C1044.Latest_assistant -> "asst" | Some (C1044.Tail n) -> "tail"^string_of_int n) in
+  p1044 "resolve object tail" (resolved (C1044.resolve (Some (C1044.Object {tools=Some true;system=Some true;messages=Some (Some (C1044.Tail 3));ttl=Some "5m"}))));
+  p1044 "resolve object none-msg" (resolved (C1044.resolve (Some (C1044.Object {tools=Some true;system=Some true;messages=Some (Some C1044.Latest_user_message);ttl=Some "1h"}))));
+  p1044 "resolve absent" (resolved (C1044.resolve (Some (C1044.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1044 "select no-explicit auto" (resolved (C1044.select_policy C1044.Explicit_all None));
+  p1044 "select targets auto2" (resolved (C1044.select_policy (C1044.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1044.part = { kind; cache } in
+  let hint ttl : C1044.hint = { ttl } in
+  let req tools system messages cache explicit : C1044.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1044:C1044.part) = p1044.kind^(match p1044.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1044.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1044.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1044.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1044.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1044.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1044.messages)^"]" in
+  let msgc role kinds : C1044.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1044 "cache auto tools sys" (showreq (C1044.apply (req [C1044.Namespace{name="ns1044";tools=[C1044.Tool{name="a1044";cache=None}]};C1044.Tool{name="b1044";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1044.Auto) C1044.Explicit_all)));
+  p1044 "cache manual tool hint2" (showreq (C1044.with_manual (req [C1044.Tool{name="t1044";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1044.Explicit_all)
+    {C1044.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1044 "cache manual mixed oob" (showreq (C1044.with_manual (req [] [] [] None C1044.Explicit_all)
+    {C1044.tool_hints=[(1044,hint None)];system_hints=[(-1,hint None)];message_hints=[((1044,0),hint None)]}));
+  p1044 "breakpoints cap0" (let bp = C1044.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1044.max_breakpoints);
+  p1044 "cache control hint5m" (let bp = C1044.new_breakpoints () in
+    match C1044.cache_control bp (Some (hint None)) with Some j -> mjs1044 j | None -> "none");
+  p1044 "cache control drain" (let bp = C1044.new_breakpoints ~cap:1 () in
+    let first = C1044.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1044.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1044 "places none policy" (b1044 (C1044.places_markers (req [] [] [] (Some C1044.Auto) C1044.Explicit_all)));
+  p1044 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1044 v) (C1044.openai_ttl_fields C1044.Explicit_all (Some (C1044.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1044 "manual of applied2" (let r = C1044.apply (req [C1044.Tool{name="t1044";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1044.Auto) C1044.Explicit_all) in
+    let m = C1044.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1044 "partial to json2" (js1044 (A1044.partial_to_json {A1044.text="hi1044"}));
+  p1044 "partial of json text" (match A1044.partial_of_json (parse1044 {|{"text":"","extra":1044}|}) with Some x -> x.text | None -> "none");
+  p1044 "partial of json scalar" (match A1044.partial_of_json (parse1044 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1044 "with partial set" (let e = {A1044.reason_tag="Y1044";message="m1044";partial=None} in
+    match (A1044.with_partial e (Some {A1044.text="new1044"})).partial with Some x -> x.text | None -> "none");
+  p1044 "with partial keep" (let e = {A1044.reason_tag="Y1044";message="m1044";partial=Some {A1044.text="old1044"}} in
+    match (A1044.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1044 = A1044.Extraction in
+  p1044 "ext consts2" (E1044.provider ^ "|" ^ E1044.route_name ^ "|" ^ string_of_int (List.length E1044.answer_types));
+  p1044 "ext endpoint plain" (E1044.endpoint_path "a/b/c1044" ^ "|" ^ E1044.endpoint_path "/");
+  p1044 "ext body plain" (js1044 (E1044.body ~model_id:"m1044" ~input:"input1044" ~fields:[("h1044", parse1044 {|{"type":"text"}|});("i1044", parse1044 {|{"type":"list"}|})] ()));
+  p1044 "ext validate bogus" (match E1044.validate_fields [("f1044", parse1044 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1044 "ext is answer3" (String.concat "," (List.map (fun t -> b1044 (E1044.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1044.decode_answer t (parse1044 s) with Ok j -> js1044 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1044 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1044"}|}); ("number",{|{"value":1044.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1044]}|});
+     ("estimate",{|{"value":1044}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1044.decode_response ~fields (parse1044 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1044 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1044 u.inputTokens^"/"^fo1044 u.outputTokens^"/"^fo1044 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1044 "ext resp two fields" (resp [("f",parse1044 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1044"}},"usage":{"inputTokens":1044,"outputTokens":2088,"totalTokens":3132}}}|});
+  p1044 "ext resp extra answer" (resp [("f",parse1044 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1044"}}}}|});
+  p1044 "ext resp empty env" (resp [("f",parse1044 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1044 = A1044.Compaction in
+  p1044 "comp part full" (match Cp1044.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1044");("id",Message.String "i1044");("encrypted",Message.String "enc1044")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1044 "comp part summary only2" (match Cp1044.part_of_json (Message.Object [("provider",Message.String "p1044")]) with
+    Some c -> c.provider | None -> "none");
+  p1044 "comp part null" (match Cp1044.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1044 "comp resp with usage" (match Cp1044.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2088)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1044 (u <> None) | None -> "none");
+  p1044 "comp resp scalar" (match Cp1044.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1044 "comp can forms2" (String.concat "," (List.map (fun m -> b1044 (Cp1044.can_compact ?mechanism:m Cp1044.no_compact_api))
+    [Some "trigger"; Some "auto1044"; None]));
+  p1044 "comp unsupported trigger2" (match Cp1044.unsupported_compaction ~provider:"p1044" ~route:"r1044" ~mechanism:"trigger1044" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1044 "comp unsupported endpoint2" (match Cp1044.unsupported_compaction ~provider:"p1044" ~route:"r1044" ~mechanism:"auto1044" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1044 = A1044.Request_encoding in
+  p1044 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1044.of_string s with Some e -> Re1044.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1044"]));
+  p1044 "enc threshold2" (string_of_int (Re1044.fast_gzip_threshold mod 1044));
+  p1044 "enc headers gzip" (let (hs, body) = Re1044.headers ~encoding:Re1044.Gzip "hi1044" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1044 "enc compress small" (match Re1044.compress "x1044" (Some Re1044.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1044 "enc compress none enc" (match Re1044.compress "" (Some Re1044.None_encoding) with Some _ -> "some" | None -> "none");
+  p1044 "enc decompress plain" (match Re1044.decompress Re1044.Zstd "not-zstd1044" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1044 = A1044.Route_adapter in
+  let proto : (Json.t, string, int) R1044.protocol = { id="p2088";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1044.http ~name:"n1044" ~kind:"k1044" ~protocol:proto ~path:"/v1044/" in
+  let model = { R1044.id="m1044"; provider="prov1044"; api } in
+  let reqh = R1044.request ~model:{model with api=R1044.with_base_url api "http://h"} ~prompt:"yo1044" in
+  p1044 "route compile slash" (match R1044.compile reqh with Ok pr -> pr.url ^ " " ^ js1044 pr.body | Error e -> e.message);
+  p1044 "route terminal ok" (match R1044.require_terminal ~route:"r1044"
+      [Turn.Text_delta{id="1";text="only1044";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1044 "route terminal no finish" (match R1044.require_terminal ~route:"r1044"
+      [Turn.Text_delta{id="1";text="hi1044";native=None}; Turn.Text_delta{id="2";text="more1044";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1044 "route stream empty" (match R1044.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1044 "route generate finish2" (match R1044.generate ~send:(fun ~url:_ ~body:_ -> "x1044\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1044 = List.rev !collected1044 in
+   let slice1044 a1044 b1044 =
+     List.filteri (fun i1044 _ -> i1044 >= a1044 && i1044 < b1044) all1044
+   in
+   check "D1044 1 token sub sum"
+     (slice1044 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.475";
+        "0.";
+        "1044.";
+        "0.5" ])
+   ;
+   check "D1044 2 visible tool-result"
+     (slice1044 8 16 =
+      [
+        "2088.";
+        "1044.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1044\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1044\"}";
+        "{\"type\":\"Error\",\"value\":1044}" ])
+   ;
+   check "D1044 3 is-value sanitize"
+     (slice1044 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1044 4 sanitize json allow repair"
+     (slice1044 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1044 5 repair parse-partial"
+     (slice1044 32 40 =
+      [
+        "7931303434090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1044\"";
+        "{\"\239\191\189k1044\":2088}";
+        "{\"a\":[{\"b1044\":[{\"c1044\":\"1044\239\191\189\"}]}]}";
+        "12 0 496 1044 384 0 0 10";
+        "{\\\"j\\\":[1044,],}" ])
+   ;
+   check "D1044 6 parse-partial shapes"
+     (slice1044 40 48 =
+      [
+        "{'k':2088}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1044x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1044,2088]";
+        "{\"a\":1044}" ])
+   ;
+   check "D1044 7 parse-partial allow merge"
+     (slice1044 48 56 =
+      [
+        "\"x1044\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1044" ])
+   ;
+   check "D1044 8 merge cost-matches"
+     (slice1044 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1044\"";
+        "[1044,2088]";
+        "{}";
+        "[1044e-999]";
+        "[1044]";
+        "\"s1044\"";
+        "1044" ])
+   ;
+   check "D1044 9 cost-matches ops"
+     (slice1044 64 72 =
+      [
+        "true";
+        "[1044]";
+        "Infinity";
+        "-Infinity";
+        "1044";
+        "[1044]";
+        "{\"a\":2088}";
+        "{\"a\":[2088]}" ])
+   ;
+   check "D1044 10 override factor"
+     (slice1044 72 80 =
+      [
+        "{\"a\":1044,\"b\":2088,\"c\":3132}";
+        "{\"a\":1044}";
+        "{\"a\":{\"b\":{\"d\":2088},\"c\":2088}}";
+        "{\"a\":2088,\"when\":{\"x\":1044}}";
+        "{\"a\":1044}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1044 11 factor estimate"
+     (slice1044 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1044 12 estimate facts trim encode"
+     (slice1044 88 96 =
+      [
+        "false";
+        "{\"price\":1044,\"overrides\":\"x1044\"}";
+        "{\"price\":1044,\"overrides\":[1044]}";
+        "{\"price\":3132,\"overrides\":[{\"price\":2088},{\"when\":{},\"price\":3132}],\"when\":{}}";
+        "{\"price\":2088,\"overrides\":[{\"when\":{\"x\":{\"equals\":1044}},\"price\":2088},{\"price\":3132}],\"when\":{\"x\":{\"equals\":1044}}}";
+        "1.";
+        "2088.";
+        "1." ])
+   ;
+   check "D1044 13 encode valid-url"
+     (slice1044 96 104 =
+      [
+        "1.";
+        "1044.";
+        "1.";
+        "1044.";
+        "0.";
+        "2088.";
+        "0.";
+        "1044." ])
+   ;
+   check "D1044 14 valid-url query endpoint"
+     (slice1044 104 112 =
+      [
+        "0.";
+        "2088.";
+        "nan";
+        "serviceTier=priority1044,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1044h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2088.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1044/api";
+        "" ])
+   ;
+   check "D1044 15 endpoint normalize"
+     (slice1044 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1044._-";
+        "x%20y%25z1044";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1044 16 normalize fold"
+     (slice1044 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1044#frag&z=";
+        "http://h/p?b=v1044";
+        "http://h/p?a=1044&b=2088";
+        "http://h/p?a=1044&a=2088";
+        "http://h/api/v1044" ])
+   ;
+   check "D1044 17 fold secret auth"
+     (slice1044 128 136 =
+      [
+        "http://h/v1044/?a=1044&a=2088";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1044] | assistant:[call:c1044/f1044] | tool:[res:c1044/f1044={\"type\":\"text\",\"value\":\"ok1044\"}]";
+        "assistant:[call:1044/h1044] | tool:[res:1044/h1044={\"type\":\"text\",\"value\":\"ok1044\"}]";
+        "assistant:[call:1044/f,call:2088/g] | tool:[res:1044/f={\"type\":\"text\",\"value\":\"a1044\"},res:2088/g={\"type\":\"text\",\"value\":\"dup1044\"}]";
+        "developer:[text:dev1044]";
+        "user:[file:{\"uri\":\"u1044.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1044/f] | tool:[res:1044/f={\"type\":\"text\",\"value\":\"x1044\"}]" ])
+   ;
+   check "D1044 18 auth headers api-key"
+     (slice1044 136 144 =
+      [
+        "user:[text:mid1044] | tool:[res:1044/f={\"type\":\"text\",\"value\":\"x1044\"}]";
+        "T:a1044b1044,R:r1044";
+        "none";
+        "Some:part1044";
+        "t1044a,t1044a";
+        "T:ghost1044";
+        "T:fin1044b1044";
+        "R:r1044" ])
+   ;
+   check "D1044 19 auth custom media kind"
+     (slice1044 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1044";
+        "X-A=1044,x-a=2088,x-c=3132";
+        "X-B=2088";
+        "Ok authorization=Bearer  ";
+        "Ok =v1044";
+        "Ok authorization=Bearer v1044";
+        "Ok " ])
+   ;
+   check "D1044 20 media detect extension"
+     (slice1044 152 160 =
+      [
+        "Ok authorization=Bearer env1044";
+        "Err :Missing auth credential: ";
+        "Ok a=1044,b=2088";
+        "Ok b=1044";
+        "Authentication:Missing auth credential: ";
+        "Err K1044:K1044 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1044 21 media data-url base64"
+     (slice1044 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1044 22 base64 make inline"
+     (slice1044 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1044";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1044 23 inline source asset"
+     (slice1044 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1044 24 asset gateway resolve"
+     (slice1044 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTA0NA==";
+        "application/octet-stream|url:https://h/x1044.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1044.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1044 25 resolve select cache"
+     (slice1044 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1044.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1044\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1044.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1044.png";
+        "all" ])
+   ;
+   check "D1044 26 cache manual breakpoints"
+     (slice1044 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1044 27 breakpoints places partial"
+     (slice1044 208 216 =
+      [
+        "true false none";
+        "tools[ns1044(1),b1044*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1044*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1044 28 partial extraction"
+     (slice1044 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1044\"}";
+        "";
+        "none";
+        "new1044";
+        "old1044";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1044 29 extraction decode response"
+     (slice1044 224 232 =
+      [
+        "/a/b/c1044|//";
+        "{\"model\":\"m1044\",\"state\":\"input1044\",\"fields\":{\"h1044\":{\"type\":\"text\"},\"i1044\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1044\"}";
+        "{\"value\":1044.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1044]}" ])
+   ;
+   check "D1044 30 compaction encoding"
+     (slice1044 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1044\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1044/i1044";
+        "none";
+        "none" ])
+   ;
+   check "D1044 31 encoding route"
+     (slice1044 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1044";
+        "Unknown compaction mechanism: auto1044";
+        "gzip,zstd,none,none";
+        "800";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1044 32 route terminal stream"
+     (slice1044 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1044/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
