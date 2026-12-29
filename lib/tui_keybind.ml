@@ -19,6 +19,7 @@ let definitions =
     { name = "app.toggle.paste_summary"; default = "none"; description = "Toggle paste summary" };
     { name = "command.palette.show"; default = "ctrl+p,ctrl+shift+p,super+k"; description = "List available commands" };
     { name = "help.show"; default = "none"; description = "Open help dialog" };
+    { name = "file.preview"; default = "<leader>z"; description = "Preview files mentioned in the conversation" };
     { name = "docs.open"; default = "none"; description = "Open documentation" };
     { name = "opencode.settings"; default = "none"; description = "Open settings" };
     { name = "server.pair"; default = "none"; description = "Pair device" };

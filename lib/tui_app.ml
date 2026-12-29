@@ -37,7 +37,7 @@ type panel_kind =
   | Go_upsell | Go_upsell_connect | Btw | Btw_prompt | Worktree_name | Goal_panel | Execute_panel
   | Alert | Export_options | Export_result | Workspace_changes
   | Compact | Diff | Plugins | Stats | Terminal | Open_new_worktree
-  | Automation_detail | Icon_mean
+  | Automation_detail | Icon_mean | File_preview | File_list
 
 (* dialog-integration.tsx subviews: account management, method
    selection, key/OAuth/command/external flows and form fields.
@@ -374,6 +374,13 @@ type state = {
      the wiring loop to sync (data.session.sync)
      (sync dedupes in-flight and finished loads). The queue is
      a ref because rendering is pure and state copies share it. *)
+  (* file-path click preview (user addition): the open file,
+     its structured preview lines (already wrapped), and an
+     optional note (truncation / web URL / refusal); the recent
+     -files list for the keyboard entry *)
+  file_preview : (string * string list * string option) option;
+  file_list : string list;
+  image_preview_url : string option;
   session_link_known : (string * Tui_dialog.session_entry option) list;
   session_link_inflight : string list;
   session_link_queue : string list ref;
@@ -3893,6 +3900,9 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       session_search_due = None;
       palette_lookup = None;
       palette_lookup_pending = false;
+      file_preview = None;
+      file_list = [];
+      image_preview_url = None;
       session_link_known = [];
       session_link_inflight = [];
       session_link_queue = ref [];
@@ -9436,9 +9446,18 @@ let open_panel state kind =
         Tui_screens.update_panel ~theme ~color_enabled
           ~active:state.update_active state.screens.update_state
     | Image_preview ->
-        Tui_screens.image_panel ~theme ~color_enabled
-          ~failed:state.image_failed ~index:state.image_index
-          state.screens.images
+        let panel =
+          Tui_screens.image_panel ~theme ~color_enabled
+            ~failed:state.image_failed ~index:state.image_index
+            state.screens.images
+        in
+        (* web-container auto-URL: the gallery link rides under
+           the image as plain text, registered on open *)
+        (match state.image_preview_url with
+         | Some url ->
+             { panel with
+               Tui_dialogs.lines = panel.Tui_dialogs.lines @ [ url ] }
+         | None -> panel)
     | Shell_output -> (
         match state.screens.shell_view with
         | Some view ->
@@ -9631,6 +9650,58 @@ let open_panel state kind =
              else state.rename_text);
             Tui_screens.open_new_worktree_description;
           ]
+    | File_preview -> (
+        match state.file_preview with
+        | Some (path, lines, note) ->
+            let viewport = max 5 (height state - 12) in
+            let offset =
+              max 0
+                (min state.screen_scroll
+                   (max 0 (List.length lines - viewport)))
+            in
+            let visible =
+              lines
+              |> List.filteri (fun i _ ->
+                     i >= offset && i < offset + viewport)
+            in
+            Tui_dialogs.make_panel ~theme ~color_enabled
+              ~title:(Filename.basename path) ~size:Tui_dialog.Xlarge
+              ~footer_actions:
+                [ ("scroll", "j/k"); ("open externally", "o");
+                  ("close", "esc") ]
+              ((path
+                ^ (match note with
+                   | Some note -> "  ·  " ^ note
+                   | None -> ""))
+               :: visible)
+        | None ->
+            Tui_dialogs.make_panel ~theme ~color_enabled
+              ~title:"File preview" [ "No file selected" ])
+    | File_list ->
+        let viewport = max 5 (height state - 12) in
+        let selected =
+          max 0
+            (min state.screen_scroll
+               (max 0 (List.length state.file_list - 1)))
+        in
+        let start =
+          max 0 (min selected (max 0 (List.length state.file_list - viewport)))
+        in
+        let rows =
+          state.file_list
+          |> List.mapi (fun i path -> (i, path))
+          |> List.filter (fun (i, _) -> i >= start && i < start + viewport)
+          |> List.map (fun (i, path) ->
+                 (if i = selected then "› " else "  ") ^ path)
+        in
+        Tui_dialogs.make_panel ~theme ~color_enabled
+          ~title:"Recent files in this conversation"
+          ~size:Tui_dialog.Xlarge
+          ~footer_actions:
+            [ ("open", "enter"); ("select", "j/k"); ("close", "esc") ]
+          (if rows = [] then
+             [ "No existing files mentioned yet." ]
+           else rows)
     | Terminal ->
         (* component/session-frame.tsx session.terminal /
            routes/session/composer/terminals-tab.tsx *)
@@ -9680,6 +9751,113 @@ let close_image_preview state =
   if state.diff_image_return then
     reopen_diff_panel { state with diff_image_return = false }
   else close_dialog state
+
+(* File-path click preview (user addition): wrap preview lines
+   to the panel inner width so scroll offsets count rows. *)
+let file_preview_wrap state lines =
+  let inner =
+    max 20
+      (min (Tui_dialog.dialog_width Tui_dialog.Xlarge)
+         (max 1 (width state - 2))
+       - (2 * Tui_dialog.dialog_inset))
+  in
+  lines
+  |> List.concat_map (fun line ->
+         if line = "" then [ "" ]
+         else
+           Tui_util.wrap_rows inner line
+           |> List.map (fun (start, stop) ->
+                  String.sub line start (stop - start)))
+
+(* Open [path] (already resolved to an existing file): in a web
+   container register it behind a token and show + open the
+   proxy URL (OSC8 + plain text, so a failed browser open still
+   leaves a clickable/copyable URL); locally images reuse the
+   image preview dialog, text/code/markdown scroll in the
+   panel, video/binary show info with external open on [o].
+   Sensitive/missing files show the refusal, never content. *)
+let open_file_preview state path =
+  let container = Image_web_preview.is_web_container () in
+  let sensitive = File_preview.is_sensitive_path path in
+  match
+    if container && not sensitive then File_preview.web_preview_url path
+    else None
+  with
+  | Some url ->
+      let lines =
+        [ "Open in your browser (click the URL):";
+          url;
+          "";
+          "Token-gated preview of this file only. Esc returns to \
+           the conversation." ]
+      in
+      ( open_panel
+          { state with
+            file_preview = Some (path, lines, Some "web preview");
+            screen_scroll = 0 }
+          File_preview,
+        Open_url url )
+  | None ->
+      let state =
+        if container && not sensitive then
+          (* container but no live listener/URL: say so, fall
+             back to the local panel below *)
+          show_toast state
+            (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
+               "Web preview unavailable here; showing local preview")
+        else state
+      in
+      (match File_preview.kind_of_path path with
+       | File_preview.Image when not sensitive ->
+           ( open_panel
+               { state with
+                 screens =
+                   { state.screens with
+                     images =
+                       [ { Tui_screens.uri = "file://" ^ path;
+                           mention = None } ] };
+                 media_viewer = false;
+                 image_index = 0;
+                 image_failed = false;
+                 image_preview_url = None }
+               Image_preview,
+             Continue )
+       | _ ->
+           let lines, note =
+             match File_preview.load path with
+             | File_preview.Text { lines; note } -> (lines, note)
+             | File_preview.Info lines -> (lines, None)
+             | File_preview.Refused message ->
+                 (String.split_on_char '\n' message, Some "refused")
+           in
+           ( open_panel
+               { state with
+                 file_preview =
+                   Some (path, file_preview_wrap state lines, note);
+                 screen_scroll = 0 }
+               File_preview,
+             Continue ))
+
+(* Keyboard entry (/files, leader+z): existing files mentioned
+   in this conversation, newest first. *)
+let open_file_list state =
+  let directory = (tui state).Tui.directory in
+  let texts =
+    Session.history (tui state).Tui.session
+    |> List.concat_map (function
+         | Message.Assistant { content; _ } ->
+             List.filter_map
+               (function
+                 | Message.Text { text; _ } -> Some text | _ -> None)
+               content
+         | Message.User { text; _ } -> [ text ]
+         | _ -> [])
+  in
+  let files = File_preview.recent_files ~directory texts in
+  ( open_panel
+      { state with file_list = files; screen_scroll = 0 }
+      File_list,
+    Continue )
 
 (* DialogShellOutput (shell-tab.tsx select / mouse-up on a running
    shell entry; component/dialog-shell-output.tsx): command +
@@ -10436,6 +10614,70 @@ let session_link_target_at state ~x ~y =
     | Some (message_id, start, _) ->
         let tui = tui state in
         Tui_message.session_link_at ~theme:tui.Tui.theme
+          ~agent_colors:tui.Tui.agent_colors
+          ~session_agent:
+            (Option.value tui.Tui.session.agent ~default:"build")
+          ~new_designs:tui.Tui.new_designs
+          ?model_name:
+            (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
+             else None)
+          ~thinking:(if tui.Tui.thinking_show then Tui_message.Show else Hide)
+          ~tps:tui.Tui.tps_show
+          ~turn_tokens:
+            (Tui_message.turn_tokens_of_string tui.Tui.debug_turn_tokens)
+          ~verbosity:
+            (Tui_message.verbosity_of_string tui.Tui.session_verbosity)
+          ~grouping:
+            (if tui.Tui.session_grouping_auto then Tui_message.Grouping_auto
+             else Tui_message.Grouping_none)
+          ~markdown:
+            (if tui.Tui.session_markdown_source then Tui_message.Source
+             else Tui_message.Rendered)
+          ~expanded_groups:state.live.expanded_reasoning_groups
+          ~compaction_fold:tui.Tui.compaction_fold
+          ?find:(find_view_of state)
+          ~subagent_costs:(subagent_costs_of state)
+          ~model_names:(model_names_of state)
+          ~subagent_running:(subagent_running_of state)
+          ~pending_tools:(Tui_live.pending_permission_tools state.live)
+          ~directory:tui.Tui.directory ~copy_icons:true
+          ?hovered_key:state.transcript_hovered
+          ?copied_id:(Option.map fst state.copy_icon_copied)
+          ~frame:(state.live.frame / 2)
+          ~diff_view:(diff_view_of_setting state)
+          ~diff_wrap:(diff_wrap_of_setting state)
+          ~terminal_width:w
+          ~session_label:(session_link_label_of state)
+          ~width:(transcript_width_of state) ~message_id
+          ~row:(history_row - start)
+          ~col:(x - layout.tabs_width - narrow_pad w)
+          (fst (Tui_live.visible_history tui))
+
+(* File-path targetAt over the transcript, parallel to
+   [session_link_target_at]: map the click cell to its history
+   chunk, then resolve the marked file range inside it. *)
+let file_link_target_at state ~x ~y =
+  let w = width state in
+  let layout = layout_of ~width:w state in
+  let strip = if layout.tabs_horizontal then 1 else 0 in
+  let _, view, _, offset = transcript_metrics state in
+  if
+    x < layout.tabs_width
+    || x >= layout.tabs_width + layout.content_width
+    || y < strip || y >= strip + view
+  then None
+  else
+    let history_row = offset + (y - strip) - 1 in
+    match
+      List.find_opt
+        (fun (_, start, height) ->
+          history_row >= start && history_row < start + height)
+        (message_row_starts_of state)
+    with
+    | None -> None
+    | Some (message_id, start, _) ->
+        let tui = tui state in
+        Tui_message.file_link_at ~theme:tui.Tui.theme
           ~agent_colors:tui.Tui.agent_colors
           ~session_agent:
             (Option.value tui.Tui.session.agent ~default:"build")
@@ -12110,6 +12352,28 @@ let open_prompt_images_at state index =
     match draft_images state with
     | [] -> (state, Continue)
     | images ->
+        (* web container: register the shown image files behind
+           a token and surface the proxy URL in the dialog *)
+        let files =
+          List.filter_map
+            (fun (item : Tui_screens.image_item) ->
+              if
+                String.length item.uri > 7
+                && String.sub item.uri 0 7 = "file://"
+              then
+                Some (String.sub item.uri 7 (String.length item.uri - 7))
+              else None)
+            images
+        in
+        let url = File_preview.web_gallery_url files in
+        let state =
+          match url with
+          | Some url ->
+              show_toast state
+                (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+                   ("Image preview: " ^ url))
+          | None -> state
+        in
         ( open_panel
             {
               state with
@@ -12119,6 +12383,7 @@ let open_prompt_images_at state index =
                 Tui_screens.image_clamp_index
                   ~count:(List.length images) index;
               image_failed = false;
+              image_preview_url = url;
             }
             Image_preview,
           Continue )
@@ -13173,6 +13438,7 @@ and dispatch_command state command =
   | "server.pair" -> (open_panel state Pair, Continue)
   | "help.show" -> (open_panel state Help, Continue)
   | "icon.mean" -> (open_panel { state with screen_scroll = 0 } Icon_mean, Continue)
+  | "file.preview" -> open_file_list state
   | "opencode.status" -> (open_panel state Status, Continue)
   | "opencode.debug" -> (open_panel state Debug, Continue)
   | "usage.show" -> (open_usage state, Continue)
@@ -15257,6 +15523,20 @@ let submit_prompt_rest ?(files = []) ?(mentions = []) state text =
                 ( start_btw state ~question:args,
                   Command ("btw:" ^ args) )
           | "icon.mean" -> (open_panel state Icon_mean, Continue)
+          | "file.preview" ->
+              if args = "" then open_file_list state
+              else
+                (match
+                   File_preview.resolve
+                     ~directory:(tui state).Tui.directory args
+                 with
+                 | Some path -> open_file_preview state path
+                 | None ->
+                     ( show_toast state
+                         (Tui_screens.toast_make
+                            ~variant:Tui_screens.Toast_error
+                            ("File not found: " ^ args)),
+                       Continue ))
           | "memory.toggle" -> (state, Command ("memory:" ^ args))
           | "fps.toggle" -> (state, Command ("fps:" ^ args))
           | "mcp.list" ->
@@ -16839,7 +17119,7 @@ let global_bound_commands =
     "prompt.images.view"; "prompt.skills";
     "prompt.stash"; "prompt.stash.pop";
     "prompt.stash.list"; "prompt.editor";
-    "plugins.list"; "media.pip.toggle";
+    "plugins.list"; "media.pip.toggle"; "file.preview";
     "media.pip.expand"; "media.pip.close";
   ]
 
@@ -24119,6 +24399,11 @@ let feature_panel_lines state kind =
           ~confirm:state.workspace_changes_confirm
           ~active:state.workspace_changes_active
           ~offset:state.screen_scroll state.workspace_changes
+    | (File_preview | File_list) as kind -> (
+        match state.panel with
+        | Some (panel_kind, panel) when panel_kind = kind ->
+            Tui_pixel.panel_image ~theme ~width ~height panel
+        | _ -> Notty.I.empty)
     | _ -> Notty.I.empty
   in
   Tui_notty.render_to_string ~width ~height image
@@ -26678,6 +26963,23 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
               Activate_session session_id )
         | None -> (state, Continue)
       else if
+        (* file-path click: exact plain click on a painted path
+           opens its preview, winning over user-message/URL
+           handling below (session links keep precedence) *)
+        kind = `Release && press_cell = Some (x, y)
+        && state.text_selection = None
+        && not
+             (List.exists
+                (fun m -> m = `Ctrl || m = `Meta || m = `Shift)
+                mods)
+        && state.dialog = None && state.panel = None
+        && state.connect_view = None && not (is_home state)
+        && file_link_target_at state ~x ~y <> None
+      then
+        match file_link_target_at state ~x ~y with
+        | Some path -> open_file_preview state path
+        | None -> (state, Continue)
+      else if
         (* sidebar.rs overlay on_mouse: a click on the scrim,
            outside the panel, closes any sidebar shown over the
            transcript -- a floated one with no layout state
@@ -28196,7 +28498,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
        | Some
            ( ( Go_upsell | Go_upsell_connect | Btw | Goal_panel
              | Execute_panel | Alert | Export_options | Export_result
-             | Workspace_changes ) as pkind,
+             | Workspace_changes | File_preview | File_list ) as pkind,
              _ ),
            _ -> (
            (* feature dialogs: wheel scrolls the scrollbox panels,
@@ -28206,11 +28508,16 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
            match kind with
            | `Press (`Scroll direction)
              when List.mem pkind
-                    [ Btw; Goal_panel; Execute_panel; Workspace_changes ]
+                    [ Btw; Goal_panel; Execute_panel; Workspace_changes;
+                      File_preview ]
              ->
                let state, delta = scroll_step state direction in
                let total =
                  match pkind with
+                 | File_preview -> (
+                     match state.file_preview with
+                     | Some (_, lines, _) -> List.length lines
+                     | None -> 0)
                  | Btw ->
                      (* padded scrollbox total (rendered markdown
                         rows + top/bottom fills), matching the
@@ -28224,6 +28531,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                in
                let max_height =
                  match pkind with
+                 | File_preview -> max 5 (h - 12)
                  | Btw ->
                      Tui_screens.btw_max_height ~terminal_height:h
                  | Goal_panel ->
@@ -30017,6 +30325,61 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                     panel_scroll state Icon_mean ~total:200
                       ~max_height:(max 5 (height state - 12))
                       ~vim_keys:true key)
+            | File_preview -> (
+                match key with
+                | Tui_dialog.Escape | Tui_dialog.Ctrl_c ->
+                    (close_dialog { state with file_preview = None },
+                     Continue)
+                | Tui_dialog.Char "o" -> (
+                    match state.file_preview with
+                    | Some (path, _, _) -> (
+                        match File_preview.open_external path with
+                        | Ok () ->
+                            ( show_toast state
+                                (Tui_screens.toast_make
+                                   ~variant:Tui_screens.Toast_info
+                                   ("Opening " ^ path)),
+                              Continue )
+                        | Error message ->
+                            ( show_toast state
+                                (Tui_screens.toast_make
+                                   ~variant:Tui_screens.Toast_error
+                                   message),
+                              Continue ))
+                    | None -> (state, Continue))
+                | _ ->
+                    let total =
+                      match state.file_preview with
+                      | Some (_, lines, _) -> List.length lines
+                      | None -> 0
+                    in
+                    panel_scroll state File_preview ~total
+                      ~max_height:(max 5 (height state - 12))
+                      ~vim_keys:true key)
+            | File_list -> (
+                let count = List.length state.file_list in
+                match key with
+                | Tui_dialog.Escape | Tui_dialog.Ctrl_c ->
+                    (close_dialog state, Continue)
+                | Tui_dialog.Enter -> (
+                    match List.nth_opt state.file_list state.screen_scroll with
+                    | Some path -> open_file_preview state path
+                    | None -> (state, Continue))
+                | Tui_dialog.Down | Tui_dialog.Char "j" ->
+                    ( open_panel
+                        { state with
+                          screen_scroll =
+                            min (max 0 (count - 1))
+                              (state.screen_scroll + 1) }
+                        File_list,
+                      Continue )
+                | Tui_dialog.Up | Tui_dialog.Char "k" ->
+                    ( open_panel
+                        { state with
+                          screen_scroll = max 0 (state.screen_scroll - 1) }
+                        File_list,
+                      Continue )
+                | _ -> (state, Continue))
             | Debug -> (
                 match
                   Tui_dialogs.debug_step ~new_designs:(new_designs state)
@@ -33414,6 +33777,9 @@ let image_of_state state =
       Tui_pixel.panel_image ~base:(base ()) ~theme ~width ~height
         ~offset:state.screen_scroll
         ~max_body_height:(max 5 (height - 12)) panel
+  | Some ((File_preview | File_list), panel) ->
+      (* lines are pre-sliced at open_panel time *)
+      Tui_pixel.panel_image ~base:(base ()) ~theme ~width ~height panel
   | Some (Status, _) ->
       Tui_pixel.status_image ~base:(base ())
         ~new_designs:(new_designs state) ~theme ~width ~height
