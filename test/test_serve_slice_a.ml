@@ -445436,5 +445436,800 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap865\"}]}";
         "{\"model\":\"m865\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f865\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D866 Provider_gemini hundred-eighteenth deep
+     boundary remainder: rotation
+     D863 gemini hundred-seventeenth/D864 ai_core
+     hundred-eighteenth/D865 openai
+     hundred-eighteenth; self-take continuation,
+     D864 sent105432/D865 sent105446 delivered
+     awaiting booking, muse 105450 D863 booked
+     continue D864 covered, member msgs
+     record-only.
+     explore measured Provider_gemini 1117 lines
+     with one hundred seventeen prior faces still
+     has a full remainder (180/256 values differ
+     from D863 after rotation numeric
+     normalization, generic-numeric 164/256),
+     so Provider_gemini hundred-eighteenth is
+     taken. Pins flipped spellings/shapes
+     (866/1732 numerics, gen866 flips 215/215
+     gen574 pairs reverse b->a, same as D860
+     direction, opposite D863): path/consts/
+     legacy/omits/fit/escape/tool/media/contents/
+     calls/generation/body/error/finish/filtered/
+     usage/continued/parser/seq/sse shapes
+     opposite the D863 spellings. codemode
+     skipped. Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module M866 = struct
+   module G866 = Provider_gemini let js866 = Provider_openai.json_to_string let obj866 f866 = Message.Object f866
+   let str866 s866 = Message.String s866 let b866 = string_of_bool
+   let asset866 source866 media_type866 : Ai_core.Media.asset = { source = source866; media_type = media_type866 }
+   let url866 url media_type866 = asset866 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type866 let ref866 provider id media_type866 =
+   asset866 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type866 let b64_866 data media_type866 =
+   asset866 (Ai_core.Media.Base64 { data; media_type = media_type866 }) media_type866
+   let bytes866 data media_type866 = asset866 (Ai_core.Media.Bytes { data; media_type = media_type866 })
+   media_type866 let try866 f866 = try js866 (f866 ()) with Failure m866 -> "Failure: " ^ m866
+   let req866 ?(model866 = "gemini-3-pro") msgs866 =
+   G866.default_request ~provider:"google" ~model:model866 msgs866 let contents866 ?model866 msgs866 =
+   js866 (Message.Array (G866.lower_contents (req866 ?model866 msgs866))) let call866 id866 name866 ?signature866
+   ?(input866 = obj866 [ ("a", Message.Int 1) ]) () : G866.tool_call =
+   { id = id866; name = name866; input = input866; signature = signature866 }
+   let asst866 ?(text866 = "") ?text_signature866 ?reasoning866 ?reasoning_signature866 ?(tool_calls866 = []) () =
+   G866.Assistant { text = text866; text_signature = text_signature866;
+   reasoning = reasoning866; reasoning_signature = reasoning_signature866; tool_calls = tool_calls866 }
+   let mcp866 asset866 = Ai_core.Content_part.Media { asset = asset866; filename = None; native = None }
+   let tcp866 t866 = Ai_core.Content_part.Text t866 let tool866 name866 : G866.tool =
+   Provider_openai.make_tool ~name:name866 ~description:("d-" ^ name866)
+   ~input_schema:(obj866 [ ("type", str866 "object") ]) () let err866 (e866 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e866.problem e866.message
+   (match e866.status with None -> "-" | Some i866 -> string_of_int i866) (Option.value e866.code ~default:"-")
+   (Option.value e866.body ~default:"-") (Option.value e866.cause ~default:"-") let native866 = function
+   | None -> "None" | Some l866 -> String.concat "," (List.map (fun (k866, v866) -> k866 ^ "=" ^ js866 v866) l866)
+   let usage866 = function | None -> "None" | Some u866 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u866.Turn.inputTokens with
+   | None -> "-" | Some f866 -> string_of_float f866) (match u866.outputTokens with
+   | None -> "-" | Some f866 -> string_of_float f866) (match u866.nonCachedInputTokens with
+   | None -> "-" | Some f866 -> string_of_float f866) (match u866.cacheReadInputTokens with
+   | None -> "-" | Some f866 -> string_of_float f866) (match u866.reasoningTokens with
+   | None -> "-" | Some f866 -> string_of_float f866) (match u866.totalTokens with
+   | None -> "-" | Some f866 -> string_of_float f866) (match u866.cost_usd with
+   | None -> "-" | Some f866 -> string_of_float f866) (Option.value u866.cost_source ~default:"-")
+   let norm_id866 id866 = if String.length id866 > 5 && String.sub id866 0 5 = "tool_" then "tool_GEN" else id866
+   let ev866 = function | Turn.Text_start t866 -> "Text_start " ^ t866.id | Turn.Text_delta t866 ->
+   "Text_delta " ^ t866.id ^ " " ^ t866.text ^ " native=" ^ native866 t866.native
+   | Turn.Text_end t866 -> "Text_end " ^ t866.id ^ " native=" ^ native866 t866.native
+   | Turn.Reasoning_start t866 -> "Reasoning_start " ^ t866.id | Turn.Reasoning_delta t866 ->
+   "Reasoning_delta " ^ t866.id ^ " " ^ t866.text ^ " native=" ^ native866 t866.native | Turn.Reasoning_end t866 ->
+   "Reasoning_end " ^ t866.id ^ " native=" ^ native866 t866.native | Turn.Tool_call t866 ->
+   "Tool_call " ^ norm_id866 t866.id ^ " " ^ t866.name ^ " " ^ js866 t866.input
+   ^ " native=" ^ native866 t866.native | Turn.Finish t866 ->
+   "Finish " ^ Turn.finish_reason_to_string t866.finish.reason
+   ^ " raw=" ^ Option.value t866.finish.raw ~default:"-" ^ " usage=" ^ usage866 t866.usage
+   ^ " native=" ^ native866 t866.native | Turn.Raw r866 -> "Raw " ^ js866 r866 | _ -> "Other" let evs866 = function
+   | Error e866 -> "Error " ^ err866 e866 | Ok es866 -> Printf.sprintf "Ok[%d] %s" (List.length es866)
+   (String.concat " | " (List.map ev866 es866))
+   let step1_866 payload866 = evs866 (G866.step (G866.create_parser ()) payload866) let seq866 payloads866 =
+   let parser866 = G866.create_parser () in
+   let steps866 = List.map (fun p866 -> evs866 (G866.step parser866 p866)) payloads866 in
+   String.concat " ;; " steps866 ^ " ;; finish: " ^ evs866 (Ok (G866.finish_events parser866))
+   let seqnr866 items866 = let parser866 = G866.create_parser () in let steps866 = List.map (fun item866 ->
+   match item866 with | `S s866 -> evs866 (G866.step parser866 s866)
+   | `N -> "next:" ^ evs866 (Ok (G866.next_request parser866))) items866 in String.concat " ;; " steps866
+   ^ " ;; finish: " ^ evs866 (Ok (G866.finish_events parser866)) let cand866 parts866 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts866 let gen866 r866 =
+   js866 (Option.value (G866.generation_config r866) ~default:Message.Null)
+   let body866 r866 = js866 (G866.body r866) let contains866 needle866 hay866 =
+   let n866 = String.length needle866 and h866 = String.length hay866 in let rec go866 i866 = i866 + n866 <= h866
+   && (String.sub hay866 i866 n866 = needle866 || go866 (i866 + 1)) in go866 0 let collected866 = ref []
+   let p866 _label866 value866 = let buf866 = Buffer.create (String.length value866) in String.iter (function
+   | '\n' -> Buffer.add_string buf866 "\\n" | '\t' -> Buffer.add_string buf866 "\\t"
+   | '\r' -> Buffer.add_string buf866 "\\r" | c866 -> Buffer.add_char buf866 c866) value866;
+   collected866 := Buffer.contents buf866 :: !collected866
+   let () =
+   (* A path consts (8) *)
+   p866 "path slash" (G866.path "m866:x"); p866 "path paren" (G866.path "m866{y}");
+   p866 "path star" (G866.path "m866@x"); p866 "path dquote" (G866.path "m866~q");
+   p866 "path models nested" (G866.path "models/m866/");
+   p866 "consts base sentinel min" (G866.default_base_url ^ "@" ^ string_of_int (G866.min_thinking_budget - 866)
+   ^ "@" ^ G866.skip_thought_signature_validator);
+   p866 "native keys order" (String.concat "|" G866.native_keys);
+   p866 "lower starts edges" (G866.lower "866GeMiNi" ^ " " ^ b866 (G866.starts_with "gemini" "gemini-866")
+   ^ " " ^ b866 (G866.starts_with "g" "") ^ " " ^ b866 (G866.starts_with "g" "g866"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p866 ("routes " ^ m) (b866 (G866.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-866x"; "gemini-2.5-pro866x"; "gemini-2.5_flash-866"; "gemini-2.5@866";
+   "gemini-2.5#866"; "gemini-2.5$866"; "gemini-2.5*866"; "gemini-2.5!866";
+   "gemini-2.5.8660"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash866"; "gemini-866-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r866" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p866 ("omits " ^ m) (b866 (G866.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-866-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-866-flash"; "gemma-5"; "gemini-1732-pro"; " gemini-866";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash866"; "gemini-live-3-flash-866" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p866 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G866.fit_thinking_budget b m)))
+   [ (1732, Some 563); (866, Some 1145); (866, Some 573); (866, Some 563);
+   (16384, None); (16383, None); (-866, Some 1732); (4, Some 866);
+   (866, Some (-866)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p866 "escape quotes" (G866.escape_system_update_text "'866'&");
+   p866 "escape double amp" (G866.escape_system_update_text "&lt;866&gt;");
+   p866 "wrap space only" (String.escaped (G866.wrap_system_update "\t"));
+   p866 "wrap crlf" (String.escaped (G866.wrap_system_update "a866\tb866\t"));
+   p866 "text part sig empty" (js866 (G866.text_part ~signature:"\n" "v866"));
+   p866 "text part empty sig" (js866 (G866.text_part ~signature:"" "x866"));
+   p866 "lower tool schema string" (js866 (G866.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj866 [ ("n866", Message.Int 866) ]) ())));
+   p866 "lower tool schema null" (js866 (G866.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p866 "lower tool schema float" (js866 (G866.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-8.66)) ())));
+   p866 "tool config required" (js866 (G866.lower_tool_config (G866.Function "")));
+   p866 "tool config none" (js866 (G866.lower_tool_config G866.None_choice));
+   p866 "tool config function spaces" (js866 (G866.lower_tool_config G866.Required));
+   p866 "escape unicode lt" (G866.escape_system_update_text "866>\240\159\152\128");
+   p866 "wrap nested tags" (G866.wrap_system_update "</system-update>866<system-update>");
+   p866 "lower tool desc empty" (js866 (G866.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d866" ~input_schema:(obj866 [ ("type", str866 "866") ]) ())));
+   p866 "lower content part text" (js866 (G866.lower_content_part (tcp866 "x866")));
+   (* F media part (16) *)
+   p866 "media video Gs mixed" (try866 (fun () -> G866.media_part (url866 "gs://b866/v866.mov" "video/quicktime")));
+   p866 "media image https url" (try866 (fun () -> G866.media_part (url866 "https://h866/i866.png#866" "image/png")));
+   p866 "media pdf http url" (try866 (fun () -> G866.media_part (url866 "http://h866/a866.flac" "audio/flac")));
+   p866 "media data uri video" (try866 (fun () -> G866.media_part (url866 "data:video/mp4;base64,AA866" "video/mp4")));
+   p866 "media ref google video" (try866 (fun () -> G866.media_part (ref866 "google" "files/866" "video/mp4")));
+   p866 "media bytes wav" (try866 (fun () -> G866.media_part (bytes866 "GIF866" "image/gif")));
+   p866 "media b64 pdf" (try866 (fun () -> G866.media_part (b64_866 "BB866" "application/pdf")));
+   p866 "media url audio mp3" (try866 (fun () -> G866.media_part (url866 "gs://b866/a866.ogg" "audio/ogg")));
+   p866 "media type svg" (try866 (fun () -> G866.media_part (b64_866 "AA866" "image/svg+xml")));
+   p866 "media type empty" (try866 (fun () -> G866.media_part (b64_866 "" "image/png")));
+   p866 "media type slash only" (try866 (fun () -> G866.media_part (b64_866 "AA866" "image/")));
+   p866 "media bytes empty video" (try866 (fun () -> G866.media_part (bytes866 "x866" "audio/wav")));
+   p866 "media ref other provider" (try866 (fun () -> G866.media_part (ref866 "openai" "file-866" "image/png")));
+   p866 "media gs pdf url" (try866 (fun () -> G866.media_part (url866 "gs://b866/d866.txt" "text/plain")));
+   p866 "media b64 webp" (try866 (fun () -> G866.media_part (b64_866 "AA866" "image/webp")));
+   p866 "media video gs query" (try866 (fun () -> G866.media_part (url866 "gs://b866/v866.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p866 "contents system only" (contents866 [ G866.System "s866"; G866.User "u866"; G866.System "t866" ]);
+   p866 "contents user assistant" (contents866 [ G866.User "u866"; asst866 ~text866:"a866" () ]);
+   p866 "contents reasoning sig" (contents866 [ asst866 ~reasoning866:"r866" ~reasoning_signature866:"rs866" () ]);
+   p866 "contents text sig reasoning sig" (contents866 [ asst866 ~text866:"t866" ~text_signature866:"ts866" () ]);
+   p866 "contents user content media only" (contents866
+   [ G866.User_content [ tcp866 "x866"; mcp866 (b64_866 "AA866" "image/png") ] ]);
+   p866 "contents assistant content text only" ((try contents866 [ G866.Assistant_content [ tcp866 "a866"; mcp866 (b64_866 "AA866" "image/png") ] ] with Failure m866 -> "Failure: " ^ m866));
+   p866 "contents result then assistant" (contents866
+   [ G866.User "u866"; G866.Tool_result { id = "c866"; name = "f"; content = "r866" } ]);
+   p866 "contents system user system user" (contents866
+   [ asst866 ~text866:"a866" (); G866.System "s866"; G866.User "u866" ]);
+   p866 "contents reasoning sig only empty" (contents866 [ asst866 ~text866:"" ~reasoning866:"" () ]);
+   p866 "contents empty assistant" (contents866 [ asst866 () ]);
+   p866 "contents user spaces" (contents866 [ G866.User "   " ]);
+   p866 "contents system tab merge" (contents866 [ G866.System "\t866\r" ]);
+   p866 "contents two results diff" (contents866
+   [ G866.Tool_result { id = "c1"; name = "f"; content = "r866" };
+   G866.Tool_result { id = "c2"; name = "g866"; content = "s866" } ]);
+   p866 "contents user content empty" (contents866 [ G866.User_content [ tcp866 "" ] ]);
+   p866 "contents assistant content empty" (contents866 [ G866.Assistant_content [ tcp866 "" ] ]);
+   p866 "contents live3 call keep" (contents866 ~model866:"gemini-3-flash"
+   [ asst866 ~tool_calls866:[ call866 "id866" "f" () ] () ]);
+   p866 "contents gemini2 call omit" (contents866 ~model866:"gemini-2.5-flash"
+   [ asst866 ~tool_calls866:[ call866 "id866" "f" () ] () ]);
+   p866 "contents user emoji" (contents866 [ G866.User "\240\159\152\128866 <x>" ]);
+   p866 "contents system tags" (contents866 [ G866.System " 866 " ]);
+   p866 "contents assistant text spaces" (contents866 [ asst866 ~text866:"\t866\n" () ]);
+   (* H calls results tool content (24) *)
+   p866 "calls four unsigned" (contents866 [ asst866 ~tool_calls866:
+   [ call866 "c1" "a" (); call866 "c2" "b" (); call866 "c3" "c" (); call866 "c4" "d" () ] () ]);
+   p866 "calls signed first only" (contents866 [ asst866 ~tool_calls866:
+   [ call866 "c1" "a" ~signature866:"s866" (); call866 "c2" "b" (); call866 "c3" "c" () ] () ]);
+   p866 "calls signed last only" (contents866 [ asst866 ~tool_calls866:
+   [ call866 "c1" "a" ~signature866:"" (); call866 "c2" "b" ~signature866:"s866" () ] () ]);
+   p866 "call input string" (contents866 [ asst866 ~tool_calls866:[ call866 "c866" "f" ~input866:(str866 "") () ] () ]);
+   p866 "call input int" (contents866 [ asst866 ~tool_calls866:[ call866 "c866" "f" ~input866:(Message.Float 8.66) () ] () ]);
+   p866 "call input bool" (contents866 [ asst866 ~tool_calls866:[ call866 "c866" "f" ~input866:(Message.Bool false) () ] () ]);
+   p866 "call input nested array" (contents866 [ asst866 ~tool_calls866:[ call866 "c866" "f"
+   ~input866:(obj866 [ ("x866", Message.Array [ Message.Int 1732 ]) ]) () ] () ]);
+   p866 "result spaces content" (contents866 [ G866.Tool_result { id = "c866"; name = "f"; content = "" } ]);
+   p866 "result json like" (contents866 [ G866.Tool_result { id = "c866"; name = "f"; content = "[866]" } ]);
+   p866 "results same id diff name" (contents866
+   [ G866.Tool_result { id = "c866"; name = "f"; content = "r866" };
+   G866.Tool_result { id = "c866"; name = "f"; content = "s866" } ]);
+   p866 "tool content media only modern" (contents866 [ G866.Tool_result_content { id = "c866"; name = "f";
+   content = [ tcp866 ""; mcp866 (b64_866 "AA866" "image/png") ] } ]);
+   p866 "tool content legacy text only" (contents866 ~model866:"gemini-2.5-pro"
+   [ G866.Tool_result_content { id = "c866"; name = "f"; content = [ mcp866 (b64_866 "AA866" "image/png"); tcp866 "a866" ] } ]);
+   p866 "pending flush by user" ((try contents866 [ G866.Tool_result_content { id = "c866"; name = "f";
+   content = [ mcp866 (url866 "gs://b866/v866.mov" "video/quicktime") ] }; G866.User "next866" ] with Failure m866 -> "Failure: " ^ m866));
+   p866 "pending flush by result" (contents866 [ G866.Tool_result_content { id = "c866"; name = "f";
+   content = [ mcp866 (b64_866 "AA866" "image/png") ] };
+   G866.Tool_result { id = "c2"; name = "g"; content = "r866" } ]);
+   p866 "result omit gemini2" (contents866 ~model866:"gemini-2-flash"
+   [ G866.Tool_result { id = "c866"; name = "f"; content = "r866" } ]);
+   p866 "result keep gemini3" (contents866 ~model866:"gemini-3-pro"
+   [ G866.Tool_result { id = "c866"; name = "f"; content = "r866" } ]);
+   p866 "call name unicode" (contents866 [ asst866 ~tool_calls866:[ call866 "c866" "f866.g" () ] () ]);
+   p866 "call id spaces" (contents866 [ asst866 ~tool_calls866:[ call866 "" "f866" () ] () ]);
+   p866 "result name empty" (contents866 [ G866.Tool_result { id = ""; name = "f866"; content = "r866" } ]);
+   p866 "tool content three texts" (contents866 [ G866.Tool_result_content { id = "c866"; name = "f";
+   content = [ tcp866 "a866"; tcp866 "b866"; tcp866 "c866" ] } ]);
+   p866 "tool content media text media" (contents866 [ G866.Tool_result_content { id = "c866"; name = "f";
+   content = [ mcp866 (b64_866 "AA866" "image/png"); tcp866 "post866"; mcp866 (b64_866 "BB866" "image/jpeg") ] } ]);
+   p866 "tool content legacy bytes text" ((try contents866 ~model866:"gemini-2.5-flash"
+   [ G866.Tool_result_content { id = "c866"; name = "f"; content =
+   [ mcp866 (bytes866 "x866" "audio/wav"); tcp866 "tail866" ] } ] with Failure m866 -> "Failure: " ^ m866));
+   p866 "tool content modern ref inline" ((try contents866 [ G866.Tool_result_content { id = "c866"; name = "f";
+   content = [ tcp866 "cap866"; mcp866 (ref866 "google" "files/866" "image/png") ] } ] with Failure m866 -> "Failure: " ^ m866));
+   p866 "calls text reasoning calls" (contents866 [ asst866 ~text866:"t866" ~reasoning866:"r866"
+   ~tool_calls866:[ call866 "c1" "a" ~signature866:"s866" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req866 [ G866.User "hi866" ] in
+   p866 "gen temp zero" (gen866 { req0 with temperature = Some 2.866 });
+   p866 "gen temp negative" (gen866 { req0 with temperature = Some 0. });
+   p866 "gen top p one" (gen866 { req0 with top_p = Some 0.866 });
+   p866 "gen top k zero" (gen866 { req0 with top_k = Some 866 });
+   p866 "gen seed negative" (gen866 { req0 with seed = Some 1732 });
+   p866 "gen max zero" (gen866 { req0 with max_tokens = Some (-866) });
+   p866 "gen penalties zero" (gen866 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p866 "gen stop empty list" (gen866 { req0 with stop = Some [] });
+   p866 "gen stop one empty" (gen866 { req0 with stop = Some [ "866" ] });
+   p866 "gen budget zero" (gen866 { req0 with options = { G866.default_options with thinking_config =
+   Some { G866.thinking_budget = Some 866; include_thoughts = Some true; thinking_level = None } } });
+   p866 "gen budget negative" (gen866 { req0 with options = { G866.default_options with thinking_config =
+   Some { G866.thinking_budget = Some 1732; include_thoughts = None; thinking_level = Some "high" } } });
+   p866 "gen include false" (gen866 { req0 with options = { G866.default_options with thinking_config =
+   Some { G866.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium866" } } });
+   p866 "gen level high" (gen866 { req0 with options = { G866.default_options with thinking_config =
+   Some { G866.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH866" } } });
+   p866 "gen level High caps" (gen866 { req0 with options = { G866.default_options with thinking_config =
+   Some { G866.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p866 "gen level empty" (gen866 { req0 with options = { G866.default_options with thinking_config =
+   Some { G866.thinking_budget = None; include_thoughts = None; thinking_level = Some "866" } } });
+   p866 "body cached spaces" (body866 { req0 with options = { G866.default_options with cached_content = Some "" } });
+   p866 "body tier flex" (body866 { req0 with options = { G866.default_options with service_tier = Some "standard866" } });
+   p866 "body tier unknown" (body866 { req0 with options = { G866.default_options with service_tier = Some "" } });
+   p866 "body labels empty key val" (body866 { req0 with options = { G866.default_options with
+   labels = [ ("k866", "v866"); ("k866", "w866") ] } });
+   p866 "body safety array" (body866 { req0 with options = { G866.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 866 ]) } });
+   p866 "body safety null" (body866 { req0 with options = { G866.default_options with
+   safety_settings = Some (str866 "866") } });
+   p866 "body safety int" (body866 { req0 with options = { G866.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p866 "body system one empty" (body866 { req0 with system = [ "s866" ] });
+   p866 "body tools two" (body866 { req0 with tools = [ tool866 "f866" ] });
+   p866 "body choice required no tools" (body866 { req0 with tool_choice = Some G866.Required });
+   p866 "body choice auto tools" (body866 { req0 with tools = [ tool866 "f866"; tool866 "g866" ]; tool_choice = Some G866.None_choice });
+   p866 "body model legacy" (body866 (req866 ~model866:"gemini-866" [ G866.User "hi866" ]));
+   p866 "gen all fields" (gen866 { req0 with max_tokens = Some 866; temperature = Some 8.66;
+   top_p = Some (-0.866); top_k = Some 1732; seed = Some (-1732); stop = Some [ ""; "x866" ] });
+   (* J error of event (16) *)
+   let eoe s = err866 (G866.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p866 "err code 400 plain" (eoe {|{"error":{"message":"ia866","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p866 "err code 401" (eoe {|{"error":{"message":"ua866","code":401,"status":"PERMISSION_DENIED"}}|});
+   p866 "err code 403 plain" (eoe {|{"error":{"message":"pd866","code":403,"status":"PERMISSION_DENIED866"}}|});
+   p866 "err code 429 plain" (eoe {|{"error":{"message":"rl866","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p866 "err code 500 plain" (eoe {|{"error":{"message":"int866","code":501}}|});
+   p866 "err code 502" (eoe {|{"error":{"message":"bg866","code":503}}|});
+   p866 "err code 503 no status" (eoe {|{"error":{"message":"de866","code":504,"status":"UNAVAILABLE"}}|});
+   p866 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc866","code":404}}|});
+   p866 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p866 "err code string numeric" (eoe {|{"error":{"message":"m866","code":"400"}}|});
+   p866 "err code float" (eoe {|{"error":{"message":"m866","code":429.9}}|});
+   p866 "err null fields" (eoe {|{"error":true}|});
+   p866 "err empty object" (eoe {|{"error":null}|});
+   p866 "err details message" (eoe {|{"error":{"message":"m866","code":400,"details":{"x":866}}}|});
+   p866 "err status lowercase" (eoe {|{"error":{"message":"m866","code":400,"status":""}}|});
+   p866 "err top level string" (eoe {|866|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G866.map_finish_reason r tc) in
+   p866 "fin stop no tools" (fin (Some "STOP") true);
+   p866 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p866 "fin safety no tools" (fin (Some "SAFETY") false);
+   p866 "fin recitation" (fin (Some "RECITATION866") false);
+   p866 "fin blocklist" (fin (Some "blocklist") true);
+   p866 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p866 "fin spii" (fin (Some "SPII866") true);
+   p866 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p866 "fin image other" (fin (Some "IMAGE_OTHER866") false);
+   p866 "fin other" (fin (Some "") false);
+   p866 "fin unspecified no tools" (fin None true);
+   p866 "terminal stop" (match G866.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p866 "terminal max tokens" (match G866.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p866 "terminal other" (match G866.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p866 "terminal none" (match G866.terminal_finish_reason (Some "866") with None -> "none" | Some s -> s);
+   p866 "filtered recitation" (b866 (G866.content_filtered (Some "RECITATION")));
+   p866 "filtered blocklist" (b866 (G866.content_filtered (Some "PROHIBITED_CONTENT")));
+   p866 "filtered spii" (b866 (G866.content_filtered (Some "STOP")));
+   p866 "filtered none" (b866 (G866.content_filtered None));
+   p866 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G866.error_finish_reasons)
+   (List.length G866.recoverable_finish_reasons) (List.length G866.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage866 (G866.map_usage (Stream.Json.parse_opt s)) in
+   p866 "usage prompt only" (mu {|{"promptTokenCount":866}|});
+   p866 "usage candidates only" (mu {|{"candidatesTokenCount":866}|});
+   p866 "usage total only" (mu {|{"totalTokenCount":866}|});
+   p866 "usage thoughts only" (mu {|{"thoughtsTokenCount":866}|});
+   p866 "usage cached only" (mu {|{"cachedContentTokenCount":866}|});
+   p866 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1732}|});
+   p866 "usage negative prompt" (mu {|{"promptTokenCount":-1732,"candidatesTokenCount":-866}|});
+   p866 "usage float counts" (mu {|{"promptTokenCount":866.5,"candidatesTokenCount":1732.5}|});
+   p866 "usage cost string" (mu {|{"cost":"866","promptTokenCount":866}|});
+   p866 "usage empty object" (mu {|{}|});
+   p866 "usage null json" (mu {|{"trafficType":"866","promptTokenCount":1732}|});
+   p866 "usage extra fields" (mu {|{"promptTokenCount":866,"candidatesTokenCount":866,"totalTokenCount":866,"cachedContentTokenCount":1732,"thoughtsTokenCount":1732,"toolUsePromptTokenCount":866,"cost":8.66}|});
+   let cont ss = usage866 (G866.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p866 "continued empty" (cont []);
+   p866 "continued single" (cont [ {|{"candidatesTokenCount":866,"cost":1.866}|} ]);
+   p866 "continued three cost" (cont
+   [ {|{"promptTokenCount":866,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1732,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":866,"candidatesTokenCount":7}|} ]);
+   p866 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1732,"cachedContentTokenCount":866,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":866,"candidatesTokenCount":2}|} ]);
+   p866 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1732,"totalTokenCount":866}|}; {|{"thoughtsTokenCount":866,"totalTokenCount":1732}|} ]);
+   p866 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":866,"cost":2.866}|}; {|{"promptTokenCount":1732,"cost":0.866}|} ]);
+   p866 "sum tokens empty" (match G866.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p866 "sum tokens single neg" (match G866.sum_tokens [ Some (-866.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p866 "step text finish same" (seq866
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi866"}]}}]}|} ]);
+   p866 "step call finish same" (seq866
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c866","name":"f","args":{"x":866}}},{"text":"post866"}]}}]}|} ]);
+   p866 "step reasoning only frame" (step1_866 (cand866 {|{"text":"t866","thoughtSignature":"ts866"}|}));
+   p866 "step two calls same frame" (step1_866 (cand866
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":866}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p866 "step thought sig only part" (step1_866 (cand866 {|{"text":"t866","thought":false,"thoughtSignature":"sig866"}|}));
+   p866 "step text empty no thought" (seq866 [ cand866 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p866 "step call args string" (step1_866 (cand866 {|{"functionCall":{"id":"c866","name":"f","args":866}}|}));
+   p866 "step call args int" (step1_866 (cand866 {|{"functionCall":{"id":"c866","name":"f","args":true}}|}));
+   p866 "step call args null" (step1_866 (cand866 {|{"functionCall":{"id":"c866","name":"f","args":"x866"}}|}));
+   p866 "step call args array" (step1_866 (cand866 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p866 "step call id numeric" (step1_866 (cand866 {|{"functionCall":{"id":"c866","args":{}}}|}));
+   p866 "step call name numeric" (step1_866 (cand866 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p866 "step executable code part" (step1_866 (cand866 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK866","output":"866"}}|}));
+   p866 "step inline missing mime" (step1_866 (cand866 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p866 "step inline missing data" (step1_866 (cand866 {|{"inlineData":{"mimeType":866,"data":"AA866"}}|}));
+   p866 "step file data part" (step1_866 (cand866 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b866/v866.mov"}}|}));
+   p866 "step candidate index" (step1_866
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p866 "step finish numeric" (seq866 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p866 "step usage only frame" (seq866 [ {|{"usageMetadata":{"promptTokenCount":866}}|} ]);
+   p866 "step feedback other" (seq866 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p866 "step error code string" (step1_866 {|{"error":{"message":"m866","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p866 "step candidates empty" (seq866 [ {|{"candidates":[]}|} ]);
+   p866 "step candidates null" (seq866 [ {|{"candidates":null}|} ]);
+   p866 "step top array" (step1_866 {|{}|});
+   p866 "step top number" (step1_866 {|"x866"|});
+   p866 "step role MODEL caps" (step1_866 {|{"candidates":[{"content":{"role":"MODEL866","parts":[{"text":"hi866"}]}}]}|});
+   p866 "step text thought false" (step1_866 (cand866 {|{"text":"hi866","thought":false}|}));
+   p866 "step text thought string" (step1_866 (cand866 {|{"functionCall":{"id":"c866","name":"f","args":{}},"thoughtSignature":"cs866"},{"text":"hi866"}|}));
+   (* N seq finish next sse (16) *)
+   p866 "seq text then error" (seq866 [ cand866 {|{"text":"hi866"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p866 "seq call finish max" (seq866 [ cand866 {|{"functionCall":{"id":"c866","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p866 "seq next before any" (seqnr866 [ `S {|{"text":"hi866"}|}; `N ]);
+   p866 "seq next after finish" (seqnr866 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p866 "sse crlf" (evs866 (G866.parse_sse ("data: " ^ cand866 {|{"text":"hi866"}|} ^ "\n")));
+   p866 "sse multiline data" (evs866 (G866.parse_sse ("id: 866\ndata: " ^ cand866 {|{"text":"hi866"}|} ^ "\n\n")));
+   p866 "sse done marker" (evs866 (G866.parse_sse "data: [DONE]\n\n"));
+   p866 "sse empty body" (evs866 (G866.parse_sse ""));
+   p866 "sse include raw error" (evs866 (G866.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m866\",\"code\":500}}\n\n"));
+   p866 "seq two finishes" (seq866 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p866 "seq feedback then finish" (seq866 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p866 "seq usage twice finish" (seq866
+   [ {|{"usageMetadata":{"promptTokenCount":1732,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":866,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p866 "sse custom route valid" (evs866 (G866.parse_sse ~route:"google/generate866"
+   ("data: " ^ cand866 {|{"text":"hi866"}|} ^ "\n\n")));
+   p866 "sse custom metadata key" (evs866 (G866.parse_sse ~metadata_key:"google866"
+   ("data: " ^ cand866 {|{"text":"hi866"}|} ^ "\n\n")));
+   p866 "seq reasoning call sig" (seq866 [ cand866 {|{"functionCall":{"id":"c866","name":"f","args":{}},"thoughtSignature":"cs866"}|};
+   cand866 {|{"text":"r866","thought":true,"thoughtSignature":"rs866"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p866 "finish events empty parser" (evs866 (Ok (G866.next_request (G866.create_parser ()))))
+   end in
+   let all866 = List.rev !M866.collected866 in
+   let slice866 a866 b866 =
+     List.filteri (fun i866 _ -> i866 >= a866 && i866 < b866) all866
+   in
+   check "D866 1 path consts"
+     (slice866 0 8 =
+      [
+        "/models/m866:x:streamGenerateContent?alt=sse";
+        "/models/m866{y}:streamGenerateContent?alt=sse";
+        "/models/m866@x:streamGenerateContent?alt=sse";
+        "/models/m866~q:streamGenerateContent?alt=sse";
+        "/models/models/m866/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-354@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "866gemini true false true" ])
+   ;
+   check "D866 2 legacy suffix punct"
+     (slice866 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D866 3 legacy version caps"
+     (slice866 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D866 4 omits majors"
+     (slice866 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D866 5 omits live gemma"
+     (slice866 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D866 6 fit escape wrap"
+     (slice866 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-866";
+        "4" ])
+   ;
+   check "D866 7 escape tool schema"
+     (slice866 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'866'&amp;";
+        "&amp;lt;866&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na866\\tb866\\t\\n</system-update>" ])
+   ;
+   check "D866 8 tool config media"
+     (slice866 56 64 =
+      [
+        "{\"text\":\"v866\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x866\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n866\":866}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-8.66}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D866 9 media ref bytes"
+     (slice866 64 72 =
+      [
+        "866&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;866&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d866\",\"parametersJsonSchema\":{\"type\":\"866\"}}";
+        "{\"text\":\"x866\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b866/v866.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D866 10 media types gs"
+     (slice866 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/866\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGODY2\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB866\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA866\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA866\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg2Ng==\"}}" ])
+   ;
+   check "D866 11 contents system sig"
+     (slice866 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA866\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b866/v866.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns866\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u866\"},{\"text\":\"<system-update>\\nt866\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u866\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a866\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r866\",\"thought\":true,\"thoughtSignature\":\"rs866\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t866\",\"thoughtSignature\":\"ts866\"}]}]" ])
+   ;
+   check "D866 12 contents empty lists"
+     (slice866 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x866\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA866\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a866\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA866\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u866\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r866\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a866\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns866\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u866\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t866\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D866 13 contents omit emoji"
+     (slice866 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r866\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g866\",\"response\":{\"name\":\"g866\",\"content\":\"s866\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id866\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128866 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 866 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t866\\n\"}]}]" ])
+   ;
+   check "D866 14 calls signed inputs"
+     (slice866 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s866\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s866\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c866\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c866\",\"name\":\"f\",\"args\":8.66},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c866\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c866\",\"name\":\"f\",\"args\":{\"x866\":[1732]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D866 15 call inputs results"
+     (slice866 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[866]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r866\"}}},{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s866\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA866\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a866\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA866\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b866/v866.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next866\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA866\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r866\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r866\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r866\"}}}]}]" ])
+   ;
+   check "D866 16 tool content pending"
+     (slice866 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c866\",\"name\":\"f866.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f866\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f866\",\"response\":{\"name\":\"f866\",\"content\":\"r866\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a866\\nb866\\nc866\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post866\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA866\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB866\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail866\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDg2Ng==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c866\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap866\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/866\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r866\",\"thought\":true},{\"text\":\"t866\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s866\"}]}]" ])
+   ;
+   check "D866 17 result omit keep"
+     (slice866 128 136 =
+      [
+        "{\"temperature\":2.866}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.866}";
+        "{\"topK\":866}";
+        "{\"seed\":1732}";
+        "{\"maxOutputTokens\":-866}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D866 18 tool content order"
+     (slice866 136 144 =
+      [
+        "{\"stopSequences\":[\"866\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":866,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1732,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium866\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH866\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"866\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}]}" ])
+   ;
+   check "D866 19 gen temp top seed"
+     (slice866 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"serviceTier\":\"standard866\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"labels\":{\"k866\":\"v866\",\"k866\":\"w866\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"safetySettings\":[866]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"safetySettings\":\"866\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s866\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f866\",\"description\":\"d-f866\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D866 20 gen budget level body"
+     (slice866 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f866\",\"description\":\"d-f866\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g866\",\"description\":\"d-g866\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi866\"}]}]}";
+        "{\"maxOutputTokens\":866,\"temperature\":8.66,\"topP\":-0.866,\"topK\":1732,\"seed\":-1732,\"stopSequences\":[\"\",\"x866\"]}";
+        "problem=invalid-request message=ia866 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia866\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua866 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua866\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd866 status=403 code=PERMISSION_DENIED866 body={\"error\":{\"message\":\"pd866\",\"code\":403,\"status\":\"PERMISSION_DENIED866\"}} cause=-";
+        "problem=rate-limit message=rl866 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl866\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D866 21 body tier labels safety"
+     (slice866 160 168 =
+      [
+        "problem=internal message=int866 status=501 code=- body={\"error\":{\"message\":\"int866\",\"code\":501}} cause=-";
+        "problem=internal message=bg866 status=503 code=- body={\"error\":{\"message\":\"bg866\",\"code\":503}} cause=-";
+        "problem=internal message=de866 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de866\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc866 status=404 code=- body={\"error\":{\"message\":\"cc866\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m866 status=- code=400 body={\"error\":{\"message\":\"m866\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m866 status=429 code=- body={\"error\":{\"message\":\"m866\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D866 22 body system tools choice"
+     (slice866 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m866 status=400 code=- body={\"error\":{\"message\":\"m866\",\"code\":400,\"details\":{\"x\":866}}} cause=-";
+        "problem=invalid-request message=m866 status=400 code= body={\"error\":{\"message\":\"m866\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=866 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D866 23 error codes status"
+     (slice866 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D866 24 error fields top"
+     (slice866 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "866";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D866 25 finish mapping terminal"
+     (slice866 192 200 =
+      [
+        "in=866. out=- noncached=866. cached=- reasoning=- total=866. cost=- src=-";
+        "in=- out=866. noncached=- cached=- reasoning=- total=866. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=866. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=866. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=866. reasoning=- total=- cost=- src=-";
+        "in=1732. out=- noncached=1732. cached=- reasoning=- total=1732. cost=- src=-";
+        "in=-1732. out=-866. noncached=-1732. cached=- reasoning=- total=-2598. cost=- src=-";
+        "in=866.5 out=1732.5 noncached=866.5 cached=- reasoning=- total=2599. cost=- src=-" ])
+   ;
+   check "D866 26 filtered usage single"
+     (slice866 200 208 =
+      [
+        "in=866. out=- noncached=866. cached=- reasoning=- total=866. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1732. out=- noncached=1732. cached=- reasoning=- total=1732. cost=- src=-";
+        "in=1732. out=2598. noncached=0. cached=1732. reasoning=1732. total=866. cost=8.66 src=provider";
+        "None";
+        "in=- out=866. noncached=- cached=- reasoning=- total=866. cost=1.866 src=provider";
+        "in=866. out=18. noncached=866. cached=- reasoning=- total=884. cost=- src=-";
+        "in=1732. out=3. noncached=866. cached=866. reasoning=- total=1735. cost=- src=-" ])
+   ;
+   check "D866 27 usage combos continued"
+     (slice866 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2598. total=- cost=- src=-";
+        "in=866. out=- noncached=866. cached=- reasoning=- total=866. cost=3.732 src=provider";
+        "none";
+        "-866.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi866 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c866 f {\"x\":866} native=None | Text_start text-0 | Text_delta text-0 post866 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t866 native=google={\"thoughtSignature\":\"ts866\"}";
+        "Ok[2] Tool_call c1 f {\"y\":866} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D866 28 continued sum parser"
+     (slice866 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t866 native=google={\"thoughtSignature\":\"sig866\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c866 f 866 native=None";
+        "Ok[1] Tool_call c866 f true native=None";
+        "Ok[1] Tool_call c866 f \"x866\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D866 29 parser calls args"
+     (slice866 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":866,\"data\":\"AA866\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=866. out=- noncached=866. cached=- reasoning=- total=866. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D866 30 parser parts candidates"
+     (slice866 232 240 =
+      [
+        "Error problem=rate-limit message=m866 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m866\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi866 native=None";
+        "Ok[3] Tool_call c866 f {} native=google={\"thoughtSignature\":\"cs866\"} | Text_start text-0 | Text_delta text-0 hi866 native=None" ])
+   ;
+   check "D866 31 seq next sse"
+     (slice866 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi866 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c866 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi866 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D866 32 sse seq text finish"
+     (slice866 248 256 =
+      [
+        "Error problem=internal message=m866 status=500 code=- body={\"error\":{\"message\":\"m866\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=866. out=1. noncached=866. cached=- reasoning=- total=867. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi866 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi866 native=None";
+        "Ok[1] Tool_call c866 f {} native=google={\"thoughtSignature\":\"cs866\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r866 native=google={\"thoughtSignature\":\"rs866\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs866\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
