@@ -589966,5 +589966,795 @@ finish") reqh with
         "Ok[1] Tool_call c1046 f {} native=google={\"thoughtSignature\":\"cs1046\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1046 native=google={\"thoughtSignature\":\"rs1046\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1046\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1047 Ai_core hundred-seventy-ninth deep
+     boundary remainder: rotation D1044 Ai_core
+     hundred-seventy-eighth/D1045 Provider_openai
+     hundred-seventy-eighth/D1046 Provider_gemini
+     hundred-seventy-eighth, next Ai_core
+     hundred-seventy-ninth; self-take
+     continuation, D1044-D1046 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred seventy-eight prior faces still has
+     a full remainder (167/256 values differ
+     from D1044 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1044 with
+     1047/2094 values (gen1047 flips 190/190
+     gen572 pairs forward a->b, same as D1041,
+     opposite D1044 direction; pair142 reverse
+     per D1044 state, see gen1047.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1047 = Ai_core in
+   let module M1047 = Ai_core.Media in
+   let module C1047 = Ai_core.Cache_policy in
+   let js1047 = Json.to_string in
+   let parse1047 s1047 =
+     match Json.parse s1047 with Ok j1047 -> j1047 | Error _ -> failwith s1047
+   in
+   let b1047 = string_of_bool in
+   let mjs1047 =
+     let rec go1047 = function
+       | Message.Null -> "null"
+       | Message.Bool x1047 -> string_of_bool x1047
+       | Message.Int i1047 -> string_of_int i1047
+       | Message.Float f1047 -> string_of_float f1047
+       | Message.String s1047 -> "\"" ^ s1047 ^ "\""
+       | Message.Array xs1047 ->
+           "[" ^ String.concat "," (List.map go1047 xs1047) ^ "]"
+       | Message.Object fs1047 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1047, v1047) -> "\"" ^ k1047 ^ "\":" ^ go1047 v1047) fs1047)
+           ^ "}"
+     in
+     go1047
+   in
+   let fo1047 = function None -> "None" | Some f1047 -> string_of_float f1047 in
+   let hex1047 s1047 =
+     String.concat ""
+       (List.init (String.length s1047)
+          (fun i1047 -> Printf.sprintf "%02x" (Char.code s1047.[i1047])))
+   in
+   let collected1047 = ref [] in
+   let p1047 _label1047 v1047 = collected1047 := v1047 :: !collected1047 in
+  (
+  (* token *)
+  p1047 "sub zero neg" (fo1047 (A1047.subtract_tokens (Some 0.) (Some (-1047.))));
+  p1047 "sub inf neginf" (fo1047 (A1047.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1047 "sub nan" (fo1047 (A1047.subtract_tokens (Some nan) (Some nan)));
+  p1047 "sub tiny" (fo1047 (A1047.subtract_tokens (Some 2094.) (Some 1047.5)));
+  p1047 "sum frac pair" (fo1047 (A1047.sum_tokens [Some 1047.5; Some (-1047.5); None]));
+  p1047 "sum big" (fo1047 (A1047.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1047 "sum two none" (fo1047 (A1047.sum_tokens [None; None]));
+  p1047 "sum cancel" (fo1047 (A1047.sum_tokens [Some 2.047; Some (-1.047); Some 2094.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1047 "visible neg o" (string_of_float (A1047.visible_output_tokens (usage (Some 2094.) (Some 2094.))));
+  p1047 "visible r half" (string_of_float (A1047.visible_output_tokens (usage (Some (-1047.)) (Some 0.))));
+  p1047 "visible neg pos r" (string_of_float (A1047.visible_output_tokens (usage None None)));
+  p1047 "visible none r" (string_of_float (A1047.visible_output_tokens (usage (Some 1047.) (Some (-2094.)))));
+  (* tool result *)
+  p1047 "trv text type" (js1047 (A1047.tool_result_value ~result_type:"error" (Json.String "e1047")));
+  p1047 "trv default type" (js1047 (A1047.tool_result_value (Json.Array [Json.Number "1047"])));
+  p1047 "trv empty type" (js1047 (A1047.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1047 "trv caps error" (js1047 (A1047.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1047 ("is_trv2 "^s) (b1047 (A1047.is_tool_result_value (parse1047 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1047"}|};
+     {|{"type":"content","value":1047}|}; {|{"type":"content","value":[{"type":"file","uri":"u1047"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1047|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1047 ("san2 "^l) (hex1047 (A1047.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1047");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1047 "sanjson str top" (js1047 (A1047.sanitize_json (Json.String "a1047\xed\xb0\x80")));
+  p1047 "sanjson key surrogate" (js1047 (A1047.sanitize_json (Json.Object [("k1047\xed\xa0\x80",Json.String "v1047")])));
+  p1047 "sanjson nested arr" (js1047 (A1047.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1047",Json.Array [Json.Object [("c1047",Json.String "\xed\xb0\x801047")]])]])])));
+  (* allow *)
+  p1047 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1047.Allow.atom lor A1047.Allow.collection) (A1047.Allow.all land A1047.Allow.special) (A1047.Allow.bool land A1047.Allow.str) (lnot 1047) (A1047.Allow.infinity land A1047.Allow.neg_infinity) (A1047.Allow.arr lor A1047.Allow.obj) (A1047.Allow.num land A1047.Allow.bool) (A1047.Allow.str lor A1047.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1047 ("repair2 "^String.escaped s) (String.escaped (A1047.repair_json s)))
+    [{|{"i":1047,}|}; "{'j':2094}"; {|"\udc00\ud800"|}; {|"\u1047"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1047 (match allow with None -> A1047.parse_partial s | Some a -> A1047.parse_partial ~allow:a s)
+    with A1047.Partial_json m -> "Partial:"^m | A1047.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1047 ("pp2 "^String.escaped s) (pp s))
+    ["0x1047"; "[1047,2094)"; {|{"a":1047)}|}; "\"x1047\"z"; "[1047:2094]"; "null1047"; "true1047"; "false1047";
+     "[.1047]"; "+1047"; "1047e+"; ".1047"; "\"t1047"; "[1047,2094;]"; {|{'a':1047}|};
+     "[1047e999]"; "\t[1047]\r"];
+  p1047 "pp allow num str2" (pp ~allow:A1047.Allow.num "true");
+  p1047 "pp allow str num2" (pp ~allow:A1047.Allow.str "null");
+  p1047 "pp allow arr obj2" (pp ~allow:A1047.Allow.arr "{\"a\":1047}");
+  p1047 "pp allow obj arr2" (pp ~allow:A1047.Allow.obj "\"s1047\"");
+  p1047 "pp allow inf neg2" (pp ~allow:A1047.Allow.infinity "-Infinity");
+  p1047 "pp allow neginf pos2" (pp ~allow:A1047.Allow.neg_infinity "Infinity");
+  p1047 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1047 "pp allow atom arr2" (pp ~allow:A1047.Allow.atom "{\"a\":1047}");
+  (* merge *)
+  p1047 "merge patch scalar over obj" (js1047 (A1047.merge_json (parse1047 {|{"a":1047}|}) (parse1047 {|{"a":{"b":2094}}|})));
+  p1047 "merge arr over arr" (js1047 (A1047.merge_json (parse1047 {|{"a":[1047]}|}) (parse1047 {|{"a":1047}|})));
+  p1047 "merge empty obj patch" (js1047 (A1047.merge_json (parse1047 {|{"a":1047}|}) (parse1047 {|{}|})));
+  p1047 "merge null base" (js1047 (A1047.merge_json Json.Null (parse1047 {|{"a":1047}|})));
+  p1047 "merge deep keep sibling" (js1047 (A1047.merge_json (parse1047 {|{"a":{"b":1047,"c":2094}}|}) (parse1047 {|{"a":{"c":3141}}|})));
+  p1047 "merge when in patch only" (js1047 (A1047.merge_json (parse1047 {|{"when":{"x":1047},"a":1047}|}) (parse1047 {|{"a":2094}|})));
+  p1047 "merge num base obj patch" (js1047 (A1047.merge_json (Json.String "s1047") (parse1047 {|{"a":1047}|})));
+  (* cost_matches *)
+  let cm w facts = match A1047.cost_matches (parse1047 w) facts with None -> "None" | Some v -> b1047 v in
+  p1047 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1047 "cm all both true" (cm {|{"all":[{"x":{"equals":1047}},{"y":{"equals":2094}}]}|} [("x",A1047.Fact_number 1047.);("y",A1047.Fact_number 1047.)]);
+  p1047 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1047}},{"y":{"equals":2094}}]}|} [("y",A1047.Fact_number 2094.)]);
+  p1047 "cm not missing" (cm {|{"not":{"x":{"equals":1047}}}|} [("x",A1047.Fact_number 1047.)]);
+  p1047 "cm not scalar" (cm {|{"not":"x1047"}|} []);
+  p1047 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1047.Fact_number 1047.)]);
+  p1047 "cm equals num vs str" (cm {|{"x":{"equals":1047}}|} [("x",A1047.Fact_string "1047")]);
+  p1047 "cm in nums" (cm {|{"x":{"in":[1047,2094]}}|} [("x",A1047.Fact_number 2094.)]);
+  p1047 "cm lt str bound" (cm {|{"x":{"lt":1047}}|} [("x",A1047.Fact_number 1047.)]);
+  p1047 "cm gte eq bound" (cm {|{"x":{"gte":2094}}|} [("x",A1047.Fact_number 1047.)]);
+  p1047 "cm lte over" (cm {|{"x":{"lte":2094}}|} [("x",A1047.Fact_number 2094.)]);
+  p1047 "cm unknown key cond" (cm {|{"x":{"neq":1047}}|} [("x",A1047.Fact_number 2094.)]);
+  (* override/factor *)
+  p1047 "override overrides null" (js1047 (A1047.cost_override (parse1047 {|{"price":1047,"overrides":null}|}) []));
+  p1047 "override string item" (js1047 (A1047.cost_override (parse1047 {|{"price":1047,"overrides":["x1047"]}|}) []));
+  p1047 "override no when match" (js1047 (A1047.cost_override (parse1047 {|{"price":1047,"overrides":[{"when":{"x":{"equals":1}},"price":2094},{"price":3141}]}|}) []));
+  p1047 "override when missing fact" (js1047 (A1047.cost_override (parse1047 {|{"price":1047,"overrides":[{"when":{"x":{"equals":1047}},"price":2094},{"price":3141}]}|}) []));
+  let cf f path = string_of_float (A1047.cost_factor_at (parse1047 f) path) in
+  p1047 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1047 "cf deep num" (cf {|{"a":{"b":2094}}|} ["a";"b"]);
+  p1047 "cf scalar mid path" (cf {|{"a":1047}|} ["a";"b"]);
+  p1047 "cf numeric string" (cf {|{"a":"x1047"}|} ["a"]);
+  p1047 "cf empty path obj" (cf {|1047|} []);
+  p1047 "cf arr leaf" (cf {|{"a":[1047,2094]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1047.estimate_cost (parse1047 cost) u facts) in
+  let u = A1047.empty_cost_usage in
+  p1047 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2094.; cache_read_input_tokens=Some 2094.} []);
+  p1047 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1047 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1047.; reasoning_tokens=Some 2094.} []);
+  p1047 "est websearch zero" (est {|{"webSearch":{"price":1047}}|} {u with web_searches=Some 2.} []);
+  p1047 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1047}]}|}
+    {u with input_tokens=Some 1047.} [("x",A1047.Fact_number 1.)]);
+  p1047 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1047}}}|} {u with media=[("audio","input",[("seconds",2094.)])]} []);
+  p1047 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1047000.; input_tokens=Some 2094.} []);
+  p1047 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1047.Fact_string s->s|A1047.Fact_number n->string_of_float n|A1047.Fact_bool x->b1047 x))
+    (A1047.cost_facts ~usage:usg ~body:(parse1047 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1047 "facts tier string" (facts {|{"service_tier":"flex1047","speed":"fast1047"}|} Turn.empty_usage None);
+  p1047 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1047 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2094.; cacheReadInputTokens=Some 2094.} None);
+  p1047 "trim no slash" (String.escaped (A1047.trim_base_url "http://h1047/api/"));
+  p1047 "trim empty" (String.escaped (A1047.trim_base_url "/"));
+  p1047 "encode reserved" (A1047.encode_uri_component "a+b=c&d");
+  p1047 "encode tilde bang" (A1047.encode_uri_component "!1047*()");
+  p1047 "encode space pct" (A1047.encode_uri_component "x@y:z1047");
+  List.iter (fun s -> p1047 ("valid2 "^s) (b1047 (A1047.valid_url s)))
+    ["http://h1047:80/x"; "wss://h/x1047"; "https://h/%2"; "http://h1047-";
+     "https://h/p#1047"; "http://[::1]"; "http://h:0"; "http://.h1047"];
+  p1047 "query append second" (A1047.apply_query "http://h/p#frag" [("z",["1047"])]);
+  p1047 "query empty val" (A1047.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1047 "query dup keys list" (A1047.apply_query "http://h/p?a=0" [("a",["1047";"2094"])]);
+  p1047 "query multi vals2" (A1047.apply_query "http://h/p" [("a",[]);("b",["1047"])]);
+  p1047 "render slash path" (match A1047.endpoint_render ~base_url:"http://h/api/" ~path:"v1047" () with Ok s->s|Error e->e);
+  p1047 "render query list" (match A1047.endpoint_render ~base_url:"http://h/" ~path:"/v1047" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1047 "render no base path" (match A1047.endpoint_render ~base_url:"" ~path:"/v1047" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1047.history_message = { role; content } in
+  let call id name ns pe = A1047.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1047.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1047.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1047.History_text t -> "text:"^t | A1047.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1047.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1047 r.result | A1047.History_file j -> "file:"^js1047 j) m.content)^"]") msgs) in
+  let txt v = parse1047 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1047 "norm call result same msg" (show (A1047.normalize_tool_history [msg "assistant" [A1047.History_text "first1047"]; msg "assistant" [call "c1047" "f1047" None false];
+    msg "tool" [res "c1047" "f1047" None false (txt "ok1047")]]));
+  p1047 "norm pe call only" (show (A1047.normalize_tool_history [msg "assistant" [call "1047" "h1047" (Some "ns1047") true]; msg "tool" [res "1047" "h1047" (Some "ns1047") true (txt "ok1047")]]));
+  p1047 "norm dup result" (show (A1047.normalize_tool_history [msg "assistant" [call "1047" "f" None false; call "2094" "g" None true];
+    msg "tool" [res "1047" "f" None false (txt "a1047"); res "2094" "g" None true (txt "dup1047")]]));
+  p1047 "norm system only" (show (A1047.normalize_tool_history [msg "system" [A1047.History_text "dev1047"]]));
+  p1047 "norm file part" (show (A1047.normalize_tool_history [msg "user" [A1047.History_file (parse1047 {|{"uri":"u1047.png","mime":"image/png"}|})]]));
+  p1047 "norm ns mismatch" (show (A1047.normalize_tool_history [msg "assistant" [call "1047" "f" (Some "a1047") false];
+    msg "tool" [res "1047" "f" None false (txt "x1047")]]));
+  p1047 "norm assistant mid" (show (A1047.normalize_tool_history [msg "assistant" [A1047.History_text "mid1047"]; msg "tool" [res "1047" "f" None false (txt "x1047")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1047.Fold_text t -> "T:"^t.text | A1047.Fold_reasoning r -> "R:"^r.text
+    | A1047.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1047.Fold_tool_result r -> "Res:"^r.id
+    | A1047.Fold_compaction c -> "Comp:"^c.provider) (A1047.fold_content st)) in
+  let fold evs = let st = A1047.fold_empty () in List.iter (fun e -> ignore (A1047.fold_reduce st e)) evs; st in
+  p1047 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1047";text="a1047";native=None};
+    Turn.Reasoning_delta{id="2094";text="r1047";native=None}; Turn.Text_delta{id="1047";text="b1047";native=None}]));
+  p1047 "fold complete stop" (match A1047.fold_complete (fold [Turn.Text_delta{id="1";text="yo1047";native=None};
+    Turn.Text_delta{id="1";text="more1047";native=None}]) with Some _ -> "some" | None -> "none");
+  p1047 "fold partial reasoning" (match A1047.partial_of_fold (fold [Turn.Reasoning_delta{id="1047";text="part1047";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1047 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1047a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1047b";name="g1047";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1047.fold_tool_call) -> c.id) (A1047.fold_tool_calls st)));
+  p1047 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1047 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1047";native=None}]));
+  p1047 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1047 = A1047.Auth in
+  p1047 "secret placeholder2" (b1047 (A1047.Secret.is_placeholder (A1047.Secret.make "placeholder1047")) ^ b1047 (A1047.Secret.is_placeholder (A1047.Secret.make ""))
+    ^ A1047.Secret.to_string (A1047.Secret.make "sk-1047") ^ js1047 (A1047.Secret.to_json (A1047.Secret.make "sk-1047")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1047.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1047 "auth get header exact" (match Au1047.get_header [("X-A","1047");("x-a","2094")] "x-a" with Some v -> v | None -> "none");
+  p1047 "auth set replace dup" (hdrs (Au1047.set_header [("X-A","1047");("x-a","2094")] "X-A" "3141"));
+  p1047 "auth remove exact" (hdrs (Au1047.remove_header [("X-A","1047");("X-B","2094")] "x-b"));
+  p1047 "auth bearer value" (apply (Au1047.bearer "tok1047") []);
+  p1047 "auth header empty name" (apply (Au1047.header "X-1047" "") []);
+  p1047 "auth api_key env first" (apply (Au1047.from_authentication ~env:(fun n -> if n="K2" then Some "v1047" else None) (Au1047.api_key ["K1";"K2"]) None) []);
+  p1047 "auth api_key env none" (apply (Au1047.from_authentication ~env:(fun _ -> Some "env1047") (Au1047.api_key ["K1047"]) None) []);
+  p1047 "auth api_key explicit none" (apply (Au1047.from_authentication ~env:(fun _ -> Some "env1047") (Au1047.api_key ["K"]) (Some (Some "tok1047"))) []);
+  p1047 "auth custom error" (apply (Au1047.custom (fun hs -> Ok hs)) [("a1047","b1047")]);
+  p1047 "auth and_then both ok" (apply (Au1047.and_then (Au1047.header "a" "1047") (Au1047.header "a" "2094")) []);
+  p1047 "auth or_else second" (apply (Au1047.or_else (Au1047.custom (fun _ -> Error (Au1047.missing "x1047"))) (Au1047.header "c" "2094")) []);
+  p1047 "auth to_ai_error named" (let (t,m) = Au1047.to_ai_error (Au1047.missing "K1047") in t^":"^m);
+  p1047 "auth config env set" (apply (Au1047.credential_bearer (Au1047.config ~env:(fun _ -> Some "env1047") "K1047")) []);
+  (* media *)
+  p1047 "kind forms4" (String.concat "," (List.map M1047.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1047 ("detect2 "^l) (match M1047.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1047","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1047 ("ext2 "^s) (match M1047.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1047 "filetype upper ext" (match M1047.file_media_type "junk1047" "photo1047.PNG" with Some t -> t | None -> "none");
+  p1047 "filetype dotfile" (match M1047.file_media_type "junk1047" "noext1047" with Some t -> t | None -> "none");
+  let asset a = a.M1047.media_type ^ "|" ^ (match a.M1047.source with M1047.Bytes r -> "bytes:"^hex1047 r.data | M1047.Base64 r -> "b64:"^r.data | M1047.Url r -> "url:"^r.url | M1047.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1047.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1047 ("dataurl4 "^s) (tryasset (fun () -> M1047.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1047 "parse data url b64" (match M1047.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1047 ("isb64d "^String.escaped s) (b1047 (M1047.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1047 ("decodeheadd "^String.escaped s) (hex1047 (M1047.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1047 "b64 encode3" (String.concat "," (List.map M1047.base64_encode [""; "a"; "ab"; "\x00\x01"; "2094"]));
+  p1047 "make string url" (tryasset (fun () -> M1047.make (M1047.String_input "https://h/x1047.jpg")));
+  p1047 "make bytes png" (tryasset (fun () -> M1047.make (M1047.Bytes_input "GIF89a1047")));
+  p1047 "image data url" (tryasset (fun () -> M1047.image (M1047.String_input "https://h/x1047.mp4")));
+  p1047 "inline bytes2" (match M1047.inline (M1047.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1047 "inline url" (match M1047.inline (M1047.url ~media_type:"video/mp4" "https://h/i1047.mp4") with Some _ -> "some" | None -> "none");
+  p1047 "is_image forms2" (String.concat "," (List.map (fun mt -> b1047 (M1047.is_image_asset (M1047.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1047 "source b64 json" (js1047 (M1047.source_to_json (M1047.Base64 {data="QQ==";media_type="image/gif"})));
+  p1047 "source ref json" (js1047 (M1047.source_to_json (M1047.Ref {provider="openai";id="f1047";media_type=Some "image/png"})));
+  p1047 "source of json ref" (match M1047.source_of_json (parse1047 {|{"type":"url","url":"https://h/z1047.png"}|}) with Some s -> js1047 (M1047.source_to_json s) | None -> "none");
+  p1047 "asset json plain" (js1047 (M1047.asset_to_json (M1047.bytes ~media_type:"image/gif" "GIF89a")));
+  p1047 "local https ok" (match M1047.local_file_rejection (M1047.url "file:///tmp/x1047.png") with Some m -> m | None -> "none");
+  p1047 "expires set" (fo1047 (M1047.expires_at (M1047.url ~expires_at:1047. "https://h/x")));
+  p1047 "from tool file https" (asset (M1047.from_tool_file ~uri:"https://h/t1047.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1047.No_explicit -> "none" | C1047.Explicit_all -> "all" | C1047.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1047 ("gateway4 "^s) (expl (C1047.gateway_cache s)))
+    ["anthropic/claude-1047"; "azure/gpt-1047"; "vertex/gemini-1047"; "cohere/x1047"; "xai/x1047"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1047.r_tools r.C1047.r_system
+    (match r.C1047.r_messages with None -> "none" | Some C1047.Latest_user_message -> "user" | Some C1047.Latest_assistant -> "asst" | Some (C1047.Tail n) -> "tail"^string_of_int n) in
+  p1047 "resolve object tail" (resolved (C1047.resolve (Some (C1047.Object {tools=Some true;system=Some true;messages=Some (Some (C1047.Tail 0));ttl=Some "1h"}))));
+  p1047 "resolve object none-msg" (resolved (C1047.resolve (Some (C1047.Object {tools=Some true;system=Some true;messages=Some (Some C1047.Latest_assistant);ttl=Some "24h"}))));
+  p1047 "resolve absent" (resolved (C1047.resolve None));
+  p1047 "select no-explicit auto" (resolved (C1047.select_policy C1047.No_explicit None));
+  p1047 "select targets auto2" (resolved (C1047.select_policy (C1047.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1047.part = { kind; cache } in
+  let hint ttl : C1047.hint = { ttl } in
+  let req tools system messages cache explicit : C1047.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1047:C1047.part) = p1047.kind^(match p1047.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1047.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1047.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1047.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1047.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1047.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1047.messages)^"]" in
+  let msgc role kinds : C1047.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1047 "cache auto tools sys" (showreq (C1047.apply (req [C1047.Tool{name="b1047";cache=None};C1047.Namespace{name="ns1047";tools=[C1047.Tool{name="a1047";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1047.Auto) C1047.Explicit_all)));
+  p1047 "cache manual tool hint2" (showreq (C1047.with_manual (req [C1047.Tool{name="t1047";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1047.Explicit_all)
+    {C1047.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1047 "cache manual mixed oob" (showreq (C1047.with_manual (req [] [] [] None C1047.Explicit_all)
+    {C1047.tool_hints=[(-1,hint None)];system_hints=[(1047,hint None)];message_hints=[((0,1047),hint None)]}));
+  p1047 "breakpoints cap0" (let bp = C1047.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1047.max_breakpoints);
+  p1047 "cache control hint5m" (let bp = C1047.new_breakpoints () in
+    match C1047.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1047 j | None -> "none");
+  p1047 "cache control drain" (let bp = C1047.new_breakpoints ~cap:2 () in
+    let first = C1047.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1047.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1047 "places none policy" (b1047 (C1047.places_markers (req [] [] [] None C1047.No_explicit)));
+  p1047 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1047 v) (C1047.openai_ttl_fields C1047.Explicit_all (Some (C1047.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1047 "manual of applied2" (let r = C1047.apply (req [C1047.Tool{name="t1047";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1047.Auto) C1047.Explicit_all) in
+    let m = C1047.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1047 "partial to json2" (js1047 (A1047.partial_to_json {A1047.text=""}));
+  p1047 "partial of json text" (match A1047.partial_of_json (parse1047 {|{"text":"hi1047"}|}) with Some x -> x.text | None -> "none");
+  p1047 "partial of json scalar" (match A1047.partial_of_json (parse1047 {|{"text":1047}|}) with Some x -> x.text | None -> "none");
+  p1047 "with partial set" (let e = {A1047.reason_tag="Y1047";message="m1047";partial=None} in
+    match (A1047.with_partial e (Some {A1047.text=""})).partial with Some x -> x.text | None -> "none");
+  p1047 "with partial keep" (let e = {A1047.reason_tag="Y1047";message="m1047";partial=Some {A1047.text=""}} in
+    match (A1047.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1047 = A1047.Extraction in
+  p1047 "ext consts2" (E1047.provider ^ "|" ^ E1047.route_name ^ "|" ^ string_of_int (List.length E1047.answer_types));
+  p1047 "ext endpoint plain" (E1047.endpoint_path "/a/b1047/" ^ "|" ^ E1047.endpoint_path "");
+  p1047 "ext body plain" (js1047 (E1047.body ~model_id:"m1047" ~input:"" ~fields:[] ()));
+  p1047 "ext validate bogus" (match E1047.validate_fields [("f1047", parse1047 {|{"type":"bogus1047"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1047 "ext is answer3" (String.concat "," (List.map (fun t -> b1047 (E1047.is_answer_type t)) ["boolean";"estimate";"bogus1047";""]));
+  let dec t s = match E1047.decode_answer t (parse1047 s) with Ok j -> js1047 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1047 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1047}|}); ("number",{|{"value":"1047"}|});
+     ("date",{|{"value":1047}|}); ("list",{|{"value":"x1047"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1047.decode_response ~fields (parse1047 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1047 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1047 u.inputTokens^"/"^fo1047 u.outputTokens^"/"^fo1047 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1047 "ext resp two fields" (resp [("f",parse1047 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1047"}}}}|});
+  p1047 "ext resp extra answer" (resp [("f",parse1047 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1047}}}}|});
+  p1047 "ext resp empty env" (resp [("f",parse1047 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1047 = A1047.Compaction in
+  p1047 "comp part full" (match Cp1047.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1047");("encrypted",Message.String "enc1047")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1047 "comp part summary only2" (match Cp1047.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1047")]) with
+    Some c -> c.provider | None -> "none");
+  p1047 "comp part null" (match Cp1047.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1047 "comp resp with usage" (match Cp1047.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1047 (u <> None) | None -> "none");
+  p1047 "comp resp scalar" (match Cp1047.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1047 "comp can forms2" (String.concat "," (List.map (fun m -> b1047 (Cp1047.can_compact ?mechanism:m Cp1047.no_compact_api))
+    [Some "endpoint"; Some "trigger1047"; Some ""]));
+  p1047 "comp unsupported trigger2" (match Cp1047.unsupported_compaction ~provider:"p1047" ~route:"r1047" ~mechanism:"endpoint1047" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1047 "comp unsupported endpoint2" (match Cp1047.unsupported_compaction ~provider:"p1047" ~route:"r1047" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1047 = A1047.Request_encoding in
+  p1047 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1047.of_string s with Some e -> Re1047.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1047 "enc threshold2" (string_of_int (Re1047.fast_gzip_threshold / 1047));
+  p1047 "enc headers gzip" (let (hs, body) = Re1047.headers ~encoding:Re1047.Zstd "hi1047" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1047 "enc compress small" (match Re1047.compress "x1047" (Some Re1047.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1047 "enc compress none enc" (match Re1047.compress "x1047" (Some Re1047.None_encoding) with Some _ -> "some" | None -> "none");
+  p1047 "enc decompress plain" (match Re1047.decompress Re1047.Gzip "not-gzip1047" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1047 = A1047.Route_adapter in
+  let proto : (Json.t, string, int) R1047.protocol = { id="p1047";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1047.http ~name:"n1047" ~kind:"k1047" ~protocol:proto ~path:"v1047" in
+  let model = { R1047.id="m1047"; provider="prov1047"; api } in
+  let reqh = R1047.request ~model:{model with api=R1047.with_base_url api "http://h/base1047/"} ~prompt:"hi1047" in
+  p1047 "route compile slash" (match R1047.compile reqh with Ok pr -> pr.url ^ " " ^ js1047 pr.body | Error e -> e.message);
+  p1047 "route terminal ok" (match R1047.require_terminal ~route:"r1047"
+      [Turn.Text_delta{id="1";text="hi1047";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1047 "route terminal no finish" (match R1047.require_terminal ~route:"r1047"
+      [Turn.Text_delta{id="1";text="hi1047";native=None}; Turn.Text_delta{id="2";text="more1047";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1047 "route stream empty" (match R1047.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1047 "route generate finish2" (match R1047.generate ~send:(fun ~url:_ ~body:_ -> "a1047\nb1047\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1047 = List.rev !collected1047 in
+   let slice1047 a1047 b1047 =
+     List.filteri (fun i1047 _ -> i1047 >= a1047 && i1047 < b1047) all1047
+   in
+   check "D1047 1 token sub sum"
+     (slice1047 0 8 =
+      [
+        "1047.";
+        "0.";
+        "nan";
+        "1046.5";
+        "0.";
+        "-inf";
+        "None";
+        "2095." ])
+   ;
+   check "D1047 2 visible tool-result"
+     (slice1047 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3141.";
+        "{\"type\":\"error\",\"value\":\"e1047\"}";
+        "{\"type\":\"json\",\"value\":[1047]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1047 3 is-value sanitize"
+     (slice1047 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1047 4 sanitize json allow repair"
+     (slice1047 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1047 5 repair parse-partial"
+     (slice1047 32 40 =
+      [
+        "780d0a7931303437";
+        "0b1b";
+        "e29da4";
+        "\"a1047\239\191\189\"";
+        "{\"k1047\239\191\189\":\"v1047\"}";
+        "{\"a\":[{\"b1047\":[{\"c1047\":\"\239\191\1891047\"}]}]}";
+        "511 496 0 -1048 0 12 0 13";
+        "{\\\"i\\\":1047,}" ])
+   ;
+   check "D1047 6 parse-partial shapes"
+     (slice1047 40 48 =
+      [
+        "{'j':2094}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1047\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1047]";
+        "{}" ])
+   ;
+   check "D1047 7 parse-partial allow merge"
+     (slice1047 48 56 =
+      [
+        "\"x1047\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1047" ])
+   ;
+   check "D1047 8 merge cost-matches"
+     (slice1047 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1047\"";
+        "[1047]";
+        "{}";
+        "[1047e999]";
+        "[1047]";
+        "true";
+        "null" ])
+   ;
+   check "D1047 9 cost-matches ops"
+     (slice1047 64 72 =
+      [
+        "{\"a\":1047}";
+        "\"s1047\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1047}";
+        "{\"a\":{\"b\":2094}}";
+        "{\"a\":1047}" ])
+   ;
+   check "D1047 10 override factor"
+     (slice1047 72 80 =
+      [
+        "{\"a\":1047}";
+        "{\"a\":1047}";
+        "{\"a\":{\"b\":1047,\"c\":3141}}";
+        "{\"when\":{\"x\":1047},\"a\":2094}";
+        "{\"a\":1047}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1047 11 factor estimate"
+     (slice1047 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1047 12 estimate facts trim encode"
+     (slice1047 88 96 =
+      [
+        "false";
+        "{\"price\":1047,\"overrides\":null}";
+        "{\"price\":1047,\"overrides\":[\"x1047\"]}";
+        "{\"price\":1047,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2094},{\"price\":3141}]}";
+        "{\"price\":1047,\"overrides\":[{\"when\":{\"x\":{\"equals\":1047}},\"price\":2094},{\"price\":3141}]}";
+        "1.";
+        "2094.";
+        "1047." ])
+   ;
+   check "D1047 13 encode valid-url"
+     (slice1047 96 104 =
+      [
+        "1.";
+        "1047.";
+        "1.";
+        "0.";
+        "0.";
+        "2094.";
+        "2.094";
+        "2094." ])
+   ;
+   check "D1047 14 valid-url query endpoint"
+     (slice1047 104 112 =
+      [
+        "2192418.";
+        "1047.";
+        "inf";
+        "serviceTier=flex1047,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2094.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1047/api";
+        "" ])
+   ;
+   check "D1047 15 endpoint normalize"
+     (slice1047 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1047*()";
+        "x%40y%3Az1047";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1047 16 normalize fold"
+     (slice1047 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1047";
+        "http://h/p?b=";
+        "http://h/p?a=1047&a=2094";
+        "http://h/p?b=1047";
+        "http://h/apiv1047" ])
+   ;
+   check "D1047 17 fold secret auth"
+     (slice1047 128 136 =
+      [
+        "http://h/v1047?";
+        "InvalidRequest: Invalid request URL: /v1047";
+        "assistant:[text:first1047] | assistant:[call:c1047/f1047] | tool:[res:c1047/f1047={\"type\":\"text\",\"value\":\"ok1047\"}]";
+        "assistant:[call:1047/h1047] | tool:[res:1047/h1047={\"type\":\"text\",\"value\":\"ok1047\"}]";
+        "assistant:[call:1047/f,call:2094/g] | tool:[res:1047/f={\"type\":\"text\",\"value\":\"a1047\"},res:2094/g={\"type\":\"text\",\"value\":\"dup1047\"}]";
+        "system:[text:dev1047]";
+        "user:[file:{\"uri\":\"u1047.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1047/f] | tool:[res:1047/f={\"type\":\"text\",\"value\":\"x1047\"}]" ])
+   ;
+   check "D1047 18 auth headers api-key"
+     (slice1047 136 144 =
+      [
+        "assistant:[text:mid1047] | tool:[res:1047/f={\"type\":\"text\",\"value\":\"x1047\"}]";
+        "T:a1047b1047,R:r1047";
+        "none";
+        "None";
+        "t1047a,t1047b";
+        "";
+        "T:ab1047";
+        "R:r" ])
+   ;
+   check "D1047 19 auth custom media kind"
+     (slice1047 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1047";
+        "x-a=3141";
+        "X-A=1047";
+        "Ok authorization=Bearer tok1047";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1047";
+        "Ok authorization=Bearer env1047" ])
+   ;
+   check "D1047 20 media detect extension"
+     (slice1047 152 160 =
+      [
+        "Ok authorization=Bearer tok1047";
+        "Ok a1047=b1047";
+        "Ok a=2094";
+        "Ok c=2094";
+        "Authentication:Missing auth credential: K1047";
+        "Ok authorization=Bearer env1047";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1047 21 media data-url base64"
+     (slice1047 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1047 22 base64 make inline"
+     (slice1047 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1047 23 inline source asset"
+     (slice1047 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1047 24 asset gateway resolve"
+     (slice1047 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjA5NA==";
+        "application/octet-stream|url:https://h/x1047.jpg";
+        "image/gif|bytes:47494638396131303437";
+        "application/octet-stream|url:https://h/x1047.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1047 25 resolve select cache"
+     (slice1047 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1047\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1047.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1047.";
+        "audio/mpeg|url:https://h/t1047.mp3";
+        "all" ])
+   ;
+   check "D1047 26 cache manual breakpoints"
+     (slice1047 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1047 27 breakpoints places partial"
+     (slice1047 208 216 =
+      [
+        "false true none";
+        "tools[b1047,ns1047(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1047] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1047 28 partial extraction"
+     (slice1047 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1047";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1047 29 extraction decode response"
+     (slice1047 224 232 =
+      [
+        "//a/b1047/|/";
+        "{\"model\":\"m1047\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1047 30 compaction encoding"
+     (slice1047 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1047\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1047/-";
+        "none";
+        "none" ])
+   ;
+   check "D1047 31 encoding route"
+     (slice1047 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1047";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2003";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1047 32 route terminal stream"
+     (slice1047 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1047/v1047 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
