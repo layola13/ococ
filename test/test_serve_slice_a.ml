@@ -451023,5 +451023,796 @@ finish") reqh with
         "Ok[1] Tool_call c872 f {} native=google={\"thoughtSignature\":\"cs872\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r872 native=google={\"thoughtSignature\":\"rs872\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs872\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D873 Ai_core hundred-twenty-first deep
+     boundary remainder: rotation D870 Ai_core
+     hundred-twentieth/D871 Provider_openai
+     hundred-twentieth/D872 Provider_gemini
+     hundred-twentieth, next Ai_core
+     hundred-twenty-first; self-take
+     continuation, D870-D872 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred twenty prior faces still has a full
+     remainder (167/256 values differ from D870
+     after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D870 with
+     873/1746 values (gen873 flips 190/190
+     gen572 pairs forward a->b, same as D867,
+     opposite D870 direction; pair142 reverse
+     per D870 state, see gen873.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A873 = Ai_core in
+   let module M873 = Ai_core.Media in
+   let module C873 = Ai_core.Cache_policy in
+   let js873 = Json.to_string in
+   let parse873 s873 =
+     match Json.parse s873 with Ok j873 -> j873 | Error _ -> failwith s873
+   in
+   let b873 = string_of_bool in
+   let mjs873 =
+     let rec go873 = function
+       | Message.Null -> "null"
+       | Message.Bool x873 -> string_of_bool x873
+       | Message.Int i873 -> string_of_int i873
+       | Message.Float f873 -> string_of_float f873
+       | Message.String s873 -> "\"" ^ s873 ^ "\""
+       | Message.Array xs873 ->
+           "[" ^ String.concat "," (List.map go873 xs873) ^ "]"
+       | Message.Object fs873 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k873, v873) -> "\"" ^ k873 ^ "\":" ^ go873 v873) fs873)
+           ^ "}"
+     in
+     go873
+   in
+   let fo873 = function None -> "None" | Some f873 -> string_of_float f873 in
+   let hex873 s873 =
+     String.concat ""
+       (List.init (String.length s873)
+          (fun i873 -> Printf.sprintf "%02x" (Char.code s873.[i873])))
+   in
+   let collected873 = ref [] in
+   let p873 _label873 v873 = collected873 := v873 :: !collected873 in
+  (
+  (* token *)
+  p873 "sub zero neg" (fo873 (A873.subtract_tokens (Some 0.) (Some (-873.))));
+  p873 "sub inf neginf" (fo873 (A873.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p873 "sub nan" (fo873 (A873.subtract_tokens (Some nan) (Some nan)));
+  p873 "sub tiny" (fo873 (A873.subtract_tokens (Some 1746.) (Some 873.5)));
+  p873 "sum frac pair" (fo873 (A873.sum_tokens [Some 873.5; Some (-873.5); None]));
+  p873 "sum big" (fo873 (A873.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p873 "sum two none" (fo873 (A873.sum_tokens [None; None]));
+  p873 "sum cancel" (fo873 (A873.sum_tokens [Some 1.873; Some (-0.873); Some 1746.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p873 "visible neg o" (string_of_float (A873.visible_output_tokens (usage (Some 1746.) (Some 1746.))));
+  p873 "visible r half" (string_of_float (A873.visible_output_tokens (usage (Some (-873.)) (Some 0.))));
+  p873 "visible neg pos r" (string_of_float (A873.visible_output_tokens (usage None None)));
+  p873 "visible none r" (string_of_float (A873.visible_output_tokens (usage (Some 873.) (Some (-1746.)))));
+  (* tool result *)
+  p873 "trv text type" (js873 (A873.tool_result_value ~result_type:"error" (Json.String "e873")));
+  p873 "trv default type" (js873 (A873.tool_result_value (Json.Array [Json.Number "873"])));
+  p873 "trv empty type" (js873 (A873.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p873 "trv caps error" (js873 (A873.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p873 ("is_trv2 "^s) (b873 (A873.is_tool_result_value (parse873 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"873"}|};
+     {|{"type":"content","value":873}|}; {|{"type":"content","value":[{"type":"file","uri":"u873"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|873|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p873 ("san2 "^l) (hex873 (A873.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny873");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p873 "sanjson str top" (js873 (A873.sanitize_json (Json.String "a873\xed\xb0\x80")));
+  p873 "sanjson key surrogate" (js873 (A873.sanitize_json (Json.Object [("k873\xed\xa0\x80",Json.String "v873")])));
+  p873 "sanjson nested arr" (js873 (A873.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b873",Json.Array [Json.Object [("c873",Json.String "\xed\xb0\x80873")]])]])])));
+  (* allow *)
+  p873 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A873.Allow.atom lor A873.Allow.collection) (A873.Allow.all land A873.Allow.special) (A873.Allow.bool land A873.Allow.str) (lnot 873) (A873.Allow.infinity land A873.Allow.neg_infinity) (A873.Allow.arr lor A873.Allow.obj) (A873.Allow.num land A873.Allow.bool) (A873.Allow.str lor A873.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p873 ("repair2 "^String.escaped s) (String.escaped (A873.repair_json s)))
+    [{|{"i":873,}|}; "{'j':1746}"; {|"\udc00\ud800"|}; {|"\u873"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js873 (match allow with None -> A873.parse_partial s | Some a -> A873.parse_partial ~allow:a s)
+    with A873.Partial_json m -> "Partial:"^m | A873.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p873 ("pp2 "^String.escaped s) (pp s))
+    ["0x873"; "[873,1746)"; {|{"a":873)}|}; "\"x873\"z"; "[873:1746]"; "null873"; "true873"; "false873";
+     "[.873]"; "+873"; "873e+"; ".873"; "\"t873"; "[873,1746;]"; {|{'a':873}|};
+     "[873e999]"; "\t[873]\r"];
+  p873 "pp allow num str2" (pp ~allow:A873.Allow.num "true");
+  p873 "pp allow str num2" (pp ~allow:A873.Allow.str "null");
+  p873 "pp allow arr obj2" (pp ~allow:A873.Allow.arr "{\"a\":873}");
+  p873 "pp allow obj arr2" (pp ~allow:A873.Allow.obj "\"s873\"");
+  p873 "pp allow inf neg2" (pp ~allow:A873.Allow.infinity "-Infinity");
+  p873 "pp allow neginf pos2" (pp ~allow:A873.Allow.neg_infinity "Infinity");
+  p873 "pp allow zero arr2" (pp ~allow:0 "true");
+  p873 "pp allow atom arr2" (pp ~allow:A873.Allow.atom "{\"a\":873}");
+  (* merge *)
+  p873 "merge patch scalar over obj" (js873 (A873.merge_json (parse873 {|{"a":873}|}) (parse873 {|{"a":{"b":1746}}|})));
+  p873 "merge arr over arr" (js873 (A873.merge_json (parse873 {|{"a":[873]}|}) (parse873 {|{"a":873}|})));
+  p873 "merge empty obj patch" (js873 (A873.merge_json (parse873 {|{"a":873}|}) (parse873 {|{}|})));
+  p873 "merge null base" (js873 (A873.merge_json Json.Null (parse873 {|{"a":873}|})));
+  p873 "merge deep keep sibling" (js873 (A873.merge_json (parse873 {|{"a":{"b":873,"c":1746}}|}) (parse873 {|{"a":{"c":2619}}|})));
+  p873 "merge when in patch only" (js873 (A873.merge_json (parse873 {|{"when":{"x":873},"a":873}|}) (parse873 {|{"a":1746}|})));
+  p873 "merge num base obj patch" (js873 (A873.merge_json (Json.String "s873") (parse873 {|{"a":873}|})));
+  (* cost_matches *)
+  let cm w facts = match A873.cost_matches (parse873 w) facts with None -> "None" | Some v -> b873 v in
+  p873 "cm any empty2" (cm {|{"any":[]}|} []);
+  p873 "cm all both true" (cm {|{"all":[{"x":{"equals":873}},{"y":{"equals":1746}}]}|} [("x",A873.Fact_number 873.);("y",A873.Fact_number 873.)]);
+  p873 "cm any missing fact" (cm {|{"any":[{"x":{"equals":873}},{"y":{"equals":1746}}]}|} [("y",A873.Fact_number 1746.)]);
+  p873 "cm not missing" (cm {|{"not":{"x":{"equals":873}}}|} [("x",A873.Fact_number 873.)]);
+  p873 "cm not scalar" (cm {|{"not":"x873"}|} []);
+  p873 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A873.Fact_number 873.)]);
+  p873 "cm equals num vs str" (cm {|{"x":{"equals":873}}|} [("x",A873.Fact_string "873")]);
+  p873 "cm in nums" (cm {|{"x":{"in":[873,1746]}}|} [("x",A873.Fact_number 1746.)]);
+  p873 "cm lt str bound" (cm {|{"x":{"lt":873}}|} [("x",A873.Fact_number 873.)]);
+  p873 "cm gte eq bound" (cm {|{"x":{"gte":1746}}|} [("x",A873.Fact_number 873.)]);
+  p873 "cm lte over" (cm {|{"x":{"lte":1746}}|} [("x",A873.Fact_number 1746.)]);
+  p873 "cm unknown key cond" (cm {|{"x":{"neq":873}}|} [("x",A873.Fact_number 1746.)]);
+  (* override/factor *)
+  p873 "override overrides null" (js873 (A873.cost_override (parse873 {|{"price":873,"overrides":null}|}) []));
+  p873 "override string item" (js873 (A873.cost_override (parse873 {|{"price":873,"overrides":["x873"]}|}) []));
+  p873 "override no when match" (js873 (A873.cost_override (parse873 {|{"price":873,"overrides":[{"when":{"x":{"equals":1}},"price":1746},{"price":2619}]}|}) []));
+  p873 "override when missing fact" (js873 (A873.cost_override (parse873 {|{"price":873,"overrides":[{"when":{"x":{"equals":873}},"price":1746},{"price":2619}]}|}) []));
+  let cf f path = string_of_float (A873.cost_factor_at (parse873 f) path) in
+  p873 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p873 "cf deep num" (cf {|{"a":{"b":1746}}|} ["a";"b"]);
+  p873 "cf scalar mid path" (cf {|{"a":873}|} ["a";"b"]);
+  p873 "cf numeric string" (cf {|{"a":"x873"}|} ["a"]);
+  p873 "cf empty path obj" (cf {|873|} []);
+  p873 "cf arr leaf" (cf {|{"a":[873,1746]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A873.estimate_cost (parse873 cost) u facts) in
+  let u = A873.empty_cost_usage in
+  p873 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1746.; cache_read_input_tokens=Some 1746.} []);
+  p873 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p873 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 873.; reasoning_tokens=Some 1746.} []);
+  p873 "est websearch zero" (est {|{"webSearch":{"price":873}}|} {u with web_searches=Some 2.} []);
+  p873 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":873}]}|}
+    {u with input_tokens=Some 873.} [("x",A873.Fact_number 1.)]);
+  p873 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":873}}}|} {u with media=[("audio","input",[("seconds",1746.)])]} []);
+  p873 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 873000.; input_tokens=Some 1746.} []);
+  p873 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A873.Fact_string s->s|A873.Fact_number n->string_of_float n|A873.Fact_bool x->b873 x))
+    (A873.cost_facts ~usage:usg ~body:(parse873 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p873 "facts tier string" (facts {|{"service_tier":"flex873","speed":"fast873"}|} Turn.empty_usage None);
+  p873 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p873 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1746.; cacheReadInputTokens=Some 1746.} None);
+  p873 "trim no slash" (String.escaped (A873.trim_base_url "http://h873/api/"));
+  p873 "trim empty" (String.escaped (A873.trim_base_url "/"));
+  p873 "encode reserved" (A873.encode_uri_component "a+b=c&d");
+  p873 "encode tilde bang" (A873.encode_uri_component "!873*()");
+  p873 "encode space pct" (A873.encode_uri_component "x@y:z873");
+  List.iter (fun s -> p873 ("valid2 "^s) (b873 (A873.valid_url s)))
+    ["http://h873:80/x"; "wss://h/x873"; "https://h/%2"; "http://h873-";
+     "https://h/p#873"; "http://[::1]"; "http://h:0"; "http://.h873"];
+  p873 "query append second" (A873.apply_query "http://h/p#frag" [("z",["873"])]);
+  p873 "query empty val" (A873.apply_query "http://h/p?b=0" [("b",[""])]);
+  p873 "query dup keys list" (A873.apply_query "http://h/p?a=0" [("a",["873";"1746"])]);
+  p873 "query multi vals2" (A873.apply_query "http://h/p" [("a",[]);("b",["873"])]);
+  p873 "render slash path" (match A873.endpoint_render ~base_url:"http://h/api/" ~path:"v873" () with Ok s->s|Error e->e);
+  p873 "render query list" (match A873.endpoint_render ~base_url:"http://h/" ~path:"/v873" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p873 "render no base path" (match A873.endpoint_render ~base_url:"" ~path:"/v873" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A873.history_message = { role; content } in
+  let call id name ns pe = A873.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A873.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A873.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A873.History_text t -> "text:"^t | A873.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A873.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js873 r.result | A873.History_file j -> "file:"^js873 j) m.content)^"]") msgs) in
+  let txt v = parse873 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p873 "norm call result same msg" (show (A873.normalize_tool_history [msg "assistant" [A873.History_text "first873"]; msg "assistant" [call "c873" "f873" None false];
+    msg "tool" [res "c873" "f873" None false (txt "ok873")]]));
+  p873 "norm pe call only" (show (A873.normalize_tool_history [msg "assistant" [call "873" "h873" (Some "ns873") true]; msg "tool" [res "873" "h873" (Some "ns873") true (txt "ok873")]]));
+  p873 "norm dup result" (show (A873.normalize_tool_history [msg "assistant" [call "873" "f" None false; call "1746" "g" None true];
+    msg "tool" [res "873" "f" None false (txt "a873"); res "1746" "g" None true (txt "dup873")]]));
+  p873 "norm system only" (show (A873.normalize_tool_history [msg "system" [A873.History_text "dev873"]]));
+  p873 "norm file part" (show (A873.normalize_tool_history [msg "user" [A873.History_file (parse873 {|{"uri":"u873.png","mime":"image/png"}|})]]));
+  p873 "norm ns mismatch" (show (A873.normalize_tool_history [msg "assistant" [call "873" "f" (Some "a873") false];
+    msg "tool" [res "873" "f" None false (txt "x873")]]));
+  p873 "norm assistant mid" (show (A873.normalize_tool_history [msg "assistant" [A873.History_text "mid873"]; msg "tool" [res "873" "f" None false (txt "x873")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A873.Fold_text t -> "T:"^t.text | A873.Fold_reasoning r -> "R:"^r.text
+    | A873.Fold_tool_call c -> "C:"^c.id^":"^c.name | A873.Fold_tool_result r -> "Res:"^r.id
+    | A873.Fold_compaction c -> "Comp:"^c.provider) (A873.fold_content st)) in
+  let fold evs = let st = A873.fold_empty () in List.iter (fun e -> ignore (A873.fold_reduce st e)) evs; st in
+  p873 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="873";text="a873";native=None};
+    Turn.Reasoning_delta{id="1746";text="r873";native=None}; Turn.Text_delta{id="873";text="b873";native=None}]));
+  p873 "fold complete stop" (match A873.fold_complete (fold [Turn.Text_delta{id="1";text="yo873";native=None};
+    Turn.Text_delta{id="1";text="more873";native=None}]) with Some _ -> "some" | None -> "none");
+  p873 "fold partial reasoning" (match A873.partial_of_fold (fold [Turn.Reasoning_delta{id="873";text="part873";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p873 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t873a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t873b";name="g873";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A873.fold_tool_call) -> c.id) (A873.fold_tool_calls st)));
+  p873 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p873 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b873";native=None}]));
+  p873 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au873 = A873.Auth in
+  p873 "secret placeholder2" (b873 (A873.Secret.is_placeholder (A873.Secret.make "placeholder873")) ^ b873 (A873.Secret.is_placeholder (A873.Secret.make ""))
+    ^ A873.Secret.to_string (A873.Secret.make "sk-873") ^ js873 (A873.Secret.to_json (A873.Secret.make "sk-873")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au873.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p873 "auth get header exact" (match Au873.get_header [("X-A","873");("x-a","1746")] "x-a" with Some v -> v | None -> "none");
+  p873 "auth set replace dup" (hdrs (Au873.set_header [("X-A","873");("x-a","1746")] "X-A" "2619"));
+  p873 "auth remove exact" (hdrs (Au873.remove_header [("X-A","873");("X-B","1746")] "x-b"));
+  p873 "auth bearer value" (apply (Au873.bearer "tok873") []);
+  p873 "auth header empty name" (apply (Au873.header "X-873" "") []);
+  p873 "auth api_key env first" (apply (Au873.from_authentication ~env:(fun n -> if n="K2" then Some "v873" else None) (Au873.api_key ["K1";"K2"]) None) []);
+  p873 "auth api_key env none" (apply (Au873.from_authentication ~env:(fun _ -> Some "env873") (Au873.api_key ["K873"]) None) []);
+  p873 "auth api_key explicit none" (apply (Au873.from_authentication ~env:(fun _ -> Some "env873") (Au873.api_key ["K"]) (Some (Some "tok873"))) []);
+  p873 "auth custom error" (apply (Au873.custom (fun hs -> Ok hs)) [("a873","b873")]);
+  p873 "auth and_then both ok" (apply (Au873.and_then (Au873.header "a" "873") (Au873.header "a" "1746")) []);
+  p873 "auth or_else second" (apply (Au873.or_else (Au873.custom (fun _ -> Error (Au873.missing "x873"))) (Au873.header "c" "1746")) []);
+  p873 "auth to_ai_error named" (let (t,m) = Au873.to_ai_error (Au873.missing "K873") in t^":"^m);
+  p873 "auth config env set" (apply (Au873.credential_bearer (Au873.config ~env:(fun _ -> Some "env873") "K873")) []);
+  (* media *)
+  p873 "kind forms4" (String.concat "," (List.map M873.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p873 ("detect2 "^l) (match M873.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf873","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p873 ("ext2 "^s) (match M873.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p873 "filetype upper ext" (match M873.file_media_type "junk873" "photo873.PNG" with Some t -> t | None -> "none");
+  p873 "filetype dotfile" (match M873.file_media_type "junk873" "noext873" with Some t -> t | None -> "none");
+  let asset a = a.M873.media_type ^ "|" ^ (match a.M873.source with M873.Bytes r -> "bytes:"^hex873 r.data | M873.Base64 r -> "b64:"^r.data | M873.Url r -> "url:"^r.url | M873.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M873.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p873 ("dataurl4 "^s) (tryasset (fun () -> M873.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p873 "parse data url b64" (match M873.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p873 ("isb64d "^String.escaped s) (b873 (M873.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p873 ("decodeheadd "^String.escaped s) (hex873 (M873.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p873 "b64 encode3" (String.concat "," (List.map M873.base64_encode [""; "a"; "ab"; "\x00\x01"; "1746"]));
+  p873 "make string url" (tryasset (fun () -> M873.make (M873.String_input "https://h/x873.jpg")));
+  p873 "make bytes png" (tryasset (fun () -> M873.make (M873.Bytes_input "GIF89a873")));
+  p873 "image data url" (tryasset (fun () -> M873.image (M873.String_input "https://h/x873.mp4")));
+  p873 "inline bytes2" (match M873.inline (M873.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p873 "inline url" (match M873.inline (M873.url ~media_type:"video/mp4" "https://h/i873.mp4") with Some _ -> "some" | None -> "none");
+  p873 "is_image forms2" (String.concat "," (List.map (fun mt -> b873 (M873.is_image_asset (M873.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p873 "source b64 json" (js873 (M873.source_to_json (M873.Base64 {data="QQ==";media_type="image/gif"})));
+  p873 "source ref json" (js873 (M873.source_to_json (M873.Ref {provider="openai";id="f873";media_type=Some "image/png"})));
+  p873 "source of json ref" (match M873.source_of_json (parse873 {|{"type":"url","url":"https://h/z873.png"}|}) with Some s -> js873 (M873.source_to_json s) | None -> "none");
+  p873 "asset json plain" (js873 (M873.asset_to_json (M873.bytes ~media_type:"image/gif" "GIF89a")));
+  p873 "local https ok" (match M873.local_file_rejection (M873.url "file:///tmp/x873.png") with Some m -> m | None -> "none");
+  p873 "expires set" (fo873 (M873.expires_at (M873.url ~expires_at:873. "https://h/x")));
+  p873 "from tool file https" (asset (M873.from_tool_file ~uri:"https://h/t873.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C873.No_explicit -> "none" | C873.Explicit_all -> "all" | C873.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p873 ("gateway4 "^s) (expl (C873.gateway_cache s)))
+    ["anthropic/claude-873"; "azure/gpt-873"; "vertex/gemini-873"; "cohere/x873"; "xai/x873"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C873.r_tools r.C873.r_system
+    (match r.C873.r_messages with None -> "none" | Some C873.Latest_user_message -> "user" | Some C873.Latest_assistant -> "asst" | Some (C873.Tail n) -> "tail"^string_of_int n) in
+  p873 "resolve object tail" (resolved (C873.resolve (Some (C873.Object {tools=Some true;system=Some true;messages=Some (Some (C873.Tail 0));ttl=Some "1h"}))));
+  p873 "resolve object none-msg" (resolved (C873.resolve (Some (C873.Object {tools=Some true;system=Some true;messages=Some (Some C873.Latest_assistant);ttl=Some "24h"}))));
+  p873 "resolve absent" (resolved (C873.resolve None));
+  p873 "select no-explicit auto" (resolved (C873.select_policy C873.No_explicit None));
+  p873 "select targets auto2" (resolved (C873.select_policy (C873.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C873.part = { kind; cache } in
+  let hint ttl : C873.hint = { ttl } in
+  let req tools system messages cache explicit : C873.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p873:C873.part) = p873.kind^(match p873.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C873.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C873.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C873.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C873.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C873.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C873.messages)^"]" in
+  let msgc role kinds : C873.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p873 "cache auto tools sys" (showreq (C873.apply (req [C873.Tool{name="b873";cache=None};C873.Namespace{name="ns873";tools=[C873.Tool{name="a873";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C873.Auto) C873.Explicit_all)));
+  p873 "cache manual tool hint2" (showreq (C873.with_manual (req [C873.Tool{name="t873";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C873.Explicit_all)
+    {C873.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p873 "cache manual mixed oob" (showreq (C873.with_manual (req [] [] [] None C873.Explicit_all)
+    {C873.tool_hints=[(-1,hint None)];system_hints=[(873,hint None)];message_hints=[((0,873),hint None)]}));
+  p873 "breakpoints cap0" (let bp = C873.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C873.max_breakpoints);
+  p873 "cache control hint5m" (let bp = C873.new_breakpoints () in
+    match C873.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs873 j | None -> "none");
+  p873 "cache control drain" (let bp = C873.new_breakpoints ~cap:2 () in
+    let first = C873.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C873.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p873 "places none policy" (b873 (C873.places_markers (req [] [] [] None C873.No_explicit)));
+  p873 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs873 v) (C873.openai_ttl_fields C873.Explicit_all (Some (C873.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p873 "manual of applied2" (let r = C873.apply (req [C873.Tool{name="t873";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C873.Auto) C873.Explicit_all) in
+    let m = C873.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p873 "partial to json2" (js873 (A873.partial_to_json {A873.text=""}));
+  p873 "partial of json text" (match A873.partial_of_json (parse873 {|{"text":"hi873"}|}) with Some x -> x.text | None -> "none");
+  p873 "partial of json scalar" (match A873.partial_of_json (parse873 {|{"text":873}|}) with Some x -> x.text | None -> "none");
+  p873 "with partial set" (let e = {A873.reason_tag="Y873";message="m873";partial=None} in
+    match (A873.with_partial e (Some {A873.text=""})).partial with Some x -> x.text | None -> "none");
+  p873 "with partial keep" (let e = {A873.reason_tag="Y873";message="m873";partial=Some {A873.text=""}} in
+    match (A873.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E873 = A873.Extraction in
+  p873 "ext consts2" (E873.provider ^ "|" ^ E873.route_name ^ "|" ^ string_of_int (List.length E873.answer_types));
+  p873 "ext endpoint plain" (E873.endpoint_path "/a/b873/" ^ "|" ^ E873.endpoint_path "");
+  p873 "ext body plain" (js873 (E873.body ~model_id:"m873" ~input:"" ~fields:[] ()));
+  p873 "ext validate bogus" (match E873.validate_fields [("f873", parse873 {|{"type":"bogus873"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p873 "ext is answer3" (String.concat "," (List.map (fun t -> b873 (E873.is_answer_type t)) ["boolean";"estimate";"bogus873";""]));
+  let dec t s = match E873.decode_answer t (parse873 s) with Ok j -> js873 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p873 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":873}|}); ("number",{|{"value":"873"}|});
+     ("date",{|{"value":873}|}); ("list",{|{"value":"x873"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E873.decode_response ~fields (parse873 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js873 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo873 u.inputTokens^"/"^fo873 u.outputTokens^"/"^fo873 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p873 "ext resp two fields" (resp [("f",parse873 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b873"}}}}|});
+  p873 "ext resp extra answer" (resp [("f",parse873 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":873}}}}|});
+  p873 "ext resp empty env" (resp [("f",parse873 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp873 = A873.Compaction in
+  p873 "comp part full" (match Cp873.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q873");("encrypted",Message.String "enc873")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p873 "comp part summary only2" (match Cp873.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p873")]) with
+    Some c -> c.provider | None -> "none");
+  p873 "comp part null" (match Cp873.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p873 "comp resp with usage" (match Cp873.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b873 (u <> None) | None -> "none");
+  p873 "comp resp scalar" (match Cp873.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p873 "comp can forms2" (String.concat "," (List.map (fun m -> b873 (Cp873.can_compact ?mechanism:m Cp873.no_compact_api))
+    [Some "endpoint"; Some "trigger873"; Some ""]));
+  p873 "comp unsupported trigger2" (match Cp873.unsupported_compaction ~provider:"p873" ~route:"r873" ~mechanism:"endpoint873" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p873 "comp unsupported endpoint2" (match Cp873.unsupported_compaction ~provider:"p873" ~route:"r873" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re873 = A873.Request_encoding in
+  p873 "enc of valid2" (String.concat "," (List.map (fun s -> match Re873.of_string s with Some e -> Re873.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p873 "enc threshold2" (string_of_int (Re873.fast_gzip_threshold / 873));
+  p873 "enc headers gzip" (let (hs, body) = Re873.headers ~encoding:Re873.Zstd "hi873" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p873 "enc compress small" (match Re873.compress "x873" (Some Re873.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p873 "enc compress none enc" (match Re873.compress "x873" (Some Re873.None_encoding) with Some _ -> "some" | None -> "none");
+  p873 "enc decompress plain" (match Re873.decompress Re873.Gzip "not-gzip873" with Some s -> s | None -> "none");
+  (* route *)
+  let module R873 = A873.Route_adapter in
+  let proto : (Json.t, string, int) R873.protocol = { id="p873";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R873.http ~name:"n873" ~kind:"k873" ~protocol:proto ~path:"v873" in
+  let model = { R873.id="m873"; provider="prov873"; api } in
+  let reqh = R873.request ~model:{model with api=R873.with_base_url api "http://h/base873/"} ~prompt:"hi873" in
+  p873 "route compile slash" (match R873.compile reqh with Ok pr -> pr.url ^ " " ^ js873 pr.body | Error e -> e.message);
+  p873 "route terminal ok" (match R873.require_terminal ~route:"r873"
+      [Turn.Text_delta{id="1";text="hi873";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p873 "route terminal no finish" (match R873.require_terminal ~route:"r873"
+      [Turn.Text_delta{id="1";text="hi873";native=None}; Turn.Text_delta{id="2";text="more873";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p873 "route stream empty" (match R873.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p873 "route generate finish2" (match R873.generate ~send:(fun ~url:_ ~body:_ -> "a873\nb873\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all873 = List.rev !collected873 in
+   let slice873 a873 b873 =
+     List.filteri (fun i873 _ -> i873 >= a873 && i873 < b873) all873
+   in
+   check "D873 1 token sub sum"
+     (slice873 0 8 =
+      [
+        "873.";
+        "0.";
+        "nan";
+        "872.5";
+        "0.";
+        "-inf";
+        "None";
+        "1747." ])
+   ;
+   check "D873 2 visible tool-result"
+     (slice873 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2619.";
+        "{\"type\":\"error\",\"value\":\"e873\"}";
+        "{\"type\":\"json\",\"value\":[873]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D873 3 is-value sanitize"
+     (slice873 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D873 4 sanitize json allow repair"
+     (slice873 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D873 5 repair parse-partial"
+     (slice873 32 40 =
+      [
+        "780d0a79383733";
+        "0b1b";
+        "e29da4";
+        "\"a873\239\191\189\"";
+        "{\"k873\239\191\189\":\"v873\"}";
+        "{\"a\":[{\"b873\":[{\"c873\":\"\239\191\189873\"}]}]}";
+        "511 496 0 -874 0 12 0 13";
+        "{\\\"i\\\":873,}" ])
+   ;
+   check "D873 6 parse-partial shapes"
+     (slice873 40 48 =
+      [
+        "{'j':1746}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u873\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[873]";
+        "{}" ])
+   ;
+   check "D873 7 parse-partial allow merge"
+     (slice873 48 56 =
+      [
+        "\"x873\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "873" ])
+   ;
+   check "D873 8 merge cost-matches"
+     (slice873 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t873\"";
+        "[873]";
+        "{}";
+        "[873e999]";
+        "[873]";
+        "true";
+        "null" ])
+   ;
+   check "D873 9 cost-matches ops"
+     (slice873 64 72 =
+      [
+        "{\"a\":873}";
+        "\"s873\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":873}";
+        "{\"a\":{\"b\":1746}}";
+        "{\"a\":873}" ])
+   ;
+   check "D873 10 override factor"
+     (slice873 72 80 =
+      [
+        "{\"a\":873}";
+        "{\"a\":873}";
+        "{\"a\":{\"b\":873,\"c\":2619}}";
+        "{\"when\":{\"x\":873},\"a\":1746}";
+        "{\"a\":873}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D873 11 factor estimate"
+     (slice873 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D873 12 estimate facts trim encode"
+     (slice873 88 96 =
+      [
+        "false";
+        "{\"price\":873,\"overrides\":null}";
+        "{\"price\":873,\"overrides\":[\"x873\"]}";
+        "{\"price\":873,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1746},{\"price\":2619}]}";
+        "{\"price\":873,\"overrides\":[{\"when\":{\"x\":{\"equals\":873}},\"price\":1746},{\"price\":2619}]}";
+        "1.";
+        "1746.";
+        "873." ])
+   ;
+   check "D873 13 encode valid-url"
+     (slice873 96 104 =
+      [
+        "1.";
+        "873.";
+        "1.";
+        "0.";
+        "0.";
+        "1746.";
+        "1.746";
+        "1746." ])
+   ;
+   check "D873 14 valid-url query endpoint"
+     (slice873 104 112 =
+      [
+        "1524258.";
+        "873.";
+        "inf";
+        "serviceTier=flex873,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1746.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h873/api";
+        "" ])
+   ;
+   check "D873 15 endpoint normalize"
+     (slice873 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!873*()";
+        "x%40y%3Az873";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D873 16 normalize fold"
+     (slice873 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=873";
+        "http://h/p?b=";
+        "http://h/p?a=873&a=1746";
+        "http://h/p?b=873";
+        "http://h/apiv873" ])
+   ;
+   check "D873 17 fold secret auth"
+     (slice873 128 136 =
+      [
+        "http://h/v873?";
+        "InvalidRequest: Invalid request URL: /v873";
+        "assistant:[text:first873] | assistant:[call:c873/f873] | tool:[res:c873/f873={\"type\":\"text\",\"value\":\"ok873\"}]";
+        "assistant:[call:873/h873] | tool:[res:873/h873={\"type\":\"text\",\"value\":\"ok873\"}]";
+        "assistant:[call:873/f,call:1746/g] | tool:[res:873/f={\"type\":\"text\",\"value\":\"a873\"},res:1746/g={\"type\":\"text\",\"value\":\"dup873\"}]";
+        "system:[text:dev873]";
+        "user:[file:{\"uri\":\"u873.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:873/f] | tool:[res:873/f={\"type\":\"text\",\"value\":\"x873\"}]" ])
+   ;
+   check "D873 18 auth headers api-key"
+     (slice873 136 144 =
+      [
+        "assistant:[text:mid873] | tool:[res:873/f={\"type\":\"text\",\"value\":\"x873\"}]";
+        "T:a873b873,R:r873";
+        "none";
+        "None";
+        "t873a,t873b";
+        "";
+        "T:ab873";
+        "R:r" ])
+   ;
+   check "D873 19 auth custom media kind"
+     (slice873 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "873";
+        "x-a=2619";
+        "X-A=873";
+        "Ok authorization=Bearer tok873";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v873";
+        "Ok authorization=Bearer env873" ])
+   ;
+   check "D873 20 media detect extension"
+     (slice873 152 160 =
+      [
+        "Ok authorization=Bearer tok873";
+        "Ok a873=b873";
+        "Ok a=1746";
+        "Ok c=1746";
+        "Authentication:Missing auth credential: K873";
+        "Ok authorization=Bearer env873";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D873 21 media data-url base64"
+     (slice873 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D873 22 base64 make inline"
+     (slice873 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D873 23 inline source asset"
+     (slice873 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D873 24 asset gateway resolve"
+     (slice873 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTc0Ng==";
+        "application/octet-stream|url:https://h/x873.jpg";
+        "image/gif|bytes:474946383961383733";
+        "application/octet-stream|url:https://h/x873.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D873 25 resolve select cache"
+     (slice873 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f873\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z873.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "873.";
+        "audio/mpeg|url:https://h/t873.mp3";
+        "all" ])
+   ;
+   check "D873 26 cache manual breakpoints"
+     (slice873 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D873 27 breakpoints places partial"
+     (slice873 208 216 =
+      [
+        "false true none";
+        "tools[b873,ns873(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t873] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D873 28 partial extraction"
+     (slice873 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi873";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D873 29 extraction decode response"
+     (slice873 224 232 =
+      [
+        "//a/b873/|/";
+        "{\"model\":\"m873\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D873 30 compaction encoding"
+     (slice873 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b873\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q873/-";
+        "none";
+        "none" ])
+   ;
+   check "D873 31 encoding route"
+     (slice873 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint873";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2402";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D873 32 route terminal stream"
+     (slice873 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base873/v873 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
