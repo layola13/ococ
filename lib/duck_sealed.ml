@@ -269,8 +269,15 @@ let put_u64 buf n =
   put_u32 buf (n lsr 32);
   put_u32 buf (n land 0xffffffff)
 
+(* Phase 305: bound the high word like Duck_db.get_u64
+   -- an unbounded shift wraps in OCaml's 63-bit int
+   and could alias a small plain/base length.  Every
+   caller equality-checks the result against a real
+   length, so -1 refuses. *)
 let get_u64 data pos =
-  (get_u32 data pos lsl 32) lor get_u32 data (pos + 4)
+  let hi = get_u32 data pos in
+  if hi > 0x1fffff then -1
+  else (hi lsl 32) lor get_u32 data (pos + 4)
 
 type header = {
   h_mode : mode;

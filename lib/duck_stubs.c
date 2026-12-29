@@ -772,6 +772,9 @@ CAMLprim value ocaml_duck_zlib_uncompress(value src, value orig_len) {
   /* Phase 274: root [dst] -- [caml_alloc_some]
      allocates and can move it (phase-273 class) */
   CAMLlocal1(dst);
+  /* phase 305: (int) casts below must not truncate
+     a >2GiB length into a small/negative count */
+  if (Long_val(orig_len) < 0) CAMLreturn(Val_none);
   uLong dst_len = (uLong)Long_val(orig_len);
   dst = caml_alloc_string(dst_len);
   uLong out_len = dst_len;
@@ -793,6 +796,7 @@ CAMLprim value ocaml_duck_random_bytes(value n) {
 #if DUCK_HAVE_CRYPTO
   if (!duck_crypto_load()) CAMLreturn(Val_none);
   long len = Long_val(n);
+  if (len < 0 || len > 0x7fffffffL) CAMLreturn(Val_none);
   /* Phase 274: root [out] across [caml_alloc_some] */
   CAMLlocal1(out);
   out = caml_alloc_string(len);
@@ -815,6 +819,10 @@ CAMLprim value ocaml_duck_pbkdf2(value password, value salt,
   /* Phase 274: root [out] across [caml_alloc_some] */
   CAMLlocal1(out);
   out = caml_alloc_string(32);
+  if (caml_string_length(password) > 0x7fffffff ||
+      caml_string_length(salt) > 0x7fffffff ||
+      Long_val(iters) < 0 || Long_val(iters) > 0x7fffffffL)
+    CAMLreturn(Val_none);
   int rc = PKCS5_PBKDF2_HMAC(
       String_val(password), (int)caml_string_length(password),
       (const unsigned char *)String_val(salt),
@@ -838,6 +846,7 @@ CAMLprim value ocaml_duck_aes_gcm_encrypt(value key, value nonce,
 #if DUCK_HAVE_CRYPTO
   if (!duck_crypto_load()) CAMLreturn(Val_none);
   CAMLlocal3(ct, tag, pair);
+  if (caml_string_length(pt) > 0x7fffffff) CAMLreturn(Val_none);
   int pt_len = (int)caml_string_length(pt);
   ct = caml_alloc_string(pt_len);
   tag = caml_alloc_string(16);
@@ -879,6 +888,7 @@ CAMLprim value ocaml_duck_aes_gcm_decrypt(value key, value nonce,
 #if DUCK_HAVE_CRYPTO
   if (!duck_crypto_load()) CAMLreturn(Val_none);
   CAMLlocal1(pt);
+  if (caml_string_length(ct) > 0x7fffffff) CAMLreturn(Val_none);
   int ct_len = (int)caml_string_length(ct);
   pt = caml_alloc_string(ct_len);
   EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();

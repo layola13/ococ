@@ -2455,6 +2455,15 @@ let max_rows = 262144
    that) and the 8 MiB reused read buffer (oversized rows
    allocate fresh). *)
 let max_cell_bytes = 16 * 1024 * 1024
+(* Phase 305: a row must fit one journal op frame and
+   one segment frame, both bounded by the 256 MiB
+   record bound readers enforce ([max_record_bytes]
+   below); 40 columns x 16 MiB cells could otherwise
+   ack a save whose segment/journal frame no reader
+   accepts -- a silently unreadable file.  The 4 KiB
+   headroom covers frame/op/segment headers and the
+   table name. *)
+let max_row_bytes = 256 * 1024 * 1024 - 4096
 
 (* Phase 35 journal auto-compaction soft defaults: once
    the accumulated journal reaches either bound,
@@ -5522,15 +5531,22 @@ let create_table db name columns =
     (create_table_classified db name columns)
 
 let check_cells_classified cells =
-  let rec go = function
-    | [] -> Ok ()
+  let rec go acc = function
+    | [] ->
+        if acc > max_row_bytes then
+          Error
+            (classified Other_error
+               ("row over " ^ string_of_int max_row_bytes ^ " bytes"))
+        else Ok ()
     | Text s :: _ when String.length s > max_cell_bytes ->
         Error
           (classified Other_error
              ("cell over " ^ string_of_int max_cell_bytes ^ " bytes"))
-    | _ :: rest -> go rest
+    | Text s :: rest -> go (acc + String.length s + 5) rest
+    | Int _ :: rest -> go (acc + 9) rest
+    | Null :: rest -> go (acc + 1) rest
   in
-  go cells
+  go 0 cells
 
 let check_cells cells =
   Result.map_error classified_error_to_string
@@ -5656,6 +5672,10 @@ let insert_packed_classified db name ~n_cells ~cell_len
         Error
           (classified Other_error
              ("cell over " ^ string_of_int max_cell_bytes ^ " bytes"))
+      else if cell_len > max_row_bytes then
+        Error
+          (classified Other_error
+             ("row over " ^ string_of_int max_row_bytes ^ " bytes"))
       else if
         t.snap = None
         || List.mem name change_feed_tables
@@ -6954,6 +6974,8 @@ let lane64_sub_bytes (s : bytes) (pos : int) (len : int) : int64 =
 let frame_trailer_len format = if format >= 4 then 8 else 16
 
 let frame payload =
+  if String.length payload > max_record_bytes then
+    invalid_arg "record over 268435456 bytes";
   let buf = Buffer.create (String.length payload + 12) in
   put_u32 buf (String.length payload);
   Buffer.add_string buf payload;
@@ -8607,6 +8629,12 @@ let assemble_prepared_index ~mode ~wide_dir ki n n_cols
   let total =
     blocks_start + Array.fold_left ( + ) 0 block_lens
   in
+  (* Phase 305: the index frame is one record; over
+     the reader bound it would ack unreadable (and
+     the u32 block offsets in the directory are only
+     sound while the payload stays far under 4 GiB) *)
+  if total > max_record_bytes then
+    raise (Failure "index record over 268435456 bytes");
   let block_offsets = Array.make n_blocks 0 in
   let pos = ref blocks_start in
   for b = 0 to n_blocks - 1 do
@@ -22614,6 +22642,8 @@ let save_snapshot ?(follow_symlink = true) db path =
         in
         let write_segment_frame tp si =
           let _, _, payload_len = tp.tp_segments.(si) in
+          if payload_len > max_record_bytes then
+            raise (Corrupt "segment record over 268435456 bytes");
           ignore (Unix.lseek fd !pos Unix.SEEK_SET);
           Bytes.set_int32_be len_buf 0
             (Int32.of_int payload_len);
@@ -22628,6 +22658,8 @@ let save_snapshot ?(follow_symlink = true) db path =
            trailer is the incremental lane64 over the
            pieces, exactly the whole-payload trailer *)
         let write_index_frame prepared =
+          if prepared.pi_len > max_record_bytes then
+            raise (Corrupt "index record over 268435456 bytes");
           ignore (Unix.lseek fd !pos Unix.SEEK_SET);
           Bytes.set_int32_be len_buf 0
             (Int32.of_int prepared.pi_len);
@@ -22667,6 +22699,8 @@ let save_snapshot ?(follow_symlink = true) db path =
            wrote *)
         let write_directory snapshot_end index_offsets =
           let payload_len = plan.pl_dir_len in
+          if payload_len > max_record_bytes then
+            raise (Corrupt "directory record over 268435456 bytes");
           directory_streamed := payload_len;
           let prefix = Bytes.create 4 in
           Bytes.set_int32_be prefix 0 (Int32.of_int payload_len);
@@ -23864,6 +23898,20 @@ let save_append_inner db path =
         if len <= max_record_bytes then [ (len, `Batch) ]
         else List.map (fun op -> (op_payload_len op, `Op op)) ops
   in
+  (* Phase 305: a single op over the record bound
+     (a replace of two near-bound rows, a keyed batch)
+     must refuse before any byte is appended, journal
+     retained -- writing it would ack a frame no
+     reader accepts *)
+  let oversize =
+    List.exists (fun (len, _) -> len > max_record_bytes) frame_plan
+  in
+  if oversize then
+    Error
+      (classified Other_error
+         "save: journal record over 268435456 bytes; journal \
+          retained, compact to snapshot instead")
+  else
   let frame_count = List.length frame_plan in
   let streamed =
     List.fold_left (fun acc (len, _) -> acc + len) 0 frame_plan

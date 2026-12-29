@@ -34907,3 +34907,187 @@ OPENCODE_DUCK_DAEMON=off）分段顺序
 239-264 段 26 pass、265-287 段 23
 pass，合计 287 文件无 FAIL，不冒充
 单次全量全过。TMPDIR 钉 .tmp304 并清理。
+
+## 第三百零五阶段（2026-12-29，lion 维护排序正确性维度：大文件偏移——>2GiB 库的 offset/长度 32 位截断风险；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段按 lion 排序做大文件偏移维度：
+>2GiB 库的 offset/length 字段与 C stub
+宽度逐处审计，合成稀疏文件探针（不真写
+2GiB）。两真阻塞（真实 opencode.db 本体
+差分、Win/mac CI 实跑）等用户裁定，不触发
+CI、不碰真实库。合成数据；ack 前 fsync
+未降。
+
+审计结论：明文 DUCKDB7 目录的
+snapshot_end、segment/index 偏移为 u64
+（读端高字有界、超界 Corrupt）；frame
+payload 长 u32、读端 256MiB record 上限；
+index 目录 block 偏移/长度与 slim span
+偏移为 u32 按无符号读回（slim 仅 span
+偏移 <4GiB 时选、否则 wide u64）；cell 长
+u32 受 16MiB cell 上限；ov_ref 偏移 i64、
+长 i32 受 cell 上限；sealed DUCKDB8
+base_len/plain_len u64、记录 orig/stored
+长 u32 且单元切 64KiB、journal delta
+≤8MiB；FTS sidecar varint 偏移、256MiB
+装载上限、packed mmap 长受同一上限；
+daemon 帧长 u32、256MiB 上限、字段
+16MiB+64 上限；OCaml int 63 位，
+Unix.lseek/st_size 随 off_t 64 位，read/
+write count 受 Bytes 长界；C stub 偏移/
+长度走 Long_val/loff_t/size_t，无 Marshal。
+真洞一处：writer 从未执行 256MiB record
+上限——17 列×16MiB 一行 insert 成功、
+save ack 成功，写出的 segment frame
+（>256MiB）任何读端都拒（segment out of
+range），即静默写出不可读文件。另三处
+宽度界未钉：sealed get_u64 高字无界、
+63 位 int 移位回绕可别名小长度；sidecar
+writer 不设装载上限、写出后每开必重建；
+packed FTS 位置 int32 缓冲、构造 sidecar
+的 varint 过 2^31-1 回绕负数；C crypto
+stub 的 (int) 强转对 >2GiB 长截断。
+
+修复：行上限 max_row_bytes=
+256MiB-4KiB（frame/op/segment 头与表名
+余量），insert/packed insert/其余走
+check_cells 的入口超界分类拒绝；
+segment/index/directory frame writer 与
+index assemble、journal append 预检
+（单 op 超界在写任何字节前拒绝、journal
+保留、提示 compact）一并守 256MiB
+record 上限，超界 index/directory 的
+compact 分类拒绝、append 与 load 不受
+影响（界明列）；sealed get_u64 高字
+>0x1fffff 回 -1、调用方等值校验全拒；
+sidecar persist 超装载上限跳过写、内存
+服务；packed 位置 >2^31-1 判 Sidecar_bad
+回退；C stub aes/random/pbkdf2/zlib
+对 >2GiB/负长回 None 不截断。
+
+稀疏探针亲测（truncate 稀疏、完工清理）：
+小库尾部零扩展到 2GiB+4096 与
+4GiB+4096，load 分类拒绝 tail garbage、
+文件原样未动；快照重定位 +2GiB 与
++4GiB+12345（改目录偏移、帧落高位稀疏
+区）：load 精确（全区哈希读稀疏零页
+约 1.7/2.0s，O(file) 代价明记）、
+create_index+save、journal append+
+重放、compact 收缩重写后 reload 全
+精确；超界行 insert 拒绝，界下行
+（15×16MiB+15MiB+尾列，文件
+267403570B）save+reload 精确；sealed
+稀疏尾 300MiB/2GiB 分类拒绝；sidecar
+稀疏 300MiB/2GiB 被装载上限忽略、
+search 重建精确；daemon 帧头
+0xffffffff 拒绝、daemon 存活续答。
+相对 sqlite 偏离：sqlite 稀疏尾过
+page count 被忽略、insert ack 且文件
+保持 2147487744B（python oracle 亲测），
+duck 拒绝尾垃圾明列；sqlite 行长上限
+默认 1e9B，duck 行上限约 256MiB、
+cell 16MiB、index/directory record
+256MiB 明列为诚实界。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+30834KiB（约 30.1MiB），create 中位
+135.3ms、first 约 5.6ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB。
+fts_create 委托中位 135.3ms 对 sqlite
+external-content FTS5 rebuild 中位
+104.3ms（WAL+synchronous=FULL 含 commit
+fsync）：本轮 duck 高，历轮互有高低，
+不报稳定反超，口径差异明记，挂着不摘。
+checkpoint 尾界默认倍数单 rep：8x50 写
+p50/p95/max 37.9/193.7/392.4ms、
+checkpoints 14、file 5413532B、reload
+2.4ms，默认 16 不变（单 rep 不作趋势）。
+CJK 小样本同 phase279-304：含 CJK 叶
+查询 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.29ms / on 4.64ms（20MiB 一次性），
+append save off 27.33 / on 28.05ms
+（fsync 方差内）。指纹失配比对
+O(base) 界不变；>2GiB 文件全区哈希
+O(file) 约 0.85s/GiB 稀疏零页亲测。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变；大文件偏移入守成耐久行
+（u64 目录偏移、record 上限 writer
+执行、行上限、sealed/sidecar/daemon
+界）；lion 维护模式不开新性能 phase；
+热态峰幅度、checkpoint 16x、含 CJK 叶
+查询超集、fts_create/build 口径仍挂；
+其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 30.1MiB、历轮 25.3 至
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 37.9ms）；含 CJK 叶
+查询超集偏离在；fts_create/build 口径
+未摘挂（本轮 135.3 对 104.3、历轮互有
+高低不报稳定反超）；大 base load 全区
+哈希代价、指纹失配比对 O(base)、
+>2GiB load 全区哈希 O(file)；行约
+256MiB/index 与 directory record
+256MiB 上限对 sqlite 更窄明列，超界
+index/directory 的 compact 分类拒绝
+（append/load 不受影响）；稀疏/垃圾尾
+拒绝相对 sqlite 忽略尾偏离明列；
+SIGBUS 守卫界、plaintext vanished/
+shrunk 拒绝相对 sqlite fd/cache 语义
+偏离、lazy 读 io 界、事务内 applied 写
+vanished/shrunk 后重放可能重复界、外部
+compact rename 覆盖可采用界、.lock
+执行中被删 stale_base 兜底界、组件
+symlink 指向 identical 副本重绑定进
+副本界、SIGXFSZ ignore 子进程继承界与
+宿主 handler 界、新文件 0600 对 sqlite
+umask 0644 偏离、只读目录 append 落地
+对 sqlite 拒绝偏离（rename 型写现同
+拒）、sealed complete-invalid 无截断
+入口、ACL/xattr rename 丢失界、零字节
+文件拒绝（sqlite 开空库）偏离、hardlink
+snapshot 断链界、identical rename
+重绑定界（off 臂/torn/表级内部 fold）
+明列；其余挂着项同 phase275 清单。
+真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（32 位平台 int 31 位未验、packed 关
+未验）；真写满 >2GiB 数据的长跑未验
+（稀疏重定位与界下行亲测）；粗粒度
+时间戳 fs 真机未验；真断电介质未验
+（kill-9 与 fault injection 亲测，ack 前
+fsync 未改）；geopoly 无 oracle；全量
+runtest 未跑（本地只跑 test_duck_*）；
+多机共享同一库文件不支持；不声称 lion
+合并门槛满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase305 21/21
+（docs/PIE、稀疏尾 2/4GiB 拒绝、重定位
+快照 2/4GiB 全路径、超界行拒绝与界下行
+往返、index assemble 守卫、sealed
+get_u64、sealed/sidecar 稀疏尾、daemon
+超长帧、sqlite 稀疏 oracle、热峰/
+fts_create 对照/checkpoint/CJK/大 base
+load 守成）。相关 phase292 45/45、293
+57/57、294 76/76、295 78/78、296
+58/58、297 33/33、298 50/50、299
+72/72、300 34/34、301 22/22、302
+21/21、303 22/22、304 20/20。顺序全量
+test_duck_* 288 文件（非并行、
+OPENCODE_DUCK_DAEMON=off）单次顺序跑
+287 pass/1 fail：phase275 embedded x
+embedded 并发 stale 竞态抖动（70/71），
+隔离复跑本轮 4 过 3 抖、父提交同测
+3/3 过，非本阶段改动引入，不冒充单次
+全量全过。TMPDIR 钉 .tmp305 并清理，
+稀疏文件随测试删除。

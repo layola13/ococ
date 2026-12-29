@@ -6039,6 +6039,14 @@ let persist mgr =
   let tmp = ref None in
   mgr.persisted <-
     (try
+       (* Phase 305: never persist a sidecar the
+          loader would ignore for size (over
+          [max_sidecar_bytes] it rebuilds on every
+          open); skip the write, serve from memory *)
+       if
+         !total + String.length sidecar_magic + 33
+         > max_sidecar_bytes
+       then raise Exit;
        if D.windows_path_error ~headroom:7 mgr.db_path <> None
        then raise Exit;
        let rec open_tmp attempt =
@@ -8693,6 +8701,12 @@ let packed_eval_leaf pk leaf initial weights =
                                 !prev + delta
                               end
                             in
+                            (* phase 305: positions ride
+                               int32 in the rest buffer; a
+                               crafted sidecar varint past
+                               2^31-1 would wrap negative *)
+                            if p < 0 || p > 0x7fffffff then
+                              raise Sidecar_bad;
                             prev := p;
                             push p
                           done
