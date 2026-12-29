@@ -202,6 +202,10 @@ def main():
         send("/compact\r")
         check("divider names cheap model",
               wait_for("$ mock/custom-cheap", 25), plain()[-800:])
+        # divider paints before the summary request lands; poll for it
+        deadline = time.time() + 25
+        while time.time() < deadline and summary_models()[-1:] != ["custom-cheap"]:
+            pump(0.5)
         check("summary request on custom-cheap",
               summary_models()[-1:] == ["custom-cheap"], requests)
 
