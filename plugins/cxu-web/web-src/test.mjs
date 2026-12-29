@@ -5,7 +5,7 @@ import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -356,7 +356,9 @@ feedTerm(qsave, "\x1b[?25l\x1b[?25s\x1b[?25h\x1b[2;3r\x1b[?25r");
 ok(qsave.modes.cursorVisible === false && qsave.region && qsave.region.top === 1, "XTRESTORE restores mode, not DECSTBM");
 const qkitty = createTerm(10, 4);
 feedTerm(qkitty, "ab\x1b[s\r\nxy\x1b[?u\x1b[>1u\x1b[1u");
-ok(qkitty.row === 1 && qkitty.col === 2 && takeTermReplies(qkitty) === "", "kitty u forms do not restore cursor or reply");
+ok(qkitty.row === 1 && qkitty.col === 2 && takeTermReplies(qkitty) === "\x1b[?0u"
+  && kittyFlags(qkitty) === 1,
+  "kitty query replies, push applies, Ps u does not restore cursor");
 feedTerm(qkitty, "\x1b[>4;2mZ");
 ok(termText(qkitty) === "ab\nxyZ" && !termLines(qkitty).flat().some((x) => x.style && x.style.bold), "modifyOtherKeys does not apply SGR");
 // XTWINOPS / XTVERSION / DECREQTPARM
@@ -2285,5 +2287,275 @@ ok(aClr.report(aOther, aWheel(10)) === null
 aClr.reset();
 ok(aClr.report(aOther, aWheel(10)) === null,
   "altscroll: reset() clears remainder");
+
+
+// --- Kitty keyboard protocol ---
+// State: push/pop/set/query, per-screen stacks, bounds.
+const kq = (t) => ask(t, "\x1b[?u");
+const kt = createTerm(20, 5);
+ok(kq(kt) === "\x1b[?0u" && kittyFlags(kt) === 0, "kitty: query on empty stack replies 0");
+feedTerm(kt, "\x1b[>1u");
+ok(kq(kt) === "\x1b[?1u", "kitty: push 1 then query");
+feedTerm(kt, "\x1b[>3u\x1b[<u");
+ok(kq(kt) === "\x1b[?1u", "kitty: pop defaults to 1, restores previous");
+feedTerm(kt, "\x1b[>5u\x1b[>9u\x1b[<2u");
+ok(kq(kt) === "\x1b[?1u", "kitty: pop 2");
+feedTerm(kt, "\x1b[<99u");
+ok(kq(kt) === "\x1b[?0u", "kitty: pop past empty leaves flags 0");
+feedTerm(kt, "\x1b[>u");
+ok(kq(kt) === "\x1b[?0u" && kt.kitty.main.length === 1, "kitty: push with omitted flags pushes 0");
+feedTerm(kt, "\x1b[<0u");
+ok(kt.kitty.main.length === 1, "kitty: explicit pop 0 pops none");
+feedTerm(kt, "\x1b[=31u");
+ok(kq(kt) === "\x1b[?31u", "kitty: set mode 1 (default) replaces top");
+feedTerm(kt, "\x1b[=0;1u\x1b[=5;2u");
+ok(kq(kt) === "\x1b[?5u", "kitty: set mode 2 sets bits");
+feedTerm(kt, "\x1b[=1;3u");
+ok(kq(kt) === "\x1b[?4u", "kitty: set mode 3 clears bits");
+feedTerm(kt, "\x1b[=63u");
+ok(kq(kt) === "\x1b[?31u", "kitty: unknown bits masked on set (32 serials not claimed)");
+feedTerm(kt, "\x1b[<u\x1b[>63u");
+ok(kq(kt) === "\x1b[?31u", "kitty: unknown bits masked on push");
+const kEmpty = createTerm(20, 5);
+feedTerm(kEmpty, "\x1b[=1;3u");
+ok(kEmpty.kitty.main.length === 0 && kq(kEmpty) === "\x1b[?0u", "kitty: set mode 3 on empty stack is a no-op");
+feedTerm(kEmpty, "\x1b[=2;2u");
+ok(kq(kEmpty) === "\x1b[?2u" && kEmpty.kitty.main.length === 1, "kitty: set mode 2 on empty stack creates entry");
+const kBound = createTerm(20, 5);
+for (let i = 1; i <= KITTY_MAX_STACK + 4; i++) feedTerm(kBound, `\x1b[>${i & 31}u`);
+ok(kBound.kitty.main.length === KITTY_MAX_STACK && kittyFlags(kBound) === ((KITTY_MAX_STACK + 4) & 31)
+  && kBound.kitty.main[0] === 5,
+  "kitty: stack capped at 16, push onto full evicts oldest");
+feedTerm(kBound, "\x1b[<16u");
+ok(kq(kBound) === "\x1b[?0u", "kitty: evicted entries are gone");
+// main/alt independent stacks
+const kAlt = createTerm(20, 5);
+feedTerm(kAlt, "\x1b[>1u\x1b[?1049h");
+ok(kq(kAlt) === "\x1b[?0u", "kitty: alt screen starts with its own empty stack");
+feedTerm(kAlt, "\x1b[>3u\x1b[?1049l");
+ok(kq(kAlt) === "\x1b[?1u", "kitty: leaving alt restores main flags");
+feedTerm(kAlt, "\x1b[?1049h");
+ok(kq(kAlt) === "\x1b[?3u", "kitty: alt stack survives leave/re-enter (program must pop)");
+feedTerm(kAlt, "\x1b[?1047l\x1b[?47h");
+ok(kq(kAlt) === "\x1b[?3u", "kitty: 47/1047 switches share the alt stack");
+feedTerm(kAlt, "\x1bc");
+ok(kq(kAlt) === "\x1b[?0u" && kAlt.kitty.main.length === 0 && kAlt.kitty.alt.length === 0,
+  "kitty: RIS clears both stacks");
+const kDecstr = createTerm(20, 5);
+feedTerm(kDecstr, "\x1b[>1u\x1b[?1049h\x1b[>3u\x1b[!p");
+ok(kq(kDecstr) === "\x1b[?3u", "kitty: DECSTR preserves flags (ghostty semantics)");
+feedTerm(kDecstr, "\x1b[?1049l");
+ok(kq(kDecstr) === "\x1b[?1u", "kitty: DECSTR preserves main stack too");
+// per-tab isolation through the tabs state machine
+const kTabs = createTermTabs();
+const kTabA = addTermTab(kTabs, { cols: 20, rows: 5 });
+const kTabB = addTermTab(kTabs, { cols: 20, rows: 5 });
+feedTab(kTabs, kTabA.key, "\x1b[>1u");
+ok(kittyFlags(kTabA.term) === 1 && kittyFlags(kTabB.term) === 0, "kitty: flag stacks isolated per tab");
+// chunk splits at every byte boundary
+const kSplitSeq = "\x1b[>5u\x1b[?u\x1b[=3;2u\x1b[?u\x1b[<u\x1b[?u";
+let kSplitOk = true;
+for (let i = 0; i <= kSplitSeq.length; i++) {
+  const t = createTerm(20, 5);
+  feedTerm(t, kSplitSeq.slice(0, i));
+  feedTerm(t, kSplitSeq.slice(i));
+  if (takeTermReplies(t) !== "\x1b[?5u\x1b[?7u\x1b[?0u") kSplitOk = false;
+}
+ok(kSplitOk, "kitty: sequences split at any chunk boundary apply whole");
+// malformed forms: no crash, no apply, no reply
+const kBad = createTerm(20, 5);
+feedTerm(kBad, "\x1b[>1u");
+ok(ask(kBad, "\x1b[?1u") === "" && kittyFlags(kBad) === 1, "kitty: CSI ?1u response form never answered");
+feedTerm(kBad, "\x1b[>1:2u\x1b[<1;2u\x1b[=2;9u\x1b[=2;0u\x1b[>1;2u\x1b[>>1u\x1b[?u");
+ok(takeTermReplies(kBad) === "\x1b[?1u" && kBad.kitty.main.length === 1,
+  "kitty: malformed push/pop/set ignored whole");
+feedTerm(kBad, "\x1b[>999999999999u");
+ok(kittyFlags(kBad) === (999999999999 & 31), "kitty: huge flags value masked, no crash");
+ok(termText(kBad) === "", "kitty: flag sequences never print");
+// flag 0 legacy regression matrix (byte-for-byte old behavior)
+const k0 = createTerm(20, 5);
+ok(keyToPty({ key: "Escape" }, k0) === "\x1b"
+  && keyToPty({ key: "c", ctrlKey: true }, k0) === "\x03"
+  && keyToPty({ key: "i", ctrlKey: true }, k0) === "\t"
+  && keyToPty({ key: "a", altKey: true }, k0) === "\x1ba"
+  && keyToPty({ key: "A", shiftKey: true }, k0) === "A"
+  && keyToPty({ key: "Enter", ctrlKey: true }, k0) === "\r"
+  && keyToPty({ key: "Enter", altKey: true }, k0) === "\r"
+  && keyToPty({ key: "Tab", ctrlKey: true, shiftKey: true }, k0) === "\x1b[Z"
+  && keyToPty({ key: "Backspace", ctrlKey: true }, k0) === "\x7f"
+  && keyToPty({ key: "ArrowUp", shiftKey: true }, k0) === "\x1b[A"
+  && keyToPty({ key: "F1" }, k0) === "\x1bOP" && keyToPty({ key: "F3" }, k0) === "\x1bOR"
+  && keyToPty({ key: "F13" }, k0) === null && keyToPty({ key: "CapsLock" }, k0) === null
+  && keyToPty({ key: "Shift", code: "ShiftLeft", shiftKey: true }, k0) === null
+  && keyToPty({ key: "1", ctrlKey: true }, k0) === null
+  && keyToPty({ key: " ", ctrlKey: true }, k0) === "\0"
+  && keyToPty({ key: "v", metaKey: true }, k0) === null
+  && keyReleaseToPty({ key: "a" }, k0) === null
+  && keyReleaseToPty({ key: "ArrowUp" }, k0) === null,
+  "kitty flag0: legacy encoding byte-for-byte, keyup silent");
+// flag 1 disambiguate
+const k1 = createTerm(20, 5); feedTerm(k1, "\x1b[>1u");
+ok(keyToPty({ key: "Escape" }, k1) === "\x1b[27u"
+  && keyToPty({ key: "Escape", altKey: true }, k1) === "\x1b[27;3u"
+  && keyToPty({ key: "c", ctrlKey: true }, k1) === "\x1b[99;5u"
+  && keyToPty({ key: "C", ctrlKey: true, shiftKey: true }, k1) === "\x1b[99;6u"
+  && keyToPty({ key: "i", ctrlKey: true }, k1) === "\x1b[105;5u"
+  && keyToPty({ key: "[", ctrlKey: true }, k1) === "\x1b[91;5u"
+  && keyToPty({ key: " ", ctrlKey: true }, k1) === "\x1b[32;5u"
+  && keyToPty({ key: "1", ctrlKey: true }, k1) === "\x1b[49;5u"
+  && keyToPty({ key: "a", altKey: true }, k1) === "\x1b[97;3u"
+  && keyToPty({ key: "A", altKey: true, shiftKey: true }, k1) === "\x1b[97;4u"
+  && keyToPty({ key: "a", ctrlKey: true, altKey: true }, k1) === "\x1b[97;7u"
+  && keyToPty({ key: "a", metaKey: true }, k1) === "\x1b[97;9u",
+  "kitty flag1: Esc/ctrl/alt/super keys CSI u with 1+bitmask modifiers");
+ok(keyToPty({ key: "a" }, k1) === "a" && keyToPty({ key: "A", shiftKey: true }, k1) === "A"
+  && keyToPty({ key: "!" , shiftKey: true, code: "Digit1" }, k1) === "!"
+  && keyToPty({ key: "Enter" }, k1) === "\r" && keyToPty({ key: "Tab" }, k1) === "\t"
+  && keyToPty({ key: "Tab", shiftKey: true }, k1) === "\x1b[Z"
+  && keyToPty({ key: "Backspace" }, k1) === "\x7f",
+  "kitty flag1: text and Enter/Tab/Backspace stay legacy unmodified");
+ok(keyToPty({ key: "Enter", shiftKey: true }, k1) === "\x1b[13;2u"
+  && keyToPty({ key: "Enter", ctrlKey: true }, k1) === "\x1b[13;5u"
+  && keyToPty({ key: "Tab", ctrlKey: true }, k1) === "\x1b[9;5u"
+  && keyToPty({ key: "Tab", ctrlKey: true, shiftKey: true }, k1) === "\x1b[9;6u"
+  && keyToPty({ key: "Backspace", altKey: true }, k1) === "\x1b[127;3u",
+  "kitty flag1: modified Enter/Tab/Backspace CSI 13/9/127;mod u");
+ok(keyToPty({ key: "ArrowUp" }, k1) === "\x1b[A"
+  && keyToPty({ key: "ArrowUp", shiftKey: true }, k1) === "\x1b[1;2A"
+  && keyToPty({ key: "ArrowLeft", ctrlKey: true }, k1) === "\x1b[1;5D"
+  && keyToPty({ key: "Home", altKey: true }, k1) === "\x1b[1;3H"
+  && keyToPty({ key: "End" }, k1) === "\x1b[F"
+  && keyToPty({ key: "F1" }, k1) === "\x1b[P" && keyToPty({ key: "F2", ctrlKey: true }, k1) === "\x1b[1;5Q"
+  && keyToPty({ key: "F4" }, k1) === "\x1b[S" && keyToPty({ key: "F3" }, k1) === "\x1b[13~"
+  && keyToPty({ key: "F3", shiftKey: true }, k1) === "\x1b[13;2~"
+  && keyToPty({ key: "F5" }, k1) === "\x1b[15~" && keyToPty({ key: "F12", altKey: true }, k1) === "\x1b[24;3~"
+  && keyToPty({ key: "Insert" }, k1) === "\x1b[2~" && keyToPty({ key: "Delete", ctrlKey: true }, k1) === "\x1b[3;5~"
+  && keyToPty({ key: "PageUp" }, k1) === "\x1b[5~" && keyToPty({ key: "PageDown", shiftKey: true }, k1) === "\x1b[6;2~",
+  "kitty flag1: functional keys protocol CSI letter/tilde forms with modifiers");
+const k1App = createTerm(20, 5); feedTerm(k1App, "\x1b[?1h\x1b[?66h\x1b[>1u");
+ok(keyToPty({ key: "ArrowUp" }, k1App) === "\x1b[A"
+  && keyToPty({ key: "5", code: "Numpad5" }, k1App) === "\x1b[57404u",
+  "kitty flag1: supersedes DECCKM/DECNKM SS3 forms");
+ok(keyToPty({ key: "0", code: "Numpad0" }, k1) === "\x1b[57399u"
+  && keyToPty({ key: "Enter", code: "NumpadEnter" }, k1) === "\x1b[57414u"
+  && keyToPty({ key: ".", code: "NumpadDecimal" }, k1) === "\x1b[57409u"
+  && keyToPty({ key: "ArrowUp", code: "Numpad8" }, k1) === "\x1b[57419u"
+  && keyToPty({ key: "Delete", code: "NumpadDecimal" }, k1) === "\x1b[57426u"
+  && keyToPty({ key: "5", code: "Numpad5", ctrlKey: true }, k1) === "\x1b[57404;5u",
+  "kitty flag1: keypad keys dedicated CSI u codes incl NumLock-off navigation");
+ok(keyToPty({ key: "F13" }, k1) === "\x1b[57376u"
+  && keyToPty({ key: "CapsLock" }, k1) === "\x1b[57358u"
+  && keyToPty({ key: "Pause", ctrlKey: true }, k1) === "\x1b[57362;5u"
+  && keyToPty({ key: "ContextMenu" }, k1) === "\x1b[57363u",
+  "kitty flag1: PUA functional keys CSI u");
+ok(keyToPty({ key: "å", code: "KeyA", altKey: true }, k1) === "\x1b[97;3u",
+  "kitty flag1: alt-composed character recovers unshifted key from e.code");
+ok(keyReleaseToPty({ key: "c", ctrlKey: true }, k1) === null
+  && keyToPty({ key: "c", ctrlKey: true, repeat: true }, k1) === "\x1b[99;5u",
+  "kitty flag1 without flag2: no release, repeat is press");
+// flag 2 event types
+const k12 = createTerm(20, 5); feedTerm(k12, "\x1b[>3u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k12) === "\x1b[99;5u"
+  && keyToPty({ key: "c", ctrlKey: true, repeat: true }, k12) === "\x1b[99;5:2u"
+  && keyReleaseToPty({ key: "c", ctrlKey: true }, k12) === "\x1b[99;5:3u"
+  && keyReleaseToPty({ key: "Escape" }, k12) === "\x1b[27;1:3u"
+  && keyReleaseToPty({ key: "ArrowUp" }, k12) === "\x1b[1;1:3A"
+  && keyToPty({ key: "ArrowUp", shiftKey: true, repeat: true }, k12) === "\x1b[1;2:2A"
+  && keyReleaseToPty({ key: "F5" }, k12) === "\x1b[15;1:3~"
+  && keyReleaseToPty({ key: "Delete", ctrlKey: true }, k12) === "\x1b[3;5:3~",
+  "kitty flag1+2: press omitted, repeat :2, release :3 on CSI forms");
+ok(keyReleaseToPty({ key: "a" }, k12) === null
+  && keyReleaseToPty({ key: "A", shiftKey: true }, k12) === null
+  && keyReleaseToPty({ key: "Enter" }, k12) === null
+  && keyReleaseToPty({ key: "Tab" }, k12) === null
+  && keyReleaseToPty({ key: "Backspace" }, k12) === null
+  && keyReleaseToPty({ key: "Tab", shiftKey: true }, k12) === "\x1b[1;2:3Z"
+  && keyReleaseToPty({ key: "Enter", shiftKey: true }, k12) === "\x1b[13;2:3u",
+  "kitty flag2: legacy text/Enter/Tab/Backspace report no release");
+const k2 = createTerm(20, 5); feedTerm(k2, "\x1b[>2u");
+ok(keyToPty({ key: "ArrowUp", shiftKey: true }, k2) === "\x1b[1;2A"
+  && keyReleaseToPty({ key: "ArrowUp" }, k2) === "\x1b[1;1:3A"
+  && keyReleaseToPty({ key: "F5" }, k2) === "\x1b[15;1:3~"
+  && keyToPty({ key: "Escape" }, k2) === "\x1b"
+  && keyReleaseToPty({ key: "Escape" }, k2) === null
+  && keyToPty({ key: "c", ctrlKey: true }, k2) === "\x03"
+  && keyReleaseToPty({ key: "c", ctrlKey: true }, k2) === null
+  && keyReleaseToPty({ key: "a" }, k2) === null,
+  "kitty flag2 alone: CSI-form keys report events, legacy bytes do not");
+// flag 4 alternate keys
+const k14 = createTerm(20, 5); feedTerm(k14, "\x1b[>5u");
+ok(keyToPty({ key: "A", code: "KeyA", ctrlKey: true, shiftKey: true }, k14) === "\x1b[97:65;6u"
+  && keyToPty({ key: "!", code: "Digit1", ctrlKey: true, shiftKey: true }, k14) === "\x1b[49:33;6u"
+  && keyToPty({ key: "c", code: "KeyC", ctrlKey: true }, k14) === "\x1b[99;5u",
+  "kitty flag4: shifted alternate key reported only with shift");
+ok(keyToPty({ key: "с", code: "KeyC", ctrlKey: true }, k14) === "\x1b[1089::99;5u",
+  "kitty flag4: base layout key from physical position, empty shifted field");
+const k4 = createTerm(20, 5); feedTerm(k4, "\x1b[>4u");
+ok(keyToPty({ key: "C", code: "KeyC", ctrlKey: true, shiftKey: true }, k4) === "\x03"
+  && keyToPty({ key: "a" }, k4) === "a",
+  "kitty flag4 alone: pure enhancement, legacy unchanged");
+// flag 8 all keys + flag 16 associated text
+const k8 = createTerm(20, 5); feedTerm(k8, "\x1b[>8u");
+ok(keyToPty({ key: "a" }, k8) === "\x1b[97u"
+  && keyToPty({ key: "A", shiftKey: true }, k8) === "\x1b[97;2u"
+  && keyToPty({ key: "!", code: "Digit1", shiftKey: true }, k8) === "\x1b[49;2u"
+  && keyToPty({ key: " " }, k8) === "\x1b[32u"
+  && keyToPty({ key: "Enter" }, k8) === "\x1b[13u"
+  && keyToPty({ key: "Tab" }, k8) === "\x1b[9u"
+  && keyToPty({ key: "Backspace" }, k8) === "\x1b[127u"
+  && keyToPty({ key: "Escape" }, k8) === "\x1b[27u"
+  && keyToPty({ key: "ArrowUp" }, k8) === "\x1b[A",
+  "kitty flag8: all keys CSI u, functional keep letter/tilde forms");
+ok(keyToPty({ key: "Shift", code: "ShiftLeft", shiftKey: true }, k8) === "\x1b[57441;2u"
+  && keyToPty({ key: "Control", code: "ControlRight", ctrlKey: true }, k8) === "\x1b[57448;5u"
+  && keyToPty({ key: "Alt", code: "AltLeft", altKey: true }, k8) === "\x1b[57443;3u"
+  && keyToPty({ key: "Meta", code: "MetaLeft", metaKey: true }, k8) === "\x1b[57444;9u",
+  "kitty flag8: modifier keys reported with their own bit set");
+const k810 = createTerm(20, 5); feedTerm(k810, "\x1b[>10u");
+ok(keyReleaseToPty({ key: "a" }, k810) === "\x1b[97;1:3u"
+  && keyReleaseToPty({ key: "Enter" }, k810) === "\x1b[13;1:3u"
+  && keyReleaseToPty({ key: "Shift", code: "ShiftLeft" }, k810) === "\x1b[57441;1:3u"
+  && keyToPty({ key: "a", repeat: true }, k810) === "\x1b[97;1:2u",
+  "kitty flag8+2: text/Enter/modifier releases and repeats reported");
+const kLock = { key: "A", getModifierState: (m) => m === "CapsLock" };
+ok(keyToPty(kLock, k8) === "\x1b[97;65u"
+  && keyToPty({ key: "a", getModifierState: (m) => m === "NumLock" }, k8) === "\x1b[97;129u"
+  && keyToPty(kLock, k1) === "A",
+  "kitty: lock modifier bits only under flag8 via getModifierState");
+const k24 = createTerm(20, 5); feedTerm(k24, "\x1b[>24u");
+ok(keyToPty({ key: "a" }, k24) === "\x1b[97;;97u"
+  && keyToPty({ key: "A", shiftKey: true }, k24) === "\x1b[97;2;65u"
+  && keyToPty({ key: "!", code: "Digit1", shiftKey: true }, k24) === "\x1b[49;2;33u"
+  && keyToPty({ key: "c", ctrlKey: true }, k24) === "\x1b[99;5u"
+  && keyToPty({ key: "a", altKey: true }, k24) === "\x1b[97;3u"
+  && keyToPty({ key: "å", code: "KeyA", altKey: true }, k24) === "\x1b[97;3;229u",
+  "kitty flag16 with flag8: associated text codepoint appended");
+const k16 = createTerm(20, 5); feedTerm(k16, "\x1b[>16u");
+ok(keyToPty({ key: "a" }, k16) === "a" && keyToPty({ key: "c", ctrlKey: true }, k16) === "\x03",
+  "kitty flag16 alone: undefined in protocol, legacy unchanged");
+const k31 = createTerm(20, 5); feedTerm(k31, "\x1b[>31u");
+ok(keyToPty({ key: "A", code: "KeyA", shiftKey: true }, k31) === "\x1b[97:65;2;65u"
+  && keyReleaseToPty({ key: "A", code: "KeyA", shiftKey: true }, k31) === "\x1b[97:65;2:3u",
+  "kitty all flags: alternate + text on press, no text on release");
+// IME / dead keys / paste / focus / mouse unaffected
+ok(keyToPty({ key: "a", isComposing: true }, k31) === null
+  && keyToPty({ key: "Process", keyCode: 229 }, k31) === null
+  && keyToPty({ key: "Dead", code: "Quote" }, k31) === null
+  && keyReleaseToPty({ key: "a", isComposing: true }, k31) === null,
+  "kitty: IME composition and dead keys never encoded");
+const kPaste = createTerm(20, 5); feedTerm(kPaste, "\x1b[?2004h\x1b[>31u\x1b[?1004h\x1b[?1000;1006h");
+ok(pasteText(kPaste, "hi") === "\x1b[200~hi\x1b[201~"
+  && focusEvent(kPaste, true) === "\x1b[I"
+  && encodeMouse(kPaste, { type: "press", button: 0, x: 1, y: 1 }) === "\x1b[<0;1;1M",
+  "kitty: bracketed paste, focus and mouse reporting unaffected");
+// alternate scroll synthesized arrows follow kitty form
+const kScroll = createTerm(20, 5);
+feedTerm(kScroll, "\x1b[?1007h\x1b[?1049h\x1b[?1h\x1b[>1u");
+const kGate = createAlternateScrollGate();
+ok(kGate.report(kScroll, { deltaY: 20, linePx: 20 }) === "\x1b[B",
+  "kitty: alternate-scroll wheel key uses CSI form under flag1 + DECCKM");
+feedTerm(kScroll, "\x1b[<u");
+ok(kGate.report(kScroll, { deltaY: -20, linePx: 20 }) === "\x1bOA",
+  "kitty: popping flags restores DECCKM SS3 wheel key");
 
 console.log(`cxu-web web-src tests: ${n} passed`);

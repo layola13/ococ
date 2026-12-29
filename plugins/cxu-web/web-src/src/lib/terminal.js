@@ -270,6 +270,13 @@ export function createTerm(cols, screenRows) {
     // palette index from an equal-valued truecolor.
     sgrFg: null, sgrBg: null,
     savedModes: {},
+    // Kitty keyboard protocol flag stacks, one per screen
+    // (main / alternate independent, spec requirement):
+    // the active flags are the top of the active screen's
+    // stack, 0 when empty. Per term, so per tab. RIS
+    // clears both (fresh createTerm); DECSTR preserves
+    // them (ghostty semantics, see the DECSTR handler).
+    kitty: { main: [], alt: [] },
   };
 }
 // Append a query reply; capped so a program spamming
@@ -283,6 +290,66 @@ export function takeTermReplies(term) {
   const r = term.replies || "";
   term.replies = "";
   return r;
+}
+// --- Kitty keyboard protocol state ---
+// Progressive-enhancement flags: 1 disambiguate escape
+// codes, 2 report event types (repeat/release), 4 report
+// alternate keys, 8 report all keys as escape codes, 16
+// report associated text. Only these bits are supported:
+// unknown bits (including the newer 32 report-serials)
+// are masked off on push/set, so the CSI ? u query only
+// ever reports flags this terminal really implements.
+// CSI > flags u pushes (flags omitted = 0), CSI < n u
+// pops n entries (omitted = 1, explicit 0 pops none,
+// popping past empty leaves flags 0), CSI = flags;mode u
+// sets the top entry (mode 1 replace, the default; 2 set
+// bits; 3 clear bits; set on an empty stack creates an
+// entry for modes 1/2 and is a no-op for mode 3), CSI ? u
+// queries and replies CSI ? flags u on the reply queue.
+// Each screen owns its stack; entering/leaving the
+// alternate screen only switches which stack is active,
+// neither is cleared by the switch. Stack depth is
+// capped at 16 per screen; a push onto a full stack
+// evicts the oldest entry (spec requirement).
+export const KITTY_MAX_STACK = 16;
+const KITTY_KNOWN_FLAGS = 31;
+function kittyStack(term) {
+  if (!term.kitty) term.kitty = { main: [], alt: [] };
+  return term.alt ? term.kitty.alt : term.kitty.main;
+}
+export function kittyFlags(term) {
+  if (!term || !term.kitty) return 0;
+  const stack = term.alt ? term.kitty.alt : term.kitty.main;
+  return stack.length ? stack[stack.length - 1] : 0;
+}
+// Push/pop/set from applyCsi. [body] is the raw parameter
+// text: colon sub-parameters or extra fields are
+// malformed here and the whole sequence is ignored
+// (never applied, never answered).
+function applyKitty(term, params, prefix, body) {
+  if (!/^\d*(;\d*)?$/.test(body)) return;
+  const stack = kittyStack(term);
+  const flags = (params[0] || 0) & KITTY_KNOWN_FLAGS;
+  if (prefix === ">") {
+    if (params.length > 1) return;
+    stack.push(flags);
+    if (stack.length > KITTY_MAX_STACK) stack.shift();
+  } else if (prefix === "<") {
+    if (params.length > 1) return;
+    const n = params.length === 0 || params[0] == null ? 1 : params[0];
+    stack.length = Math.max(0, stack.length - n);
+  } else if (prefix === "=") {
+    const mode = params.length < 2 || params[1] == null ? 1 : params[1];
+    if (mode !== 1 && mode !== 2 && mode !== 3) return;
+    if (!stack.length) {
+      if (mode !== 3) stack.push(flags);
+      return;
+    }
+    const top = stack.length - 1;
+    stack[top] = mode === 1 ? flags
+      : mode === 2 ? stack[top] | flags
+      : stack[top] & ~flags & KITTY_KNOWN_FLAGS;
+  }
 }
 // OSC 52 clipboard writes: bounded queue, drained by the
 // component after every frame. A single Pd is capped at
@@ -1343,6 +1410,13 @@ function applyQuery(term, params, prefix, inter, final) {
     }
     return true;
   }
+  if (final === "u" && inter === "" && prefix === "?") {
+    // Kitty keyboard flags query; only the parameterless
+    // form is a query, CSI ? Ps u is the response form
+    // and is never answered.
+    if (params.length === 0) reply(term, `\x1b[?${kittyFlags(term)}u`);
+    return true;
+  }
   if (final === "x" && inter === "" && prefix === "") {
     // DECREQTPARM: no parity, 8 bits, 38400 baud both ways.
     if (params.length === 0 || (params.length === 1 && (ps === 0 || ps === 1 || ps === null))) {
@@ -1352,12 +1426,20 @@ function applyQuery(term, params, prefix, inter, final) {
   }
   return false;
 }
-function applyCsi(term, params, prefix, inter, final) {
+function applyCsi(term, params, prefix, inter, final, body) {
   const n = (i, d) => (params[i] == null || params[i] === 0 ? d : params[i]);
   const priv = prefix === "?";
   // Queries first: they must not clear wrap-pending or
   // otherwise disturb the screen they are reporting on.
   if (applyQuery(term, params, prefix, inter, final)) return;
+  // Kitty keyboard push/pop/set: CSI > flags u,
+  // CSI < n u, CSI = flags;mode u. Like queries these
+  // never touch the screen or wrap-pending.
+  if (final === "u" && inter === ""
+      && (prefix === ">" || prefix === "<" || prefix === "=")) {
+    applyKitty(term, params, prefix, body || "");
+    return;
+  }
   if (prefix === ">" || prefix === "=" || prefix === "<" || prefix === "!") return;
   if (inter !== "") {
     if (inter === " " && final === "q" && !priv) { // DECSCUSR
@@ -1376,6 +1458,10 @@ function applyCsi(term, params, prefix, inter, final) {
       term.modes.mouseSgr = false; term.modes.mouseUrxvt = false;
       term.modes.mouseSgrPixel = false;
       term.modes.alternateScroll = false;
+      // Kitty keyboard stacks are preserved across DECSTR
+      // (ghostty semantics; xterm has no kitty state to
+      // reset, and the kitty spec only mandates the
+      // per-screen stacks). RIS clears both stacks.
     }
     return; // other intermediates (rect ops, protection...) unimplemented
   }
@@ -1493,7 +1579,7 @@ function applyCsi(term, params, prefix, inter, final) {
       }
       break;
     }
-    case "u": if (params.length === 0) restoreCursor(term); break; // Ps u is kitty pop
+    case "u": if (params.length === 0) restoreCursor(term); break; // SCORC; kitty forms carry a prefix, Ps u ignored
     case "X": { // ECH: the right margin has no effect (xterm
       // ClearRight / ghostty): erase up to the screen edge.
       // EL/ED likewise erase whole line/screen parts and
@@ -1884,7 +1970,7 @@ export function feedTerm(term, chunk) {
         if (/^[?><=]/.test(body)) { prefix = body[0]; body = body.slice(1); }
         if (/[?><=]/.test(body)) prefix = "!";
         const params = body.split(";").map((x) => (x === "" ? null : parseInt(x, 10)));
-        applyCsi(term, params.length === 1 && params[0] === null ? [] : params, prefix, m[2], m[3]);
+        applyCsi(term, params.length === 1 && params[0] === null ? [] : params, prefix, m[2], m[3], body);
         i += m[0].length; continue;
       }
       if (kind === "]" || kind === "P" || kind === "X" || kind === "^" || kind === "_") {
@@ -2009,6 +2095,56 @@ export const termText = (term) => termLines(term)
 
 // KeyboardEvent-like -> raw PTY input, or null to let the
 // browser handle it (meta shortcuts, IME/dead keys).
+// With no kitty flags (or only the pure-enhancement flags
+// 4/16) the encoding is the legacy one byte-for-byte:
+// KEYMAP forms, application cursor/keypad SS3, backarrow
+// BS, ctrl-letter C0 mapping, alt as ESC prefix, meta
+// passed through to the browser. Kitty flags change it
+// per the kitty keyboard protocol:
+// - 1 disambiguate: Esc, ctrl/alt/super+key and keypad
+//   keys become CSI unicode;modifiers u (modifiers =
+//   1 + shift1/alt2/ctrl4/super8), functional keys use
+//   the protocol forms (CSI 1;mod [ABCDEFHPQS] with the 1
+//   omitted unmodified, CSI number;mod ~ for Insert/
+//   Delete/PageUp/PageDown/F3/F5-F12, CSI code u for the
+//   PUA functional keys), superseding DECCKM/DECNKM SS3
+//   forms. Enter/Tab/Backspace stay legacy bytes
+//   unmodified (shift+Tab stays CSI Z); modified they
+//   become CSI 13/9/127;mod u. Plain/shifted text stays
+//   plain text. Super (metaKey) is only encoded while
+//   disambiguate/all-keys is on; otherwise it stays a
+//   browser shortcut, as in legacy.
+// - 2 event types: repeat (e.repeat) and release
+//   (keyReleaseToPty, wired to keyup) add :2 / :3 to the
+//   modifiers field, but only for keys whose press form
+//   under the current flags is a CSI sequence; legacy
+//   text/Enter/Tab/Backspace/SS3 keys report no release
+//   (protocol rule). Press keeps the omitted event type.
+//   Without flag 2, keyup encodes nothing at all.
+// - 4 alternate keys: CSI code:shifted:base;mod u for
+//   CSI-u keys when known. Shifted is the browser's
+//   e.key when shift is held and it differs from the
+//   unshifted code; base is the physical e.code position
+//   on a US layout when that differs from the layout
+//   key. Pure enhancement: alone it changes nothing.
+// - 8 all keys: text keys, Enter/Tab/Backspace and the
+//   modifier keys themselves (57441-57452 by e.code)
+//   become CSI u too; caps/num lock modifier bits
+//   (64/128) are added when e.getModifierState reports
+//   them. Implies disambiguation.
+// - 16 associated text: with flag 8, text-producing
+//   presses append ;text-codepoint (CSI 97;;97u plain a,
+//   CSI 97;2;65u shift+a); without flag 8 it is
+//   undefined in the protocol and changes nothing.
+// The unshifted codepoint is the lowercase layout key;
+// for shifted ASCII symbols and alt-composed characters
+// (macOS option+a = å) the browser only reports the
+// produced character, so the unshifted key is recovered
+// from the physical e.code US position (best effort on
+// non-US layouts). Hyper/meta modifier bits and lock
+// state without getModifierState are not available from
+// browser events and are never invented. IME composition
+// and dead keys encode nothing in every mode.
 const KEYMAP = {
   Enter: "\r", Backspace: "\x7f", Tab: "\t", Escape: "\x1b",
   ArrowUp: "\x1b[A", ArrowDown: "\x1b[B", ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D",
@@ -2029,26 +2165,177 @@ const APP_KEYPAD = {
   NumpadAdd: "\x1bOk", NumpadSubtract: "\x1bOm", NumpadMultiply: "\x1bOj",
   NumpadDivide: "\x1bOo", NumpadEnter: "\x1bOM", NumpadEqual: "\x1bOX",
 };
-// term is optional; when given, DECSET 1/66/67 change the
-// sequences exactly as xterm: application cursor keys and
-// keypad send SS3 forms, backarrow sends BS instead of DEL.
-export function keyToPty(e, term) {
-  if (!e || e.metaKey || e.isComposing) return null;
+// Kitty functional forms: CSI 1;mod letter / CSI num;mod ~
+const KITTY_LETTER_KEYS = {
+  ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D",
+  Home: "H", End: "F", F1: "P", F2: "Q", F4: "S",
+};
+const KITTY_TILDE_KEYS = {
+  Insert: 2, Delete: 3, PageUp: 5, PageDown: 6, F3: 13,
+  F5: 15, F6: 17, F7: 18, F8: 19, F9: 20, F10: 21, F11: 23, F12: 24,
+};
+// Kitty PUA functional codes (57358+), CSI code;mod u
+const KITTY_PUA_KEYS = {
+  CapsLock: 57358, ScrollLock: 57359, NumLock: 57360,
+  PrintScreen: 57361, Pause: 57362, ContextMenu: 57363,
+  MediaPlay: 57428, MediaPause: 57429, MediaPlayPause: 57430,
+  MediaStop: 57432, MediaFastForward: 57433, MediaRewind: 57434,
+  MediaTrackNext: 57435, MediaTrackPrevious: 57436,
+  AudioVolumeDown: 57438, AudioVolumeUp: 57439, AudioVolumeMute: 57440,
+};
+for (let i = 13; i <= 35; i++) KITTY_PUA_KEYS["F" + i] = 57376 + i - 13;
+const KITTY_MODIFIER_KEYS = {
+  ShiftLeft: 57441, ControlLeft: 57442, AltLeft: 57443, MetaLeft: 57444,
+  ShiftRight: 57447, ControlRight: 57448, AltRight: 57449, MetaRight: 57450,
+};
+const KITTY_KEYPAD = {
+  NumpadDecimal: 57409, NumpadDivide: 57410, NumpadMultiply: 57411,
+  NumpadSubtract: 57412, NumpadAdd: 57413, NumpadEnter: 57414,
+  NumpadEqual: 57415, NumpadComma: 57416,
+};
+for (let i = 0; i <= 9; i++) KITTY_KEYPAD["Numpad" + i] = 57399 + i;
+// Keypad navigation identity when NumLock is off (e.key is
+// the navigation key, e.code stays the keypad position).
+const KITTY_KEYPAD_NAV = {
+  Numpad7: 57423, Numpad8: 57419, Numpad9: 57421, Numpad4: 57417,
+  Numpad5: 57427, Numpad6: 57418, Numpad1: 57424, Numpad2: 57420,
+  Numpad3: 57422, Numpad0: 57425, NumpadDecimal: 57426,
+};
+const NAV_KEY_NAMES = new Set(["Home", "ArrowUp", "PageUp", "ArrowLeft",
+  "Clear", "ArrowRight", "End", "ArrowDown", "PageDown", "Insert", "Delete"]);
+// Physical e.code -> unshifted US-layout character.
+const CODE_CHAR = {
+  Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+  Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",",
+  Period: ".", Slash: "/", Backquote: "`", Space: " ",
+};
+for (let i = 0; i < 26; i++)
+  CODE_CHAR["Key" + String.fromCharCode(65 + i)] = String.fromCharCode(97 + i);
+for (let i = 0; i <= 9; i++) CODE_CHAR["Digit" + i] = String(i);
+const SHIFTED_SYMBOLS = "!@#$%^&*()_+{}|:\"<>?~";
+// type: 1 press, 2 repeat, 3 release.
+function encodeKey(e, term, type) {
+  if (!e || e.isComposing || typeof e.key !== "string") return null;
   const key = e.key;
-  const modes = term && term.modes;
-  if (modes && modes.appKeypad && e.code && APP_KEYPAD[e.code]) return APP_KEYPAD[e.code];
-  if (key === "Backspace" && modes && modes.backarrowBS) return "\b";
-  if (key === "Tab" && e.shiftKey) return "\x1b[Z";
-  if (modes && modes.appCursor && APP_CURSOR_KEYS[key]) return APP_CURSOR_KEYS[key];
-  if (KEYMAP[key]) return KEYMAP[key];
-  if (e.ctrlKey && key.length === 1) {
-    const up = key.toUpperCase();
-    if (up >= "@" && up <= "_") return String.fromCharCode(up.charCodeAt(0) - 64);
-    if (key === " ") return "\0";
+  if (key === "Dead" || key === "Process" || key === "Unidentified")
     return null;
+  const flags = kittyFlags(term);
+  const dis = flags & 9, all = flags & 8, events = flags & 2;
+  if (type === 3 && !events) return null;
+  if (type === 2 && !events) type = 1;
+  // Meta stays a browser/OS shortcut unless the program
+  // asked for disambiguated (super) reporting.
+  if (e.metaKey && !dis) return null;
+  const modes = term && term.modes;
+  let bits = (e.shiftKey ? 1 : 0) | (e.altKey ? 2 : 0)
+    | (e.ctrlKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  if (all && e.getModifierState) {
+    try {
+      if (e.getModifierState("CapsLock")) bits |= 64;
+      if (e.getModifierState("NumLock")) bits |= 128;
+    } catch { /* lock state unavailable: not reported */ }
   }
-  if (key.length === 1) return (e.altKey ? "\x1b" : "") + key;
+  const mod = 1 + bits;
+  const ev = type === 1 ? "" : ":" + type;
+  const csiU = (code, alt, text) => {
+    let head = String(code);
+    if (alt) head += alt.shifted && alt.base ? `:${alt.shifted}:${alt.base}`
+      : alt.shifted ? `:${alt.shifted}` : `::${alt.base}`;
+    if (mod === 1 && type === 1)
+      return text == null ? `\x1b[${head}u` : `\x1b[${head};;${text}u`;
+    return `\x1b[${head};${mod}${ev}${text == null ? "" : ";" + text}u`;
+  };
+  const csiTilde = (num) => mod === 1 && type === 1
+    ? `\x1b[${num}~` : `\x1b[${num};${mod}${ev}~`;
+  const csiLetter = (ch) => mod === 1 && type === 1
+    ? `\x1b[${ch}` : `\x1b[1;${mod}${ev}${ch}`;
+  if (modes && modes.appKeypad && e.code && APP_KEYPAD[e.code] && !dis)
+    return type === 3 ? null : APP_KEYPAD[e.code];
+  if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") {
+    if (!all) return null;
+    const fallback = { Shift: 57441, Control: 57442, Alt: 57443, Meta: 57444 };
+    return csiU(KITTY_MODIFIER_KEYS[e.code] || fallback[key]);
+  }
+  if (dis && e.code && e.code.startsWith("Numpad")) {
+    const nav = NAV_KEY_NAMES.has(key) ? KITTY_KEYPAD_NAV[e.code] : null;
+    const kp = nav || KITTY_KEYPAD[e.code];
+    if (kp) return csiU(kp);
+  }
+  if (key === "Escape")
+    return dis ? csiU(27) : type === 3 ? null : "\x1b";
+  if (key === "Enter" || key === "Tab" || key === "Backspace") {
+    const code = key === "Enter" ? 13 : key === "Tab" ? 9 : 127;
+    if (all) return csiU(code);
+    if (dis && bits !== 0 && !(key === "Tab" && bits === 1))
+      return csiU(code);
+    // Legacy bytes; only shift+Tab (already a CSI form)
+    // reports a release under flag 2.
+    if (type === 3)
+      return key === "Tab" && bits === 1 ? csiLetter("Z") : null;
+    if (key === "Enter") return "\r";
+    if (key === "Tab") return e.shiftKey ? "\x1b[Z" : "\t";
+    return modes && modes.backarrowBS ? "\b" : "\x7f";
+  }
+  if (KITTY_LETTER_KEYS[key] || KITTY_TILDE_KEYS[key]) {
+    if (flags & 11) // disambiguate, event types, or all-keys
+      return KITTY_LETTER_KEYS[key]
+        ? csiLetter(KITTY_LETTER_KEYS[key]) : csiTilde(KITTY_TILDE_KEYS[key]);
+    if (type === 3) return null;
+    if (modes && modes.appCursor && APP_CURSOR_KEYS[key])
+      return APP_CURSOR_KEYS[key];
+    return KEYMAP[key];
+  }
+  if (KITTY_PUA_KEYS[key])
+    return flags & 11 ? csiU(KITTY_PUA_KEYS[key]) : null;
+  if ([...key].length === 1) {
+    const cp = key.codePointAt(0);
+    const codeChar = CODE_CHAR[e.code] || null;
+    let unshifted = cp;
+    if (e.altKey && cp > 127 && codeChar)
+      unshifted = codeChar.codePointAt(0); // alt-composed (macOS)
+    else if (e.shiftKey && codeChar && SHIFTED_SYMBOLS.includes(key))
+      unshifted = codeChar.codePointAt(0); // shift+1 = ! -> 1
+    else {
+      const lower = key.toLowerCase();
+      if (lower !== key && [...lower].length === 1 && /\p{L}/u.test(key))
+        unshifted = lower.codePointAt(0);
+    }
+    let alt = null;
+    if (flags & 4) {
+      const shifted = e.shiftKey && cp >= 32 && cp !== unshifted ? cp : null;
+      const base = codeChar && codeChar.codePointAt(0) !== unshifted
+        ? codeChar.codePointAt(0) : null;
+      if (shifted || base) alt = { shifted, base };
+    }
+    if (all) {
+      const text = flags & 16 && type !== 3 && cp >= 32 && cp !== 127
+        && !e.ctrlKey && !e.metaKey && (!e.altKey || cp > 127) ? cp : null;
+      return csiU(unshifted, alt, text);
+    }
+    if (dis && (e.ctrlKey || e.altKey || e.metaKey))
+      return csiU(unshifted, alt, null);
+    if (type === 3 || key.length !== 1) return null;
+    if (e.ctrlKey) {
+      const up = key.toUpperCase();
+      if (up >= "@" && up <= "_")
+        return String.fromCharCode(up.charCodeAt(0) - 64);
+      if (key === " ") return "\0";
+      return null;
+    }
+    return (e.altKey ? "\x1b" : "") + key;
+  }
   return null;
+}
+// term is optional; when given, DECSET 1/66/67 and the
+// kitty flag stacks change the sequences as documented
+// above. keyToPty is keydown (press, or repeat when
+// e.repeat); keyReleaseToPty is keyup and encodes only
+// under kitty flag 2 for CSI-form keys.
+export function keyToPty(e, term) {
+  return encodeKey(e, term, e && e.repeat ? 2 : 1);
+}
+export function keyReleaseToPty(e, term) {
+  return encodeKey(e, term, 3);
 }
 
 // Paste input: wrapped in bracketed-paste markers only
@@ -2251,7 +2538,9 @@ export function createMouseGate() {
 // native scroll it always was. The synthesized keys
 // follow DECCKM exactly like real arrow keys (keyToPty):
 // CSI A/B normally, SS3 A/B under application cursor
-// keys. Horizontal wheel is not converted (xterm only
+// keys, and CSI A/B again while kitty keyboard flags
+// 1/2/8 make real arrows take the CSI form. Horizontal
+// wheel is not converted (xterm only
 // rebinds the vertical scroll-back/scroll-forw actions).
 export const alternateScrollActive = (term) => !!(term && term.alt
   && term.modes && term.modes.alternateScroll && !mouseTracking(term));
@@ -2291,7 +2580,7 @@ export function createAlternateScrollGate() {
         lines = Math.sign(lines) * ALT_SCROLL_MAX_KEYS;
         acc = 0; // excess dropped, never a backlog
       } else acc -= lines * linePx;
-      const key = term.modes.appCursor
+      const key = term.modes.appCursor && !(kittyFlags(term) & 11)
         ? (lines < 0 ? "\x1bOA" : "\x1bOB")
         : (lines < 0 ? "\x1b[A" : "\x1b[B");
       return key.repeat(Math.abs(lines));

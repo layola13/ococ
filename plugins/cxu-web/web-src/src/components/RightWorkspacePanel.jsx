@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, asArray, errText, pick, unwrap, uploadTermFile } from "../lib/api.js";
 import { diffLines } from "../lib/markdown.js";
 import { normRelay } from "../lib/normalize.js";
-import { termLines, styleCss, keyToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
+import { termLines, styleCss, keyToPty, keyReleaseToPty, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, createTermTabs, addTermTab, findTermTab, activeTermTab, isTabLive, setTabSession, failTermTab, restartTermTab, tabFrame, planTermReconnect, planTermRetry, markTabConnected, selectTermTab, closeTermTab, termTabTitle, resizeTerm, takeTermReplies, takeTermClipboard, writeClipboardTexts, setTermCellSize, pasteText, focusEvent, mouseTracking, createMouseGate, alternateScrollActive, createAlternateScrollGate, termPasteFiles, termDropFiles, uploadTermFiles } from "../lib/terminal.js";
 
 // Mirrors cxu RightWorkspacePanel retained tabs: relay
 // (read-only), Git review (read-only), workspace explorer,
@@ -761,6 +761,12 @@ function TerminalTab({ t }) {
             }}
             onKeyDown={(e) => {
               const data = keyToPty(e, active.term);
+              if (data !== null && sendActive(data)) e.preventDefault();
+            }}
+            onKeyUp={(e) => {
+              // Kitty flag 2 release reporting; encodes
+              // nothing unless the program asked for it.
+              const data = keyReleaseToPty(e, active.term);
               if (data !== null && sendActive(data)) e.preventDefault();
             }}>{lines.map((spans, li) => (
               <span key={li}>{spans.map((s, si) => <span key={si} style={s.cursor

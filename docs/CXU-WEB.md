@@ -661,6 +661,61 @@ O_EXCL 不覆盖），上限 12MiB 与 composer 附件一致（前端
 浏览器真机未验（粘贴/拖放手势与渲染未亲验），明列
 §8。
 
+终端 kitty 键盘协议已补（2026-12-29，划掉残留「kitty
+键盘 CSI ?u 未答」）：按 kitty 官方协议语义。标志栈
+每终端（每标签隔离）、主/alt 屏幕各自独立栈（进出
+alt 只切换活动栈、不清栈，程序须自己 pop）；CSI >
+flags u push（省略=0）、CSI < n u pop（省略=1、显式
+0 不弹、弹空回 0）、CSI = flags;mode u set（mode
+1 replace 缺省/2 置位/3 清位，空栈 set 1/2 建项、3
+无操作）、CSI ? u 查询经既有 PTY 应答队列回 CSI ?
+flags u；栈深上限 16，满时 push 淘汰最旧（协议要
+求）；只认已知位 1|2|4|8|16，未知位（含新版 32
+serials）push/set 时掩掉，查询只报真支持的标志。
+RIS 清双栈；DECSTR 保留标志（ghostty 口径，xterm
+无 kitty 状态可复位）。分片任意切分不丢；畸形参数
+（冒号子参、多余字段、mode 越界、CSI ?Ps u 应答
+形）整条忽略、不误答。编码：标志 0（或仅 4/16 纯
+增强位）时既有 keyToPty 逐字节不变（回归矩阵锁
+死）。flag1 disambiguate：Esc→CSI 27u、ctrl/alt/
+super+键→CSI 码点;1+shift1/alt2/ctrl4/super8 u、
+功能键协议形（CSI 1;mod [ABCDEFHPQS] 无修饰省 1、
+Insert/Delete/PgUp/PgDn/F3/F5-F12 为 CSI num;mod ~、
+F13-F35/CapsLock 等 PUA 码 CSI u、小键盘专用码含
+NumLock 关导航键），覆盖 DECCKM/DECNKM SS3 形
+（?1007 合成光标键同形）；Enter/Tab/Backspace 无
+修饰保持 legacy（shift+Tab 仍 CSI Z），带修饰
+CSI 13/9/127;mod u；普通/shift 文本仍文本。flag2
+event types：repeat（e.repeat）:2、release（组件
+接 keyup）:3，只报当前标志下 press 已是 CSI 形的
+键，legacy 文本/Enter/Tab/Backspace/SS3 不报
+release（协议规定），flag2 未开 keyup 零行为。
+flag4 alternate keys：CSI 码:shifted:base;mod u，
+shifted 取浏览器 e.key、base 取物理 e.code 的
+US 位置（非 US 布局 best-effort）。flag8 all keys：
+文本/Enter/Tab/Backspace/修饰键本身（57441-57452
+按 e.code）全 CSI u，caps/num lock 位 64/128 经
+getModifierState 有才报。flag16 associated text：
+与 flag8 合用时文本键附 ;text 码点（97;;97 /
+97;2;65），单独使用协议未定义、不改变编码。
+super（metaKey）仅 flag1/8 时编码，否则仍浏览器
+快捷键旁路；IME composition/死键任何模式不编码
+不吞；bracketed paste/鼠标/?1007/OSC52 不回归。
+红探针先行（CSI ?u 无应答、push 后查询无应答、
+ctrl+c 仍 0x03 等 7 项全红后转绿），web-src 测试
+880 项（+56），bundle 324,270B 重建两次字节一致
+（sha256 8d39e0a0…），serve 真起（127.0.0.1:4253、
+隔离 HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204。残留：
+浏览器真机键盘未验（keyup 时序、meta/super 组合
+被 OS/浏览器截获的键拿不到、失焦时按住的键无
+release 合成、hyper/meta 修饰位与无
+getModifierState 时的 lock 位浏览器不提供、shift
+符号/alt 组字 unshifted 码按 US 物理位置推断非
+US 布局可能偏差、flag32 serials 未实现且查询如
+实不报）（§8）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -815,8 +870,15 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   明列：XTWINOPS 13t 窗口位置/15t 屏幕像素/14;2t 窗口像素
   （浏览器内无真值，不编造）、OSC 52 剪贴板查询（写入
   已做见 §7；查询绝不答、绝不读剪贴板回传 PTY——
-  浏览器 API 异步权限门控且回传即泄漏面）、kitty
-  键盘协议 CSI ?u；鼠标模式已做（见 §7：?1000/
+  浏览器 API 异步权限门控且回传即泄漏面）；kitty
+  键盘协议已做（见 §7：标志双栈 push/pop/set/
+  query、flag1 消歧、flag2 repeat/release、flag4
+  alternate、flag8 全键、flag16 associated text），
+  残留浏览器真机键盘未验（keyup 时序、super 组合
+  被 OS/浏览器截获、失焦无 release 合成、hyper/
+  meta 位与部分 lock 位浏览器不提供、非 US 布局
+  unshifted 推断偏差、flag32 serials 未实现）；
+  鼠标模式已做（见 §7：?1000/
   1002/1003 跟踪 + 编码 ?1005 UTF-8/?1006 SGR/
   ?1015 urxvt/?1016 SGR 像素 + X10 兜底、优先级
   1016>1006>1015>1005、wheel 64–67、Shift 选区
