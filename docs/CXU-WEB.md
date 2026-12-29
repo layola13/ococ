@@ -391,11 +391,11 @@ IL/DL 边距内只移边距列、边距外光标无-op 且生效时光标
 DeleteChar 早退），ECH/EL/ED 不受边距影响整段擦除到
 屏边/整行（同 xterm ClearRight/ClearInLine2）；DECSC/
 DECRC 保存恢复边距+?69，main/alt 各自保存随切换恢复
-（47 保留 alt 边距），XTSAVE/XTRESTORE ?69 只存模式，
+（47 保留 alt 边距），XTSAVE/XTRESTORE ?69 存模式+
+边距值（见本节末 XTRESTORE ?69 段），
 DECSTR/RIS 清除，resize 钳制边距与光标、右-margin
 pending 跨变宽保留。残留：reflow 仍按整行逻辑行（同行边距
-外内容会并入逻辑行），XTRESTORE ?69 不恢复边距值，
-浏览器真机未验。
+外内容会并入逻辑行），浏览器真机未验。
 终端 tab stops 已补（2026-12-29）：HT 按真停靠集前进
 （默认每 8 列、0-based 8/16/…，第 1 列无默认停靠、CBT
 下限同为第 1 列；无后续停靠落右边界），HTS（ESC H）在
@@ -845,6 +845,47 @@ status 200、PTY create running、DELETE 204，验完停
 真机手感未亲验）；tabStopWidth 固定 8 无配置项
 （同前）。
 
+终端 XTRESTORE ?69 恢复边距值已做（2026-12-29，划掉
+残留「XTRESTORE ?69 不恢复边距值」，红探针先行：存
+窄边距后改 DECSLRM、复位 ?69、存全宽启用后改窄、
+批量/子集恢复、恢复后折行、resize 后恢复、分片、
+DECSTR 后恢复、origin home、重复恢复、alt 内恢复
+共 12 项红后转绿；存禁用恢复、未存恢复 no-op、RIS
+清槽三项探针本就绿并钉住）：xterm ctlseqs 语义——
+XTSAVE（CSI ? Pm s）存 ?69 时连同 DECLRMM 使能状态
+与 DECSLRM 左右边距值一起存（savedMargins 槽位与
+savedModes[69] 同存），XTRESTORE（CSI ? Pm r）恢复
+?69 时使能+边距值一起恢复：存启用带回其边距（期间
+DECSLRM 改过或 ?69 复位过都然，存全宽启用恢复全宽
+不留窄边距），存禁用恢复禁用+当前全宽。恢复 home
+与 ?69 置位/复位、DECSLRM 同口径（边距先就位再
+homeCursor，origin 下回滚动区左上+恢复的左-margin，
+无 origin 回屏左上），wrap-pending 同清，恢复状态
+与当前相同也 home（同 applyDecMode 旧路径）；未存
+过直接恢复整序 no-op（光标/边距不动），恢复不消费
+槽位可重复恢复，重存覆盖。批量参数按序应用、互不
+串扰（?69;25 同批、只恢复其一另一槽不生效；?6;69
+与 ?69;6 两序收敛同一 home）。槽位终端全局同
+savedModes：一个 buffer 存、另一个 buffer 恢复作用
+于活动 buffer，被压 main/47 保存 alt 的边距不串。
+resize 按 DECSC 保存边距同口径钳制槽位（变窄钳进
+新宽、再变宽不回弹，存全宽启用的右-margin 不随变
+宽拉伸；存禁用槽位跟随当前全宽），恢复时再
+clampMargins 钳进当前几何。DECSTR 不清槽（同其他
+savedModes，软复位后恢复仍带回边距），RIS 清槽
+（fresh createTerm）。恢复后写入折行/CUF/CR 按恢复
+边距走，DECRQSS s 如实报恢复值；分片到达（含
+?69 数字内切分）整序生效，重复参数幂等、空参数
+跳过、裸 CSI ?s/?r no-op，每标签槽位隔离。
+web-src 测试 991 项（+32 净增），bundle 327,218B
+重建两次字节一致（sha256 9f703f91…），serve 真起
+（127.0.0.1:4261、隔离 HOME、密码鉴权）shell 与
+bundle 字节一致、/cxu-web/api/status 与 /api/pty
+无 token 401、basic status 200、PTY create
+running、DELETE 204，验完停进程。残留：浏览器真机
+未验（程序 XTSAVE/XTRESTORE ?69 进出边距的真机
+手感未亲验）；reflow 仍按整行逻辑行（同前）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -991,7 +1032,8 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   拖放已做（见 §7），但浏览器真机未验（粘贴/拖放手势、
   上传状态条与插入渲染未亲验）；终端 origin mode（DECOM
   ?6）已做（见 §7），终端左右边距（DECLRMM ?69/
-  DECSLRM）已做（见 §7），终端 tab stops（HT/HTS/
+  DECSLRM，含 XTSAVE/XTRESTORE ?69 边距值恢复）已做
+  （见 §7），终端 tab stops（HT/HTS/
   TBC/CHT/CBT，per-buffer、resize anchor 补齐含
   rows-only）已做（见 §7），终端
   残留小项：Ambiguous

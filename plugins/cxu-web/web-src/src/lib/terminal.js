@@ -290,7 +290,17 @@ export function createTerm(cols, screenRows) {
     // which cannot tell a palette index from an
     // equal-valued truecolor.
     sgrFg: null, sgrBg: null, sgrUl: null,
-    savedModes: {},
+    // XTSAVE one-level saved DEC private mode values
+    // (terminal-global, like the modes themselves except
+    // the per-buffer ones, which restore into whichever
+    // buffer is active). savedMargins rides with ?69:
+    // saving DECLRMM saves the DECSLRM margin values too,
+    // so XTRESTORE ?69 restores enable + margins, not
+    // just the enable flag. DECSTR keeps both (it does
+    // not clear saved modes); RIS clears both (fresh
+    // createTerm). Resize clamps savedMargins in the
+    // DECSC saved-margins caliber (see resizeTerm).
+    savedModes: {}, savedMargins: null,
     // Kitty keyboard protocol flag stacks, one per screen
     // (main / alternate independent, spec requirement):
     // the active flags are the top of the active screen's
@@ -1239,6 +1249,13 @@ export function resizeTerm(term, cols, screenRows) {
     term.saved.margins = term.saved.marginMode
       ? clampMargins(term, term.saved.margins) : fullMargins(term);
   }
+  // XTSAVE ?69 saved margins clamp the same way (a saved
+  // disabled state tracks the full width, so restoring it
+  // after a widen still gives the current full width).
+  if (term.savedMargins) {
+    term.savedMargins = term.savedModes[69] === 1
+      ? clampMargins(term, term.savedMargins) : fullMargins(term);
+  }
   if (term.altSaved) normalizeScreen(term, term.altSaved.rows);
   clampOrigin(term);
   if (term.saved && term.saved.col > term.cols - 1) {
@@ -1468,18 +1485,47 @@ function modeValue(term, priv, ps) {
 }
 // XTSAVE / XTRESTORE (CSI ? Pm s / r): one-level saved
 // values for the modes listed, restored through the same
-// applyDecMode path a DECSET/DECRST would take.
+// applyDecMode path a DECSET/DECRST would take. ?69 is
+// the one mode with companion state: saving DECLRMM also
+// saves the DECSLRM margin values (savedMargins), and
+// restoring it restores enable + margins together --
+// a saved enabled state brings its margins back even if
+// DECSLRM changed them or ?69 was reset meanwhile, a
+// saved disabled state restores disabled + full width.
+// The restore homes exactly like a ?69 set/reset and a
+// DECSLRM (homeCursor after the margins are in place, so
+// origin mode homes to the restored left margin), clears
+// wrap-pending the same way, and clamps the saved pair
+// into the current geometry in the DECRC caliber
+// (clampMargins; resize already clamps the slot too).
+// Restoring a mode never saved is a no-op (cursor and
+// margins untouched), the slot is not consumed by a
+// restore, and re-saving overwrites it. Batch parameters
+// apply in order, so ?6;69 and ?69;6 converge on the
+// same home. The slot is terminal-global like
+// savedModes: saving in one buffer and restoring in the
+// other applies to the active buffer, the stashed
+// buffer's own margins are untouched.
 function saveDecModes(term, params) {
-  for (const p of params) if (p != null) term.savedModes[p] = modeValue(term, true, p);
+  for (const p of params) {
+    if (p == null) continue;
+    term.savedModes[p] = modeValue(term, true, p);
+    if (p === 69) term.savedMargins = { ...marginsOf(term) };
+  }
 }
 function restoreDecModes(term, params) {
   for (const p of params) {
     if (p == null || !(p in term.savedModes)) continue;
     const v = term.savedModes[p];
-    if (v === 1 || v === 2) {
-      if (p === 1048) term.modes.savedCursor = v === 1;
-      else applyDecMode(term, [p], v === 1);
-    }
+    if (v !== 1 && v !== 2) continue;
+    if (p === 1048) term.modes.savedCursor = v === 1;
+    else if (p === 69 && term.savedMargins) {
+      term.marginMode = v === 1;
+      term.margins = v === 1
+        ? clampMargins(term, term.savedMargins) : fullMargins(term);
+      term.wrapPending = false; term.joinNext = false;
+      homeCursor(term); // same home caliber as ?69 / DECSLRM
+    } else applyDecMode(term, [p], v === 1);
   }
 }
 // Query sequences: queue a reply, never touch the screen,

@@ -2878,4 +2878,156 @@ ok(styleCss({ underline: 0, underlineColor: "rgb(1,2,3)" }) === undefined
   && styleCss(null) === undefined,
   "styleCss: no residual decoration without a style");
 
+// --- XTRESTORE ?69 restores DECSLRM margin values (red
+// probe first: save narrow margins, change them or reset
+// ?69, XTRESTORE brought back only the enable flag with
+// full-width or changed margins, 12 failures; save
+// disabled, unsaved restore no-op and RIS clearing the
+// slot already green and pinned below) ---
+const xm = (t) => [t.marginMode, t.margins.left, t.margins.right];
+const xmEq = (t, want) => JSON.stringify(xm(t)) === JSON.stringify(want);
+// save narrow, DECSLRM elsewhere, restore: values + home
+const xm1 = createTerm(10, 6);
+feedTerm(xm1, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[2;9s\x1b[2;4H\x1b[?69r");
+ok(xmEq(xm1, [true, 2, 5]) && xm1.row === 0 && xm1.col === 0,
+  "XTRESTORE ?69: margins restored after DECSLRM change, homes");
+// save narrow, reset ?69, restore: enable + values
+const xm2 = createTerm(10, 6);
+feedTerm(xm2, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[?69l\x1b[?69r");
+ok(xmEq(xm2, [true, 2, 5]) && ask(xm2, "\x1b[?69$p") === "\x1b[?69;1$y",
+  "XTRESTORE ?69: enable+margins restored after ?69l");
+// save enabled full-width, narrow, restore: full-width enabled
+const xm3 = createTerm(10, 6);
+feedTerm(xm3, "\x1b[?69h\x1b[?69s\x1b[3;6s\x1b[?69r");
+ok(xmEq(xm3, [true, 0, 9]),
+  "XTRESTORE ?69: saved full-width enabled restored over narrow");
+// save disabled, narrow, restore: disabled + full width
+const xm4 = createTerm(10, 6);
+feedTerm(xm4, "\x1b[?69s\x1b[?69h\x1b[3;6s\x1b[?69r");
+ok(xmEq(xm4, [false, 0, 9]) && ask(xm4, "\x1b[?69$p") === "\x1b[?69;2$y",
+  "XTRESTORE ?69: saved disabled restored, full width");
+// unsaved restore is a no-op: margins and cursor untouched
+const xm5 = createTerm(10, 6);
+feedTerm(xm5, "\x1b[?69h\x1b[3;6s\x1b[2;4H\x1b[?69r");
+ok(xmEq(xm5, [true, 2, 5]) && xm5.row === 1 && xm5.col === 3,
+  "XTRESTORE ?69: never saved, no-op incl cursor");
+// batch save/restore with another mode, no crosstalk either way
+const xm6 = createTerm(10, 6);
+feedTerm(xm6, "\x1b[?69h\x1b[3;6s\x1b[?25l\x1b[?69;25s\x1b[2;9s\x1b[?25h\x1b[?69;25r");
+ok(xmEq(xm6, [true, 2, 5]) && xm6.modes.cursorVisible === false,
+  "XTRESTORE ?69;25: batch restores margins and cursor visibility");
+feedTerm(xm6, "\x1b[2;9s\x1b[?25h\x1b[?69r");
+ok(xmEq(xm6, [true, 2, 5]) && xm6.modes.cursorVisible === true,
+  "XTRESTORE ?69 alone: ?25 slot not applied");
+feedTerm(xm6, "\x1b[2;9s\x1b[?25r");
+ok(xmEq(xm6, [true, 1, 8]) && xm6.modes.cursorVisible === false,
+  "XTRESTORE ?25 alone: margins not touched");
+// batch with origin ?6, both parameter orders converge:
+// origin on, margins back, home region top + restored left
+for (const order of ["6;69", "69;6"]) {
+  const xmO = createTerm(10, 6);
+  feedTerm(xmO, "\x1b[2;4r\x1b[?69h\x1b[3;6s\x1b[?6h\x1b[?6;69s"
+    + `\x1b[?6l\x1b[2;9s\x1b[?${order}r`);
+  ok(xmEq(xmO, [true, 2, 5]) && xmO.originMode
+    && xmO.row === 1 && xmO.col === 2,
+    `XTRESTORE ?${order}: origin+margins restored, home to left margin`);
+}
+// writing and motion follow the restored margins
+const xm7 = createTerm(10, 6);
+feedTerm(xm7, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[?69l\x1b[?69r\x1b[1;3HabcdZ");
+ok(termText(xm7) === "  abcd\n  Z",
+  "XTRESTORE ?69: autowrap at restored right margin to left margin");
+feedTerm(xm7, "\x1b[1;3H\x1b[99C");
+ok(xm7.col === 5, "XTRESTORE ?69: CUF stops at restored right margin");
+feedTerm(xm7, "\r");
+ok(xm7.col === 2, "XTRESTORE ?69: CR returns to restored left margin");
+ok(dq(xm7, "s") === "\x1bP1$r3;6s\x1b\\",
+  "XTRESTORE ?69: DECRQSS s reports restored margins");
+// restore homes and clears wrap-pending like ?69/DECSLRM,
+// even when the restored state equals the current one
+const xm8 = createTerm(10, 6);
+feedTerm(xm8, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[1;3Habcd\x1b[?69r");
+ok(xmEq(xm8, [true, 2, 5]) && !xm8.wrapPending
+  && xm8.row === 0 && xm8.col === 0,
+  "XTRESTORE ?69: unchanged state still homes, pending cleared");
+// slot not consumed; re-save overwrites
+const xm9 = createTerm(10, 6);
+feedTerm(xm9, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[2;9s\x1b[?69r\x1b[2;9s\x1b[?69r");
+ok(xmEq(xm9, [true, 2, 5]), "XTRESTORE ?69: slot kept, restore twice");
+feedTerm(xm9, "\x1b[4;8s\x1b[?69s\x1b[2;9s\x1b[?69r");
+ok(xmEq(xm9, [true, 3, 7]), "XTSAVE ?69: re-save overwrites saved margins");
+// resize: saved pair clamps in the DECSC caliber
+const xmR = createTerm(10, 6);
+feedTerm(xmR, "\x1b[?69h\x1b[3;9s\x1b[?69s");
+resizeTerm(xmR, 6, 6);
+feedTerm(xmR, "\x1b[?69l\x1b[?69r");
+ok(xmEq(xmR, [true, 2, 5]),
+  "XTRESTORE ?69: resize narrower clamps saved margins");
+resizeTerm(xmR, 10, 6);
+feedTerm(xmR, "\x1b[?69l\x1b[?69r");
+ok(xmEq(xmR, [true, 2, 5]),
+  "XTRESTORE ?69: widening back does not un-clamp saved margins");
+const xmR2 = createTerm(10, 6);
+feedTerm(xmR2, "\x1b[?69h\x1b[?69s");
+resizeTerm(xmR2, 20, 6);
+feedTerm(xmR2, "\x1b[3;6s\x1b[?69r");
+ok(xmEq(xmR2, [true, 0, 9]),
+  "XTRESTORE ?69: saved full-width right not stretched by widen");
+const xmR3 = createTerm(10, 6);
+feedTerm(xmR3, "\x1b[?69s");
+resizeTerm(xmR3, 20, 6);
+feedTerm(xmR3, "\x1b[?69h\x1b[3;6s\x1b[?69r");
+ok(xmEq(xmR3, [false, 0, 19]),
+  "XTRESTORE ?69: saved disabled restores current full width");
+// DECSTR keeps the slot (saved modes survive it), RIS clears
+const xmS = createTerm(10, 6);
+feedTerm(xmS, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[!p\x1b[?69r");
+ok(xmEq(xmS, [true, 2, 5]),
+  "XTRESTORE ?69: DECSTR keeps saved margins slot");
+const xmS2 = createTerm(10, 6);
+feedTerm(xmS2, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1bc\x1b[?69r");
+ok(xmEq(xmS2, [false, 0, 9]),
+  "XTRESTORE ?69: RIS clears saved margins slot, restore no-op");
+// slot is terminal-global: restore applies to active buffer,
+// stashed buffer margins untouched (both directions)
+const xmA = createTerm(10, 6);
+feedTerm(xmA, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[2;9s\x1b[?1049h\x1b[?69r");
+ok(xmEq(xmA, [true, 2, 5]),
+  "XTRESTORE ?69: saved in main, restored into fresh alt");
+feedTerm(xmA, "\x1b[?1049l");
+ok(xmEq(xmA, [true, 1, 8]),
+  "XTRESTORE ?69: alt restore leaves stashed main margins untouched");
+const xmA2 = createTerm(10, 6);
+feedTerm(xmA2, "\x1b[?47h\x1b[?69h\x1b[4;8s\x1b[?69s\x1b[2;5s\x1b[?47l\x1b[?69r");
+ok(xmEq(xmA2, [true, 3, 7]),
+  "XTRESTORE ?69: saved in alt, restored into main");
+feedTerm(xmA2, "\x1b[?47h");
+ok(xmEq(xmA2, [true, 1, 4]),
+  "XTRESTORE ?69: main restore leaves 47-saved alt margins untouched");
+// split across chunks, duplicate and empty parameters
+const xmC = createTerm(10, 6);
+feedTerm(xmC, "\x1b[?69h\x1b[3;6s\x1b[?6");
+feedTerm(xmC, "9s\x1b[?69l\x1b[?6");
+feedTerm(xmC, "9r");
+ok(xmEq(xmC, [true, 2, 5]),
+  "XTRESTORE ?69: save/restore split across chunks applies whole");
+feedTerm(xmC, "\x1b[2;9s\x1b[?69;69r");
+ok(xmEq(xmC, [true, 2, 5]), "XTRESTORE ?69;69: duplicate parameter idempotent");
+const xmC2 = createTerm(10, 6);
+feedTerm(xmC2, "\x1b[?69h\x1b[3;6s\x1b[?;69s\x1b[?69l\x1b[?;69r");
+ok(xmEq(xmC2, [true, 2, 5]),
+  "XTSAVE/XTRESTORE ?;69: empty parameter skipped, ?69 applies");
+feedTerm(xmC2, "\x1b[2;4H\x1b[?s\x1b[?r");
+ok(xmEq(xmC2, [true, 2, 5]) && xmC2.row === 1 && xmC2.col === 3,
+  "XTSAVE/XTRESTORE bare CSI ?s / ?r: no-op, cursor untouched");
+// per-tab isolation of the saved slot
+const xmTabs = createTermTabs();
+const xmTA = addTermTab(xmTabs, { cols: 10, rows: 6 });
+const xmTB = addTermTab(xmTabs, { cols: 10, rows: 6 });
+feedTab(xmTabs, xmTA.key, "\x1b[?69h\x1b[3;6s\x1b[?69s\x1b[?69l");
+feedTab(xmTabs, xmTB.key, "\x1b[?69r");
+feedTab(xmTabs, xmTA.key, "\x1b[?69r");
+ok(xmEq(xmTA.term, [true, 2, 5]) && xmEq(xmTB.term, [false, 0, 9]),
+  "XTRESTORE ?69: saved margins per tab isolated");
+
 console.log(`cxu-web web-src tests: ${n} passed`);
