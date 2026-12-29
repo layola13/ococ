@@ -29,27 +29,87 @@ export const TERM_BG = "#0b0e14";
 // Underline is a style enum, not a boolean (kitty styled
 // underlines): 0 none, 1 single, 2 double, 3 curly,
 // 4 dotted, 5 dashed; underlineColor is its own CSS color
-// (SGR 58/59), independent of fg. This is the single
-// source of truth: SGR, DECSC/DECRC (style spread),
-// DECRQSS m and styleCss all read these two fields.
-const blankStyle = () => ({ fg: null, bg: null, bold: false, dim: false, italic: false, underline: 0, underlineColor: null });
+// (SGR 58/59), independent of fg. Blink is likewise an
+// enum (ECMA-48): 0 off, 5 slow, 6 fast. The remaining
+// rendition attributes are booleans: inverse (7/27),
+// conceal (8/28), strikethrough (9/29), overline (53/55).
+// This object is the single source of truth: SGR,
+// DECSC/DECRC (style spread), DECRQSS m and styleCss all
+// read these fields, so saved/restored/reset rendition
+// can never drift from what is rendered or reported.
+const blankStyle = () => ({ fg: null, bg: null, bold: false, dim: false, italic: false, underline: 0, underlineColor: null, blink: 0, inverse: false, conceal: false, strike: false, overline: false });
 const UNDERLINE_CSS = ["solid", "double", "wavy", "dotted", "dashed"];
-export function styleCss(st) {
+// [opts] carries the presented frame's default colors and
+// DECSCNM reverse-video flag ({ fg, bg, reverseVideo },
+// from termPresentation) so inverse can resolve against
+// the terminal defaults a program set via OSC 10/11, not
+// just TERM_FG/TERM_BG. Inverse and reverse video compose
+// as XOR (xterm: ?5 swaps every cell, SGR 7 swaps its own
+// cell, both together cancel for that cell); the swap
+// exchanges the effective fg/bg, resolving a missing side
+// against the opposite default. The underline color is
+// NOT swapped (xterm/kitty: SGR 58 is independent of the
+// fg/bg pair; with no 58 color the decoration follows
+// currentColor, i.e. the swapped fg, as in xterm).
+export function styleCss(st, opts) {
   if (!st) return undefined;
   const css = {};
-  if (st.fg) css.color = st.fg;
-  if (st.bg) css.backgroundColor = st.bg;
+  const swap = !!st.inverse !== !!(opts && opts.reverseVideo);
+  let fg = st.fg || null, bg = st.bg || null;
+  if (swap) {
+    const dFg = (opts && opts.fg) || TERM_FG;
+    const dBg = (opts && opts.bg) || TERM_BG;
+    const f = bg || dBg, b = fg || dFg;
+    fg = f; bg = b;
+  }
+  if (fg) css.color = fg;
+  if (bg) css.backgroundColor = bg;
   if (st.bold) css.fontWeight = 700;
   if (st.dim) css.opacity = 0.65;
   if (st.italic) css.fontStyle = "italic";
+  // Decorations compose: underline / line-through /
+  // overline stack in one textDecoration. CSS has a single
+  // decoration style/color per element, so a styled or
+  // colored underline lends its style/color to a strike or
+  // overline on the same cell (documented residual); the
+  // underline itself is never displaced by them.
   const ul = st.underline === true ? 1 : st.underline | 0;
-  if (ul >= 1 && ul <= 5) {
-    css.textDecoration = "underline";
-    css.textDecorationStyle = UNDERLINE_CSS[ul - 1];
-    // No underline, no decoration color either: a retained
-    // SGR 58 color (24 / 4:0 keep it, see applySgr) must
-    // not leak residual CSS onto undecorated text.
-    if (st.underlineColor) css.textDecorationColor = st.underlineColor;
+  const lines = [];
+  if (ul >= 1 && ul <= 5) lines.push("underline");
+  if (st.strike) lines.push("line-through");
+  if (st.overline) lines.push("overline");
+  if (lines.length) {
+    css.textDecoration = lines.join(" ");
+    if (ul >= 1 && ul <= 5) {
+      css.textDecorationStyle = UNDERLINE_CSS[ul - 1];
+      // No underline, no decoration color either: a retained
+      // SGR 58 color (24 / 4:0 keep it, see applySgr) must
+      // not leak residual CSS onto undecorated text, and it
+      // never colors a lone strike/overline.
+      if (st.underlineColor) css.textDecorationColor = st.underlineColor;
+    }
+  }
+  // Conceal (SGR 8): glyphs and decorations transparent,
+  // background untouched, text itself retained in the span
+  // (selection/copy still yields it, as in xterm).
+  if (st.conceal) {
+    css.color = "transparent";
+    if (lines.length) css.textDecorationColor = "transparent";
+  }
+  // Blink (SGR 5 slow / 6 fast): CSS animation to
+  // transparent, stepped so the cell is either fully shown
+  // or fully hidden (xterm toggles the fg, bg stays).
+  // Alternate direction makes the period 2x duration:
+  // slow 1s (60/min, ECMA <150), fast 0.34s (~176/min,
+  // ECMA >150). Keyframes + prefers-reduced-motion live in
+  // styles.css (cxu-term-blink); reduced motion wins over
+  // this inline animation via !important there.
+  if (st.blink === 5 || st.blink === 6) {
+    css.animationName = "cxu-term-blink";
+    css.animationDuration = st.blink === 6 ? "0.17s" : "0.5s";
+    css.animationTimingFunction = "steps(1, end)";
+    css.animationDirection = "alternate";
+    css.animationIterationCount = "infinite";
   }
   return Object.keys(css).length ? css : undefined;
 }
@@ -1488,9 +1548,25 @@ function applySgr(term, body) {
     else if (p === 2) term.style.dim = true;
     else if (p === 3) term.style.italic = true;
     else if (p === 4) term.style.underline = 1;
+    // ECMA-48 rendition attributes, each with its own off
+    // code; blink slow/fast share one field (6 replaces 5
+    // and vice versa, 25 clears either). 22 clears only
+    // bold/dim and 24 only underline: neither touches
+    // these, and SGR 0 (blankStyle) clears all of them.
+    else if (p === 5) term.style.blink = 5;
+    else if (p === 6) term.style.blink = 6;
+    else if (p === 7) term.style.inverse = true;
+    else if (p === 8) term.style.conceal = true;
+    else if (p === 9) term.style.strike = true;
     else if (p === 22) { term.style.bold = false; term.style.dim = false; }
     else if (p === 23) term.style.italic = false;
     else if (p === 24) term.style.underline = 0; // color kept (above)
+    else if (p === 25) term.style.blink = 0;
+    else if (p === 27) term.style.inverse = false;
+    else if (p === 28) term.style.conceal = false;
+    else if (p === 29) term.style.strike = false;
+    else if (p === 53) term.style.overline = true;
+    else if (p === 55) term.style.overline = false;
     else if (p >= 30 && p <= 37) { term.style.fg = paletteColor(term, p - 30); term.sgrFg = String(p); }
     else if (p >= 90 && p <= 97) { term.style.fg = paletteColor(term, p - 90 + 8); term.sgrFg = String(p); }
     else if (p >= 40 && p <= 47) { term.style.bg = paletteColor(term, p - 40); term.sgrBg = String(p); }
@@ -2208,15 +2284,22 @@ function sgrReport(term) {
   const ul = st.underline === true ? 1 : st.underline | 0;
   if (ul === 1) parts.push("4");
   else if (ul >= 2 && ul <= 5) parts.push(`4:${ul}`);
+  // Blink/inverse/conceal/strike/overline are really
+  // rendered (styleCss), so they report in numeric order;
+  // blink reports its rate (5 slow / 6 fast). Attributes
+  // still unimplemented (fraktur, framed, proportional
+  // spacing...) are never in the style, so never reported:
+  // a program probing them learns they did not take.
+  if (st.blink === 5 || st.blink === 6) parts.push(String(st.blink));
+  if (st.inverse) parts.push("7");
+  if (st.conceal) parts.push("8");
+  if (st.strike) parts.push("9");
+  if (st.overline) parts.push("53");
   if (term.sgrUl) parts.push(term.sgrUl);
   else if (st.underlineColor) {
     const t = cssTriple(st.underlineColor);
     if (t) parts.push(`58;2;${t[0]};${t[1]};${t[2]}`);
   }
-  // Attributes this terminal does not implement (blink,
-  // inverse, invisible, strikethrough...) are never in
-  // the style, so never reported: a program probing them
-  // learns they did not take.
   const fg = term.sgrFg || sgrColorParam(term, st.fg, false);
   const bg = term.sgrBg || sgrColorParam(term, st.bg, true);
   if (fg) parts.push(fg);
@@ -2243,8 +2326,16 @@ function sgrReport(term) {
 // synchronized output is really held/presented, so Sync
 // carries its terminfo value (the tmux tty-features
 // form: one parameter, 1 emits CSI ?2026h BSU, any other
-// value -- 2 or 0 -- emits CSI ?2026l ESU). Nothing else
-// is claimed: no Ms (OSC 52 writes are best-effort
+// value -- 2 or 0 -- emits CSI ?2026l ESU), and the
+// rendition attributes are really rendered, so the
+// standard terminfo names rev/blink/invis and the ncurses
+// extended smxx/rmxx (strikethrough enter/exit, verified
+// in xterm-256color's extended entry) carry their SGR
+// values. Overline has no terminfo capability name in
+// that entry (Smol/Rmol appear only as library sugar
+// names), so none is claimed for it; fast blink likewise
+// has no capability (blink is the slow form). Nothing
+// else is claimed: no Ms (OSC 52 writes are best-effort
 // through the permission/focus-gated async browser
 // clipboard and the query form is never answered, so the
 // capability cannot be promised consistently), no pairs (fg/bg
@@ -2259,6 +2350,8 @@ const XTGETTCAP = {
   Smulx: "\x1b[4:%p1%dm",
   Setulc: "\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m",
   Sync: "\x1b[?2026%?%p1%{1}%-%tl%eh%;",
+  rev: "\x1b[7m", blink: "\x1b[5m", invis: "\x1b[8m",
+  smxx: "\x1b[9m", rmxx: "\x1b[29m",
 };
 const hexEncode = (s) => [...s]
   .map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
@@ -2482,7 +2575,13 @@ function computeTermLines(term) {
   }
   return term.rows.map((line, r) => {
     let end = line.length;
-    while (end > 0 && (line[end - 1].ch === " " || line[end - 1].ch === "") && !line[end - 1].st?.bg) end--;
+    // Trailing blanks trim only when nothing would paint:
+    // a bg, an inverse swap, or a decoration line (under/
+    // strike/overline all draw across spaces) keeps them.
+    while (end > 0 && (line[end - 1].ch === " " || line[end - 1].ch === "")
+        && !line[end - 1].st?.bg && !line[end - 1].st?.inverse
+        && !line[end - 1].st?.strike && !line[end - 1].st?.overline
+        && !line[end - 1].st?.underline) end--;
     if (r === curRow) end = Math.max(end, curCol + 1);
     const spans = [];
     for (let c = 0; c < end; c++) {

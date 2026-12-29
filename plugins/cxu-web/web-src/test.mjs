@@ -1,6 +1,7 @@
 // Pure-logic tests migrated from the previous front-end:
 // markdown, diff coloring, shape normalization, SSE classify.
 import assert from "node:assert";
+import { readFileSync } from "node:fs";
 import { markdown, diffLines, esc } from "./src/lib/markdown.js";
 import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummary } from "./src/lib/normalize.js";
 import { asArray, unwrap } from "./src/lib/api.js";
@@ -1534,15 +1535,17 @@ ok(dq(dm, "m") === "\x1bP1$r0;38;2;255;0;0;48;2;1;2;3m\x1b\\", "DECRQSS m: truec
 feedTerm(dm, "\x1b[38;5;300;48;2;999;0;0m");
 ok(dq(dm, "m") === "\x1bP1$r0;38;5;255;48;2;255;0;0m\x1b\\",
   "DECRQSS m: out-of-range color params clamped as rendered");
-// unimplemented attributes never appear in the report
+// rendition attributes report truthfully now that they
+// render (full matrix in the SGR attributes section below)
 feedTerm(dm, "\x1b[0;5;7;8;9;53m");
-ok(dq(dm, "m") === "\x1bP1$r0m\x1b\\",
-  "DECRQSS m: blink/inverse/invisible/strike/overline not claimed");
+ok(dq(dm, "m") === "\x1bP1$r0;5;7;8;9;53m\x1b\\",
+  "DECRQSS m: blink/inverse/invisible/strike/overline claimed");
 // DECSC/DECRC and DECSTR/RIS move the reported SGR too
 feedTerm(dm, "\x1b[1;31m\x1b7\x1b[0;32m");
 ok(dq(dm, "m") === "\x1bP1$r0;32m\x1b\\", "DECRQSS m: after change");
 feedTerm(dm, "\x1b8");
-ok(dq(dm, "m") === "\x1bP1$r0;1;31m\x1b\\", "DECRQSS m: DECRC restores spec");
+ok(dq(dm, "m") === "\x1bP1$r0;1;5;7;8;9;53;31m\x1b\\",
+  "DECRQSS m: DECRC restores spec incl. rendition attributes");
 feedTerm(dm, "\x1b[!p");
 ok(dq(dm, "m") === "\x1bP1$r0m\x1b\\", "DECRQSS m: DECSTR resets");
 feedTerm(dm, "\x1b[31m\x1bc");
@@ -3330,5 +3333,182 @@ ok(mergeMentioned([{ path: "a.txt", directory: "/w" }],
   "mergeMentioned restore dedupes, keeps in-flight picks");
 ok(mergeMentioned([{ path: "a.txt", directory: "/w" }], [])[0].path === "a.txt",
   "mergeMentioned restores sent chips");
+
+// --- SGR rendition attributes: inverse / strikethrough /
+// overline / blink / conceal (red probe first: all five
+// swallowed by the parser, styleCss emitted nothing for
+// them, DECRQSS m reported plain 0m -- 8 failures; the
+// old "not claimed" DECRQSS assertion above is repinned
+// to the new truth) ---
+const atCss = (seq, opts) => {
+  const t = createTerm(80, 24); feedTerm(t, seq + "X");
+  return styleCss(termLines(t)[0][0].style, opts);
+};
+// inverse: default/explicit/one-sided swaps
+ok(atCss("\x1b[7m")?.color === TERM_BG
+  && atCss("\x1b[7m")?.backgroundColor === TERM_FG,
+  "inverse: default fg/bg swap");
+ok(atCss("\x1b[31;42;7m")?.color === color256(2)
+  && atCss("\x1b[31;42;7m")?.backgroundColor === color256(1),
+  "inverse: explicit fg/bg swap");
+ok(atCss("\x1b[31;7m")?.color === TERM_BG
+  && atCss("\x1b[31;7m")?.backgroundColor === color256(1)
+  && atCss("\x1b[42;7m")?.color === color256(2)
+  && atCss("\x1b[42;7m")?.backgroundColor === TERM_FG,
+  "inverse: one-sided color swaps against opposite default");
+ok(atCss("\x1b[7m", { fg: "#112233", bg: "#445566" })?.color === "#445566"
+  && atCss("\x1b[7m", { fg: "#112233", bg: "#445566" })?.backgroundColor === "#112233",
+  "inverse: resolves against presented OSC defaults, not constants");
+// inverse x DECSCNM ?5: XOR composition
+ok(atCss("\x1b[7m", { reverseVideo: true })?.color === undefined
+  && atCss("\x1b[7m", { reverseVideo: true })?.backgroundColor === undefined,
+  "inverse+?5: cancel, cell paints as normal default");
+ok(atCss("\x1b[31;42m", { reverseVideo: true })?.color === color256(2)
+  && atCss("\x1b[31;42;7m", { reverseVideo: true })?.color === color256(1)
+  && atCss("\x1b[31;42;7m", { reverseVideo: true })?.backgroundColor === color256(2),
+  "inverse+?5: explicit colors XOR (plain swaps, inverse un-swaps)");
+// underline color is not swapped by inverse
+ok(atCss("\x1b[4;58;5;196;7m")?.textDecorationColor === color256(196)
+  && atCss("\x1b[4;58;5;196;7m")?.color === TERM_BG,
+  "inverse: SGR 58 underline color unswapped");
+// off codes and batch order
+const atOff = createTerm(80, 24);
+feedTerm(atOff, "\x1b[7mA\x1b[27mB\x1b[9mC\x1b[29mD\x1b[53mE\x1b[55mF");
+ok(termLines(atOff)[0].slice(0, 6).map((s) => s.text).join("|") === "A|B|C|D|E|F"
+  && styleCss(termLines(atOff)[0][0].style)?.backgroundColor === TERM_FG
+  && styleCss(termLines(atOff)[0][1].style) === undefined
+  && styleCss(termLines(atOff)[0][3].style) === undefined
+  && styleCss(termLines(atOff)[0][5].style) === undefined,
+  "27/29/55: each off code clears only its attribute");
+ok(atCss("\x1b[7;27m") === undefined && atCss("\x1b[27;7m")?.color === TERM_BG
+  && atCss("\x1b[0;7m")?.color === TERM_BG && atCss("\x1b[7;0m") === undefined,
+  "inverse: batch order honored, SGR 0 in batch clears");
+// strike / overline compose with underline style+color
+ok(atCss("\x1b[9m")?.textDecoration === "line-through"
+  && atCss("\x1b[53m")?.textDecoration === "overline",
+  "strike/overline: render alone");
+const atCombo = atCss("\x1b[4:3;58;5;196;9;53m");
+ok(atCombo?.textDecoration === "underline line-through overline"
+  && atCombo?.textDecorationStyle === "wavy"
+  && atCombo?.textDecorationColor === color256(196),
+  "decorations stack: underline style/color not displaced");
+ok(atCss("\x1b[4;9;53;24m")?.textDecoration === "line-through overline"
+  && atCss("\x1b[4;9;53;29m")?.textDecoration === "underline overline"
+  && atCss("\x1b[4;9;53;55m")?.textDecoration === "underline line-through",
+  "24/29/55: clear own line, siblings stay");
+ok(atCss("\x1b[9;58;5;196m")?.textDecorationColor === undefined,
+  "strike alone: retained 58 color does not leak onto it");
+// blink slow/fast/off, replace semantics
+ok(atCss("\x1b[5m")?.animationName === "cxu-term-blink"
+  && atCss("\x1b[5m")?.animationDuration === "0.5s"
+  && atCss("\x1b[5m")?.animationDirection === "alternate"
+  && atCss("\x1b[5m")?.animationIterationCount === "infinite",
+  "blink slow: 1s period stepped animation");
+ok(atCss("\x1b[6m")?.animationDuration === "0.17s"
+  && atCss("\x1b[5;6m")?.animationDuration === "0.17s"
+  && atCss("\x1b[6;5m")?.animationDuration === "0.5s",
+  "blink fast: 0.34s period, 5/6 replace each other");
+ok(atCss("\x1b[5;25m") === undefined && atCss("\x1b[6;25m") === undefined,
+  "blink: 25 clears slow and fast");
+const termCss = readFileSync(new URL("./src/styles.css", import.meta.url), "utf8");
+ok(termCss.includes("@keyframes cxu-term-blink{to{color:transparent}}")
+  && /prefers-reduced-motion: reduce\)\{pre\.term span\{animation:none!important\}\}/
+    .test(termCss),
+  "blink: keyframes hide fg only, reduced-motion disables");
+// conceal: transparent glyphs, text and bg retained
+const atHide = createTerm(80, 24);
+feedTerm(atHide, "\x1b[8msecret\x1b[28m shown");
+ok(termText(atHide) === "secret shown"
+  && styleCss(termLines(atHide)[0][0].style)?.color === "transparent"
+  && styleCss(termLines(atHide)[0][1].style) === undefined,
+  "conceal: text retained in spans, 28 reveals");
+ok(atCss("\x1b[42;8m")?.backgroundColor === color256(2)
+  && atCss("\x1b[42;8m")?.color === "transparent"
+  && atCss("\x1b[4;58;5;196;8m")?.textDecorationColor === "transparent",
+  "conceal: bg paints, decoration transparent too");
+ok(atCss("\x1b[7;8m")?.backgroundColor === TERM_FG
+  && atCss("\x1b[7;8m")?.color === "transparent",
+  "conceal+inverse: swapped bg shows, glyph hidden");
+// SGR 0 / 22 / 24 scope
+ok(atCss("\x1b[5;7;8;9;53;0m") === undefined
+  && atCss("\x1b[1;2;5;7;8;9;53;22m")?.fontWeight === undefined
+  && atCss("\x1b[1;2;5;7;8;9;53;22m")?.backgroundColor === TERM_FG
+  && atCss("\x1b[1;2;5;7;8;9;53;22m")?.animationName === "cxu-term-blink",
+  "SGR 0 clears all five; 22 clears bold/dim only");
+// DECSC/DECRC, DECSTR, RIS
+const atSave = createTerm(80, 24);
+feedTerm(atSave, "\x1b[6;7;9;53m\x1b7\x1b[0mA\x1b8B");
+ok(dq(atSave, "m") === "\x1bP1$r0;6;7;9;53m\x1b\\"
+  && styleCss(termLines(atSave)[0].find((s) => s.text === "B").style)
+    ?.textDecoration === "line-through overline",
+  "attributes: DECSC/DECRC saves and restores");
+feedTerm(atSave, "\x1b[!p");
+ok(dq(atSave, "m") === "\x1bP1$r0m\x1b\\", "attributes: DECSTR resets");
+feedTerm(atSave, "\x1b[5;7;8;9;53m\x1bc");
+ok(dq(atSave, "m") === "\x1bP1$r0m\x1b\\", "attributes: RIS resets");
+// alt/main: cells never mix, rendition is terminal-global
+const atAlt = createTerm(80, 24);
+feedTerm(atAlt, "main\x1b[?47h\x1b[7;9mALT\x1b[?47l");
+ok(termText(atAlt) === "main"
+  && dq(atAlt, "m") === "\x1bP1$r0;7;9m\x1b\\",
+  "attributes: alt cells gone on exit, rendition global like fg");
+feedTerm(atAlt, "\x1b[0m\x1b[?1049h\x1b[7;9mALT\x1b[?1049l");
+ok(termText(atAlt) === "main" && dq(atAlt, "m") === "\x1bP1$r0m\x1b\\",
+  "attributes: 1049 exit restores pre-alt rendition (DECSC slot)");
+feedTerm(atAlt, "\r\x1b[0mback");
+ok(styleCss(termLines(atAlt)[0][0].style) === undefined,
+  "attributes: main cells unstyled after reset");
+// DECRQSS m: full matrix, replayable order
+const atDq = createTerm(80, 24);
+feedTerm(atDq, "\x1b[1;4:3;6;7;8;9;53;58;5;196;31;42m");
+ok(dq(atDq, "m") === "\x1bP1$r0;1;4:3;6;7;8;9;53;58;5;196;31;42m\x1b\\",
+  "DECRQSS m: all attributes numeric order with colors");
+feedTerm(atDq, "\x1b[25;27;28;29;55m");
+ok(dq(atDq, "m") === "\x1bP1$r0;1;4:3;58;5;196;31;42m\x1b\\",
+  "DECRQSS m: off codes drop their attributes");
+feedTerm(atDq, "\x1b[0;10;11;20;26;50;51;52;54m");
+ok(dq(atDq, "m") === "\x1bP1$r0m\x1b\\",
+  "DECRQSS m: unimplemented attributes still never reported");
+// XTGETTCAP: terminfo names claimed, overline none exists
+for (const [cap, val] of [["rev", "\x1b[7m"], ["blink", "\x1b[5m"],
+    ["invis", "\x1b[8m"], ["smxx", "\x1b[9m"], ["rmxx", "\x1b[29m"]]) {
+  ok(xq(dx, [cap]) === `\x1bP1+r${hx(cap)}=${hx(val)}\x1b\\`,
+    `XTGETTCAP ${cap} terminfo value`);
+}
+for (const cap of ["Smol", "Rmol", "Smxx", "Rmxx"]) {
+  ok(xq(dx, [cap]) === "\x1bP0+r\x1b\\", `XTGETTCAP ${cap}: not claimed`);
+}
+// trailing decorated/inverse blanks paint, plain trim
+const atTrail = createTerm(20, 4);
+feedTerm(atTrail, "\x1b[7mAB   \x1b[0m\r\n\x1b[9mCD   \x1b[0m\r\nplain   \r\nx");
+ok(termLines(atTrail)[0][0].text === "AB   "
+  && termLines(atTrail)[1][0].text === "CD   "
+  && termLines(atTrail)[2][0].text === "plain",
+  "trailing inverse/strike blanks kept, plain trimmed");
+// ?2026 snapshot carries the new attributes; queries live
+const atSync = createTerm(20, 4);
+feedTerm(atSync, "\x1b[7mold\x1b[?2026h\r\x1b[0;9mnew", 1000);
+ok(termLines(atSync)[0][0].text === "old"
+  && styleCss(termLines(atSync)[0][0].style)?.backgroundColor === TERM_FG
+  && dq(atSync, "m") === "\x1bP1$r0;9m\x1b\\",
+  "sync: snapshot keeps inverse frame, DECRQSS reports live strike");
+feedTerm(atSync, "\x1b[?2026l", 1000);
+ok(termLines(atSync)[0][0].text === "new"
+  && styleCss(termLines(atSync)[0][0].style)?.textDecoration === "line-through",
+  "sync: ESU presents strike frame whole");
+// split across chunks; per-tab isolation
+const atSplit = createTerm(80, 24);
+feedTerm(atSplit, "\x1b[7;5"); feedTerm(atSplit, "3mX");
+ok(styleCss(termLines(atSplit)[0][0].style)?.textDecoration === "overline"
+  && styleCss(termLines(atSplit)[0][0].style)?.backgroundColor === TERM_FG,
+  "attributes: SGR split across chunks applies whole");
+const atTabs = createTermTabs();
+const atTA = addTermTab(atTabs, { cols: 20, rows: 6 });
+const atTB = addTermTab(atTabs, { cols: 20, rows: 6 });
+feedTab(atTabs, atTA.key, "\x1b[7mA");
+feedTab(atTabs, atTB.key, "B");
+ok(styleCss(termLines(atTA.term)[0][0].style)?.backgroundColor === TERM_FG
+  && styleCss(termLines(atTB.term)[0][0].style) === undefined,
+  "attributes: per-tab isolation");
 
 console.log(`cxu-web web-src tests: ${n} passed`);

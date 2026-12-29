@@ -950,6 +950,49 @@ basic status 200、PTY create running、DELETE 204，
 舍（慢链拆帧优先于快解冻）；体积计数 chunk 粒度
 （开同步的 chunk 整块计入，保守偏大）。
 
+终端 SGR 渲染属性 inverse/strikethrough/overline/
+blink/conceal 真模拟已做（2026-12-29，划掉 DECRQSS
+注释「blink/inverse/invisible/strikethrough 永不出现」
+残留，红探针先行：五属性全被吞、styleCss 无输出、
+DECRQSS 答 plain 0m 共 8 项红后转绿；旧「not claimed」
+断言与 DECRC 恢复断言按新真值改钉）：ECMA-48/xterm
+ctlseqs 语义——7/27 inverse（fg/bg 交换，缺边与终端
+默认色交换，默认色取呈现帧 OSC 10/11 值非写死常量；
+与 DECSCNM ?5 整屏反转 XOR 叠加：同开取消、显式色
+亦然；SGR 58 下划线色不随 inverse 交换，无 58 时
+装饰色随交换后 fg，xterm 口径）、9/29 strikethrough、
+53/55 overline（与 underline/line-through 三线叠加，
+underline 样式/颜色不被冲掉；CSS 单元素单装饰样式/
+色，curly/彩色下划线会连带 strike/overline 同样式同
+色，明示残留）、5 blink slow/6 blink fast/25 关（同
+字段互替；CSS animation steps 阶跃、alternate 周期
+slow 1s=60/min、fast 0.34s≈176/min，合 ECMA
+<150/>150 分界；keyframes 只藏 fg、bg 不闪，
+prefers-reduced-motion 时不闪）、8/28 conceal（字形与
+装饰透明、bg 照常、文本保留在 span 内选区/复制不
+丢）。SGR 0 全清、22 只清 bold/dim、24 只清
+underline；DECSC/DECRC 随样式 spread 保存恢复、
+DECSTR/RIS 复位同既有样式；alt/main 细胞不串、
+rendition 终端全局同 fg（1049 退出恢复入 alt 前
+rendition）；?2026 快照 span 含新属性、同步中
+DECRQSS 回报活 SGR；尾部 inverse/装饰空格保留不
+修剪。DECRQSS m 如实回报 5/6/7/8/9/53（数字序，
+与颜色同报可重放），未实现属性（10/20/26/50-52/54
+等）仍不报。XTGETTCAP 新增如实报 rev/blink/invis/
+smxx/rmxx（terminfo 标准名+ncurses 扩展名，
+xterm-256color 扩展条目实证）；overline 无 terminfo
+能力名（Smol/Rmol 仅库糖名、无条目）不报不编，
+fast blink 亦无能力名。web-src 测试 1089 项（+44
+净增），bundle 330,199B 重建两次字节一致（sha256
+a8994be4…），serve 真起（127.0.0.1:4265、隔离
+HOME、密码鉴权）shell 与 bundle 字节一致、
+/cxu-web/api/status 与 /api/pty 无 token 401、basic
+status 200、PTY create running、DELETE 204，验完停
+进程。残留：浏览器真机未验（blink 实际闪烁手感/
+reduced-motion、conceal 选区复制、inverse 与 ?5
+叠加观感未亲验）；CSS 装饰样式/色单元素共享（上）；
+显式 58 色下划线在 blink 隐藏相不随 fg 熄灭。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -1134,5 +1177,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   强制 flush 复位、DECRQM 1/2、XTGETTCAP Sync），
   残留浏览器真机未验与 1s 超时口径取舍；下划线样式/颜色（4:0–4:5、
   58/59）与 XTGETTCAP Smulx/Setulc 已做（见 §7），
-  残留浏览器真机下划线渲染未验；OSC 52 浏览器真机
-  剪贴板权限未验。
+  残留浏览器真机下划线渲染未验；SGR inverse/strike/
+  overline/blink/conceal 已做（见 §7：?5 XOR、装饰
+  三线叠加、blink CSS animation+reduced-motion、
+  conceal 透明保文本、DECRQSS/XTGETTCAP 如实报），
+  残留浏览器真机未验与 CSS 装饰样式/色单元素共享；
+  OSC 52 浏览器真机剪贴板权限未验。
