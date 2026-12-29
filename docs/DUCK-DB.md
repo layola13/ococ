@@ -30097,7 +30097,14 @@ fsync 语义未改。
   （complete-invalid 尾默认拒绝带偏移 +
   显式 truncate-invalid-tail 恢复入口；
   ack 路径目录 fsync 硬失败）；EMFILE
-  入口分类报错亲测。
+  入口分类报错亲测；phase300
+  RLIMIT_FSIZE/SIGXFSZ/EFBIG（Duck_db
+  init 对仍为默认的 SIGXFSZ 改 ignore，
+  越限写分类 EFBIG 不再信号杀进程，
+  journal/sealed append 回滚、snapshot
+  temp 清理、daemon 存活、抬限重试落地；
+  sqlite 默认 disposition 同样被杀，
+  偏离明列；子进程继承 ignore 界明列）。
 
 挂着（已知落后未清，如实列）：
 - resolve miss 双 hash（find_opt+add）：
@@ -34065,3 +34072,168 @@ fsync pin 改新裁定）、297 33/33、298
 文件（非并行、OPENCODE_DUCK_DAEMON=
 off）282 pass/0 fail，单次顺序亲跑。
 TMPDIR 钉 .tmp299 并清理。
+
+## 第三百阶段（2026-12-29，lion 维护排序正确性维度：RLIMIT_FSIZE/SIGXFSZ/EFBIG 文件大小上限部分写语义；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段自选正确性维度：文件大小上限
+（RLIMIT_FSIZE，systemd LimitFSIZE /
+ulimit -f 真实部署事故，与 ENOSPC 同族）。
+两真阻塞（真实 opencode.db 本体差分、
+Win/mac CI 实跑）等用户裁定，不触发 CI、
+不碰真实库。合成数据；ack 前 fsync 语义
+未降。
+
+探针（合成 428KB 库、ulimit -f 64KiB）：
+越限 write 先发 SIGXFSZ 再返回 EFBIG，默认
+disposition 下 vacuum/backup/seal/dump/
+analyze 全部被信号杀死、留 64KiB orphan
+temp、原文件虽未动但无分类错误可重试；
+journal append、daemon 写、sealed append
+同理（daemon 直接死、ack 含糊）。对照
+sqlite：libsqlite 不 ignore SIGXFSZ，sqlite3
+shell 在同上限 insert 大行同样被 SIGXFSZ
+杀（完整性 intact、行未落）；信号被 ignore
+时 sqlite 报 disk I/O error、完整性 intact
+（python oracle 亲测）。
+
+修复：Duck_db init 时若 SIGXFSZ 仍为默认
+disposition 改 ignore（ignore_sigxfsz_
+if_default，公开入口），越限写以 EFBIG
+进入既有分类路径——journal append 失败
+截断回滚至 base_len（phase296 机制）、
+snapshot/write_atomic temp 清理不 rename、
+sealed append 回滚、FTS sidecar persist
+失败跳过搜索 exact。宿主在 Duck_db 加载
+前自设 handler/ignore 不被覆盖，加载后
+亦可自行改回，后续 duck 写不重装。CLI
+run 兜底 Sys_error/Unix_error：dump 重定
+向 stdout 越限 exit 1 分类报错（部分文件
+为重定向自身语义，同 sqlite），不再未捕
+异常。界明列：duck-linked 进程 spawn 的
+子进程继承 ignore（越限得 EFBIG 而非信号
+死，与既有 SIGPIPE ignore 同类继承；测试
+中 sqlite oracle 子进程即因此继承、须显
+式重置默认才复现 stock 行为）；宿主自设
+handler 时越限行为归宿主。相对 sqlite
+默认被杀，duck 分类拒绝为明列偏离（优
+于 sqlite，与只读目录 append 偏离同类记
+账，不冒充同语义）。
+
+亲测（子进程 ulimit -S -f 软限，父进程
+prlimit 抬限）：vacuum/backup（既有 dst
+哨兵保留）/seal/dump 文件/analyze/
+checkpoint truncate 折叠/import/unseal
+在 64KiB 下全 exit 1「File too large」、
+源逐字节不动、dst 不存在、无 temp
+orphan，抬限重试全落地；limit 0 vacuum
+与 append 同分类不动；journal append
+300KB 行 EFBIG 回滚文件不变、prlimit
+抬限后同 db 值重试落地，新连接重试亦
+落地；daemon 128KiB 下大写分类拒绝、
+ping 存活、已 ack 行 intact、抬限重试
+落地无 orphan；sealed daemon append
+64KiB 同形（文件不变、存活、重试落地）；
+FTS persist 64KiB 下 persisted=false、
+搜索 exact、无 orphan。daemon 后台
+checkpoint swap 与 CLI checkpoint 共用
+save_snapshot 路径、失败 fallback 已有，
+本阶段未单独强迫后台 swap 失败（上限
+须介于 snapshot 与文件大小之间、构造
+边际），如实记未单独亲测。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25782KiB（约 25.2MiB），create 中位
+116.1ms、first 约 5.4ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB
+（loadavg 约 1.3）。fts_create 委托中位
+116.1ms 对 sqlite external-content FTS5
+rebuild 中位 128.1ms（WAL+synchronous=
+FULL 含 commit fsync）：本轮 duck 低，
+历轮互有高低（含 107.2 对 107.7 近平
+一轮），不报稳定反超，口径差异明记，
+挂着不摘。checkpoint 尾界默认倍数单
+rep：8x50 写 p50/p95/max
+21.1/81.6/348.1ms、checkpoints 14、
+file 5413554B、reload 2.5ms，默认 16
+不变（单 rep 不作趋势）。CJK 小样本同
+phase279-299：含 CJK 叶查询 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集，database 序两侧一致
+（17,19,20,0），偏离未清（有意设计）。
+大 base load 全区哈希：load 中位 off
+0.31ms / on 5.93ms（20MiB 一次性约
++5.6ms），append save off 37.88 / on
+44.60ms（fsync 方差内）。指纹失配比对
+O(base) 界不变。hardlink 界复钉
+（append 共享、snapshot 断链）。
+
+收尾清单状态更新（phase275 三档，清单
+正文同步更新）：真阻塞两项不变；
+RLIMIT_FSIZE/SIGXFSZ/EFBIG 入守成耐久
+行；lion 维护模式不开新性能 phase；
+热态峰幅度、checkpoint 16x、含 CJK 叶
+查询超集、fts_create/build 口径仍挂；
+其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.2MiB、历轮至约
+30.4MiB）；checkpoint 尾界 16x 不变
+（本轮单 rep p50 21.1ms）；
+含 CJK 叶查询超集偏离在；
+fts_create/build 口径未摘挂（本轮
+116.1 对 128.1、历轮互有高低不报稳定
+反超）；大 base load 全区哈希约
++5.6ms/20MiB、指纹失配比对 O(base)；
+SIGXFSZ ignore 子进程继承界与宿主
+handler 界明列；新文件 0600 对 sqlite
+umask 0644 偏离明列；只读目录 append
+落地对 sqlite 拒绝偏离明列；sealed
+complete-invalid 无截断入口明列；
+ACL/xattr rename 丢失界明列；零字节
+文件拒绝（sqlite 开空库）偏离明列；
+hardlink snapshot 断链界明列；
+identical rename 重绑定界（off 臂/
+torn/表级内部 fold）明列；其余挂着项
+同 phase275 清单。真阻塞仍在，先于
+性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（SIGXFSZ/RLIMIT_FSIZE 为 POSIX，
+Windows 形未验）；粗粒度时间戳 fs
+真机未验；真断电介质未验（kill-9 与
+fault injection 亲测，ack 前 fsync
+未改）；daemon 后台 checkpoint swap
+越限失败未单独强迫亲测（共用路径+
+fallback 如上）；export-sqlite 越限未
+单独亲测（同进程 libsqlite 在 ignore
+下报 disk full/IO error 为 oracle 形）；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase300 34/34
+（docs/PIE、SIGXFSZ disposition 纪律、
+CLI 六面+checkpoint/import/unseal 越限、
+limit 0、journal append 同值/新连接
+重试、daemon/sealed 越限存活重试、
+FTS persist、sqlite 双 oracle、hardlink
+复钉、热峰/fts_create 对照/checkpoint/
+CJK/大 base load 守成）。相关 phase292
+45/45、293 57/57、294 76/76、295
+78/78、296 58/58、297 33/33、298
+50/50、299 72/72。顺序全量
+test_duck_* 283 文件（非并行、
+OPENCODE_DUCK_DAEMON=off）：运行时
+重启中断后分两段顺序续跑披露（前段
+153 文件日志无 FAIL、后段 129 pass/
+1 fail），唯一 fail 为 phase268 计时门
+（mixed-mixed rep1 writer max 880ms
+超 600ms 门），隔离复跑 41/41 全绿
+（writer max 81ms），不冒充单次全量
+全过。TMPDIR 钉 .tmp300 并清理。

@@ -919,6 +919,38 @@
 
 type cell = Null | Int of int64 | Text of string
 
+(* Phase 300: RLIMIT_FSIZE / SIGXFSZ.  A write that
+   crosses the file-size limit raises SIGXFSZ before
+   it returns EFBIG; with the default disposition
+   every duck write path died by signal mid-write
+   (journal append, snapshot/vacuum/backup/seal/dump
+   temp, daemon checkpoint swap, sealed append),
+   orphaning the temp and giving the caller no
+   classified error to retry from -- the ENOSPC
+   family (phase 296) minus the error.  libsqlite
+   dies the same way (its shell insert under
+   [ulimit -f] is killed, integrity intact); duck
+   instead ignores SIGXFSZ so the write surfaces as
+   EFBIG and the existing classified paths run:
+   append rollback truncates to [base_len], snapshot
+   temps unlink, the old file / acked rows stay
+   untouched, and a retry after the limit is raised
+   lands.  Installed at module init only when the
+   disposition is still default: a host that set its
+   own handler (or ignore) before Duck_db loaded
+   keeps it, and a host may override after init --
+   later duck writes never re-install.  Bound:
+   children spawned by a duck-linked process inherit
+   the ignore (EFBIG instead of signal death), the
+   same inheritance the SIGPIPE ignores in
+   bin/main.ml / Duck_client already have. *)
+let ignore_sigxfsz_if_default () =
+  match Sys.signal Sys.sigxfsz Sys.Signal_ignore with
+  | Sys.Signal_default -> ()
+  | previous -> ignore (Sys.signal Sys.sigxfsz previous)
+
+let () = ignore_sigxfsz_if_default ()
+
 let timing268_enabled =
   match Sys.getenv_opt "DUCK268_TIMING" with
   | Some "1" -> true

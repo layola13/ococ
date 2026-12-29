@@ -1079,7 +1079,7 @@ let sealed_info path =
         0
   with Sys_error msg -> error_exit msg
 
-let run args =
+let run_dispatch args =
   match args with
   | [] -> usage_exit ()
   | [ ("--help" | "-h" | "help") ] ->
@@ -1142,3 +1142,16 @@ let run args =
             ("Error: unknown duck command or wrong arguments: "
             ^ String.concat " " args);
           usage_exit ())
+
+(* Phase 300: a write to a redirected stdout/stderr
+   past RLIMIT_FSIZE (dump > file) now returns EFBIG
+   instead of killing the CLI by SIGXFSZ (Duck_db
+   ignores the signal); surface it as the usual
+   classified [Error: ...] exit 1, never an uncaught
+   Sys_error traceback.  The partial stdout file is
+   the redirect's own semantics, as with sqlite. *)
+let run args =
+  try run_dispatch args with
+  | Sys_error msg -> error_exit msg
+  | Unix.Unix_error (e, _, _) ->
+      error_exit (Unix.error_message e)
