@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the independent priten-rule plugin executables:
-# server (step/tool hooks only, no tools) + tui
-# (/priten-rule panel, blue P indicator).
+# server + tui, shell only: no hooks, no tools,
+# /priten-rule panel states no function yet.
 set -euo pipefail
 cd "$(dirname "$0")"
 

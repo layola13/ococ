@@ -1317,7 +1317,7 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
      a uniform two-cell grid (emoji are two cells, symbols
      like infinity/lightning/P one) and joined with a single
      space, so baselines and rhythm match; claims carrying
-     their own ANSI (priten blue P, swarm spinner) pass
+     their own ANSI (swarm spinner etc.) pass
      through untouched. The group is dimmed/muted when
      styled and separated from the main hints (usage/agents/
      commands) by a muted rule, keeping the main cluster
@@ -1334,7 +1334,7 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
   in
   let indicators = List.map normalize_indicator indicators in
   (* All plugins on at once (access+relay icons, savmtool,
-     savm-safe, priten) plus memory can exceed a narrow row
+     savm-safe) plus memory can exceed a narrow row
      (splitview column, small terminal): shed indicators from
      the end, truncating one over-long claim, instead of the
      row truncating the whole right cluster (commands hint
