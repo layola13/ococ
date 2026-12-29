@@ -7,7 +7,7 @@ import { classifyEvent, normModels, normRelay, normSession, msgParts, toolSummar
 import { asArray, unwrap } from "./src/lib/api.js";
 import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentioned } from "./src/lib/mention.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
-import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
+import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, KITTY_SERIAL_MAX, parsePtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
 const ok = (cond, name) => { assert(cond, name); n++; };
@@ -2389,10 +2389,10 @@ feedTerm(kt, "\x1b[=0;1u\x1b[=5;2u");
 ok(kq(kt) === "\x1b[?5u", "kitty: set mode 2 sets bits");
 feedTerm(kt, "\x1b[=1;3u");
 ok(kq(kt) === "\x1b[?4u", "kitty: set mode 3 clears bits");
-feedTerm(kt, "\x1b[=63u");
-ok(kq(kt) === "\x1b[?31u", "kitty: unknown bits masked on set (32 serials not claimed)");
-feedTerm(kt, "\x1b[<u\x1b[>63u");
-ok(kq(kt) === "\x1b[?31u", "kitty: unknown bits masked on push");
+feedTerm(kt, "\x1b[=127u");
+ok(kq(kt) === "\x1b[?63u", "kitty: unknown bits masked on set (64+ not claimed, 32 serials claimed)");
+feedTerm(kt, "\x1b[<u\x1b[>127u");
+ok(kq(kt) === "\x1b[?63u", "kitty: unknown bits masked on push");
 const kEmpty = createTerm(20, 5);
 feedTerm(kEmpty, "\x1b[=1;3u");
 ok(kEmpty.kitty.main.length === 0 && kq(kEmpty) === "\x1b[?0u", "kitty: set mode 3 on empty stack is a no-op");
@@ -2447,7 +2447,7 @@ feedTerm(kBad, "\x1b[>1:2u\x1b[<1;2u\x1b[=2;9u\x1b[=2;0u\x1b[>1;2u\x1b[>>1u\x1b[
 ok(takeTermReplies(kBad) === "\x1b[?1u" && kBad.kitty.main.length === 1,
   "kitty: malformed push/pop/set ignored whole");
 feedTerm(kBad, "\x1b[>999999999999u");
-ok(kittyFlags(kBad) === (999999999999 & 31), "kitty: huge flags value masked, no crash");
+ok(kittyFlags(kBad) === (999999999999 & 63), "kitty: huge flags value masked, no crash");
 ok(termText(kBad) === "", "kitty: flag sequences never print");
 // flag 0 legacy regression matrix (byte-for-byte old behavior)
 const k0 = createTerm(20, 5);
@@ -2634,6 +2634,210 @@ ok(kGate.report(kScroll, { deltaY: 20, linePx: 20 }) === "\x1b[B",
 feedTerm(kScroll, "\x1b[<u");
 ok(kGate.report(kScroll, { deltaY: -20, linePx: 20 }) === "\x1bOA",
   "kitty: popping flags restores DECCKM SS3 wheel key");
+// flag 32 report serials (red probe first: push 32 masked
+// to 0, query never reported 32, no report carried a
+// serial field; 19 of 26 probe checks failed)
+// push/pop/set/query carry bit 32 like every other flag
+const k32q = createTerm(20, 5);
+feedTerm(k32q, "\x1b[>32u");
+ok(kq(k32q) === "\x1b[?32u" && kittyFlags(k32q) === 32,
+  "kitty flag32: push then query reports 32");
+feedTerm(k32q, "\x1b[>33u\x1b[<u");
+ok(kq(k32q) === "\x1b[?32u", "kitty flag32: pop restores previous 32 entry");
+feedTerm(k32q, "\x1b[=0;1u\x1b[=32;2u");
+ok(kq(k32q) === "\x1b[?32u", "kitty flag32: set mode 2 sets bit 32");
+feedTerm(k32q, "\x1b[=32;3u");
+ok(kq(k32q) === "\x1b[?0u", "kitty flag32: set mode 3 clears bit 32");
+feedTerm(k32q, "\x1b[=63u");
+ok(kq(k32q) === "\x1b[?63u", "kitty flag32: set mode 1 replaces with all six flags");
+// flag 32 alone: legacy CSI forms gain a serial (fourth
+// field, modifiers always present, text field empty),
+// serials increase per reported event from 1
+const k32 = createTerm(20, 5); feedTerm(k32, "\x1b[>32u");
+ok(keyToPty({ key: "ArrowUp" }, k32) === "\x1b[1;1;;1A"
+  && keyToPty({ key: "PageUp", shiftKey: true }, k32) === "\x1b[5;2;;2~"
+  && keyToPty({ key: "F5" }, k32) === "\x1b[15;1;;3~"
+  && keyToPty({ key: "Home" }, k32) === "\x1b[1;1;;4H"
+  && keyToPty({ key: "Delete", ctrlKey: true }, k32) === "\x1b[3;5;;5~"
+  && keyToPty({ key: "Tab", shiftKey: true }, k32) === "\x1b[1;2;;6Z",
+  "kitty flag32 alone: legacy CSI letter/tilde/Z forms carry serial, real modifiers, empty text");
+// flag 32 alone changes no key selection: text, legacy
+// bytes and SS3 forms have no serial and consume none;
+// no release is caused, repeat is a press-form report
+ok(keyToPty({ key: "a" }, k32) === "a"
+  && keyToPty({ key: "Enter" }, k32) === "\r"
+  && keyToPty({ key: "Tab" }, k32) === "\t"
+  && keyToPty({ key: "Backspace" }, k32) === "\x7f"
+  && keyToPty({ key: "Escape" }, k32) === "\x1b"
+  && keyToPty({ key: "c", ctrlKey: true }, k32) === "\x03"
+  && keyToPty({ key: "a", altKey: true }, k32) === "\x1ba"
+  && keyToPty({ key: "F1" }, k32) === "\x1bOP"
+  && keyToPty({ key: "F3" }, k32) === "\x1bOR"
+  && keyToPty({ key: "F13" }, k32) === null
+  && keyToPty({ key: "Shift", code: "ShiftLeft", shiftKey: true }, k32) === null
+  && keyToPty({ key: "a", metaKey: true }, k32) === null
+  && keyReleaseToPty({ key: "ArrowUp" }, k32) === null
+  && keyToPty({ key: "ArrowUp", repeat: true }, k32) === "\x1b[1;1;;7A",
+  "kitty flag32 alone: text/legacy/SS3 no serial no consume, no release, repeat fresh serial");
+// DECCKM SS3 arrows have no serial under flag 32 alone;
+// flag 1 makes them CSI form and then they do
+const k32App = createTerm(20, 5); feedTerm(k32App, "\x1b[?1h\x1b[>32u");
+ok(keyToPty({ key: "ArrowUp" }, k32App) === "\x1bOA"
+  && keyToPty({ key: "Home" }, k32App) === "\x1bOH"
+  && keyToPty({ key: "PageUp" }, k32App) === "\x1b[5;1;;1~",
+  "kitty flag32 alone + DECCKM: SS3 arrows no serial, tilde form serial");
+feedTerm(k32App, "\x1b[=33u");
+ok(keyToPty({ key: "ArrowUp" }, k32App) === "\x1b[1;1;;2A",
+  "kitty flag32+1 + DECCKM: CSI arrow form carries serial");
+// flag 32+1: CSI u serial with empty text field,
+// modifiers field always present; text reports between
+// consume no serial
+const k33 = createTerm(20, 5); feedTerm(k33, "\x1b[>33u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k33) === "\x1b[99;5;;1u"
+  && keyToPty({ key: "Escape" }, k33) === "\x1b[27;1;;2u"
+  && keyToPty({ key: "a" }, k33) === "a"
+  && keyToPty({ key: "Enter" }, k33) === "\r"
+  && keyToPty({ key: "c", ctrlKey: true }, k33) === "\x1b[99;5;;3u"
+  && keyToPty({ key: "F13" }, k33) === "\x1b[57376;1;;4u"
+  && keyToPty({ key: "5", code: "Numpad5" }, k33) === "\x1b[57404;1;;5u",
+  "kitty flag32+1: CSI u serial, empty text, modifiers present, text consumes none");
+// flag 32+8 without 16: empty text field; with 16 the
+// text codepoint sits in field three, serial fourth
+const k40 = createTerm(20, 5); feedTerm(k40, "\x1b[>40u");
+ok(keyToPty({ key: "a" }, k40) === "\x1b[97;1;;1u"
+  && keyToPty({ key: "Enter" }, k40) === "\x1b[13;1;;2u"
+  && keyToPty({ key: "Shift", code: "ShiftLeft", shiftKey: true }, k40) === "\x1b[57441;2;;3u",
+  "kitty flag32+8: all-keys CSI u serial with empty text field");
+const k56 = createTerm(20, 5); feedTerm(k56, "\x1b[>56u");
+ok(keyToPty({ key: "a" }, k56) === "\x1b[97;1;97;1u"
+  && keyToPty({ key: "A", shiftKey: true }, k56) === "\x1b[97;2;65;2u"
+  && keyToPty({ key: "Enter" }, k56) === "\x1b[13;1;;3u"
+  && keyToPty({ key: "c", ctrlKey: true }, k56) === "\x1b[99;5;;4u",
+  "kitty flag32+16+8: associated text field then serial, empty when no text");
+// all six flags: alternate keys, text, serial together;
+// release drops text but keeps its own fresh serial
+const k63 = createTerm(20, 5); feedTerm(k63, "\x1b[>63u");
+ok(keyToPty({ key: "A", code: "KeyA", shiftKey: true }, k63) === "\x1b[97:65;2;65;1u"
+  && keyReleaseToPty({ key: "A", code: "KeyA", shiftKey: true }, k63) === "\x1b[97:65;2:3;;2u",
+  "kitty all flags: alternate + text + serial on press, no text on release");
+// press/repeat/release each get a fresh serial
+const k35 = createTerm(20, 5); feedTerm(k35, "\x1b[>35u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k35) === "\x1b[99;5;;1u"
+  && keyToPty({ key: "c", ctrlKey: true, repeat: true }, k35) === "\x1b[99;5:2;;2u"
+  && keyReleaseToPty({ key: "c", ctrlKey: true }, k35) === "\x1b[99;5:3;;3u"
+  && keyReleaseToPty({ key: "ArrowUp" }, k35) === "\x1b[1;1:3;;4A"
+  && keyReleaseToPty({ key: "F5" }, k35) === "\x1b[15;1:3;;5~"
+  && keyReleaseToPty({ key: "Tab", shiftKey: true }, k35) === "\x1b[1;2:3;;6Z"
+  && keyReleaseToPty({ key: "a" }, k35) === null,
+  "kitty flag32+2+1: press/repeat/release fresh serials on u/letter/tilde/Z forms");
+// flag 32 adds no lock modifiers; flag 8 still does
+const k32Lock = createTerm(20, 5); feedTerm(k32Lock, "\x1b[>33u");
+ok(keyToPty({ key: "c", ctrlKey: true, getModifierState: () => true }, k32Lock) === "\x1b[99;5;;1u",
+  "kitty flag32: no lock modifier bits added without flag8");
+feedTerm(k32Lock, "\x1b[=40u");
+ok(keyToPty({ key: "a", getModifierState: (m) => m === "CapsLock" }, k32Lock) === "\x1b[97;65;;2u",
+  "kitty flag32+8: lock bits still reported with serial");
+// flag 32+4 / 32+16 alone stay pure enhancements
+const k36 = createTerm(20, 5); feedTerm(k36, "\x1b[>36u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k36) === "\x03"
+  && keyToPty({ key: "ArrowUp" }, k36) === "\x1b[1;1;;1A",
+  "kitty flag32+4: alternate alone changes no key selection, serial on CSI form");
+const k48 = createTerm(20, 5); feedTerm(k48, "\x1b[>48u");
+ok(keyToPty({ key: "a" }, k48) === "a"
+  && keyToPty({ key: "ArrowUp" }, k48) === "\x1b[1;1;;1A",
+  "kitty flag32+16 without flag8: text undefined, legacy text, serial on CSI form");
+// main/alt stacks independent, serial counter shared
+const k32Alt = createTerm(20, 5); feedTerm(k32Alt, "\x1b[>33u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k32Alt) === "\x1b[99;5;;1u", "kitty flag32: main serial 1");
+feedTerm(k32Alt, "\x1b[?1049h");
+ok(kq(k32Alt) === "\x1b[?0u", "kitty flag32: alt stack independent of main 33");
+feedTerm(k32Alt, "\x1b[>32u");
+ok(keyToPty({ key: "ArrowUp" }, k32Alt) === "\x1b[1;1;;2A",
+  "kitty flag32: counter shared across main/alt screens");
+feedTerm(k32Alt, "\x1b[?1049l");
+ok(kq(k32Alt) === "\x1b[?33u"
+  && keyToPty({ key: "c", ctrlKey: true }, k32Alt) === "\x1b[99;5;;3u",
+  "kitty flag32: leaving alt restores main flags, counter continues");
+// DECSTR preserves flags and counter; RIS clears flags
+// but preserves the counter (no serial aliasing)
+const k32Reset = createTerm(20, 5); feedTerm(k32Reset, "\x1b[>33u");
+keyToPty({ key: "c", ctrlKey: true }, k32Reset);
+feedTerm(k32Reset, "\x1b[!p");
+ok(kq(k32Reset) === "\x1b[?33u"
+  && keyToPty({ key: "c", ctrlKey: true }, k32Reset) === "\x1b[99;5;;2u",
+  "kitty flag32: DECSTR preserves flags and serial counter");
+feedTerm(k32Reset, "\x1bc");
+ok(kq(k32Reset) === "\x1b[?0u", "kitty flag32: RIS clears flag stacks");
+feedTerm(k32Reset, "\x1b[>33u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k32Reset) === "\x1b[99;5;;3u",
+  "kitty flag32: RIS preserves serial counter, next serial does not alias");
+// popping flag 32 off and back on does not restart it
+const k32Pop = createTerm(20, 5); feedTerm(k32Pop, "\x1b[>33u");
+keyToPty({ key: "c", ctrlKey: true }, k32Pop);
+feedTerm(k32Pop, "\x1b[<u\x1b[>1u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k32Pop) === "\x1b[99;5u",
+  "kitty flag32: popped off, CSI u has no serial field");
+feedTerm(k32Pop, "\x1b[=33u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k32Pop) === "\x1b[99;5;;2u",
+  "kitty flag32: re-enabled, counter continues not restarts");
+// per-tab isolation of flags and counter
+const k32Tabs = createTermTabs();
+const k32TabA = addTermTab(k32Tabs, { cols: 20, rows: 5 });
+const k32TabB = addTermTab(k32Tabs, { cols: 20, rows: 5 });
+feedTab(k32Tabs, k32TabA.key, "\x1b[>33u");
+feedTab(k32Tabs, k32TabB.key, "\x1b[>33u");
+ok(keyToPty({ key: "c", ctrlKey: true }, k32TabA.term) === "\x1b[99;5;;1u"
+  && keyToPty({ key: "c", ctrlKey: true }, k32TabA.term) === "\x1b[99;5;;2u"
+  && keyToPty({ key: "c", ctrlKey: true }, k32TabB.term) === "\x1b[99;5;;1u",
+  "kitty flag32: serial counter isolated per tab");
+// chunk splits of push/query with bit 32
+const k32SplitSeq = "\x1b[>32u\x1b[?u\x1b[=1;2u\x1b[?u";
+let k32SplitOk = true;
+for (let i = 0; i <= k32SplitSeq.length; i++) {
+  const t = createTerm(20, 5);
+  feedTerm(t, k32SplitSeq.slice(0, i));
+  feedTerm(t, k32SplitSeq.slice(i));
+  if (takeTermReplies(t) !== "\x1b[?32u\x1b[?33u") k32SplitOk = false;
+}
+ok(k32SplitOk, "kitty flag32: sequences split at any chunk boundary apply whole");
+// reported mouse events share the serial space (consume
+// one, xterm mouse form carries no field); unreported
+// mouse events consume none
+const k32Mouse = createTerm(20, 5);
+feedTerm(k32Mouse, "\x1b[>33u\x1b[?1000;1006h");
+ok(keyToPty({ key: "c", ctrlKey: true }, k32Mouse) === "\x1b[99;5;;1u"
+  && encodeMouse(k32Mouse, { type: "press", button: 0, x: 1, y: 1 }) === "\x1b[<0;1;1M"
+  && keyToPty({ key: "c", ctrlKey: true }, k32Mouse) === "\x1b[99;5;;3u",
+  "kitty flag32: reported mouse event consumes a shared serial");
+ok(encodeMouse(k32Mouse, { type: "motion", button: 0, x: 2, y: 1 }) === null
+  && keyToPty({ key: "c", ctrlKey: true }, k32Mouse) === "\x1b[99;5;;4u",
+  "kitty flag32: unreported mouse event consumes no serial");
+feedTerm(k32Mouse, "\x1b[?1003h");
+const k32MouseGate = createMouseGate();
+ok(k32MouseGate.report(k32Mouse, { type: "motion", button: 0, x: 2, y: 1 }) === "\x1b[<32;2;1M"
+  && k32MouseGate.report(k32Mouse, { type: "motion", button: 0, x: 2, y: 1 }) === null
+  && keyToPty({ key: "c", ctrlKey: true }, k32Mouse) === "\x1b[99;5;;6u",
+  "kitty flag32: gate-deduped mouse motion consumes no serial");
+// alternate-scroll synthesized arrows carry serials in
+// CSI form, none in SS3 form
+const k32Scroll = createTerm(20, 5);
+feedTerm(k32Scroll, "\x1b[?1007h\x1b[?1049h\x1b[>32u");
+const k32Gate = createAlternateScrollGate();
+ok(k32Gate.report(k32Scroll, { deltaY: 40, linePx: 20 }) === "\x1b[1;1;;1B\x1b[1;1;;2B",
+  "kitty flag32: alternate-scroll keys each carry a fresh serial");
+feedTerm(k32Scroll, "\x1b[?1h");
+ok(k32Gate.report(k32Scroll, { deltaY: 20, linePx: 20 }) === "\x1bOB",
+  "kitty flag32 alone + DECCKM: alternate-scroll SS3 key has no serial");
+feedTerm(k32Scroll, "\x1b[=33u");
+ok(k32Gate.report(k32Scroll, { deltaY: -20, linePx: 20 }) === "\x1b[1;1;;3A",
+  "kitty flag32+1 + DECCKM: alternate-scroll CSI key carries serial");
+// serial range: 1..2147483647, wraps to 1, never 0
+const k32Wrap = createTerm(20, 5); feedTerm(k32Wrap, "\x1b[>33u");
+k32Wrap.kittySerial = KITTY_SERIAL_MAX - 1;
+ok(keyToPty({ key: "c", ctrlKey: true }, k32Wrap) === `\x1b[99;5;;${KITTY_SERIAL_MAX}u`
+  && keyToPty({ key: "c", ctrlKey: true }, k32Wrap) === "\x1b[99;5;;1u"
+  && keyToPty({ key: "c", ctrlKey: true }, k32Wrap) === "\x1b[99;5;;2u",
+  "kitty flag32: serial wraps 2147483647 to 1, never 0");
 
 // --- XTWINOPS 13t/13;2t/15t/14;2t window/screen geometry
 // (red probe first: no setter, all four forms unanswered
