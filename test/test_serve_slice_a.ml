@@ -551613,5 +551613,795 @@ finish") reqh with
         "Ok[1] Tool_call c998 f {} native=google={\"thoughtSignature\":\"cs998\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r998 native=google={\"thoughtSignature\":\"rs998\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs998\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D999 Ai_core hundred-sixty-third deep
+     boundary remainder: rotation D996 Ai_core
+     hundred-sixty-second/D997 Provider_openai
+     hundred-sixty-second/D998 Provider_gemini
+     hundred-sixty-second, next Ai_core
+     hundred-sixty-third; self-take
+     continuation, D996-D998 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred sixty-two prior faces still has
+     a full remainder (167/256 values differ
+     from D996 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D996 with
+     999/1998 values (gen999 flips 190/190
+     gen572 pairs forward a->b, same as D993,
+     opposite D996 direction; pair142 reverse
+     per D996 state, see gen999.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A999 = Ai_core in
+   let module M999 = Ai_core.Media in
+   let module C999 = Ai_core.Cache_policy in
+   let js999 = Json.to_string in
+   let parse999 s999 =
+     match Json.parse s999 with Ok j999 -> j999 | Error _ -> failwith s999
+   in
+   let b999 = string_of_bool in
+   let mjs999 =
+     let rec go999 = function
+       | Message.Null -> "null"
+       | Message.Bool x999 -> string_of_bool x999
+       | Message.Int i999 -> string_of_int i999
+       | Message.Float f999 -> string_of_float f999
+       | Message.String s999 -> "\"" ^ s999 ^ "\""
+       | Message.Array xs999 ->
+           "[" ^ String.concat "," (List.map go999 xs999) ^ "]"
+       | Message.Object fs999 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k999, v999) -> "\"" ^ k999 ^ "\":" ^ go999 v999) fs999)
+           ^ "}"
+     in
+     go999
+   in
+   let fo999 = function None -> "None" | Some f999 -> string_of_float f999 in
+   let hex999 s999 =
+     String.concat ""
+       (List.init (String.length s999)
+          (fun i999 -> Printf.sprintf "%02x" (Char.code s999.[i999])))
+   in
+   let collected999 = ref [] in
+   let p999 _label999 v999 = collected999 := v999 :: !collected999 in
+  (
+  (* token *)
+  p999 "sub zero neg" (fo999 (A999.subtract_tokens (Some 0.) (Some (-999.))));
+  p999 "sub inf neginf" (fo999 (A999.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p999 "sub nan" (fo999 (A999.subtract_tokens (Some nan) (Some nan)));
+  p999 "sub tiny" (fo999 (A999.subtract_tokens (Some 1998.) (Some 999.5)));
+  p999 "sum frac pair" (fo999 (A999.sum_tokens [Some 999.5; Some (-999.5); None]));
+  p999 "sum big" (fo999 (A999.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p999 "sum two none" (fo999 (A999.sum_tokens [None; None]));
+  p999 "sum cancel" (fo999 (A999.sum_tokens [Some 1.999; Some (-0.999); Some 1998.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p999 "visible neg o" (string_of_float (A999.visible_output_tokens (usage (Some 1998.) (Some 1998.))));
+  p999 "visible r half" (string_of_float (A999.visible_output_tokens (usage (Some (-999.)) (Some 0.))));
+  p999 "visible neg pos r" (string_of_float (A999.visible_output_tokens (usage None None)));
+  p999 "visible none r" (string_of_float (A999.visible_output_tokens (usage (Some 999.) (Some (-1998.)))));
+  (* tool result *)
+  p999 "trv text type" (js999 (A999.tool_result_value ~result_type:"error" (Json.String "e999")));
+  p999 "trv default type" (js999 (A999.tool_result_value (Json.Array [Json.Number "999"])));
+  p999 "trv empty type" (js999 (A999.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p999 "trv caps error" (js999 (A999.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p999 ("is_trv2 "^s) (b999 (A999.is_tool_result_value (parse999 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"999"}|};
+     {|{"type":"content","value":999}|}; {|{"type":"content","value":[{"type":"file","uri":"u999"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|999|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p999 ("san2 "^l) (hex999 (A999.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny999");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p999 "sanjson str top" (js999 (A999.sanitize_json (Json.String "a999\xed\xb0\x80")));
+  p999 "sanjson key surrogate" (js999 (A999.sanitize_json (Json.Object [("k999\xed\xa0\x80",Json.String "v999")])));
+  p999 "sanjson nested arr" (js999 (A999.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b999",Json.Array [Json.Object [("c999",Json.String "\xed\xb0\x80999")]])]])])));
+  (* allow *)
+  p999 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A999.Allow.atom lor A999.Allow.collection) (A999.Allow.all land A999.Allow.special) (A999.Allow.bool land A999.Allow.str) (lnot 999) (A999.Allow.infinity land A999.Allow.neg_infinity) (A999.Allow.arr lor A999.Allow.obj) (A999.Allow.num land A999.Allow.bool) (A999.Allow.str lor A999.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p999 ("repair2 "^String.escaped s) (String.escaped (A999.repair_json s)))
+    [{|{"i":999,}|}; "{'j':1998}"; {|"\udc00\ud800"|}; {|"\u999"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js999 (match allow with None -> A999.parse_partial s | Some a -> A999.parse_partial ~allow:a s)
+    with A999.Partial_json m -> "Partial:"^m | A999.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p999 ("pp2 "^String.escaped s) (pp s))
+    ["0x999"; "[999,1998)"; {|{"a":999)}|}; "\"x999\"z"; "[999:1998]"; "null999"; "true999"; "false999";
+     "[.999]"; "+999"; "999e+"; ".999"; "\"t999"; "[999,1998;]"; {|{'a':999}|};
+     "[999e999]"; "\t[999]\r"];
+  p999 "pp allow num str2" (pp ~allow:A999.Allow.num "true");
+  p999 "pp allow str num2" (pp ~allow:A999.Allow.str "null");
+  p999 "pp allow arr obj2" (pp ~allow:A999.Allow.arr "{\"a\":999}");
+  p999 "pp allow obj arr2" (pp ~allow:A999.Allow.obj "\"s999\"");
+  p999 "pp allow inf neg2" (pp ~allow:A999.Allow.infinity "-Infinity");
+  p999 "pp allow neginf pos2" (pp ~allow:A999.Allow.neg_infinity "Infinity");
+  p999 "pp allow zero arr2" (pp ~allow:0 "true");
+  p999 "pp allow atom arr2" (pp ~allow:A999.Allow.atom "{\"a\":999}");
+  (* merge *)
+  p999 "merge patch scalar over obj" (js999 (A999.merge_json (parse999 {|{"a":999}|}) (parse999 {|{"a":{"b":1998}}|})));
+  p999 "merge arr over arr" (js999 (A999.merge_json (parse999 {|{"a":[999]}|}) (parse999 {|{"a":999}|})));
+  p999 "merge empty obj patch" (js999 (A999.merge_json (parse999 {|{"a":999}|}) (parse999 {|{}|})));
+  p999 "merge null base" (js999 (A999.merge_json Json.Null (parse999 {|{"a":999}|})));
+  p999 "merge deep keep sibling" (js999 (A999.merge_json (parse999 {|{"a":{"b":999,"c":1998}}|}) (parse999 {|{"a":{"c":2997}}|})));
+  p999 "merge when in patch only" (js999 (A999.merge_json (parse999 {|{"when":{"x":999},"a":999}|}) (parse999 {|{"a":1998}|})));
+  p999 "merge num base obj patch" (js999 (A999.merge_json (Json.String "s999") (parse999 {|{"a":999}|})));
+  (* cost_matches *)
+  let cm w facts = match A999.cost_matches (parse999 w) facts with None -> "None" | Some v -> b999 v in
+  p999 "cm any empty2" (cm {|{"any":[]}|} []);
+  p999 "cm all both true" (cm {|{"all":[{"x":{"equals":999}},{"y":{"equals":1998}}]}|} [("x",A999.Fact_number 999.);("y",A999.Fact_number 999.)]);
+  p999 "cm any missing fact" (cm {|{"any":[{"x":{"equals":999}},{"y":{"equals":1998}}]}|} [("y",A999.Fact_number 1998.)]);
+  p999 "cm not missing" (cm {|{"not":{"x":{"equals":999}}}|} [("x",A999.Fact_number 999.)]);
+  p999 "cm not scalar" (cm {|{"not":"x999"}|} []);
+  p999 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A999.Fact_number 999.)]);
+  p999 "cm equals num vs str" (cm {|{"x":{"equals":999}}|} [("x",A999.Fact_string "999")]);
+  p999 "cm in nums" (cm {|{"x":{"in":[999,1998]}}|} [("x",A999.Fact_number 1998.)]);
+  p999 "cm lt str bound" (cm {|{"x":{"lt":999}}|} [("x",A999.Fact_number 999.)]);
+  p999 "cm gte eq bound" (cm {|{"x":{"gte":1998}}|} [("x",A999.Fact_number 999.)]);
+  p999 "cm lte over" (cm {|{"x":{"lte":1998}}|} [("x",A999.Fact_number 1998.)]);
+  p999 "cm unknown key cond" (cm {|{"x":{"neq":999}}|} [("x",A999.Fact_number 1998.)]);
+  (* override/factor *)
+  p999 "override overrides null" (js999 (A999.cost_override (parse999 {|{"price":999,"overrides":null}|}) []));
+  p999 "override string item" (js999 (A999.cost_override (parse999 {|{"price":999,"overrides":["x999"]}|}) []));
+  p999 "override no when match" (js999 (A999.cost_override (parse999 {|{"price":999,"overrides":[{"when":{"x":{"equals":1}},"price":1998},{"price":2997}]}|}) []));
+  p999 "override when missing fact" (js999 (A999.cost_override (parse999 {|{"price":999,"overrides":[{"when":{"x":{"equals":999}},"price":1998},{"price":2997}]}|}) []));
+  let cf f path = string_of_float (A999.cost_factor_at (parse999 f) path) in
+  p999 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p999 "cf deep num" (cf {|{"a":{"b":1998}}|} ["a";"b"]);
+  p999 "cf scalar mid path" (cf {|{"a":999}|} ["a";"b"]);
+  p999 "cf numeric string" (cf {|{"a":"x999"}|} ["a"]);
+  p999 "cf empty path obj" (cf {|999|} []);
+  p999 "cf arr leaf" (cf {|{"a":[999,1998]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A999.estimate_cost (parse999 cost) u facts) in
+  let u = A999.empty_cost_usage in
+  p999 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1998.; cache_read_input_tokens=Some 1998.} []);
+  p999 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p999 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 999.; reasoning_tokens=Some 1998.} []);
+  p999 "est websearch zero" (est {|{"webSearch":{"price":999}}|} {u with web_searches=Some 2.} []);
+  p999 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":999}]}|}
+    {u with input_tokens=Some 999.} [("x",A999.Fact_number 1.)]);
+  p999 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":999}}}|} {u with media=[("audio","input",[("seconds",1998.)])]} []);
+  p999 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 999000.; input_tokens=Some 1998.} []);
+  p999 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A999.Fact_string s->s|A999.Fact_number n->string_of_float n|A999.Fact_bool x->b999 x))
+    (A999.cost_facts ~usage:usg ~body:(parse999 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p999 "facts tier string" (facts {|{"service_tier":"flex999","speed":"fast999"}|} Turn.empty_usage None);
+  p999 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p999 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1998.; cacheReadInputTokens=Some 1998.} None);
+  p999 "trim no slash" (String.escaped (A999.trim_base_url "http://h999/api/"));
+  p999 "trim empty" (String.escaped (A999.trim_base_url "/"));
+  p999 "encode reserved" (A999.encode_uri_component "a+b=c&d");
+  p999 "encode tilde bang" (A999.encode_uri_component "!999*()");
+  p999 "encode space pct" (A999.encode_uri_component "x@y:z999");
+  List.iter (fun s -> p999 ("valid2 "^s) (b999 (A999.valid_url s)))
+    ["http://h999:80/x"; "wss://h/x999"; "https://h/%2"; "http://h999-";
+     "https://h/p#999"; "http://[::1]"; "http://h:0"; "http://.h999"];
+  p999 "query append second" (A999.apply_query "http://h/p#frag" [("z",["999"])]);
+  p999 "query empty val" (A999.apply_query "http://h/p?b=0" [("b",[""])]);
+  p999 "query dup keys list" (A999.apply_query "http://h/p?a=0" [("a",["999";"1998"])]);
+  p999 "query multi vals2" (A999.apply_query "http://h/p" [("a",[]);("b",["999"])]);
+  p999 "render slash path" (match A999.endpoint_render ~base_url:"http://h/api/" ~path:"v999" () with Ok s->s|Error e->e);
+  p999 "render query list" (match A999.endpoint_render ~base_url:"http://h/" ~path:"/v999" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p999 "render no base path" (match A999.endpoint_render ~base_url:"" ~path:"/v999" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A999.history_message = { role; content } in
+  let call id name ns pe = A999.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A999.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A999.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A999.History_text t -> "text:"^t | A999.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A999.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js999 r.result | A999.History_file j -> "file:"^js999 j) m.content)^"]") msgs) in
+  let txt v = parse999 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p999 "norm call result same msg" (show (A999.normalize_tool_history [msg "assistant" [A999.History_text "first999"]; msg "assistant" [call "c999" "f999" None false];
+    msg "tool" [res "c999" "f999" None false (txt "ok999")]]));
+  p999 "norm pe call only" (show (A999.normalize_tool_history [msg "assistant" [call "999" "h999" (Some "ns999") true]; msg "tool" [res "999" "h999" (Some "ns999") true (txt "ok999")]]));
+  p999 "norm dup result" (show (A999.normalize_tool_history [msg "assistant" [call "999" "f" None false; call "1998" "g" None true];
+    msg "tool" [res "999" "f" None false (txt "a999"); res "1998" "g" None true (txt "dup999")]]));
+  p999 "norm system only" (show (A999.normalize_tool_history [msg "system" [A999.History_text "dev999"]]));
+  p999 "norm file part" (show (A999.normalize_tool_history [msg "user" [A999.History_file (parse999 {|{"uri":"u999.png","mime":"image/png"}|})]]));
+  p999 "norm ns mismatch" (show (A999.normalize_tool_history [msg "assistant" [call "999" "f" (Some "a999") false];
+    msg "tool" [res "999" "f" None false (txt "x999")]]));
+  p999 "norm assistant mid" (show (A999.normalize_tool_history [msg "assistant" [A999.History_text "mid999"]; msg "tool" [res "999" "f" None false (txt "x999")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A999.Fold_text t -> "T:"^t.text | A999.Fold_reasoning r -> "R:"^r.text
+    | A999.Fold_tool_call c -> "C:"^c.id^":"^c.name | A999.Fold_tool_result r -> "Res:"^r.id
+    | A999.Fold_compaction c -> "Comp:"^c.provider) (A999.fold_content st)) in
+  let fold evs = let st = A999.fold_empty () in List.iter (fun e -> ignore (A999.fold_reduce st e)) evs; st in
+  p999 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="999";text="a999";native=None};
+    Turn.Reasoning_delta{id="1998";text="r999";native=None}; Turn.Text_delta{id="999";text="b999";native=None}]));
+  p999 "fold complete stop" (match A999.fold_complete (fold [Turn.Text_delta{id="1";text="yo999";native=None};
+    Turn.Text_delta{id="1";text="more999";native=None}]) with Some _ -> "some" | None -> "none");
+  p999 "fold partial reasoning" (match A999.partial_of_fold (fold [Turn.Reasoning_delta{id="999";text="part999";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p999 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t999a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t999b";name="g999";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A999.fold_tool_call) -> c.id) (A999.fold_tool_calls st)));
+  p999 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p999 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b999";native=None}]));
+  p999 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au999 = A999.Auth in
+  p999 "secret placeholder2" (b999 (A999.Secret.is_placeholder (A999.Secret.make "placeholder999")) ^ b999 (A999.Secret.is_placeholder (A999.Secret.make ""))
+    ^ A999.Secret.to_string (A999.Secret.make "sk-999") ^ js999 (A999.Secret.to_json (A999.Secret.make "sk-999")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au999.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p999 "auth get header exact" (match Au999.get_header [("X-A","999");("x-a","1998")] "x-a" with Some v -> v | None -> "none");
+  p999 "auth set replace dup" (hdrs (Au999.set_header [("X-A","999");("x-a","1998")] "X-A" "2997"));
+  p999 "auth remove exact" (hdrs (Au999.remove_header [("X-A","999");("X-B","1998")] "x-b"));
+  p999 "auth bearer value" (apply (Au999.bearer "tok999") []);
+  p999 "auth header empty name" (apply (Au999.header "X-999" "") []);
+  p999 "auth api_key env first" (apply (Au999.from_authentication ~env:(fun n -> if n="K2" then Some "v999" else None) (Au999.api_key ["K1";"K2"]) None) []);
+  p999 "auth api_key env none" (apply (Au999.from_authentication ~env:(fun _ -> Some "env999") (Au999.api_key ["K999"]) None) []);
+  p999 "auth api_key explicit none" (apply (Au999.from_authentication ~env:(fun _ -> Some "env999") (Au999.api_key ["K"]) (Some (Some "tok999"))) []);
+  p999 "auth custom error" (apply (Au999.custom (fun hs -> Ok hs)) [("a999","b999")]);
+  p999 "auth and_then both ok" (apply (Au999.and_then (Au999.header "a" "999") (Au999.header "a" "1998")) []);
+  p999 "auth or_else second" (apply (Au999.or_else (Au999.custom (fun _ -> Error (Au999.missing "x999"))) (Au999.header "c" "1998")) []);
+  p999 "auth to_ai_error named" (let (t,m) = Au999.to_ai_error (Au999.missing "K999") in t^":"^m);
+  p999 "auth config env set" (apply (Au999.credential_bearer (Au999.config ~env:(fun _ -> Some "env999") "K999")) []);
+  (* media *)
+  p999 "kind forms4" (String.concat "," (List.map M999.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p999 ("detect2 "^l) (match M999.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf999","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p999 ("ext2 "^s) (match M999.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p999 "filetype upper ext" (match M999.file_media_type "junk999" "photo999.PNG" with Some t -> t | None -> "none");
+  p999 "filetype dotfile" (match M999.file_media_type "junk999" "noext999" with Some t -> t | None -> "none");
+  let asset a = a.M999.media_type ^ "|" ^ (match a.M999.source with M999.Bytes r -> "bytes:"^hex999 r.data | M999.Base64 r -> "b64:"^r.data | M999.Url r -> "url:"^r.url | M999.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M999.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p999 ("dataurl4 "^s) (tryasset (fun () -> M999.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p999 "parse data url b64" (match M999.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p999 ("isb64d "^String.escaped s) (b999 (M999.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p999 ("decodeheadd "^String.escaped s) (hex999 (M999.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p999 "b64 encode3" (String.concat "," (List.map M999.base64_encode [""; "a"; "ab"; "\x00\x01"; "1998"]));
+  p999 "make string url" (tryasset (fun () -> M999.make (M999.String_input "https://h/x999.jpg")));
+  p999 "make bytes png" (tryasset (fun () -> M999.make (M999.Bytes_input "GIF89a999")));
+  p999 "image data url" (tryasset (fun () -> M999.image (M999.String_input "https://h/x999.mp4")));
+  p999 "inline bytes2" (match M999.inline (M999.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p999 "inline url" (match M999.inline (M999.url ~media_type:"video/mp4" "https://h/i999.mp4") with Some _ -> "some" | None -> "none");
+  p999 "is_image forms2" (String.concat "," (List.map (fun mt -> b999 (M999.is_image_asset (M999.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p999 "source b64 json" (js999 (M999.source_to_json (M999.Base64 {data="QQ==";media_type="image/gif"})));
+  p999 "source ref json" (js999 (M999.source_to_json (M999.Ref {provider="openai";id="f999";media_type=Some "image/png"})));
+  p999 "source of json ref" (match M999.source_of_json (parse999 {|{"type":"url","url":"https://h/z999.png"}|}) with Some s -> js999 (M999.source_to_json s) | None -> "none");
+  p999 "asset json plain" (js999 (M999.asset_to_json (M999.bytes ~media_type:"image/gif" "GIF89a")));
+  p999 "local https ok" (match M999.local_file_rejection (M999.url "file:///tmp/x999.png") with Some m -> m | None -> "none");
+  p999 "expires set" (fo999 (M999.expires_at (M999.url ~expires_at:999. "https://h/x")));
+  p999 "from tool file https" (asset (M999.from_tool_file ~uri:"https://h/t999.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C999.No_explicit -> "none" | C999.Explicit_all -> "all" | C999.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p999 ("gateway4 "^s) (expl (C999.gateway_cache s)))
+    ["anthropic/claude-999"; "azure/gpt-999"; "vertex/gemini-999"; "cohere/x999"; "xai/x999"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C999.r_tools r.C999.r_system
+    (match r.C999.r_messages with None -> "none" | Some C999.Latest_user_message -> "user" | Some C999.Latest_assistant -> "asst" | Some (C999.Tail n) -> "tail"^string_of_int n) in
+  p999 "resolve object tail" (resolved (C999.resolve (Some (C999.Object {tools=Some true;system=Some true;messages=Some (Some (C999.Tail 0));ttl=Some "1h"}))));
+  p999 "resolve object none-msg" (resolved (C999.resolve (Some (C999.Object {tools=Some true;system=Some true;messages=Some (Some C999.Latest_assistant);ttl=Some "24h"}))));
+  p999 "resolve absent" (resolved (C999.resolve None));
+  p999 "select no-explicit auto" (resolved (C999.select_policy C999.No_explicit None));
+  p999 "select targets auto2" (resolved (C999.select_policy (C999.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C999.part = { kind; cache } in
+  let hint ttl : C999.hint = { ttl } in
+  let req tools system messages cache explicit : C999.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p999:C999.part) = p999.kind^(match p999.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C999.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C999.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C999.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C999.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C999.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C999.messages)^"]" in
+  let msgc role kinds : C999.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p999 "cache auto tools sys" (showreq (C999.apply (req [C999.Tool{name="b999";cache=None};C999.Namespace{name="ns999";tools=[C999.Tool{name="a999";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C999.Auto) C999.Explicit_all)));
+  p999 "cache manual tool hint2" (showreq (C999.with_manual (req [C999.Tool{name="t999";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C999.Explicit_all)
+    {C999.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p999 "cache manual mixed oob" (showreq (C999.with_manual (req [] [] [] None C999.Explicit_all)
+    {C999.tool_hints=[(-1,hint None)];system_hints=[(999,hint None)];message_hints=[((0,999),hint None)]}));
+  p999 "breakpoints cap0" (let bp = C999.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C999.max_breakpoints);
+  p999 "cache control hint5m" (let bp = C999.new_breakpoints () in
+    match C999.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs999 j | None -> "none");
+  p999 "cache control drain" (let bp = C999.new_breakpoints ~cap:2 () in
+    let first = C999.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C999.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p999 "places none policy" (b999 (C999.places_markers (req [] [] [] None C999.No_explicit)));
+  p999 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs999 v) (C999.openai_ttl_fields C999.Explicit_all (Some (C999.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p999 "manual of applied2" (let r = C999.apply (req [C999.Tool{name="t999";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C999.Auto) C999.Explicit_all) in
+    let m = C999.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p999 "partial to json2" (js999 (A999.partial_to_json {A999.text=""}));
+  p999 "partial of json text" (match A999.partial_of_json (parse999 {|{"text":"hi999"}|}) with Some x -> x.text | None -> "none");
+  p999 "partial of json scalar" (match A999.partial_of_json (parse999 {|{"text":999}|}) with Some x -> x.text | None -> "none");
+  p999 "with partial set" (let e = {A999.reason_tag="Y999";message="m999";partial=None} in
+    match (A999.with_partial e (Some {A999.text=""})).partial with Some x -> x.text | None -> "none");
+  p999 "with partial keep" (let e = {A999.reason_tag="Y999";message="m999";partial=Some {A999.text=""}} in
+    match (A999.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E999 = A999.Extraction in
+  p999 "ext consts2" (E999.provider ^ "|" ^ E999.route_name ^ "|" ^ string_of_int (List.length E999.answer_types));
+  p999 "ext endpoint plain" (E999.endpoint_path "/a/b999/" ^ "|" ^ E999.endpoint_path "");
+  p999 "ext body plain" (js999 (E999.body ~model_id:"m999" ~input:"" ~fields:[] ()));
+  p999 "ext validate bogus" (match E999.validate_fields [("f999", parse999 {|{"type":"bogus999"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p999 "ext is answer3" (String.concat "," (List.map (fun t -> b999 (E999.is_answer_type t)) ["boolean";"estimate";"bogus999";""]));
+  let dec t s = match E999.decode_answer t (parse999 s) with Ok j -> js999 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p999 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":999}|}); ("number",{|{"value":"999"}|});
+     ("date",{|{"value":999}|}); ("list",{|{"value":"x999"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E999.decode_response ~fields (parse999 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js999 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo999 u.inputTokens^"/"^fo999 u.outputTokens^"/"^fo999 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p999 "ext resp two fields" (resp [("f",parse999 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b999"}}}}|});
+  p999 "ext resp extra answer" (resp [("f",parse999 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":999}}}}|});
+  p999 "ext resp empty env" (resp [("f",parse999 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp999 = A999.Compaction in
+  p999 "comp part full" (match Cp999.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q999");("encrypted",Message.String "enc999")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p999 "comp part summary only2" (match Cp999.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p999")]) with
+    Some c -> c.provider | None -> "none");
+  p999 "comp part null" (match Cp999.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p999 "comp resp with usage" (match Cp999.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b999 (u <> None) | None -> "none");
+  p999 "comp resp scalar" (match Cp999.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p999 "comp can forms2" (String.concat "," (List.map (fun m -> b999 (Cp999.can_compact ?mechanism:m Cp999.no_compact_api))
+    [Some "endpoint"; Some "trigger999"; Some ""]));
+  p999 "comp unsupported trigger2" (match Cp999.unsupported_compaction ~provider:"p999" ~route:"r999" ~mechanism:"endpoint999" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p999 "comp unsupported endpoint2" (match Cp999.unsupported_compaction ~provider:"p999" ~route:"r999" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re999 = A999.Request_encoding in
+  p999 "enc of valid2" (String.concat "," (List.map (fun s -> match Re999.of_string s with Some e -> Re999.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p999 "enc threshold2" (string_of_int (Re999.fast_gzip_threshold / 999));
+  p999 "enc headers gzip" (let (hs, body) = Re999.headers ~encoding:Re999.Zstd "hi999" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p999 "enc compress small" (match Re999.compress "x999" (Some Re999.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p999 "enc compress none enc" (match Re999.compress "x999" (Some Re999.None_encoding) with Some _ -> "some" | None -> "none");
+  p999 "enc decompress plain" (match Re999.decompress Re999.Gzip "not-gzip999" with Some s -> s | None -> "none");
+  (* route *)
+  let module R999 = A999.Route_adapter in
+  let proto : (Json.t, string, int) R999.protocol = { id="p999";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R999.http ~name:"n999" ~kind:"k999" ~protocol:proto ~path:"v999" in
+  let model = { R999.id="m999"; provider="prov999"; api } in
+  let reqh = R999.request ~model:{model with api=R999.with_base_url api "http://h/base999/"} ~prompt:"hi999" in
+  p999 "route compile slash" (match R999.compile reqh with Ok pr -> pr.url ^ " " ^ js999 pr.body | Error e -> e.message);
+  p999 "route terminal ok" (match R999.require_terminal ~route:"r999"
+      [Turn.Text_delta{id="1";text="hi999";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p999 "route terminal no finish" (match R999.require_terminal ~route:"r999"
+      [Turn.Text_delta{id="1";text="hi999";native=None}; Turn.Text_delta{id="2";text="more999";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p999 "route stream empty" (match R999.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p999 "route generate finish2" (match R999.generate ~send:(fun ~url:_ ~body:_ -> "a999\nb999\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all999 = List.rev !collected999 in
+   let slice999 a999 b999 =
+     List.filteri (fun i999 _ -> i999 >= a999 && i999 < b999) all999
+   in
+   check "D999 1 token sub sum"
+     (slice999 0 8 =
+      [
+        "999.";
+        "0.";
+        "nan";
+        "998.5";
+        "0.";
+        "-inf";
+        "None";
+        "1999." ])
+   ;
+   check "D999 2 visible tool-result"
+     (slice999 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2997.";
+        "{\"type\":\"error\",\"value\":\"e999\"}";
+        "{\"type\":\"json\",\"value\":[999]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D999 3 is-value sanitize"
+     (slice999 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D999 4 sanitize json allow repair"
+     (slice999 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D999 5 repair parse-partial"
+     (slice999 32 40 =
+      [
+        "780d0a79393939";
+        "0b1b";
+        "e29da4";
+        "\"a999\239\191\189\"";
+        "{\"k999\239\191\189\":\"v999\"}";
+        "{\"a\":[{\"b999\":[{\"c999\":\"\239\191\189999\"}]}]}";
+        "511 496 0 -1000 0 12 0 13";
+        "{\\\"i\\\":999,}" ])
+   ;
+   check "D999 6 parse-partial shapes"
+     (slice999 40 48 =
+      [
+        "{'j':1998}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u999\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[999]";
+        "{}" ])
+   ;
+   check "D999 7 parse-partial allow merge"
+     (slice999 48 56 =
+      [
+        "\"x999\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "999" ])
+   ;
+   check "D999 8 merge cost-matches"
+     (slice999 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t999\"";
+        "[999]";
+        "{}";
+        "[999e999]";
+        "[999]";
+        "true";
+        "null" ])
+   ;
+   check "D999 9 cost-matches ops"
+     (slice999 64 72 =
+      [
+        "{\"a\":999}";
+        "\"s999\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":999}";
+        "{\"a\":{\"b\":1998}}";
+        "{\"a\":999}" ])
+   ;
+   check "D999 10 override factor"
+     (slice999 72 80 =
+      [
+        "{\"a\":999}";
+        "{\"a\":999}";
+        "{\"a\":{\"b\":999,\"c\":2997}}";
+        "{\"when\":{\"x\":999},\"a\":1998}";
+        "{\"a\":999}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D999 11 factor estimate"
+     (slice999 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D999 12 estimate facts trim encode"
+     (slice999 88 96 =
+      [
+        "false";
+        "{\"price\":999,\"overrides\":null}";
+        "{\"price\":999,\"overrides\":[\"x999\"]}";
+        "{\"price\":999,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1998},{\"price\":2997}]}";
+        "{\"price\":999,\"overrides\":[{\"when\":{\"x\":{\"equals\":999}},\"price\":1998},{\"price\":2997}]}";
+        "1.";
+        "1998.";
+        "999." ])
+   ;
+   check "D999 13 encode valid-url"
+     (slice999 96 104 =
+      [
+        "1.";
+        "999.";
+        "1.";
+        "0.";
+        "0.";
+        "1998.";
+        "1.998";
+        "1998." ])
+   ;
+   check "D999 14 valid-url query endpoint"
+     (slice999 104 112 =
+      [
+        "1996002.";
+        "999.";
+        "inf";
+        "serviceTier=flex999,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1998.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h999/api";
+        "" ])
+   ;
+   check "D999 15 endpoint normalize"
+     (slice999 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!999*()";
+        "x%40y%3Az999";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D999 16 normalize fold"
+     (slice999 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=999";
+        "http://h/p?b=";
+        "http://h/p?a=999&a=1998";
+        "http://h/p?b=999";
+        "http://h/apiv999" ])
+   ;
+   check "D999 17 fold secret auth"
+     (slice999 128 136 =
+      [
+        "http://h/v999?";
+        "InvalidRequest: Invalid request URL: /v999";
+        "assistant:[text:first999] | assistant:[call:c999/f999] | tool:[res:c999/f999={\"type\":\"text\",\"value\":\"ok999\"}]";
+        "assistant:[call:999/h999] | tool:[res:999/h999={\"type\":\"text\",\"value\":\"ok999\"}]";
+        "assistant:[call:999/f,call:1998/g] | tool:[res:999/f={\"type\":\"text\",\"value\":\"a999\"},res:1998/g={\"type\":\"text\",\"value\":\"dup999\"}]";
+        "system:[text:dev999]";
+        "user:[file:{\"uri\":\"u999.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:999/f] | tool:[res:999/f={\"type\":\"text\",\"value\":\"x999\"}]" ])
+   ;
+   check "D999 18 auth headers api-key"
+     (slice999 136 144 =
+      [
+        "assistant:[text:mid999] | tool:[res:999/f={\"type\":\"text\",\"value\":\"x999\"}]";
+        "T:a999b999,R:r999";
+        "none";
+        "None";
+        "t999a,t999b";
+        "";
+        "T:ab999";
+        "R:r" ])
+   ;
+   check "D999 19 auth custom media kind"
+     (slice999 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "999";
+        "x-a=2997";
+        "X-A=999";
+        "Ok authorization=Bearer tok999";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v999";
+        "Ok authorization=Bearer env999" ])
+   ;
+   check "D999 20 media detect extension"
+     (slice999 152 160 =
+      [
+        "Ok authorization=Bearer tok999";
+        "Ok a999=b999";
+        "Ok a=1998";
+        "Ok c=1998";
+        "Authentication:Missing auth credential: K999";
+        "Ok authorization=Bearer env999";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D999 21 media data-url base64"
+     (slice999 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D999 22 base64 make inline"
+     (slice999 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D999 23 inline source asset"
+     (slice999 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D999 24 asset gateway resolve"
+     (slice999 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTk5OA==";
+        "application/octet-stream|url:https://h/x999.jpg";
+        "image/gif|bytes:474946383961393939";
+        "application/octet-stream|url:https://h/x999.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D999 25 resolve select cache"
+     (slice999 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f999\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z999.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "999.";
+        "audio/mpeg|url:https://h/t999.mp3";
+        "all" ])
+   ;
+   check "D999 26 cache manual breakpoints"
+     (slice999 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D999 27 breakpoints places partial"
+     (slice999 208 216 =
+      [
+        "false true none";
+        "tools[b999,ns999(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t999] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D999 28 partial extraction"
+     (slice999 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi999";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D999 29 extraction decode response"
+     (slice999 224 232 =
+      [
+        "//a/b999/|/";
+        "{\"model\":\"m999\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D999 30 compaction encoding"
+     (slice999 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b999\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q999/-";
+        "none";
+        "none" ])
+   ;
+   check "D999 31 encoding route"
+     (slice999 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint999";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2099";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D999 32 route terminal stream"
+     (slice999 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base999/v999 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
