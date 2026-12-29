@@ -140,6 +140,49 @@ let proto_version = 1
 let max_frame_bytes = 256 * 1024 * 1024
 let max_field_bytes = 16 * 1024 * 1024 + 64
 
+(* Phase 306: request-side field-count bound.  Frame
+   and field lengths were bounded, but a 256MiB frame
+   of empty fields is 67M fields: decoding it built a
+   multi-GB field list (probe: 8M empty fields in a
+   32MiB frame took daemon RSS 5MiB -> 381MiB and
+   7s), an OOM kill of the daemon from one frame.
+   Requests are capped at 1M fields (a 2000-row import
+   batch is ~6000 fields; 1M still admits ~150k-op
+   batches) in the validation walk, before any field
+   string is allocated.  The reply direction is NOT
+   capped here: a row_list reply legitimately carries
+   rows x columns fields (262144 rows x 37 cols is
+   ~9.7M), and the client decode path
+   ([read_frame]/[decode_payload]) keeps its existing
+   frame/field length bounds only. *)
+let max_request_fields = 1_000_000
+
+(* Phase 306: request ids are echoed in the reply;
+   real clients send small decimal ids.  An unbounded
+   id field (up to the 16MiB field bound) was echoed
+   whole.  Cap the echoable id; longer ids refuse
+   classified with id [0] and the connection stays
+   usable. *)
+let max_request_id_bytes = 256
+
+(* Phase 306: error messages echo client-supplied
+   fields (bad cell, unknown op, bad counts); a
+   16MiB field was echoed whole in the err frame.
+   Bound the echo at the source for the hot sites
+   and cap the wire message as a backstop for every
+   other echo site. *)
+let bounded_echo s =
+  if String.length s <= 128 then s
+  else
+    String.sub s 0 128
+    ^ Printf.sprintf "...(%d bytes)" (String.length s)
+
+let bounded_wire_message s =
+  if String.length s <= 8192 then s
+  else
+    String.sub s 0 8192
+    ^ Printf.sprintf "...(%d bytes)" (String.length s)
+
 let err kind message = Error (D.classified kind message)
 let other message = err D.Other_error message
 
@@ -218,17 +261,19 @@ let decode_payload_bytes payload =
   decode_payload_bytes_len payload (Bytes.length payload)
 
 let validate_payload_fields payload n =
-  let rec go i =
+  let rec go i count =
     if i = n then Ok ()
+    else if count >= max_request_fields then
+      other "frame field count over bound"
     else if i + 4 > n then other "truncated frame field header"
     else
       let len = u32_at payload i in
       if len < 0 || len > max_field_bytes then
         other "frame field over size bound"
       else if i + 4 + len > n then other "truncated frame field"
-      else go (i + 4 + len)
+      else go (i + 4 + len) (count + 1)
   in
-  go 0
+  go 0 0
 
 let decode_payload payload =
   decode_payload_bytes (Bytes.unsafe_of_string payload)
@@ -296,10 +341,10 @@ let cell_of_field f =
   else if String.length f > 1 && f.[0] = 'I' then
     match Int64.of_string_opt (String.sub f 1 (String.length f - 1)) with
     | Some i -> Ok (D.Int i)
-    | None -> other ("bad int cell: " ^ f)
+    | None -> other ("bad int cell: " ^ bounded_echo f)
   else if String.length f >= 1 && f.[0] = 'T' then
     Ok (D.Text (String.sub f 1 (String.length f - 1)))
-  else other ("bad cell field: " ^ f)
+  else other ("bad cell field: " ^ bounded_echo f)
 
 let cells_of_fields fields =
   let rec go acc = function
@@ -2717,7 +2762,7 @@ let apply_op_db srv db op args =
                 [ name;
                   string_of_int (D.table_row_count db name) ])
               tables)
-  | _ -> other ("unknown op or wrong arguments: " ^ op)
+  | _ -> other ("unknown op or wrong arguments: " ^ bounded_echo op)
 
 let apply_op srv op args = apply_op_db srv srv.db op args
 
@@ -2754,7 +2799,7 @@ let fresh_internal_name srv tag =
 let batch_parse_int s =
   match int_of_string_opt s with
   | Some n when n >= 0 -> Ok n
-  | _ -> other ("bad batch count: " ^ s)
+  | _ -> other ("bad batch count: " ^ bounded_echo s)
 
 (* Shared batch tail: guard savepoint inside a
    transaction, reload on failure outside one, reply
@@ -3003,8 +3048,10 @@ let batch_source_of_spool fd payload_len =
 (* Field-bounds validation over a batch source, same
    errors as [validate_payload_fields]. *)
 let validate_source_fields src =
-  let rec go i =
+  let rec go i count =
     if i = src.bs_len then Ok ()
+    else if count >= max_request_fields then
+      other "frame field count over bound"
     else if i + 4 > src.bs_len then
       other "truncated frame field header"
     else
@@ -3013,9 +3060,9 @@ let validate_source_fields src =
         other "frame field over size bound"
       else if i + 4 + len > src.bs_len then
         other "truncated frame field"
-      else go (i + 4 + len)
+      else go (i + 4 + len) (count + 1)
   in
-  go 0
+  go 0 0
 
 let apply_batch_raw srv ~in_txn ~save src args_pos =
   let payload_len = src.bs_len in
@@ -3039,10 +3086,10 @@ let apply_batch_raw srv ~in_txn ~save src args_pos =
         Int64.of_string_opt (slice_string (off + 1) (len - 1))
       with
       | Some i -> Ok (D.Int i)
-      | None -> other ("bad int cell: " ^ slice_string off len)
+      | None -> other ("bad int cell: " ^ bounded_echo (slice_string off len))
     else if len >= 1 && src.bs_byte off = 'T' then
       Ok (D.Text (slice_string (off + 1) (len - 1)))
-    else other ("bad cell field: " ^ slice_string off len)
+    else other ("bad cell field: " ^ bounded_echo (slice_string off len))
   in
   if args_pos >= payload_len then other "empty batch frame"
   else
@@ -3149,7 +3196,7 @@ let apply_batch_raw srv ~in_txn ~save src args_pos =
                        | None ->
                            other
                              ("bad int cell: "
-                              ^ slice_string off len)
+                              ^ bounded_echo (slice_string off len))
                      else if len >= 1 && tag = 'T' then begin
                        let body_len = len - 1 in
                        if body_len > D.max_cell_bytes then
@@ -3162,7 +3209,7 @@ let apply_batch_raw srv ~in_txn ~save src args_pos =
                      else
                        other
                          ("bad cell field: "
-                          ^ slice_string off len)
+                          ^ bounded_echo (slice_string off len))
                  in
                  match validate 0 pos with
                  | Error _ as e -> e
@@ -3413,7 +3460,7 @@ let idem_record srv key req resp =
 let apply_idem srv ~in_txn key op args =
   if key = "" then other "idem key must not be empty"
   else if not (is_write_op op || op = "batch") then
-    other ("idem only wraps write ops and batch: " ^ op)
+    other ("idem only wraps write ops and batch: " ^ bounded_echo op)
   else
     let req = encode_fields (op :: args) in
     match idem_lookup srv key with
@@ -6033,7 +6080,7 @@ let handle_client srv fd =
      | Error e ->
          write_frame fd
            [ id; "err"; D.error_kind_to_string e.kind;
-             e.message ]);
+             bounded_wire_message e.message ]);
     `Batch_done
   in
   let process_payload payload payload_len =
@@ -6041,7 +6088,11 @@ let handle_client srv fd =
     | Error e -> `Err e
     | Ok () ->
         let batch_args_pos =
-          if (not !greeted) || payload_len = 0 then None
+          if
+            (not !greeted) || payload_len = 0
+            || (payload_len >= 4
+               && u32_at payload 0 > max_request_id_bytes)
+          then None
           else
             let op_pos = 4 + u32_at payload 0 in
             if op_pos >= payload_len then None
@@ -6087,6 +6138,15 @@ let handle_client srv fd =
         | exception Unix.Unix_error _ -> false)
   in
   let rec loop () =
+    (* Phase 306: the reusable frame buffer grows to
+       the largest frame on the connection and was
+       retained for its whole life -- one 256MiB frame
+       pinned 256MiB per connection.  Drop an oversize
+       buffer back to a small one between frames
+       (batch import frames are ~440KiB, far under the
+       retain bound, so the hot path never churns). *)
+    if Bytes.length !frame_buf > 4 * 1024 * 1024 then
+      frame_buf := Bytes.create 65536;
     if srv.compact_pending then begin
       srv.compact_pending <- false;
       if
@@ -6163,7 +6223,9 @@ let handle_client srv fd =
                 in
                 let op_pos = 4 + id_len in
                 let is_batch =
-                  id_len >= 0 && op_pos + 9 <= chunk
+                  id_len >= 0
+                  && id_len <= max_request_id_bytes
+                  && op_pos + 9 <= chunk
                   && u32_at !frame_buf op_pos = 5
                   && Bytes.sub_string !frame_buf (op_pos + 4) 5
                      = "batch"
@@ -6255,17 +6317,21 @@ let handle_client srv fd =
     match frame with
     | `Err e ->
         write_frame fd
-          [ "0"; "err"; D.error_kind_to_string e.kind; e.message ]
+          [ "0"; "err"; D.error_kind_to_string e.kind;
+            bounded_wire_message e.message ]
     | `Eof -> ()
     | `Batch_done -> loop ()
     | `Fields fields -> (
         match fields with
         | id :: op :: args ->
             let reply, keep, shutdown =
-              if not !greeted then
+              if String.length id > max_request_id_bytes then
+                ( Some (other "request id over size bound"),
+                  true, false )
+              else if not !greeted then
                 if op = "hello" then
                   match args with
-                  | [ v ] when int_of_string_opt v = Some proto_version ->
+                  | [ v ] when v = string_of_int proto_version ->
                       greeted := true;
                       (Some (Ok [ "duck-daemon/1"; "proto=1" ]), true, false)
                   | _ ->
@@ -6323,18 +6389,23 @@ let handle_client srv fd =
                 || op = "idem" || op = "attach" || op = "detach"
                 || op = "save_schema" || batchable op
               then (Some (dispatch srv session op args), true, false)
-              else (Some (other ("unknown op: " ^ op)), true, false)
+              else (Some (other ("unknown op: " ^ bounded_echo op)), true, false)
             in
             (* [None] means a list reply was already
                written streamed (phase 219) *)
+            let reply_id =
+              if String.length id > max_request_id_bytes then "0"
+              else id
+            in
             (match reply with
              | None -> ()
              | Some (Ok payload) ->
-                 write_frame fd (id :: "ok" :: payload)
+                 write_frame fd (reply_id :: "ok" :: payload)
              | Some (Error e) ->
                  write_frame fd
-                   [ id; "err"; D.error_kind_to_string e.kind;
-                     e.message ]);
+                   [ reply_id; "err";
+                     D.error_kind_to_string e.kind;
+                     bounded_wire_message e.message ]);
             if shutdown then begin
               ignore (D.unlink_stale_socket srv.socket_path);
               D.drop_attachments srv.db;

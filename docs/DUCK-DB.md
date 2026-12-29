@@ -35091,3 +35091,150 @@ embedded 并发 stale 竞态抖动（70/71），
 3/3 过，非本阶段改动引入，不冒充单次
 全量全过。TMPDIR 钉 .tmp305 并清理，
 稀疏文件随测试删除。
+
+## 第三百零六阶段（2026-12-29，lion 维护排序正确性维度：daemon/helper 协议畸形帧——截断/超长/未知 op/嵌套/无效 UTF-8/类型错位；挂着项复测守成 + 顺序全量；保持 PIE）
+
+lion 维护模式（只修 bug、守预算门、清
+挂着项，不开新性能 phase），muse 定不停
+线。本阶段做 daemon 帧协议畸形维度：
+原始 socket 对合成小库 daemon 逐形发畸形
+字节，量分类拒绝、daemon 存活、状态不
+污染、后续正常请求精确。两真阻塞（真实
+opencode.db 本体差分、Win/mac CI 实跑）
+等用户裁定，不触发 CI、不碰真实库。
+合成数据；ack 前 fsync 未降。
+
+探针结论（已守住的）：截断帧头/帧体后
+断开、超长长度头（0xffffffff）、字段长
+超界、未知 op、无效 UTF-8 op、坏 cell/
+坏 int/arity 错位/坏 nkeys、空帧/单字段
+帧、batch 嵌套/batch 内 begin/计数错位/
+负计数/argc 巨大、put 后坏 cell 的 batch
+原子回滚、流水线三帧、垃圾字节失步、
+事务中途半帧断开（未提交丢弃）——全部
+分类拒绝或丢弃，daemon 存活，后续 ping/
+row_get 精确，二进制键（无效 UTF-8）往
+返精确（字段本为 binary-safe）。
+
+真洞四处：其一，请求字段数无界——帧长
+256MiB、字段长 16MiB+64 有界，但空字段
+帧的字段数无界，800 万空字段（32MiB
+帧）解码把 daemon RSS 5MiB 打到 381MiB
+耗时约 7s，256MiB 帧即 6700 万字段、
+字段表数 GB，一帧可 OOM 杀 daemon。其
+二，请求 id 无界回显——id 字段可达
+16MiB 并在回复中整段回显。其三，错误
+消息整段回显客户端字段——坏 int cell/
+未知 op/坏 nkeys 的 16MiB 字段整段进
+err 帧。其四，hello 版本宽松解析——
+0x1/+1/01 都被当 proto 1 接受；另连接
+帧缓冲长到最大帧后整连接生命周期常驻，
+一帧 256MiB 即常驻 256MiB/连接。
+
+修复：请求方向字段数上限 100 万，在
+校验走查中计数拒绝（frame field count
+over bound），任何字段字符串分配之前；
+内存帧与 spool 帧两路同守。回复方向不
+设此界——row_list 回复 legit 携带
+行数×列数字段（262144 行×37 列约 970
+万），客户端解码保持既有帧长/字段长
+界（界明列：恶意 daemon 回复不在威胁
+模型，helper 为自有二进制）。id 超
+256B 分类拒绝且回复 id 置 0、连接保持
+可用（batch 快路与 spool 路同拒）。错误
+回显源头截断 128B（cell/op/batch 计数/
+idem op），err 帧消息 8KiB 截断兜底其
+余回显点。hello 必须恰为 "1"，其余
+unsupported 拒绝（真客户端恒发 "1"）。
+连接帧缓冲超 4MiB 时帧间缩回 64KiB
+（导入 batch 帧约 440KiB 不受影响）。
+
+挂着项复测守成（只量不攻，合成 20000
+行、预热 2+测 5 中位）：热态树 Pss 中位
+25858KiB（约 25.3MiB），create 中位
+136.1ms、first 约 5.4ms，幅度仍高于
+sqlite 进程口径，未清，守成门 <40MiB。
+fts_create 委托中位 136.1ms 对 sqlite
+external-content FTS5 rebuild 中位
+160.2ms（WAL+synchronous=FULL 含 commit
+fsync）：本轮 duck 低，历轮互有高低，
+不报稳定反超，挂着不摘。checkpoint
+尾界默认倍数单 rep：8x50 写
+p50/p95/max 38.3/113.8/319.3ms、
+checkpoints 15、reload 2.3ms，默认 16
+不变（单 rep 不作趋势）。CJK 小样本同
+前：含 CJK 叶查询 duck 21,7,19,22,17,20
+为 sqlite 22,17,7,20 超集，database 序
+两侧一致（17,19,20,0），偏离未清（有意
+设计）。大 base load 全区哈希：load
+中位 off 0.28ms / on 4.26ms（约
++4.0ms/20MiB），append save off 28.33 /
+on 28.01ms（fsync 方差内）。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变；协议畸形帧入守成行
+（请求字段数/id/回显/hello 界、帧缓冲
+保留界）；lion 维护模式不开新性能
+phase；热态峰幅度、checkpoint 16x、含
+CJK 叶查询超集、fts_create/build 口径
+仍挂；其余挂着项状态不变。
+
+仍落后项（不掩盖）：热态树 Pss 幅度
+未清（本轮约 25.3MiB）；checkpoint 尾
+界 16x 不变；CJK 含叶超集；fts_create/
+build 口径历轮互有高低；大 base load
+全区哈希代价、指纹失配比对 O(base)；
+请求字段数 100 万/id 256B 上限对合法
+超大 batch 更窄明列（界下 10 万子 op
+batch 精确亲测）；回复方向字段数无界
+（daemon/helper 可信界明列）；整数形
+字段（nkeys/limit/batch 计数）仍接受
+OCaml int 语法（0x 前缀等）明列；
+SIGBUS 守卫界、plaintext vanished/
+shrunk 拒绝相对 sqlite fd/cache 语义
+偏离、lazy 读 io 界、事务内 applied 写
+vanished/shrunk 后重放可能重复界、外部
+compact rename 覆盖可采用界、.lock
+执行中被删 stale_base 兜底界、组件
+symlink 指向 identical 副本重绑定进
+副本界、SIGXFSZ ignore 子进程继承界与
+宿主 handler 界、新文件 0600 对 sqlite
+umask 0644 偏离、只读目录 append 落地
+对 sqlite 拒绝偏离（rename 型写现同
+拒）、sealed complete-invalid 无截断
+入口、ACL/xattr rename 丢失界、零字节
+文件拒绝（sqlite 开空库）偏离、hardlink
+snapshot 断链界、identical rename
+重绑定界（off 臂/torn/表级内部 fold）
+明列；其余挂着项同 phase275 清单。
+真阻塞仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验；真断电介质
+未验（kill-9 与 fault injection 亲测，
+ack 前 fsync 未改）；geopoly 无 oracle；
+全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不
+支持；不声称 lion 合并门槛满足，不声称
+全面超越 sqlite。
+
+验证：新增 test_duck_phase306 26/26
+（docs/PIE、截断/超长/未知 op/无效
+UTF-8/类型错位、空帧/hello 精确、batch
+嵌套与原子、流水线/失步、事务半帧
+断开、800 万字段计数拒绝且 daemon
+RSS <150MiB、spool batch 超界拒绝、界下
+10 万子 op 精确、超长 id 拒绝、回显
+截断、热峰/fts_create 对照/checkpoint/
+CJK/大 base load 守成）。相关 phase292
+45/45、293 57/57、294 76/76、295
+78/78、296 58/58、297 33/33、298
+50/50、299 72/72、300 34/34、301
+22/22、302 21/21、303 22/22、304
+20/20、305 21/21。顺序全量 test_duck 289 文件 289
+pass/0 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s，单次顺序跑完未分段）。
+TMPDIR 钉 .tmp306 并清理。
