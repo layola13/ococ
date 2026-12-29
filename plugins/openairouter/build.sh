@@ -42,6 +42,15 @@ if grep -q 'Instructions\.' "$stage/system_prompt.ml"; then
 fi
 grep -q 'let builtin_instructions' "$stage/system_prompt.ml" || {
   echo "build.sh: builtin_instructions missing after truncation" >&2; exit 1; }
+# identity / worktree_hint live after the truncation point but have no
+# Instructions dependency; extract them verbatim so the system parts
+# match the core assembly exactly.
+awk '/^let identity /,/^$/' "$LIB/system_prompt.ml" >> "$stage/system_prompt.ml"
+awk '/^let worktree_hint/,/^$/' "$LIB/system_prompt.ml" >> "$stage/system_prompt.ml"
+grep -q 'let identity' "$stage/system_prompt.ml" || {
+  echo "build.sh: identity extraction failed" >&2; exit 1; }
+grep -q 'let worktree_hint' "$stage/system_prompt.ml" || {
+  echo "build.sh: worktree_hint extraction failed" >&2; exit 1; }
 (cd "$stage" && ocamlopt -thread -o "$OLDPWD/openairouter$EXE" \
   unix.cmxa threads.cmxa str.cmxa json.ml system_prompt.ml openairouter.ml)
 chmod +x "openairouter$EXE"

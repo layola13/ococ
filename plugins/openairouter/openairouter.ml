@@ -2490,18 +2490,65 @@ let router_version = "0.1.0"
 let opencode_version () =
   Option.value (getenv "OPENAIROUTER_OPENCODE_VERSION") ~default:"2.6.6"
 
+(* Core session_headers order (lib/runner_provider.ml): session id,
+   affinity pair, User-Agent, project, session, client. Header order
+   is part of the shape the free gateway judges, so keep it exact. *)
 let companion_headers ~session_id =
   let client = Option.value (getenv "OPENCODE_CLIENT") ~default:"cli" in
   [
-    ( "User-Agent",
-      Printf.sprintf "opencode/latest/%s/%s" (opencode_version ()) client );
-    ("x-opencode-client", client);
     ("x-opencode-session-id", session_id);
-    ("x-opencode-session", session_id);
     ("x-session-affinity", session_id);
     ("X-Session-Id", session_id);
+    ( "User-Agent",
+      Printf.sprintf "opencode/latest/%s/%s" (opencode_version ()) client );
     ("x-opencode-project", "global");
+    ("x-opencode-session", session_id);
+    ("x-opencode-client", client);
   ]
+
+(* Free-model protocol per model, from the bundled catalog snapshot
+   (lib/catalog_snapshot.ml, opencode provider): most free models are
+   chat-completions (@ai-sdk/openai-compatible) at
+   /inference/openai/v1, a few are Responses-native, a few are
+   Anthropic messages, jev is systemone. Sending a Responses body to
+   a chat-completions model is the wrong shape and the gateway
+   answers 429 FreeUsageLimitError (probe 105556, 2026-12-29).
+   Unknown ids default to chat-completions, the majority shape. *)
+let free_responses_models =
+  [
+    "tinsel-alpha-free"; "crouton-alpha-free"; "subq-savant-1.4-free";
+    "muse-spark-1.2-contributor-free"; "muse-ember-1.1-free";
+    "muse-spark-1.3-contributor-free";
+  ]
+
+let free_messages_models =
+  [
+    "qwen4-max-free"; "minimax-m2.1-free"; "minimax-m2.5-free";
+    "minimax-m3-free"; "qwen3.6-plus-free";
+  ]
+
+let free_protocol model =
+  if List.mem model free_responses_models then "responses"
+  else if List.mem model free_messages_models then "messages"
+  else if model = "jev-1.13-free" then "systemone"
+  else "chat"
+
+(* Core session id shape (lib/message.ml Identifier): ses_ + 12 hex
+   chars + 14 base62 chars. Derived deterministically from the seed
+   so one conversation keeps one affinity id across turns. *)
+let session_id_of_seed seed =
+  let hash = hash_hex seed in
+  let alphabet =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+  in
+  let random =
+    String.init 14 (fun i ->
+        let byte =
+          int_of_string ("0x" ^ String.sub hash (12 + (i * 2) mod 20) 2)
+        in
+        alphabet.[byte mod 62])
+  in
+  "ses_" ^ String.sub hash 0 12 ^ random
 
 let resolve_route ~session_id client_model =
   match getenv "OPENAIROUTER_UPSTREAM_URL" with
@@ -2558,12 +2605,17 @@ let resolve_route ~session_id client_model =
                 "relay model must look like relay:<provider>/<group>/<model>" )
       end
       else if starts_with client_model "free:" then
+        let model =
+          String.sub client_model 5 (String.length client_model - 5)
+        in
         Ok
           {
-            url = "https://opencode.ai/inference/openai/v1/responses";
+            url =
+              (if free_protocol model = "chat" then
+                 "https://opencode.ai/inference/openai/v1/chat/completions"
+               else "https://opencode.ai/inference/openai/v1/responses");
             key = Some "public";
-            model =
-              String.sub client_model 5 (String.length client_model - 5);
+            model;
             kind = "free";
             extra_headers = companion_headers ~session_id;
           }
@@ -2956,12 +3008,38 @@ let send_via_subprocess ~transport argv stdin_text on_chunk =
   with Unix.Unix_error (error, _, _) ->
     Error (transport ^ " spawn failed: " ^ Unix.error_message error)
 
+(* Core transport header order (lib/provider_transport.ml
+   request_headers): session/companion headers, authorization
+   appended, b3 + traceparent, content-type, content-length. *)
+let trace_headers () =
+  let seed =
+    Printf.sprintf "%f:%d:%s" (Unix.gettimeofday ()) (Unix.getpid ())
+      (hash_hex (string_of_float (Unix.gettimeofday ())))
+  in
+  let hex n = String.sub (hash_hex (seed ^ string_of_int n)) 0 n in
+  let trace_id = hex 32 and span_id = hex 16 and parent_id = hex 16 in
+  [
+    ("b3", Printf.sprintf "%s-%s-1-%s" trace_id span_id parent_id);
+    ("traceparent", Printf.sprintf "00-%s-%s-01" trace_id span_id);
+  ]
+
 let send_upstream upstream body on_chunk =
   let headers =
-    (match upstream.key with
-     | Some key -> [ ("Authorization", "Bearer " ^ key) ]
-     | None -> [])
-    @ upstream.extra_headers
+    if upstream.kind = "free" then
+      upstream.extra_headers
+      @ (match upstream.key with
+         | Some key -> [ ("authorization", "Bearer " ^ key) ]
+         | None -> [])
+      @ trace_headers ()
+      @ [
+          ("content-type", "application/json");
+          ("content-length", string_of_int (String.length body));
+        ]
+    else
+      (match upstream.key with
+       | Some key -> [ ("Authorization", "Bearer " ^ key) ]
+       | None -> [])
+      @ upstream.extra_headers
   in
   let scheme, _, _, _ = parse_url upstream.url in
   if scheme = "http" then send_via_socket upstream body headers on_chunk
@@ -2975,8 +3053,14 @@ let send_upstream upstream body on_chunk =
               ("method", jstr "POST");
               ( "headers",
                 jobj
-                  (("Content-Type", jstr "application/json")
-                  :: List.map (fun (k, v) -> (k, jstr v)) headers) );
+                  ((if
+                      List.exists
+                        (fun (k, _) ->
+                          String.lowercase_ascii k = "content-type")
+                        headers
+                    then []
+                    else [ ("Content-Type", jstr "application/json") ])
+                  @ List.map (fun (k, v) -> (k, jstr v)) headers) );
             ]
         in
         send_via_subprocess ~transport:"sqrequest"
@@ -2999,11 +3083,17 @@ let send_upstream upstream body on_chunk =
         let body_path = write_temp_file "openairouter-body" body in
         let result =
           send_via_subprocess ~transport:"curl"
-            [|
-              "curl"; "-sS"; "-N"; "-i"; "--max-time"; "600"; "-K";
-              config_path; "-H"; "Content-Type: application/json";
-              "--data-binary"; "@" ^ body_path; upstream.url;
-            |]
+            (Array.of_list
+               ([ "curl"; "-sS"; "-N"; "-i"; "--max-time"; "600"; "-K";
+                  config_path ]
+               @ (if
+                    List.exists
+                      (fun (k, _) ->
+                        String.lowercase_ascii k = "content-type")
+                      headers
+                  then []
+                  else [ "-H"; "Content-Type: application/json" ])
+               @ [ "--data-binary"; "@" ^ body_path; upstream.url ]))
             "" on_chunk
         in
         (try Sys.remove config_path with Sys_error _ -> ());
@@ -3344,18 +3434,29 @@ let translate_input ~extra_search items =
       dropped_reasoning = !dropped_reasoning;
     } )
 
+(* Core system parts (lib/session_runner.ml + optimize_system in
+   lib/runner_provider.ml): [optimized prompt; identity; builtin
+   instructions joined "\n\n" with the worktree hint appended],
+   joined "\n" by the protocol lowering. The codemode catalog and
+   skills parts are not reproduced here (documented residual). *)
 let system_instructions ~model_id ~tool_names ~cwd =
   let directory = Option.value cwd ~default:(Sys.getcwd ()) in
   let base = System_prompt.make tool_names in
   let optimized =
-    System_prompt.apply_optimize base ~model_id tool_names
+    System_prompt.apply_optimize base ~model_id ~name:model_id tool_names
   in
   let builtin =
     System_prompt.builtin_instructions ~directory
-      ~project_directory:directory ~git:(is_git_directory directory)
-      ~tmp:"/tmp"
+      ~project_directory:(System_prompt.project_directory directory)
+      ~git:(is_git_directory directory) ~tmp:"/tmp"
   in
-  String.concat "\n\n" (optimized :: builtin)
+  String.concat "\n"
+    [
+      optimized;
+      System_prompt.identity ~name:model_id ~provider_id:"opencode"
+        ~model_id;
+      String.concat "\n\n" builtin ^ "\n" ^ System_prompt.worktree_hint;
+    ]
 
 let translate_request ~upstream_model request =
   let declared, passthrough = parse_declared_tools request in
@@ -3396,16 +3497,18 @@ let translate_request ~upstream_model request =
     opencode_tool_names
     @ List.map (fun tool -> get_str_d "name" tool "") passthrough
   in
+  (* The core prompt renders guidance from the registry tool names
+     (Tool_loop.names = core_tools), not from every catalog tool the
+     router presents upstream. *)
   let instructions =
-    system_instructions ~model_id:upstream_model ~tool_names ~cwd:ctx.cwd
+    system_instructions ~model_id:upstream_model
+      ~tool_names:(List.map (fun t -> t.name) core_tools) ~cwd:ctx.cwd
   in
+  ignore tool_names;
   let session_id =
-    "ses_"
-    ^ String.sub
-        (hash_hex
-           (Json.to_string (jarr upstream_input) |> fun s ->
-            if String.length s > 4096 then String.sub s 0 4096 else s))
-        0 24
+    session_id_of_seed
+      (Json.to_string (jarr upstream_input) |> fun s ->
+       if String.length s > 4096 then String.sub s 0 4096 else s)
   in
   let passthrough_fields =
     [
@@ -3886,15 +3989,293 @@ let authorized headers =
       | Some value -> trim value = "Bearer " ^ token
       | None -> header_value "x-api-key" headers = Some token)
 
+(* ---------- free chat-completions shape ----------
+   Core free chain for chat models (lib/provider_openai.ml body):
+   model, messages (system first, joined parts), tools as nested
+   function objects with strict:false, stream:true,
+   stream_options.include_usage, max_completion_tokens. No
+   instructions, prompt_cache_key, store, tool_choice or
+   parallel_tool_calls. Responses-only fields occx sent (reasoning,
+   include, truncation, text, service_tier) do not cross. *)
+let chat_content content =
+  match content with
+  | Json.String _ as text -> text
+  | Json.Array parts ->
+      let converted =
+        List.filter_map
+          (fun part ->
+            match get_str_d "type" part "" with
+            | "input_text" | "output_text" | "text" ->
+                Some
+                  (jobj
+                     [
+                       ("type", jstr "text");
+                       ("text", jstr (get_str_d "text" part ""));
+                     ])
+            | "input_image" -> (
+                match get_str "image_url" part with
+                | Some url ->
+                    Some
+                      (jobj
+                         [
+                           ("type", jstr "image_url");
+                           ("image_url", jobj [ ("url", jstr url) ]);
+                         ])
+                | None -> None)
+            | _ -> None)
+          parts
+      in
+      (match converted with
+       | [ single ] when get_str_d "type" single "" = "text" ->
+           jstr (get_str_d "text" single "")
+       | _ -> jarr converted)
+  | _ -> jstr ""
+
+let chat_messages_of_input instructions items =
+  let messages = ref [] in
+  let pending_reasoning = ref "" in
+  let pending_calls = ref [] in
+  let flush_calls () =
+    if !pending_calls <> [] then begin
+      let fields =
+        [ ("role", jstr "assistant"); ("content", Json.Null) ]
+        @ (if !pending_reasoning <> "" then
+             [ ("reasoning_content", jstr !pending_reasoning) ]
+           else [])
+        @ [ ("tool_calls", jarr (List.rev !pending_calls)) ]
+      in
+      messages := jobj fields :: !messages;
+      pending_calls := [];
+      pending_reasoning := ""
+    end
+  in
+  List.iter
+    (fun item ->
+      match get_str_d "type" item "" with
+      | "message" ->
+          flush_calls ();
+          let role = get_str_d "role" item "user" in
+          let fields =
+            [
+              ("role", jstr role);
+              ( "content",
+                chat_content
+                  (Option.value (get "content" item) ~default:Json.Null) );
+            ]
+            @
+            if role = "assistant" && !pending_reasoning <> "" then
+              [ ("reasoning_content", jstr !pending_reasoning) ]
+            else []
+          in
+          if role = "assistant" then pending_reasoning := "";
+          messages := jobj fields :: !messages
+      | "function_call" ->
+          pending_calls :=
+            jobj
+              [
+                ("id", jstr (get_str_d "call_id" item ""));
+                ("type", jstr "function");
+                ( "function",
+                  jobj
+                    [
+                      ("name", jstr (get_str_d "name" item ""));
+                      ( "arguments",
+                        jstr (get_str_d "arguments" item "{}") );
+                    ] );
+              ]
+            :: !pending_calls
+      | "function_call_output" ->
+          flush_calls ();
+          messages :=
+            jobj
+              [
+                ("role", jstr "tool");
+                ("tool_call_id", jstr (get_str_d "call_id" item ""));
+                ("content", jstr (get_str_d "output" item ""));
+              ]
+            :: !messages
+      | "reasoning" ->
+          let text =
+            get_arr "summary" item
+            |> List.map (fun part -> get_str_d "text" part "")
+            |> String.concat "\n"
+          in
+          if text <> "" then pending_reasoning := text
+      | _ -> ())
+    items;
+  flush_calls ();
+  jobj [ ("role", jstr "system"); ("content", jstr instructions) ]
+  :: List.rev !messages
+
+let chat_body_of_responses body =
+  let tools =
+    get_arr "tools" body
+    |> List.map (fun tool ->
+           jobj
+             [
+               ("type", jstr "function");
+               ( "function",
+                 jobj
+                   [
+                     ("name", jstr (get_str_d "name" tool ""));
+                     ( "description",
+                       jstr (get_str_d "description" tool "") );
+                     ( "parameters",
+                       Option.value (get "parameters" tool)
+                         ~default:(jobj [ ("type", jstr "object") ]) );
+                     ("strict", jbool false);
+                   ] );
+             ])
+  in
+  let max_tokens =
+    match get_int "max_output_tokens" body with
+    | Some value when value > 0 -> min value 256000
+    | _ -> 32000
+  in
+  let fields =
+    [
+      ("model", jstr (get_str_d "model" body ""));
+      ( "messages",
+        jarr
+          (chat_messages_of_input
+             (get_str_d "instructions" body "")
+             (get_arr "input" body)) );
+      ("tools", jarr tools);
+      ("stream", jbool (get_bool "stream" body = Some true));
+      ( "stream_options",
+        jobj [ ("include_usage", jbool true) ] );
+      ("max_completion_tokens", jint max_tokens);
+    ]
+  in
+  let fields =
+    List.fold_left
+      (fun acc field ->
+        match get field body with
+        | Some value -> acc @ [ (field, value) ]
+        | None -> acc)
+      fields [ "temperature"; "top_p" ]
+  in
+  jobj fields
+
+(* Responses-native free models: core puts the system parts in a
+   leading developer input message, never an instructions field
+   (lib/provider_responses.ml lower_system). *)
+let responses_free_body body =
+  let developer =
+    jobj
+      [
+        ("type", jstr "message");
+        ("role", jstr "developer");
+        ("content", jstr (get_str_d "instructions" body ""));
+      ]
+  in
+  body
+  |> drop_fields [ "instructions" ]
+  |> set_field "input" (jarr (developer :: get_arr "input" body))
+
+(* Chat completion object -> Responses object, so the existing
+   output-item translation (tool mapping) applies unchanged. *)
+let chat_response_to_responses response =
+  let choice =
+    match get_arr "choices" response with first :: _ -> first | [] -> jobj []
+  in
+  let message = Option.value (get "message" choice) ~default:(jobj []) in
+  let reasoning = get_str_d "reasoning_content" message "" in
+  let text =
+    match get "content" message with
+    | Some (Json.String s) -> s
+    | Some (Json.Array parts) ->
+        parts
+        |> List.map (fun part -> get_str_d "text" part "")
+        |> String.concat ""
+    | _ -> ""
+  in
+  let calls =
+    get_arr "tool_calls" message
+    |> List.map (fun call ->
+           let fn = Option.value (get "function" call) ~default:(jobj []) in
+           jobj
+             [
+               ("type", jstr "function_call");
+               ("call_id", jstr (get_str_d "id" call ""));
+               ("name", jstr (get_str_d "name" fn ""));
+               ("arguments", jstr (get_str_d "arguments" fn "{}"));
+               ("status", jstr "completed");
+             ])
+  in
+  let output =
+    (if reasoning <> "" then
+       [
+         jobj
+           [
+             ("type", jstr "reasoning");
+             ( "summary",
+               jarr
+                 [
+                   jobj
+                     [
+                       ("type", jstr "summary_text");
+                       ("text", jstr reasoning);
+                     ];
+                 ] );
+           ];
+       ]
+     else [])
+    @ (if text <> "" || calls = [] then
+         [
+           jobj
+             [
+               ("type", jstr "message");
+               ( "id",
+                 jstr
+                   ("msg_"
+                   ^ String.sub
+                       (hash_hex (get_str_d "id" response ""))
+                       0 16) );
+               ("role", jstr "assistant");
+               ("status", jstr "completed");
+               ( "content",
+                 jarr
+                   [
+                     jobj
+                       [
+                         ("type", jstr "output_text");
+                         ("text", jstr text);
+                         ("annotations", jarr []);
+                       ];
+                   ] );
+             ];
+         ]
+       else [])
+    @ calls
+  in
+  let usage = Option.value (get "usage" response) ~default:(jobj []) in
+  let int_field name =
+    Option.value (get_int name usage) ~default:0
+  in
+  jobj
+    [
+      ("id", jstr (get_str_d "id" response ""));
+      ("object", jstr "response");
+      ("status", jstr "completed");
+      ("model", jstr (get_str_d "model" response ""));
+      ("output", jarr output);
+      ( "usage",
+        jobj
+          [
+            ("input_tokens", jint (int_field "prompt_tokens"));
+            ("output_tokens", jint (int_field "completion_tokens"));
+            ("total_tokens", jint (int_field "total_tokens"));
+          ] );
+    ]
+
 let handle_responses fd request =
   let client_model = get_str_d "model" request "" in
   let stream = get_bool "stream" request = Some true in
   (* session id first for companion headers; the real affinity is
      derived inside translate_request, route resolution only needs a
      stable placeholder when the model is free: *)
-  let provisional_session =
-    "ses_" ^ String.sub (hash_hex client_model) 0 24
-  in
+  let provisional_session = session_id_of_seed client_model in
   match resolve_route ~session_id:provisional_session client_model with
   | Error (status, message) ->
       respond_json fd ~status ~extra_headers:[]
@@ -3907,6 +4288,15 @@ let handle_responses fd request =
         if route.kind = "free" then
           { route with extra_headers = companion_headers ~session_id }
         else route
+      in
+      let free_chat =
+        route.kind = "free" && free_protocol route.model = "chat"
+      in
+      let body_json =
+        if free_chat then chat_body_of_responses body_json
+        else if route.kind = "free" && free_protocol route.model = "responses"
+        then responses_free_body body_json
+        else body_json
       in
       let body = Json.to_string body_json in
       if stream then begin
@@ -3946,14 +4336,252 @@ let handle_responses fd request =
         let line_buf = Buffer.create 4096 in
         let collected = Buffer.create 4096 in
         let saw_sse = ref false in
+        (* Chat-completions stream accumulation: text deltas stream
+           through as Responses deltas; tool calls and reasoning are
+           emitted whole at finish (same buffering the Responses path
+           applies to function calls). *)
+        let chat_text = Buffer.create 1024 in
+        let chat_reasoning = Buffer.create 256 in
+        let chat_calls = Hashtbl.create 8 in
+        let chat_usage = ref (jobj []) in
+        let chat_id = ref "" in
+        let chat_started = ref false in
+        let chat_finished = ref false in
+        let chat_message_id () =
+          "msg_" ^ String.sub (hash_hex !chat_id) 0 16
+        in
+        let chat_start () =
+          if not !chat_started then begin
+            chat_started := true;
+            let response =
+              jobj
+                [
+                  ("id", jstr !chat_id);
+                  ("object", jstr "response");
+                  ("status", jstr "in_progress");
+                  ("model", jstr client_model);
+                  ("output", jarr []);
+                ]
+            in
+            sse_event state "response.created"
+              (jobj [ ("response", response) ]);
+            sse_event state "response.output_item.added"
+              (jobj
+                 [
+                   ("output_index", jint 0);
+                   ( "item",
+                     jobj
+                       [
+                         ("type", jstr "message");
+                         ("id", jstr (chat_message_id ()));
+                         ("role", jstr "assistant");
+                         ("status", jstr "in_progress");
+                         ("content", jarr []);
+                       ] );
+                 ]);
+            sse_event state "response.content_part.added"
+              (jobj
+                 [
+                   ("output_index", jint 0);
+                   ("content_index", jint 0);
+                   ("item_id", jstr (chat_message_id ()));
+                   ( "part",
+                     jobj
+                       [
+                         ("type", jstr "output_text");
+                         ("text", jstr "");
+                         ("annotations", jarr []);
+                       ] );
+                 ])
+          end
+        in
+        let chat_finish () =
+          if !chat_started && not !chat_finished then begin
+            chat_finished := true;
+            let calls =
+              Hashtbl.fold
+                (fun index (id, name, args) acc ->
+                  ( index,
+                    jobj
+                      [
+                        ("id", jstr id);
+                        ("type", jstr "function");
+                        ( "function",
+                          jobj
+                            [
+                              ("name", jstr name);
+                              ("arguments", jstr (Buffer.contents args));
+                            ] );
+                      ] )
+                  :: acc)
+                chat_calls []
+              |> List.sort (fun (a, _) (b, _) -> compare a b)
+              |> List.map snd
+            in
+            let response =
+              chat_response_to_responses
+                (jobj
+                   [
+                     ("id", jstr !chat_id);
+                     ("model", jstr route.model);
+                     ( "choices",
+                       jarr
+                         [
+                           jobj
+                             [
+                               ( "message",
+                                 jobj
+                                   [
+                                     ("role", jstr "assistant");
+                                     ( "content",
+                                       jstr (Buffer.contents chat_text) );
+                                     ( "reasoning_content",
+                                       jstr
+                                         (Buffer.contents chat_reasoning)
+                                     );
+                                     ("tool_calls", jarr calls);
+                                   ] );
+                             ];
+                         ] );
+                     ("usage", !chat_usage);
+                   ])
+            in
+            let text = Buffer.contents chat_text in
+            sse_event state "response.output_text.done"
+              (jobj
+                 [
+                   ("output_index", jint 0);
+                   ("content_index", jint 0);
+                   ("item_id", jstr (chat_message_id ()));
+                   ("text", jstr text);
+                 ]);
+            sse_event state "response.content_part.done"
+              (jobj
+                 [
+                   ("output_index", jint 0);
+                   ("content_index", jint 0);
+                   ("item_id", jstr (chat_message_id ()));
+                   ( "part",
+                     jobj
+                       [
+                         ("type", jstr "output_text");
+                         ("text", jstr text);
+                         ("annotations", jarr []);
+                       ] );
+                 ]);
+            sse_event state "response.output_item.done"
+              (jobj
+                 [
+                   ("output_index", jint 0);
+                   ( "item",
+                     jobj
+                       [
+                         ("type", jstr "message");
+                         ("id", jstr (chat_message_id ()));
+                         ("role", jstr "assistant");
+                         ("status", jstr "completed");
+                         ( "content",
+                           jarr
+                             [
+                               jobj
+                                 [
+                                   ("type", jstr "output_text");
+                                   ("text", jstr text);
+                                   ("annotations", jarr []);
+                                 ];
+                             ] );
+                       ] );
+                 ]);
+            get_arr "output" response
+            |> List.iteri (fun index item ->
+                   if get_str_d "type" item "" = "function_call" then
+                     emit_translated_item state (index + 1) item);
+            sse_event state "response.completed"
+              (jobj
+                 [
+                   ( "response",
+                     translate_response ctx ~client_model response );
+                 ])
+          end
+        in
+        let process_chat_chunk chunk =
+          (match get_str "id" chunk with
+           | Some id -> chat_id := id
+           | None -> ());
+          (match get "usage" chunk with
+           | Some (Json.Object _ as usage) -> chat_usage := usage
+           | _ -> ());
+          match get_arr "choices" chunk with
+          | [] -> ()
+          | choice :: _ ->
+              let delta =
+                Option.value (get "delta" choice) ~default:(jobj [])
+              in
+              (match get_str "reasoning_content" delta with
+               | Some text -> Buffer.add_string chat_reasoning text
+               | None -> ());
+              (match get_str "content" delta with
+               | Some text when text <> "" ->
+                   chat_start ();
+                   Buffer.add_string chat_text text;
+                   sse_event state "response.output_text.delta"
+                     (jobj
+                        [
+                          ("output_index", jint 0);
+                          ("content_index", jint 0);
+                          ("item_id", jstr (chat_message_id ()));
+                          ("delta", jstr text);
+                        ])
+               | _ -> ());
+              List.iter
+                (fun call ->
+                  let index =
+                    Option.value (get_int "index" call) ~default:0
+                  in
+                  let fn =
+                    Option.value (get "function" call) ~default:(jobj [])
+                  in
+                  let id, name, args =
+                    match Hashtbl.find_opt chat_calls index with
+                    | Some found -> found
+                    | None -> ("", "", Buffer.create 256)
+                  in
+                  let id =
+                    match get_str "id" call with
+                    | Some value when value <> "" -> value
+                    | _ -> id
+                  in
+                  let name =
+                    match get_str "name" fn with
+                    | Some value when value <> "" -> value
+                    | _ -> name
+                  in
+                  Buffer.add_string args
+                    (get_str_d "arguments" fn "");
+                  Hashtbl.replace chat_calls index (id, name, args))
+                (get_arr "tool_calls" delta);
+              (match get_str "finish_reason" choice with
+               | Some reason when reason <> "" ->
+                   chat_start ();
+                   chat_finish ()
+               | _ -> ())
+        in
         let process_line line =
           let line = trim line in
           if starts_with line "data:" then begin
             saw_sse := true;
             let data = trim (String.sub line 5 (String.length line - 5)) in
-            if data <> "[DONE]" then
+            if data = "[DONE]" then begin
+              if free_chat then begin
+                chat_start ();
+                chat_finish ()
+              end
+            end
+            else
               match parse_json data with
-              | Some event -> handle_stream_event state event
+              | Some event ->
+                  if free_chat then process_chat_chunk event
+                  else handle_stream_event state event
               | None -> ()
           end
         in
@@ -4012,7 +4640,10 @@ let handle_responses fd request =
                if not !saw_sse then
                  (* upstream answered plain JSON to a stream request *)
                  match parse_json (Buffer.contents collected) with
-                 | Some response -> emit_response_as_stream state response
+                 | Some response ->
+                     emit_response_as_stream state
+                       (if free_chat then chat_response_to_responses response
+                        else response)
                  | None ->
                      sse_event state "error"
                        (error_json
@@ -4056,7 +4687,9 @@ let handle_responses fd request =
               match parse_json text with
               | Some response ->
                   respond_json fd ~status:200 ~extra_headers
-                    (translate_response ctx ~client_model response)
+                    (translate_response ctx ~client_model
+                       (if free_chat then chat_response_to_responses response
+                        else response))
               | None -> (
                   (* upstream streamed despite stream=false: take the
                      completed response out of the SSE *)
