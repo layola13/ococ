@@ -8,6 +8,7 @@ import { asArray, unwrap } from "./src/lib/api.js";
 import { formatBytes, formatPercent, formatUptime, progressColor, fpsColor } from "./src/lib/hostmetrics.js";
 import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentioned } from "./src/lib/mention.js";
 import { createPendingTracker, normPendingForms, normPendingPerms } from "./src/lib/pending.js";
+import { applyLiveEvent } from "./src/lib/live.js";
 import { HISTORY_PAGE_SIZE, historyPath, parseHistoryPage } from "./src/lib/history.js";
 import { themeById, THEMES } from "./src/lib/theme.js";
 import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, KITTY_SERIAL_MAX, parsePtyFrame, createPtyDecoder, tabPtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
@@ -5386,5 +5387,103 @@ ok(formatUptime(8 * 86400 + 22 * 3600) === "8天 22小时", "hm uptime days");
 ok(progressColor(52) === "ok" && progressColor(65) === "warn" && progressColor(85) === "error".replace("error","bad"), "hm progress thresholds");
 ok(progressColor(null) === "", "hm progress null");
 ok(fpsColor(161) === "ok" && fpsColor(40) === "warn" && fpsColor(20) === "bad", "hm fps color");
+
+
+// --- live delta step segmentation (connectivity scan residual 6) ---
+// Backend: each step rotates assistantMessageID, text/reasoning
+// ordinals restart at 0; ended carries full text. The old
+// single liveText glued text/tool/text and rendered fixed
+// reasoning->text->tools order with no ended reconciliation.
+{
+  const ev = (type, data) => classifyEvent(JSON.stringify({ type, data: { sessionID: "s", ...data } }));
+  const feed = (list) => list.reduce((segs, e) => applyLiveEvent(segs, e), []);
+  const shape = (segs) => segs.map((x) => x.kind + ":" + (x.kind === "tool" ? x.label : x.text)).join("|");
+  const tool = (assistantMessageID, id, label) =>
+    ({ ...ev("session.tool.called", { assistantMessageID, id }), toolKey: id, toolLabel: label });
+  const d = ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "x" });
+  ok(d.kind === "text" && d.phase === "delta" && d.assistantMessageID === "A1" && d.ordinal === 0 && d.delta === "x",
+    "live classify text.delta id/ordinal/phase");
+  const e1 = ev("session.text.ended", { assistantMessageID: "A1", ordinal: 0, text: "full" });
+  ok(e1.kind === "text" && e1.phase === "ended" && e1.text === "full" && !e1.delta,
+    "live classify text.ended full text, no delta");
+  ok(ev("session.reasoning.started", { assistantMessageID: "A1", ordinal: 0 }).phase === "started",
+    "live classify reasoning.started");
+  const r1 = ev("session.reasoning.ended", { assistantMessageID: "A1", ordinal: 0, text: "think" });
+  ok(r1.kind === "reasoning" && r1.phase === "ended" && r1.text === "think",
+    "live classify reasoning.ended");
+  ok(ev("session.tool.called", { assistantMessageID: "A1", id: "c1" }).assistantMessageID === "A1",
+    "live classify tool assistantMessageID");
+  ok(shape(feed([
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "先看" }),
+    tool("A1", "c1", "bash · running"),
+    ev("session.text.delta", { assistantMessageID: "A2", ordinal: 0, delta: "再看" }),
+  ])) === "text:先看|tool:bash · running|text:再看", "live multi-step text/tool/text separate+ordered");
+  ok(shape(feed([
+    ev("session.reasoning.delta", { assistantMessageID: "A1", ordinal: 0, delta: "想" }),
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "说" }),
+    tool("A1", "c1", "bash"),
+    ev("session.text.delta", { assistantMessageID: "A2", ordinal: 0, delta: "结" }),
+  ])) === "reasoning:想|text:说|tool:bash|text:结", "live interleave order, not fixed reasoning/text/tools");
+  ok(shape(feed([
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "ab" }),
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "cd" }),
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 1, delta: "ef" }),
+  ])) === "text:abcd|text:ef", "live same ordinal appends, ordinal 1 separate");
+  ok(shape(feed([
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "abc" }),
+    ev("session.text.ended", { assistantMessageID: "A1", ordinal: 0, text: "abcdef" }),
+  ])) === "text:abcdef", "live ended fills missed delta without duplicating shown text");
+  let segs = feed([ev("session.text.ended", { assistantMessageID: "A1", ordinal: 0, text: "only" })]);
+  ok(shape(segs) === "text:only", "live ended alone creates segment (disconnect)");
+  segs = applyLiveEvent(segs, ev("session.text.ended", { assistantMessageID: "A1", ordinal: 0, text: "only" }));
+  ok(shape(segs) === "text:only" && segs.length === 1, "live ended idempotent");
+  segs = applyLiveEvent(segs, ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "LATE" }));
+  ok(shape(segs) === "text:only", "live late delta after ended ignored");
+  ok(shape(feed([
+    ev("session.text.started", { assistantMessageID: "A1", ordinal: 0 }),
+    tool("A1", "c1", "bash"),
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "hi" }),
+  ])) === "text:hi|tool:bash", "live started anchors order before tool");
+  ok(shape(feed([
+    tool("A1", "c1", "bash · running"),
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "mid" }),
+    { ...ev("session.tool.success", { assistantMessageID: "A1", id: "c1" }), toolKey: "c1", toolLabel: "bash · done" },
+    tool("A2", "c1", "bash · running"),
+  ])) === "tool:bash · done|text:mid|tool:bash · running", "live tool updates in place, same id next step separate");
+  ok(shape(feed([
+    ev("session.text.delta", { delta: "one" }),
+    { ...ev("session.tool.called", { id: "c9" }), toolKey: "c9", toolLabel: "bash" },
+    ev("session.text.delta", { delta: "two" }),
+  ])) === "text:one|tool:bash|text:two", "live legacy events without ids still separate");
+  ok(shape(feed([
+    ev("session.reasoning.delta", { assistantMessageID: "A1", ordinal: 0, delta: "th" }),
+    ev("session.reasoning.ended", { assistantMessageID: "A1", ordinal: 0, text: "thinking" }),
+  ])) === "reasoning:thinking", "live reasoning ended reconciles");
+  const before = feed([ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "a" })]);
+  const snapshot = JSON.stringify(before);
+  applyLiveEvent(before, ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "b" }));
+  ok(JSON.stringify(before) === snapshot && before.length === 1, "live input segments not mutated");
+  ok(shape(feed([
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "old" }),
+    ev("session.text.ended", { assistantMessageID: "A1", ordinal: 0, text: "old" }),
+    ev("session.text.started", { assistantMessageID: "A1", ordinal: 0 }),
+    ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "new" }),
+  ])) === "text:old|text:new", "live ordinal reuse after ended starts fresh segment");
+  ok(shape(feed([
+    ev("session.text.delta", { delta: "one" }),
+    ev("session.text.ended", { text: "one" }),
+    ev("session.text.delta", { delta: "two" }),
+  ])) === "text:one|text:two", "live legacy delta after ended is next block");
+  ok(feed([ev("session.text.delta", { assistantMessageID: "A1", ordinal: 0, delta: "" })]).length === 0,
+    "live empty delta creates no segment");
+  const appSrc = readFileSync(new URL("./src/App.jsx", import.meta.url), "utf8");
+  const chatSrc = readFileSync(new URL("./src/components/ChatPane.jsx", import.meta.url), "utf8");
+  ok(/applyLiveEvent/.test(appSrc) && /liveSegments/.test(appSrc) && !/liveText|liveReasoning|liveTools/.test(appSrc),
+    "live wiring: App segments by step, no single-string live state");
+  ok(/liveSegments/.test(chatSrc) && !/liveText|liveReasoning|liveTools/.test(chatSrc),
+    "live wiring: ChatPane renders segments in arrival order");
+  ok((appSrc.match(/liveSegments: \[\]/g) || []).length >= 3,
+    "live wiring: send/done/session-switch clear segments");
+}
 
 console.log(`cxu-web web-src tests: ${n} passed`);

@@ -95,10 +95,24 @@ export function classifyEvent(raw) {
     || pick(p.part || {}, "sessionID", "sessionId") || pick(p.message || {}, "sessionID", "sessionId")
     || pick(p.properties || {}, "sessionID", "sessionId")
     || pick(p.form || {}, "sessionID", "sessionId") || null;
-  const delta = pick(p, "delta", "text") || pick(p.part || {}, "text", "delta") || "";
+  // Streaming segment identity (server_events.ml): every step
+  // rotates assistantMessageID and resets ordinal (text and
+  // reasoning counted separately); started/delta/ended carry
+  // it, ended carries the full text. Expose all of it so the
+  // live view can segment by step instead of gluing every
+  // delta into one string. delta is chunk-only; the ended
+  // full text rides in `text`, never in `delta`, so no caller
+  // can append the whole block a second time.
+  const assistantMessageID = pick(p, "assistantMessageID", "assistantMessageId")
+    || pick(p.part || {}, "assistantMessageID") || pick(p.message || {}, "assistantMessageID") || null;
+  const ordinalRaw = pick(p, "ordinal");
+  const ordinal = typeof ordinalRaw === "number" && Number.isFinite(ordinalRaw) ? ordinalRaw : null;
+  let phase = null;
+  const phaseMatch = type.match(/\.(started|delta|ended)$/);
+  if (phaseMatch) phase = phaseMatch[1];
   let kind = "other";
-  if (/reasoning\.delta|thinking\.delta/.test(type)) kind = "reasoning";
-  else if (/text\.delta|message\.delta|content\.delta/.test(type)) kind = "text";
+  if (/reasoning\.(started|delta|ended)|thinking\.(started|delta|ended)/.test(type)) kind = "reasoning";
+  else if (/text\.(started|delta|ended)|message\.delta|content\.delta/.test(type)) kind = "text";
   else if (/permission\.(asked|requested|request)/.test(type)) kind = "permission";
   else if (/permission\.replied/.test(type)) kind = "permission-done";
   else if (/form\.created/.test(type)) kind = "form";
@@ -107,5 +121,9 @@ export function classifyEvent(raw) {
   else if (/tool/.test(type)) kind = "tool";
   else if (/execution\.(succeeded|failed|interrupted)|session\.idle|turn\.(ended|complete)/.test(type)) kind = "done";
   else if (/session\.(created|updated|deleted|renamed|archived|unarchived|agent\.selected|model\.selected)/.test(type)) kind = "sessions";
-  return { type, p, sid: sid ? String(sid) : null, delta, kind };
+  const delta = phase === "ended" || phase === "started" ? ""
+    : pick(p, "delta") || pick(p.part || {}, "delta") || (kind === "text" || kind === "reasoning" ? pick(p, "text") || pick(p.part || {}, "text") || "" : "");
+  const text = phase === "ended" ? String(pick(p, "text") ?? pick(p.part || {}, "text") ?? "") : "";
+  return { type, p, sid: sid ? String(sid) : null, delta, text, phase,
+    assistantMessageID: assistantMessageID ? String(assistantMessageID) : null, ordinal, kind };
 }

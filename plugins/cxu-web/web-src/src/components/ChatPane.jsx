@@ -113,7 +113,7 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
   useEffect(() => {
     const sc = scrollRef.current;
     if (sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 260) sc.scrollTop = sc.scrollHeight;
-  }, [pane.messages, pane.liveText, pane.liveReasoning, pane.running]);
+  }, [pane.messages, pane.liveSegments, pane.running]);
 
   const addFiles = (files) => {
     for (const f of files) {
@@ -171,7 +171,6 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
     setSending(false);
     if (taRef.current) taRef.current.focus();
   };
-  const liveTools = Object.values(pane.liveTools || {});
   return (
     <section className="pane">
       <div className="pane-head">
@@ -211,12 +210,14 @@ export default function ChatPane({ t, pane, sessions, models, agents, modelSel, 
           {pane.running && (
             <article className="msg live">
               <div className="role"><span>{t("assistant")}</span><span>{t("running")}…</span></div>
-              {pane.liveReasoning && <details className="part reasoning"><summary>{t("reasoning")}</summary><div className="pb">{pane.liveReasoning}</div></details>}
-              <div className="body">
-                {pane.liveText && <div dangerouslySetInnerHTML={{ __html: markdown(pane.liveText) }} />}
-                <span className="cursor-blink" />
-              </div>
-              {liveTools.map((x, i) => <details key={i} className="part"><summary>{x}</summary></details>)}
+              {(pane.liveSegments || []).map((seg) => seg.kind === "reasoning" ? (
+                seg.text ? <details key={seg.key} className="part reasoning"><summary>{t("reasoning")}</summary><div className="pb">{seg.text}</div></details> : null
+              ) : seg.kind === "tool" ? (
+                <details key={seg.key} className="part"><summary>{seg.label}</summary></details>
+              ) : seg.text ? (
+                <div key={seg.key} className="body"><div dangerouslySetInnerHTML={{ __html: markdown(seg.text) }} /></div>
+              ) : null)}
+              <span className="cursor-blink" />
             </article>
           )}
         </div>

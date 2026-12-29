@@ -1418,6 +1418,43 @@ pty 无授权 401、授权 200、PTY create running、
 DELETE 204，验完停进程。残留：浏览器真机未验（真
 程序 ERM 帧呈现未亲验）。
 
+
+前端 delta step 粘连已补（2026-12-30，划掉连通性
+扫描残留 6，红探针先行 0 pass/19 fail 后转绿）：
+后端每步轮换 assistantMessageID、text/reasoning
+ordinal 各自从 0 重计，started/delta/ended 带
+assistantMessageID+ordinal、ended 带全文
+（server_events.ml），前端旧实现只取 delta 文本
+拼单一 liveText/liveReasoning、固定序
+reasoning→text→tools 渲染，多步文本-工具-文本
+无分隔粘连且 ended 全文不处理。现 classifyEvent
+暴露 assistantMessageID/ordinal/phase，delta 只带
+增量、ended 全文走 text 字段；新 lib/live.js 按
+（assistantMessageID, kind, ordinal）与
+（assistantMessageID, tool id）分段、按到达序
+（后端块首尾先 flush 待发 delta，SSE 单流到达序
+即模型序）保存，started 先锚定位置、工具事件
+原位更新标签不移位，ChatPane 按段序交错渲染
+reasoning/text/tool。ended 到达以全文替换该段
+对账（补断线丢的 delta、不重复已显示），无
+started/delta 的 ended 自建段、重复 ended 幂等、
+ended 后迟到 delta 忽略、ordinal 复用经 started
+开新段；无 id 的旧形状事件按相邻同类续段、
+异类/工具隔开仍分段。发送新回合、回合结束、
+切会话清段，running/perms/forms 语义不变。
+web-src 测试 1486 项（+23，基线 1463），bundle
+350,527B 重建两次字节一致（sha256
+6a3c1512…），serve 真起（127.0.0.1 随机端口、
+隔离 HOME、密码鉴权）status/pty 无授权 401、
+basic status 200、shell 与 bundle 字节一致、
+PTY create running、DELETE 204 后列表空，验完
+停进程。残留：浏览器真机未验（多步交错渲染
+未亲验）；compaction 事件与
+message.content.updated 不刷新为扫描残留 7，
+不在本节、仍残留；整回合断线靠重连
+loadHistory 对账（既有），工具段仍只显标签
+（input delta 不展示，既有口径）。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由

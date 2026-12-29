@@ -11,12 +11,13 @@ import { classifyEvent, normModels, normSession } from "./lib/normalize.js";
 import { mentionFiles, mergeMentioned } from "./lib/mention.js";
 import { createPendingTracker, normPendingForms, normPendingPerms } from "./lib/pending.js";
 import { historyPath, parseHistoryPage } from "./lib/history.js";
+import { applyLiveEvent } from "./lib/live.js";
 
 // Workbench composition mirroring cxu shell/: top bar,
 // history sidebar, conversation panes (split), right
 // workspace panel. Backend is ococ serve only.
 const emptyPane = (idx) => ({ idx, sessionId: null, messages: [], cursor: null, hasOlder: false,
-  running: false, attachments: [], mentioned: [], liveText: "", liveReasoning: "", liveTools: {}, perms: {}, forms: {} });
+  running: false, attachments: [], mentioned: [], liveSegments: [], perms: {}, forms: {} });
 
 export default function App() {
   const [lang, setLangState] = useState(() => store.get("lang", navigator.language.startsWith("zh") ? "zh" : "en"));
@@ -195,7 +196,7 @@ export default function App() {
         ...mentioned.files];
       const sentAttachments = cur.attachments;
       const sentMentioned = cur.mentioned;
-      updatePane(pane.idx, (p) => ({ ...p, sessionId, running: true, liveText: "", liveReasoning: "", liveTools: {},
+      updatePane(pane.idx, (p) => ({ ...p, sessionId, running: true, liveSegments: [],
         attachments: [], mentioned: [],
         messages: [...p.messages, { role: "user", parts: [...(text ? [{ type: "text", text }] : []),
           ...sentAttachments.map((a) => ({ type: "file", url: a.uri, filename: a.name, mime: a.mime }))] }] }));
@@ -272,8 +273,11 @@ export default function App() {
         return;
       }
       if (!pane) pane = ps.find((x) => x.running) || ps[0];
-      if (ev.kind === "reasoning") updatePane(pane.idx, (p) => ({ ...p, running: true, liveReasoning: p.liveReasoning + ev.delta }));
-      else if (ev.kind === "text") updatePane(pane.idx, (p) => ({ ...p, running: true, liveText: p.liveText + ev.delta }));
+      // Live content segments by step/ordinal (lib/live.js):
+      // text/reasoning/tool keep true interleave order and
+      // ended full text reconciles missed deltas.
+      if (ev.kind === "reasoning" || ev.kind === "text")
+        updatePane(pane.idx, (p) => ({ ...p, running: true, liveSegments: applyLiveEvent(p.liveSegments, ev) }));
       else if (ev.kind === "tool") {
         const part = ev.p.part || ev.p;
         const name = pick(part, "tool", "name") || pick(ev.p, "tool", "name") || null;
@@ -282,10 +286,12 @@ export default function App() {
             : /tool\.called/.test(ev.type) ? "running" : "");
         const key = String(pick(part, "id", "callID") || name || "tool");
         updatePane(pane.idx, (p) => {
-          const prev = p.liveTools[key];
-          const prevName = prev ? String(prev).split(" · ")[0] : null;
+          const prev = [...p.liveSegments].reverse().find((x) => x.kind === "tool" && x.toolKey === key
+            && (!x.assistantMessageID || !ev.assistantMessageID || x.assistantMessageID === ev.assistantMessageID));
+          const prevName = prev ? String(prev.label).split(" · ")[0] : null;
           const label = (name || prevName || "tool") + (st ? " · " + st : "");
-          return { ...p, running: true, liveTools: { ...p.liveTools, [key]: label } };
+          return { ...p, running: true,
+            liveSegments: applyLiveEvent(p.liveSegments, { ...ev, toolKey: key, toolLabel: label }) };
         });
       } else if (ev.kind === "permission") {
         const id = String(pick(ev.p, "id", "requestID", "requestId") || Date.now());
@@ -312,7 +318,7 @@ export default function App() {
       } else if (ev.kind === "started") {
         updatePane(pane.idx, (p) => ({ ...p, running: true }));
       } else if (ev.kind === "done") {
-        updatePane(pane.idx, (p) => ({ ...p, running: false, liveText: "", liveReasoning: "", liveTools: {} }));
+        updatePane(pane.idx, (p) => ({ ...p, running: false, liveSegments: [] }));
         if (/failed/.test(ev.type)) {
           const err = ev.p.error;
           const msg = (err && typeof err === "object" ? (err.message || err.type) : err) || pick(ev.p, "message") || ev.type;
@@ -347,7 +353,9 @@ export default function App() {
         openedOnce = true;
       };
       es.onmessage = (e) => handle(e.data);
-      for (const name of ["session.text.delta", "session.reasoning.delta", "session.tool.called", "session.tool.progress",
+      for (const name of ["session.text.started", "session.text.delta", "session.text.ended",
+        "session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended",
+        "session.tool.called", "session.tool.progress", "session.tool.success", "session.tool.failed",
         "session.message.content.updated", "session.execution.succeeded", "session.execution.failed",
         "session.execution.interrupted", "permission.asked", "session.created", "session.updated"])
         es.addEventListener(name, (e) => handle(e.data));
