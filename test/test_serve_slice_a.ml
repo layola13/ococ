@@ -503704,5 +503704,795 @@ finish") reqh with
         "Ok[1] Tool_call c938 f {} native=google={\"thoughtSignature\":\"cs938\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r938 native=google={\"thoughtSignature\":\"rs938\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs938\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D939 Ai_core hundred-forty-third deep
+     boundary remainder: rotation D936 Ai_core
+     hundred-forty-second/D937 Provider_openai
+     hundred-forty-second/D938 Provider_gemini
+     hundred-forty-second, next Ai_core
+     hundred-forty-third; self-take
+     continuation, D936-D938 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred forty-two prior faces still has
+     a full remainder (167/256 values differ
+     from D936 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D936 with
+     939/1878 values (gen939 flips 190/190
+     gen572 pairs forward a->b, same as D933,
+     opposite D936 direction; pair142 reverse
+     per D936 state, see gen939.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A939 = Ai_core in
+   let module M939 = Ai_core.Media in
+   let module C939 = Ai_core.Cache_policy in
+   let js939 = Json.to_string in
+   let parse939 s939 =
+     match Json.parse s939 with Ok j939 -> j939 | Error _ -> failwith s939
+   in
+   let b939 = string_of_bool in
+   let mjs939 =
+     let rec go939 = function
+       | Message.Null -> "null"
+       | Message.Bool x939 -> string_of_bool x939
+       | Message.Int i939 -> string_of_int i939
+       | Message.Float f939 -> string_of_float f939
+       | Message.String s939 -> "\"" ^ s939 ^ "\""
+       | Message.Array xs939 ->
+           "[" ^ String.concat "," (List.map go939 xs939) ^ "]"
+       | Message.Object fs939 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k939, v939) -> "\"" ^ k939 ^ "\":" ^ go939 v939) fs939)
+           ^ "}"
+     in
+     go939
+   in
+   let fo939 = function None -> "None" | Some f939 -> string_of_float f939 in
+   let hex939 s939 =
+     String.concat ""
+       (List.init (String.length s939)
+          (fun i939 -> Printf.sprintf "%02x" (Char.code s939.[i939])))
+   in
+   let collected939 = ref [] in
+   let p939 _label939 v939 = collected939 := v939 :: !collected939 in
+  (
+  (* token *)
+  p939 "sub zero neg" (fo939 (A939.subtract_tokens (Some 0.) (Some (-939.))));
+  p939 "sub inf neginf" (fo939 (A939.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p939 "sub nan" (fo939 (A939.subtract_tokens (Some nan) (Some nan)));
+  p939 "sub tiny" (fo939 (A939.subtract_tokens (Some 1878.) (Some 939.5)));
+  p939 "sum frac pair" (fo939 (A939.sum_tokens [Some 939.5; Some (-939.5); None]));
+  p939 "sum big" (fo939 (A939.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p939 "sum two none" (fo939 (A939.sum_tokens [None; None]));
+  p939 "sum cancel" (fo939 (A939.sum_tokens [Some 1.939; Some (-0.939); Some 1878.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p939 "visible neg o" (string_of_float (A939.visible_output_tokens (usage (Some 1878.) (Some 1878.))));
+  p939 "visible r half" (string_of_float (A939.visible_output_tokens (usage (Some (-939.)) (Some 0.))));
+  p939 "visible neg pos r" (string_of_float (A939.visible_output_tokens (usage None None)));
+  p939 "visible none r" (string_of_float (A939.visible_output_tokens (usage (Some 939.) (Some (-1878.)))));
+  (* tool result *)
+  p939 "trv text type" (js939 (A939.tool_result_value ~result_type:"error" (Json.String "e939")));
+  p939 "trv default type" (js939 (A939.tool_result_value (Json.Array [Json.Number "939"])));
+  p939 "trv empty type" (js939 (A939.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p939 "trv caps error" (js939 (A939.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p939 ("is_trv2 "^s) (b939 (A939.is_tool_result_value (parse939 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"939"}|};
+     {|{"type":"content","value":939}|}; {|{"type":"content","value":[{"type":"file","uri":"u939"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|939|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p939 ("san2 "^l) (hex939 (A939.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny939");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p939 "sanjson str top" (js939 (A939.sanitize_json (Json.String "a939\xed\xb0\x80")));
+  p939 "sanjson key surrogate" (js939 (A939.sanitize_json (Json.Object [("k939\xed\xa0\x80",Json.String "v939")])));
+  p939 "sanjson nested arr" (js939 (A939.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b939",Json.Array [Json.Object [("c939",Json.String "\xed\xb0\x80939")]])]])])));
+  (* allow *)
+  p939 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A939.Allow.atom lor A939.Allow.collection) (A939.Allow.all land A939.Allow.special) (A939.Allow.bool land A939.Allow.str) (lnot 939) (A939.Allow.infinity land A939.Allow.neg_infinity) (A939.Allow.arr lor A939.Allow.obj) (A939.Allow.num land A939.Allow.bool) (A939.Allow.str lor A939.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p939 ("repair2 "^String.escaped s) (String.escaped (A939.repair_json s)))
+    [{|{"i":939,}|}; "{'j':1878}"; {|"\udc00\ud800"|}; {|"\u939"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js939 (match allow with None -> A939.parse_partial s | Some a -> A939.parse_partial ~allow:a s)
+    with A939.Partial_json m -> "Partial:"^m | A939.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p939 ("pp2 "^String.escaped s) (pp s))
+    ["0x939"; "[939,1878)"; {|{"a":939)}|}; "\"x939\"z"; "[939:1878]"; "null939"; "true939"; "false939";
+     "[.939]"; "+939"; "939e+"; ".939"; "\"t939"; "[939,1878;]"; {|{'a':939}|};
+     "[939e999]"; "\t[939]\r"];
+  p939 "pp allow num str2" (pp ~allow:A939.Allow.num "true");
+  p939 "pp allow str num2" (pp ~allow:A939.Allow.str "null");
+  p939 "pp allow arr obj2" (pp ~allow:A939.Allow.arr "{\"a\":939}");
+  p939 "pp allow obj arr2" (pp ~allow:A939.Allow.obj "\"s939\"");
+  p939 "pp allow inf neg2" (pp ~allow:A939.Allow.infinity "-Infinity");
+  p939 "pp allow neginf pos2" (pp ~allow:A939.Allow.neg_infinity "Infinity");
+  p939 "pp allow zero arr2" (pp ~allow:0 "true");
+  p939 "pp allow atom arr2" (pp ~allow:A939.Allow.atom "{\"a\":939}");
+  (* merge *)
+  p939 "merge patch scalar over obj" (js939 (A939.merge_json (parse939 {|{"a":939}|}) (parse939 {|{"a":{"b":1878}}|})));
+  p939 "merge arr over arr" (js939 (A939.merge_json (parse939 {|{"a":[939]}|}) (parse939 {|{"a":939}|})));
+  p939 "merge empty obj patch" (js939 (A939.merge_json (parse939 {|{"a":939}|}) (parse939 {|{}|})));
+  p939 "merge null base" (js939 (A939.merge_json Json.Null (parse939 {|{"a":939}|})));
+  p939 "merge deep keep sibling" (js939 (A939.merge_json (parse939 {|{"a":{"b":939,"c":1878}}|}) (parse939 {|{"a":{"c":2817}}|})));
+  p939 "merge when in patch only" (js939 (A939.merge_json (parse939 {|{"when":{"x":939},"a":939}|}) (parse939 {|{"a":1878}|})));
+  p939 "merge num base obj patch" (js939 (A939.merge_json (Json.String "s939") (parse939 {|{"a":939}|})));
+  (* cost_matches *)
+  let cm w facts = match A939.cost_matches (parse939 w) facts with None -> "None" | Some v -> b939 v in
+  p939 "cm any empty2" (cm {|{"any":[]}|} []);
+  p939 "cm all both true" (cm {|{"all":[{"x":{"equals":939}},{"y":{"equals":1878}}]}|} [("x",A939.Fact_number 939.);("y",A939.Fact_number 939.)]);
+  p939 "cm any missing fact" (cm {|{"any":[{"x":{"equals":939}},{"y":{"equals":1878}}]}|} [("y",A939.Fact_number 1878.)]);
+  p939 "cm not missing" (cm {|{"not":{"x":{"equals":939}}}|} [("x",A939.Fact_number 939.)]);
+  p939 "cm not scalar" (cm {|{"not":"x939"}|} []);
+  p939 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A939.Fact_number 939.)]);
+  p939 "cm equals num vs str" (cm {|{"x":{"equals":939}}|} [("x",A939.Fact_string "939")]);
+  p939 "cm in nums" (cm {|{"x":{"in":[939,1878]}}|} [("x",A939.Fact_number 1878.)]);
+  p939 "cm lt str bound" (cm {|{"x":{"lt":939}}|} [("x",A939.Fact_number 939.)]);
+  p939 "cm gte eq bound" (cm {|{"x":{"gte":1878}}|} [("x",A939.Fact_number 939.)]);
+  p939 "cm lte over" (cm {|{"x":{"lte":1878}}|} [("x",A939.Fact_number 1878.)]);
+  p939 "cm unknown key cond" (cm {|{"x":{"neq":939}}|} [("x",A939.Fact_number 1878.)]);
+  (* override/factor *)
+  p939 "override overrides null" (js939 (A939.cost_override (parse939 {|{"price":939,"overrides":null}|}) []));
+  p939 "override string item" (js939 (A939.cost_override (parse939 {|{"price":939,"overrides":["x939"]}|}) []));
+  p939 "override no when match" (js939 (A939.cost_override (parse939 {|{"price":939,"overrides":[{"when":{"x":{"equals":1}},"price":1878},{"price":2817}]}|}) []));
+  p939 "override when missing fact" (js939 (A939.cost_override (parse939 {|{"price":939,"overrides":[{"when":{"x":{"equals":939}},"price":1878},{"price":2817}]}|}) []));
+  let cf f path = string_of_float (A939.cost_factor_at (parse939 f) path) in
+  p939 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p939 "cf deep num" (cf {|{"a":{"b":1878}}|} ["a";"b"]);
+  p939 "cf scalar mid path" (cf {|{"a":939}|} ["a";"b"]);
+  p939 "cf numeric string" (cf {|{"a":"x939"}|} ["a"]);
+  p939 "cf empty path obj" (cf {|939|} []);
+  p939 "cf arr leaf" (cf {|{"a":[939,1878]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A939.estimate_cost (parse939 cost) u facts) in
+  let u = A939.empty_cost_usage in
+  p939 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1878.; cache_read_input_tokens=Some 1878.} []);
+  p939 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p939 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 939.; reasoning_tokens=Some 1878.} []);
+  p939 "est websearch zero" (est {|{"webSearch":{"price":939}}|} {u with web_searches=Some 2.} []);
+  p939 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":939}]}|}
+    {u with input_tokens=Some 939.} [("x",A939.Fact_number 1.)]);
+  p939 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":939}}}|} {u with media=[("audio","input",[("seconds",1878.)])]} []);
+  p939 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 939000.; input_tokens=Some 1878.} []);
+  p939 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A939.Fact_string s->s|A939.Fact_number n->string_of_float n|A939.Fact_bool x->b939 x))
+    (A939.cost_facts ~usage:usg ~body:(parse939 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p939 "facts tier string" (facts {|{"service_tier":"flex939","speed":"fast939"}|} Turn.empty_usage None);
+  p939 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p939 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1878.; cacheReadInputTokens=Some 1878.} None);
+  p939 "trim no slash" (String.escaped (A939.trim_base_url "http://h939/api/"));
+  p939 "trim empty" (String.escaped (A939.trim_base_url "/"));
+  p939 "encode reserved" (A939.encode_uri_component "a+b=c&d");
+  p939 "encode tilde bang" (A939.encode_uri_component "!939*()");
+  p939 "encode space pct" (A939.encode_uri_component "x@y:z939");
+  List.iter (fun s -> p939 ("valid2 "^s) (b939 (A939.valid_url s)))
+    ["http://h939:80/x"; "wss://h/x939"; "https://h/%2"; "http://h939-";
+     "https://h/p#939"; "http://[::1]"; "http://h:0"; "http://.h939"];
+  p939 "query append second" (A939.apply_query "http://h/p#frag" [("z",["939"])]);
+  p939 "query empty val" (A939.apply_query "http://h/p?b=0" [("b",[""])]);
+  p939 "query dup keys list" (A939.apply_query "http://h/p?a=0" [("a",["939";"1878"])]);
+  p939 "query multi vals2" (A939.apply_query "http://h/p" [("a",[]);("b",["939"])]);
+  p939 "render slash path" (match A939.endpoint_render ~base_url:"http://h/api/" ~path:"v939" () with Ok s->s|Error e->e);
+  p939 "render query list" (match A939.endpoint_render ~base_url:"http://h/" ~path:"/v939" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p939 "render no base path" (match A939.endpoint_render ~base_url:"" ~path:"/v939" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A939.history_message = { role; content } in
+  let call id name ns pe = A939.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A939.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A939.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A939.History_text t -> "text:"^t | A939.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A939.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js939 r.result | A939.History_file j -> "file:"^js939 j) m.content)^"]") msgs) in
+  let txt v = parse939 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p939 "norm call result same msg" (show (A939.normalize_tool_history [msg "assistant" [A939.History_text "first939"]; msg "assistant" [call "c939" "f939" None false];
+    msg "tool" [res "c939" "f939" None false (txt "ok939")]]));
+  p939 "norm pe call only" (show (A939.normalize_tool_history [msg "assistant" [call "939" "h939" (Some "ns939") true]; msg "tool" [res "939" "h939" (Some "ns939") true (txt "ok939")]]));
+  p939 "norm dup result" (show (A939.normalize_tool_history [msg "assistant" [call "939" "f" None false; call "1878" "g" None true];
+    msg "tool" [res "939" "f" None false (txt "a939"); res "1878" "g" None true (txt "dup939")]]));
+  p939 "norm system only" (show (A939.normalize_tool_history [msg "system" [A939.History_text "dev939"]]));
+  p939 "norm file part" (show (A939.normalize_tool_history [msg "user" [A939.History_file (parse939 {|{"uri":"u939.png","mime":"image/png"}|})]]));
+  p939 "norm ns mismatch" (show (A939.normalize_tool_history [msg "assistant" [call "939" "f" (Some "a939") false];
+    msg "tool" [res "939" "f" None false (txt "x939")]]));
+  p939 "norm assistant mid" (show (A939.normalize_tool_history [msg "assistant" [A939.History_text "mid939"]; msg "tool" [res "939" "f" None false (txt "x939")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A939.Fold_text t -> "T:"^t.text | A939.Fold_reasoning r -> "R:"^r.text
+    | A939.Fold_tool_call c -> "C:"^c.id^":"^c.name | A939.Fold_tool_result r -> "Res:"^r.id
+    | A939.Fold_compaction c -> "Comp:"^c.provider) (A939.fold_content st)) in
+  let fold evs = let st = A939.fold_empty () in List.iter (fun e -> ignore (A939.fold_reduce st e)) evs; st in
+  p939 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="939";text="a939";native=None};
+    Turn.Reasoning_delta{id="1878";text="r939";native=None}; Turn.Text_delta{id="939";text="b939";native=None}]));
+  p939 "fold complete stop" (match A939.fold_complete (fold [Turn.Text_delta{id="1";text="yo939";native=None};
+    Turn.Text_delta{id="1";text="more939";native=None}]) with Some _ -> "some" | None -> "none");
+  p939 "fold partial reasoning" (match A939.partial_of_fold (fold [Turn.Reasoning_delta{id="939";text="part939";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p939 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t939a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t939b";name="g939";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A939.fold_tool_call) -> c.id) (A939.fold_tool_calls st)));
+  p939 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p939 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b939";native=None}]));
+  p939 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au939 = A939.Auth in
+  p939 "secret placeholder2" (b939 (A939.Secret.is_placeholder (A939.Secret.make "placeholder939")) ^ b939 (A939.Secret.is_placeholder (A939.Secret.make ""))
+    ^ A939.Secret.to_string (A939.Secret.make "sk-939") ^ js939 (A939.Secret.to_json (A939.Secret.make "sk-939")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au939.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p939 "auth get header exact" (match Au939.get_header [("X-A","939");("x-a","1878")] "x-a" with Some v -> v | None -> "none");
+  p939 "auth set replace dup" (hdrs (Au939.set_header [("X-A","939");("x-a","1878")] "X-A" "2817"));
+  p939 "auth remove exact" (hdrs (Au939.remove_header [("X-A","939");("X-B","1878")] "x-b"));
+  p939 "auth bearer value" (apply (Au939.bearer "tok939") []);
+  p939 "auth header empty name" (apply (Au939.header "X-939" "") []);
+  p939 "auth api_key env first" (apply (Au939.from_authentication ~env:(fun n -> if n="K2" then Some "v939" else None) (Au939.api_key ["K1";"K2"]) None) []);
+  p939 "auth api_key env none" (apply (Au939.from_authentication ~env:(fun _ -> Some "env939") (Au939.api_key ["K939"]) None) []);
+  p939 "auth api_key explicit none" (apply (Au939.from_authentication ~env:(fun _ -> Some "env939") (Au939.api_key ["K"]) (Some (Some "tok939"))) []);
+  p939 "auth custom error" (apply (Au939.custom (fun hs -> Ok hs)) [("a939","b939")]);
+  p939 "auth and_then both ok" (apply (Au939.and_then (Au939.header "a" "939") (Au939.header "a" "1878")) []);
+  p939 "auth or_else second" (apply (Au939.or_else (Au939.custom (fun _ -> Error (Au939.missing "x939"))) (Au939.header "c" "1878")) []);
+  p939 "auth to_ai_error named" (let (t,m) = Au939.to_ai_error (Au939.missing "K939") in t^":"^m);
+  p939 "auth config env set" (apply (Au939.credential_bearer (Au939.config ~env:(fun _ -> Some "env939") "K939")) []);
+  (* media *)
+  p939 "kind forms4" (String.concat "," (List.map M939.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p939 ("detect2 "^l) (match M939.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf939","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p939 ("ext2 "^s) (match M939.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p939 "filetype upper ext" (match M939.file_media_type "junk939" "photo939.PNG" with Some t -> t | None -> "none");
+  p939 "filetype dotfile" (match M939.file_media_type "junk939" "noext939" with Some t -> t | None -> "none");
+  let asset a = a.M939.media_type ^ "|" ^ (match a.M939.source with M939.Bytes r -> "bytes:"^hex939 r.data | M939.Base64 r -> "b64:"^r.data | M939.Url r -> "url:"^r.url | M939.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M939.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p939 ("dataurl4 "^s) (tryasset (fun () -> M939.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p939 "parse data url b64" (match M939.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p939 ("isb64d "^String.escaped s) (b939 (M939.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p939 ("decodeheadd "^String.escaped s) (hex939 (M939.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p939 "b64 encode3" (String.concat "," (List.map M939.base64_encode [""; "a"; "ab"; "\x00\x01"; "1878"]));
+  p939 "make string url" (tryasset (fun () -> M939.make (M939.String_input "https://h/x939.jpg")));
+  p939 "make bytes png" (tryasset (fun () -> M939.make (M939.Bytes_input "GIF89a939")));
+  p939 "image data url" (tryasset (fun () -> M939.image (M939.String_input "https://h/x939.mp4")));
+  p939 "inline bytes2" (match M939.inline (M939.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p939 "inline url" (match M939.inline (M939.url ~media_type:"video/mp4" "https://h/i939.mp4") with Some _ -> "some" | None -> "none");
+  p939 "is_image forms2" (String.concat "," (List.map (fun mt -> b939 (M939.is_image_asset (M939.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p939 "source b64 json" (js939 (M939.source_to_json (M939.Base64 {data="QQ==";media_type="image/gif"})));
+  p939 "source ref json" (js939 (M939.source_to_json (M939.Ref {provider="openai";id="f939";media_type=Some "image/png"})));
+  p939 "source of json ref" (match M939.source_of_json (parse939 {|{"type":"url","url":"https://h/z939.png"}|}) with Some s -> js939 (M939.source_to_json s) | None -> "none");
+  p939 "asset json plain" (js939 (M939.asset_to_json (M939.bytes ~media_type:"image/gif" "GIF89a")));
+  p939 "local https ok" (match M939.local_file_rejection (M939.url "file:///tmp/x939.png") with Some m -> m | None -> "none");
+  p939 "expires set" (fo939 (M939.expires_at (M939.url ~expires_at:939. "https://h/x")));
+  p939 "from tool file https" (asset (M939.from_tool_file ~uri:"https://h/t939.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C939.No_explicit -> "none" | C939.Explicit_all -> "all" | C939.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p939 ("gateway4 "^s) (expl (C939.gateway_cache s)))
+    ["anthropic/claude-939"; "azure/gpt-939"; "vertex/gemini-939"; "cohere/x939"; "xai/x939"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C939.r_tools r.C939.r_system
+    (match r.C939.r_messages with None -> "none" | Some C939.Latest_user_message -> "user" | Some C939.Latest_assistant -> "asst" | Some (C939.Tail n) -> "tail"^string_of_int n) in
+  p939 "resolve object tail" (resolved (C939.resolve (Some (C939.Object {tools=Some true;system=Some true;messages=Some (Some (C939.Tail 0));ttl=Some "1h"}))));
+  p939 "resolve object none-msg" (resolved (C939.resolve (Some (C939.Object {tools=Some true;system=Some true;messages=Some (Some C939.Latest_assistant);ttl=Some "24h"}))));
+  p939 "resolve absent" (resolved (C939.resolve None));
+  p939 "select no-explicit auto" (resolved (C939.select_policy C939.No_explicit None));
+  p939 "select targets auto2" (resolved (C939.select_policy (C939.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C939.part = { kind; cache } in
+  let hint ttl : C939.hint = { ttl } in
+  let req tools system messages cache explicit : C939.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p939:C939.part) = p939.kind^(match p939.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C939.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C939.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C939.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C939.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C939.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C939.messages)^"]" in
+  let msgc role kinds : C939.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p939 "cache auto tools sys" (showreq (C939.apply (req [C939.Tool{name="b939";cache=None};C939.Namespace{name="ns939";tools=[C939.Tool{name="a939";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C939.Auto) C939.Explicit_all)));
+  p939 "cache manual tool hint2" (showreq (C939.with_manual (req [C939.Tool{name="t939";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C939.Explicit_all)
+    {C939.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p939 "cache manual mixed oob" (showreq (C939.with_manual (req [] [] [] None C939.Explicit_all)
+    {C939.tool_hints=[(-1,hint None)];system_hints=[(939,hint None)];message_hints=[((0,939),hint None)]}));
+  p939 "breakpoints cap0" (let bp = C939.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C939.max_breakpoints);
+  p939 "cache control hint5m" (let bp = C939.new_breakpoints () in
+    match C939.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs939 j | None -> "none");
+  p939 "cache control drain" (let bp = C939.new_breakpoints ~cap:2 () in
+    let first = C939.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C939.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p939 "places none policy" (b939 (C939.places_markers (req [] [] [] None C939.No_explicit)));
+  p939 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs939 v) (C939.openai_ttl_fields C939.Explicit_all (Some (C939.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p939 "manual of applied2" (let r = C939.apply (req [C939.Tool{name="t939";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C939.Auto) C939.Explicit_all) in
+    let m = C939.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p939 "partial to json2" (js939 (A939.partial_to_json {A939.text=""}));
+  p939 "partial of json text" (match A939.partial_of_json (parse939 {|{"text":"hi939"}|}) with Some x -> x.text | None -> "none");
+  p939 "partial of json scalar" (match A939.partial_of_json (parse939 {|{"text":939}|}) with Some x -> x.text | None -> "none");
+  p939 "with partial set" (let e = {A939.reason_tag="Y939";message="m939";partial=None} in
+    match (A939.with_partial e (Some {A939.text=""})).partial with Some x -> x.text | None -> "none");
+  p939 "with partial keep" (let e = {A939.reason_tag="Y939";message="m939";partial=Some {A939.text=""}} in
+    match (A939.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E939 = A939.Extraction in
+  p939 "ext consts2" (E939.provider ^ "|" ^ E939.route_name ^ "|" ^ string_of_int (List.length E939.answer_types));
+  p939 "ext endpoint plain" (E939.endpoint_path "/a/b939/" ^ "|" ^ E939.endpoint_path "");
+  p939 "ext body plain" (js939 (E939.body ~model_id:"m939" ~input:"" ~fields:[] ()));
+  p939 "ext validate bogus" (match E939.validate_fields [("f939", parse939 {|{"type":"bogus939"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p939 "ext is answer3" (String.concat "," (List.map (fun t -> b939 (E939.is_answer_type t)) ["boolean";"estimate";"bogus939";""]));
+  let dec t s = match E939.decode_answer t (parse939 s) with Ok j -> js939 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p939 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":939}|}); ("number",{|{"value":"939"}|});
+     ("date",{|{"value":939}|}); ("list",{|{"value":"x939"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E939.decode_response ~fields (parse939 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js939 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo939 u.inputTokens^"/"^fo939 u.outputTokens^"/"^fo939 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p939 "ext resp two fields" (resp [("f",parse939 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b939"}}}}|});
+  p939 "ext resp extra answer" (resp [("f",parse939 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":939}}}}|});
+  p939 "ext resp empty env" (resp [("f",parse939 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp939 = A939.Compaction in
+  p939 "comp part full" (match Cp939.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q939");("encrypted",Message.String "enc939")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p939 "comp part summary only2" (match Cp939.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p939")]) with
+    Some c -> c.provider | None -> "none");
+  p939 "comp part null" (match Cp939.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p939 "comp resp with usage" (match Cp939.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b939 (u <> None) | None -> "none");
+  p939 "comp resp scalar" (match Cp939.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p939 "comp can forms2" (String.concat "," (List.map (fun m -> b939 (Cp939.can_compact ?mechanism:m Cp939.no_compact_api))
+    [Some "endpoint"; Some "trigger939"; Some ""]));
+  p939 "comp unsupported trigger2" (match Cp939.unsupported_compaction ~provider:"p939" ~route:"r939" ~mechanism:"endpoint939" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p939 "comp unsupported endpoint2" (match Cp939.unsupported_compaction ~provider:"p939" ~route:"r939" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re939 = A939.Request_encoding in
+  p939 "enc of valid2" (String.concat "," (List.map (fun s -> match Re939.of_string s with Some e -> Re939.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p939 "enc threshold2" (string_of_int (Re939.fast_gzip_threshold / 939));
+  p939 "enc headers gzip" (let (hs, body) = Re939.headers ~encoding:Re939.Zstd "hi939" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p939 "enc compress small" (match Re939.compress "x939" (Some Re939.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p939 "enc compress none enc" (match Re939.compress "x939" (Some Re939.None_encoding) with Some _ -> "some" | None -> "none");
+  p939 "enc decompress plain" (match Re939.decompress Re939.Gzip "not-gzip939" with Some s -> s | None -> "none");
+  (* route *)
+  let module R939 = A939.Route_adapter in
+  let proto : (Json.t, string, int) R939.protocol = { id="p939";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R939.http ~name:"n939" ~kind:"k939" ~protocol:proto ~path:"v939" in
+  let model = { R939.id="m939"; provider="prov939"; api } in
+  let reqh = R939.request ~model:{model with api=R939.with_base_url api "http://h/base939/"} ~prompt:"hi939" in
+  p939 "route compile slash" (match R939.compile reqh with Ok pr -> pr.url ^ " " ^ js939 pr.body | Error e -> e.message);
+  p939 "route terminal ok" (match R939.require_terminal ~route:"r939"
+      [Turn.Text_delta{id="1";text="hi939";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p939 "route terminal no finish" (match R939.require_terminal ~route:"r939"
+      [Turn.Text_delta{id="1";text="hi939";native=None}; Turn.Text_delta{id="2";text="more939";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p939 "route stream empty" (match R939.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p939 "route generate finish2" (match R939.generate ~send:(fun ~url:_ ~body:_ -> "a939\nb939\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all939 = List.rev !collected939 in
+   let slice939 a939 b939 =
+     List.filteri (fun i939 _ -> i939 >= a939 && i939 < b939) all939
+   in
+   check "D939 1 token sub sum"
+     (slice939 0 8 =
+      [
+        "939.";
+        "0.";
+        "nan";
+        "938.5";
+        "0.";
+        "-inf";
+        "None";
+        "1879." ])
+   ;
+   check "D939 2 visible tool-result"
+     (slice939 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2817.";
+        "{\"type\":\"error\",\"value\":\"e939\"}";
+        "{\"type\":\"json\",\"value\":[939]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D939 3 is-value sanitize"
+     (slice939 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D939 4 sanitize json allow repair"
+     (slice939 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D939 5 repair parse-partial"
+     (slice939 32 40 =
+      [
+        "780d0a79393339";
+        "0b1b";
+        "e29da4";
+        "\"a939\239\191\189\"";
+        "{\"k939\239\191\189\":\"v939\"}";
+        "{\"a\":[{\"b939\":[{\"c939\":\"\239\191\189939\"}]}]}";
+        "511 496 0 -940 0 12 0 13";
+        "{\\\"i\\\":939,}" ])
+   ;
+   check "D939 6 parse-partial shapes"
+     (slice939 40 48 =
+      [
+        "{'j':1878}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u939\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[939]";
+        "{}" ])
+   ;
+   check "D939 7 parse-partial allow merge"
+     (slice939 48 56 =
+      [
+        "\"x939\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "939" ])
+   ;
+   check "D939 8 merge cost-matches"
+     (slice939 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t939\"";
+        "[939]";
+        "{}";
+        "[939e999]";
+        "[939]";
+        "true";
+        "null" ])
+   ;
+   check "D939 9 cost-matches ops"
+     (slice939 64 72 =
+      [
+        "{\"a\":939}";
+        "\"s939\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":939}";
+        "{\"a\":{\"b\":1878}}";
+        "{\"a\":939}" ])
+   ;
+   check "D939 10 override factor"
+     (slice939 72 80 =
+      [
+        "{\"a\":939}";
+        "{\"a\":939}";
+        "{\"a\":{\"b\":939,\"c\":2817}}";
+        "{\"when\":{\"x\":939},\"a\":1878}";
+        "{\"a\":939}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D939 11 factor estimate"
+     (slice939 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D939 12 estimate facts trim encode"
+     (slice939 88 96 =
+      [
+        "false";
+        "{\"price\":939,\"overrides\":null}";
+        "{\"price\":939,\"overrides\":[\"x939\"]}";
+        "{\"price\":939,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1878},{\"price\":2817}]}";
+        "{\"price\":939,\"overrides\":[{\"when\":{\"x\":{\"equals\":939}},\"price\":1878},{\"price\":2817}]}";
+        "1.";
+        "1878.";
+        "939." ])
+   ;
+   check "D939 13 encode valid-url"
+     (slice939 96 104 =
+      [
+        "1.";
+        "939.";
+        "1.";
+        "0.";
+        "0.";
+        "1878.";
+        "1.878";
+        "1878." ])
+   ;
+   check "D939 14 valid-url query endpoint"
+     (slice939 104 112 =
+      [
+        "1763442.";
+        "939.";
+        "inf";
+        "serviceTier=flex939,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1878.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h939/api";
+        "" ])
+   ;
+   check "D939 15 endpoint normalize"
+     (slice939 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!939*()";
+        "x%40y%3Az939";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D939 16 normalize fold"
+     (slice939 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=939";
+        "http://h/p?b=";
+        "http://h/p?a=939&a=1878";
+        "http://h/p?b=939";
+        "http://h/apiv939" ])
+   ;
+   check "D939 17 fold secret auth"
+     (slice939 128 136 =
+      [
+        "http://h/v939?";
+        "InvalidRequest: Invalid request URL: /v939";
+        "assistant:[text:first939] | assistant:[call:c939/f939] | tool:[res:c939/f939={\"type\":\"text\",\"value\":\"ok939\"}]";
+        "assistant:[call:939/h939] | tool:[res:939/h939={\"type\":\"text\",\"value\":\"ok939\"}]";
+        "assistant:[call:939/f,call:1878/g] | tool:[res:939/f={\"type\":\"text\",\"value\":\"a939\"},res:1878/g={\"type\":\"text\",\"value\":\"dup939\"}]";
+        "system:[text:dev939]";
+        "user:[file:{\"uri\":\"u939.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:939/f] | tool:[res:939/f={\"type\":\"text\",\"value\":\"x939\"}]" ])
+   ;
+   check "D939 18 auth headers api-key"
+     (slice939 136 144 =
+      [
+        "assistant:[text:mid939] | tool:[res:939/f={\"type\":\"text\",\"value\":\"x939\"}]";
+        "T:a939b939,R:r939";
+        "none";
+        "None";
+        "t939a,t939b";
+        "";
+        "T:ab939";
+        "R:r" ])
+   ;
+   check "D939 19 auth custom media kind"
+     (slice939 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "939";
+        "x-a=2817";
+        "X-A=939";
+        "Ok authorization=Bearer tok939";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v939";
+        "Ok authorization=Bearer env939" ])
+   ;
+   check "D939 20 media detect extension"
+     (slice939 152 160 =
+      [
+        "Ok authorization=Bearer tok939";
+        "Ok a939=b939";
+        "Ok a=1878";
+        "Ok c=1878";
+        "Authentication:Missing auth credential: K939";
+        "Ok authorization=Bearer env939";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D939 21 media data-url base64"
+     (slice939 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D939 22 base64 make inline"
+     (slice939 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D939 23 inline source asset"
+     (slice939 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D939 24 asset gateway resolve"
+     (slice939 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTg3OA==";
+        "application/octet-stream|url:https://h/x939.jpg";
+        "image/gif|bytes:474946383961393339";
+        "application/octet-stream|url:https://h/x939.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D939 25 resolve select cache"
+     (slice939 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f939\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z939.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "939.";
+        "audio/mpeg|url:https://h/t939.mp3";
+        "all" ])
+   ;
+   check "D939 26 cache manual breakpoints"
+     (slice939 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D939 27 breakpoints places partial"
+     (slice939 208 216 =
+      [
+        "false true none";
+        "tools[b939,ns939(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t939] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D939 28 partial extraction"
+     (slice939 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi939";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D939 29 extraction decode response"
+     (slice939 224 232 =
+      [
+        "//a/b939/|/";
+        "{\"model\":\"m939\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D939 30 compaction encoding"
+     (slice939 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b939\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q939/-";
+        "none";
+        "none" ])
+   ;
+   check "D939 31 encoding route"
+     (slice939 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint939";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2233";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D939 32 route terminal stream"
+     (slice939 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base939/v939 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
