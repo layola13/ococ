@@ -453421,5 +453421,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r875 native=google={\"thoughtSignature\":\"rs875\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs875\"} | Tool_call c875 f {} native=google={\"thoughtSignature\":\"cs875\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D876 Ai_core hundred-twenty-second deep
+     boundary remainder: rotation D873 Ai_core
+     hundred-twenty-first/D874 Provider_openai
+     hundred-twenty-first/D875 Provider_gemini
+     hundred-twenty-first, next Ai_core
+     hundred-twenty-second; self-take
+     continuation, D873-D875 delivered awaiting
+     muse booking, member msgs record-only.
+     explore measured Ai_core 3060 lines with one
+     hundred twenty-one prior faces still has a
+     full remainder (167/256 values differ from
+     D873 after rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D873 with
+     876/1752 values (gen876 flips 190/190
+     gen572 pairs reverse b->a, same as D870,
+     opposite D873 direction; pair142 forward
+     per D873 state, see gen876.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A876 = Ai_core in
+   let module M876 = Ai_core.Media in
+   let module C876 = Ai_core.Cache_policy in
+   let js876 = Json.to_string in
+   let parse876 s876 =
+     match Json.parse s876 with Ok j876 -> j876 | Error _ -> failwith s876
+   in
+   let b876 = string_of_bool in
+   let mjs876 =
+     let rec go876 = function
+       | Message.Null -> "null"
+       | Message.Bool x876 -> string_of_bool x876
+       | Message.Int i876 -> string_of_int i876
+       | Message.Float f876 -> string_of_float f876
+       | Message.String s876 -> "\"" ^ s876 ^ "\""
+       | Message.Array xs876 ->
+           "[" ^ String.concat "," (List.map go876 xs876) ^ "]"
+       | Message.Object fs876 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k876, v876) -> "\"" ^ k876 ^ "\":" ^ go876 v876) fs876)
+           ^ "}"
+     in
+     go876
+   in
+   let fo876 = function None -> "None" | Some f876 -> string_of_float f876 in
+   let hex876 s876 =
+     String.concat ""
+       (List.init (String.length s876)
+          (fun i876 -> Printf.sprintf "%02x" (Char.code s876.[i876])))
+   in
+   let collected876 = ref [] in
+   let p876 _label876 v876 = collected876 := v876 :: !collected876 in
+  (
+  (* token *)
+  p876 "sub zero neg" (fo876 (A876.subtract_tokens (Some (-876.)) (Some 876.)));
+  p876 "sub inf neginf" (fo876 (A876.subtract_tokens (Some infinity) (Some infinity)));
+  p876 "sub nan" (fo876 (A876.subtract_tokens (Some 876.) (Some nan)));
+  p876 "sub tiny" (fo876 (A876.subtract_tokens (Some 876.5) (Some 1752.)));
+  p876 "sum frac pair" (fo876 (A876.sum_tokens [Some 0.876; Some 0.431; Some (-1.)]));
+  p876 "sum big" (fo876 (A876.sum_tokens [Some 1e308; Some (-1e308)]));
+  p876 "sum two none" (fo876 (A876.sum_tokens [None; Some 876.; None]));
+  p876 "sum cancel" (fo876 (A876.sum_tokens [Some (-876.); Some 876.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p876 "visible neg o" (string_of_float (A876.visible_output_tokens (usage (Some 2628.) (Some 876.))));
+  p876 "visible r half" (string_of_float (A876.visible_output_tokens (usage (Some 0.) (Some (-876.)))));
+  p876 "visible neg pos r" (string_of_float (A876.visible_output_tokens (usage None (Some 876.))));
+  p876 "visible none r" (string_of_float (A876.visible_output_tokens (usage (Some (-1752.)) (Some (-876.)))));
+  (* tool result *)
+  p876 "trv text type" (js876 (A876.tool_result_value ~result_type:"json" (Json.Array [])));
+  p876 "trv default type" (js876 (A876.tool_result_value (Json.Object [("a876", Json.Bool true)])));
+  p876 "trv empty type" (js876 (A876.tool_result_value ~result_type:"content" (Json.String "x876")));
+  p876 "trv caps error" (js876 (A876.tool_result_value ~result_type:"Error" (Json.Number "876")));
+  List.iter (fun s -> p876 ("is_trv2 "^s) (b876 (A876.is_tool_result_value (parse876 s))))
+    [{|{"type":"error","value":876}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"876"}|}; {|{"type":"content","value":[{"type":"file","id":"f876"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":876}]}|};
+     {|{"type":876,"value":"x"}|};
+     {|[]|}; {|"x876"|}; {|{"value":876}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p876 ("san2 "^l) (hex876 (A876.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y876\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p876 "sanjson str top" (js876 (A876.sanitize_json (Json.String "\xed\xa0\x80b876")));
+  p876 "sanjson key surrogate" (js876 (A876.sanitize_json (Json.Object [("\xed\xb0\x80k876",Json.Number "1752")])));
+  p876 "sanjson nested arr" (js876 (A876.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b876",Json.Array [Json.Object [("c876",Json.String "876\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p876 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A876.Allow.all land lnot A876.Allow.atom) (A876.Allow.atom land A876.Allow.collection) (A876.Allow.special lor A876.Allow.bool) 876 (A876.Allow.neg_infinity lor A876.Allow.infinity) (A876.Allow.obj land A876.Allow.arr) (A876.Allow.str land A876.Allow.bool) (A876.Allow.num lor A876.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p876 ("repair2 "^String.escaped s) (String.escaped (A876.repair_json s)))
+    [{|{"j":[876,],}|}; "{'k':1752}"; {|"\ud800\udc00"|}; {|"\u876x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js876 (match allow with None -> A876.parse_partial s | Some a -> A876.parse_partial ~allow:a s)
+    with A876.Partial_json m -> "Partial:"^m | A876.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p876 ("pp2 "^String.escaped s) (pp s))
+    ["0b876"; "[876,1752}"; {|{"a":876]|}; "\"x876\"y"; "[876;1752]"; "nul876"; "tru876"; "fals876";
+     "[876.]"; "-.876"; "876e-"; "876."; "\"s876"; "[876,1752,]"; {|{a:876}|};
+     "[876e-999]"; "\n [ 876 ] \n"];
+  p876 "pp allow num str2" (pp ~allow:A876.Allow.num "\"s876\"");
+  p876 "pp allow str num2" (pp ~allow:A876.Allow.str "876");
+  p876 "pp allow arr obj2" (pp ~allow:A876.Allow.arr "true");
+  p876 "pp allow obj arr2" (pp ~allow:A876.Allow.obj "[876]");
+  p876 "pp allow inf neg2" (pp ~allow:A876.Allow.infinity "Infinity");
+  p876 "pp allow neginf pos2" (pp ~allow:A876.Allow.neg_infinity "-Infinity");
+  p876 "pp allow zero arr2" (pp ~allow:0 "876");
+  p876 "pp allow atom arr2" (pp ~allow:A876.Allow.atom "[876]");
+  (* merge *)
+  p876 "merge patch scalar over obj" (js876 (A876.merge_json (parse876 {|{"a":{"b":876,"c":1752}}|}) (parse876 {|{"a":1752}|})));
+  p876 "merge arr over arr" (js876 (A876.merge_json (parse876 {|{"a":[876,1752]}|}) (parse876 {|{"a":[1752]}|})));
+  p876 "merge empty obj patch" (js876 (A876.merge_json (parse876 {|{"a":876,"b":1752}|}) (parse876 {|{"c":2628}|})));
+  p876 "merge null base" (js876 (A876.merge_json (Json.Array [Json.Number "876"]) (parse876 {|{"a":876}|})));
+  p876 "merge deep keep sibling" (js876 (A876.merge_json (parse876 {|{"a":{"b":{"d":876},"c":1752}}|}) (parse876 {|{"a":{"b":{"d":1752}}}|})));
+  p876 "merge when in patch only" (js876 (A876.merge_json (parse876 {|{"a":876}|}) (parse876 {|{"when":{"x":876},"a":1752}|})));
+  p876 "merge num base obj patch" (js876 (A876.merge_json (Json.Number "876") (parse876 {|{"a":876}|})));
+  (* cost_matches *)
+  let cm w facts = match A876.cost_matches (parse876 w) facts with None -> "None" | Some v -> b876 v in
+  p876 "cm any empty2" (cm {|{"all":[]}|} []);
+  p876 "cm all both true" (cm {|{"all":[{"x":{"equals":876}},{"y":{"equals":1752}}]}|} [("x",A876.Fact_number 876.);("y",A876.Fact_number 1752.)]);
+  p876 "cm any missing fact" (cm {|{"any":[{"x":{"equals":876}},{"y":{"equals":1752}}]}|} [("x",A876.Fact_number 876.)]);
+  p876 "cm not missing" (cm {|{"not":{"x":{"equals":876}}}|} []);
+  p876 "cm not scalar" (cm {|{"not":876}|} []);
+  p876 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A876.Fact_number 876.)]);
+  p876 "cm equals num vs str" (cm {|{"x":{"equals":"s876"}}|} [("x",A876.Fact_number 876.)]);
+  p876 "cm in nums" (cm {|{"x":{"in":["a876","b876"]}}|} [("x",A876.Fact_string "c876")]);
+  p876 "cm lt str bound" (cm {|{"x":{"lt":"1752"}}|} [("x",A876.Fact_number 876.)]);
+  p876 "cm gte eq bound" (cm {|{"x":{"gte":1752}}|} [("x",A876.Fact_number 1752.)]);
+  p876 "cm lte over" (cm {|{"x":{"lte":876}}|} [("x",A876.Fact_number 1752.)]);
+  p876 "cm unknown key cond" (cm {|{"x":{"between":876}}|} [("x",A876.Fact_number 1752.)]);
+  (* override/factor *)
+  p876 "override overrides null" (js876 (A876.cost_override (parse876 {|{"price":876,"overrides":"x876"}|}) []));
+  p876 "override string item" (js876 (A876.cost_override (parse876 {|{"price":876,"overrides":[876]}|}) []));
+  p876 "override no when match" (js876 (A876.cost_override (parse876 {|{"price":876,"overrides":[{"price":1752},{"when":{},"price":2628}]}|}) []));
+  p876 "override when missing fact" (js876 (A876.cost_override (parse876 {|{"price":876,"overrides":[{"when":{"x":{"equals":876}},"price":1752},{"price":2628}]}|}) [("x",A876.Fact_number 876.)]));
+  let cf f path = string_of_float (A876.cost_factor_at (parse876 f) path) in
+  p876 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p876 "cf deep num" (cf {|{"a":{"b":1752}}|} ["a";"b";"c"]);
+  p876 "cf scalar mid path" (cf {|{"a":[876]}|} ["a";"b"]);
+  p876 "cf numeric string" (cf {|{"a":"876.5x"}|} ["a"]);
+  p876 "cf empty path obj" (cf {|{"a":876}|} []);
+  p876 "cf arr leaf" (cf {|{"a":[876,1752]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A876.estimate_cost (parse876 cost) u facts) in
+  let u = A876.empty_cost_usage in
+  p876 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1752.; cache_read_input_tokens=Some 876.} []);
+  p876 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-876.)} []);
+  p876 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1752.; reasoning_tokens=Some 876.} []);
+  p876 "est websearch zero" (est {|{"webSearch":{"price":876}}|} {u with web_searches=Some 0.} []);
+  p876 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":876}]}|}
+    {u with input_tokens=Some 876.} [("x",A876.Fact_number 2.)]);
+  p876 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":876}}}|} {u with media=[("audio","input",[("minutes",1752.)])]} []);
+  p876 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1752000.; input_tokens=Some 1752.} []);
+  p876 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A876.Fact_string s->s|A876.Fact_number n->string_of_float n|A876.Fact_bool x->b876 x))
+    (A876.cost_facts ~usage:usg ~body:(parse876 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p876 "facts tier string" (facts {|{"service_tier":"priority876","speed":"slow876"}|} Turn.empty_usage None);
+  p876 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "876h"));
+  p876 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1752.; cacheReadInputTokens=Some 876.} None);
+  p876 "trim no slash" (String.escaped (A876.trim_base_url "http://h876/api"));
+  p876 "trim empty" (String.escaped (A876.trim_base_url ""));
+  p876 "encode reserved" (A876.encode_uri_component "a/b?c#d");
+  p876 "encode tilde bang" (A876.encode_uri_component "~876._-");
+  p876 "encode space pct" (A876.encode_uri_component "x y%z876");
+  List.iter (fun s -> p876 ("valid2 "^s) (b876 (A876.valid_url s)))
+    ["https://h876:443/x"; "ws://h/x876"; "http://h/%zz"; "http://-h876";
+     "https://h/p?876"; "http://[::1]:876"; "http://h:876x"; "http://h..876"];
+  p876 "query append second" (A876.apply_query "http://h/p?x=876#frag" [("z",[""])]);
+  p876 "query empty val" (A876.apply_query "http://h/p" [("b",["v876"])]);
+  p876 "query dup keys list" (A876.apply_query "http://h/p?a=0&a=1" [("a",["876"]);("b",["1752"])]);
+  p876 "query multi vals2" (A876.apply_query "http://h/p" [("a",["876";"1752"]);("b",[])]);
+  p876 "render slash path" (match A876.endpoint_render ~base_url:"http://h/api" ~path:"/v876" () with Ok s->s|Error e->e);
+  p876 "render query list" (match A876.endpoint_render ~base_url:"http://h" ~path:"/v876/" ~query:[("a",["876";"1752"])] () with Ok s->s|Error e->e);
+  p876 "render no base path" (match A876.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A876.history_message = { role; content } in
+  let call id name ns pe = A876.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A876.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A876.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A876.History_text t -> "text:"^t | A876.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A876.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js876 r.result | A876.History_file j -> "file:"^js876 j) m.content)^"]") msgs) in
+  let txt v = parse876 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p876 "norm call result same msg" (show (A876.normalize_tool_history [msg "user" [A876.History_text "first876"]; msg "assistant" [call "c876" "f876" None false];
+    msg "tool" [res "c876" "f876" None false (txt "ok876")]]));
+  p876 "norm pe call only" (show (A876.normalize_tool_history [msg "assistant" [call "876" "h876" None true]; msg "tool" [res "876" "h876" None true (txt "ok876")]]));
+  p876 "norm dup result" (show (A876.normalize_tool_history [msg "assistant" [call "876" "f" None false; call "1752" "g" None false];
+    msg "tool" [res "876" "f" None false (txt "a876"); res "1752" "g" None false (txt "dup876")]]));
+  p876 "norm system only" (show (A876.normalize_tool_history [msg "developer" [A876.History_text "dev876"]]));
+  p876 "norm file part" (show (A876.normalize_tool_history [msg "user" [A876.History_file (parse876 {|{"uri":"u876.pdf","mime":"application/pdf"}|})]]));
+  p876 "norm ns mismatch" (show (A876.normalize_tool_history [msg "assistant" [call "876" "f" (Some "a876") false];
+    msg "tool" [res "876" "f" (Some "b876") false (txt "x876")]]));
+  p876 "norm assistant mid" (show (A876.normalize_tool_history [msg "user" [A876.History_text "mid876"]; msg "tool" [res "876" "f" None false (txt "x876")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A876.Fold_text t -> "T:"^t.text | A876.Fold_reasoning r -> "R:"^r.text
+    | A876.Fold_tool_call c -> "C:"^c.id^":"^c.name | A876.Fold_tool_result r -> "Res:"^r.id
+    | A876.Fold_compaction c -> "Comp:"^c.provider) (A876.fold_content st)) in
+  let fold evs = let st = A876.fold_empty () in List.iter (fun e -> ignore (A876.fold_reduce st e)) evs; st in
+  p876 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="876";text="a876";native=None};
+    Turn.Reasoning_delta{id="876";text="r876";native=None}; Turn.Text_delta{id="876";text="b876";native=None}]));
+  p876 "fold complete stop" (match A876.fold_complete (fold [Turn.Text_delta{id="1";text="yo876";native=None};
+    Turn.Text_delta{id="2";text="more876";native=None}]) with Some _ -> "some" | None -> "none");
+  p876 "fold partial reasoning" (match A876.partial_of_fold (fold [Turn.Text_delta{id="876";text="part876";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p876 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t876a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t876a";name="g876";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A876.fold_tool_call) -> c.id) (A876.fold_tool_calls st)));
+  p876 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost876";native=None}]));
+  p876 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin876";native=None}; Turn.Text_delta{id="1";text="b876";native=None}]));
+  p876 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r876";native=None}]));
+  (* secret/auth *)
+  let module Au876 = A876.Auth in
+  p876 "secret placeholder2" (b876 (A876.Secret.is_placeholder (A876.Secret.make "changeme876")) ^ b876 (A876.Secret.is_placeholder (A876.Secret.make "876"))
+    ^ A876.Secret.to_string (A876.Secret.make "sk-real") ^ js876 (A876.Secret.to_json (A876.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au876.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p876 "auth get header exact" (match Au876.get_header [("X-A","876");("x-a","1752")] "X-A" with Some v -> v | None -> "none");
+  p876 "auth set replace dup" (hdrs (Au876.set_header [("X-A","876");("x-a","1752")] "X-C" "2628"));
+  p876 "auth remove exact" (hdrs (Au876.remove_header [("X-A","876");("X-B","1752")] "X-A"));
+  p876 "auth bearer value" (apply (Au876.bearer " ") []);
+  p876 "auth header empty name" (apply (Au876.header "" "v876") []);
+  p876 "auth api_key env first" (apply (Au876.from_authentication ~env:(fun n -> if n="K1" then Some "v876" else None) (Au876.api_key ["K1";"K2"]) None) []);
+  p876 "auth api_key env none" (apply (Au876.from_authentication ~env:(fun _ -> Some "env876") (Au876.api_key ["K876"]) (Some None)) []);
+  p876 "auth api_key explicit none" (apply (Au876.from_authentication ~env:(fun _ -> Some "env876") (Au876.api_key ["K"]) (Some (Some ""))) []);
+  p876 "auth custom error" (apply (Au876.custom (fun _ -> Error (Au876.missing ""))) [("a876","b876")]);
+  p876 "auth and_then both ok" (apply (Au876.and_then (Au876.header "a" "876") (Au876.header "b" "1752")) []);
+  p876 "auth or_else second" (apply (Au876.or_else (Au876.header "b" "876") (Au876.header "c" "1752")) []);
+  p876 "auth to_ai_error named" (let (t,m) = Au876.to_ai_error (Au876.missing "") in t^":"^m);
+  p876 "auth config env set" (apply (Au876.credential_bearer (Au876.config ~env:(fun _ -> None) "K876")) []);
+  (* media *)
+  p876 "kind forms4" (String.concat "," (List.map M876.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p876 ("detect2 "^l) (match M876.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf876","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p876 ("ext2 "^s) (match M876.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p876 "filetype upper ext" (match M876.file_media_type "junk876" "photo876.JPG" with Some t -> t | None -> "none");
+  p876 "filetype dotfile" (match M876.file_media_type "junk876" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M876.media_type ^ "|" ^ (match a.M876.source with M876.Bytes r -> "bytes:"^hex876 r.data | M876.Base64 r -> "b64:"^r.data | M876.Url r -> "url:"^r.url | M876.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M876.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p876 ("dataurl4 "^s) (tryasset (fun () -> M876.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/876"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi876"];
+  p876 "parse data url b64" (match M876.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p876 ("isb64d "^String.escaped s) (b876 (M876.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p876 ("decodeheadd "^String.escaped s) (hex876 (M876.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p876 "b64 encode3" (String.concat "," (List.map M876.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "876"]));
+  p876 "make string url" (tryasset (fun () -> M876.make (M876.String_input "https://h/x876.png")));
+  p876 "make bytes png" (tryasset (fun () -> M876.make (M876.Bytes_input "\x89PNG876")));
+  p876 "image data url" (tryasset (fun () -> M876.image (M876.String_input "https://h/x876.gif")));
+  p876 "inline bytes2" (match M876.inline (M876.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p876 "inline url" (match M876.inline (M876.url ~media_type:"image/png" "https://h/i876.png") with Some _ -> "some" | None -> "none");
+  p876 "is_image forms2" (String.concat "," (List.map (fun mt -> b876 (M876.is_image_asset (M876.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p876 "source b64 json" (js876 (M876.source_to_json (M876.Bytes {data="";media_type="image/png"})));
+  p876 "source ref json" (js876 (M876.source_to_json (M876.Url {url="https://h/y876.png";media_type=None;expires_at=None})));
+  p876 "source of json ref" (match M876.source_of_json (parse876 {|{"type":"ref","provider":"google","id":"f876"}|}) with Some s -> js876 (M876.source_to_json s) | None -> "none");
+  p876 "asset json plain" (js876 (M876.asset_to_json (M876.url ~media_type:"image/png" "https://h/a876.png")));
+  p876 "local https ok" (match M876.local_file_rejection (M876.url "https://h/x876.png") with Some m -> m | None -> "none");
+  p876 "expires set" (fo876 (M876.expires_at (M876.url "https://h/x")));
+  p876 "from tool file https" (asset (M876.from_tool_file ~uri:"https://h/t876.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C876.No_explicit -> "none" | C876.Explicit_all -> "all" | C876.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p876 ("gateway4 "^s) (expl (C876.gateway_cache s)))
+    ["anthropic/claude-876"; "openai/gpt-876"; "google/gemini-876"; "mistral/x876"; "groq/x876"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C876.r_tools r.C876.r_system
+    (match r.C876.r_messages with None -> "none" | Some C876.Latest_user_message -> "user" | Some C876.Latest_assistant -> "asst" | Some (C876.Tail n) -> "tail"^string_of_int n) in
+  p876 "resolve object tail" (resolved (C876.resolve (Some (C876.Object {tools=Some true;system=Some true;messages=Some (Some (C876.Tail 3));ttl=Some "5m"}))));
+  p876 "resolve object none-msg" (resolved (C876.resolve (Some (C876.Object {tools=Some true;system=Some true;messages=Some (Some C876.Latest_user_message);ttl=Some "1h"}))));
+  p876 "resolve absent" (resolved (C876.resolve (Some (C876.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p876 "select no-explicit auto" (resolved (C876.select_policy C876.Explicit_all None));
+  p876 "select targets auto2" (resolved (C876.select_policy (C876.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C876.part = { kind; cache } in
+  let hint ttl : C876.hint = { ttl } in
+  let req tools system messages cache explicit : C876.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p876:C876.part) = p876.kind^(match p876.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C876.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C876.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C876.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C876.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C876.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C876.messages)^"]" in
+  let msgc role kinds : C876.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p876 "cache auto tools sys" (showreq (C876.apply (req [C876.Namespace{name="ns876";tools=[C876.Tool{name="a876";cache=None}]};C876.Tool{name="b876";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C876.Auto) C876.Explicit_all)));
+  p876 "cache manual tool hint2" (showreq (C876.with_manual (req [C876.Tool{name="t876";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C876.Explicit_all)
+    {C876.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p876 "cache manual mixed oob" (showreq (C876.with_manual (req [] [] [] None C876.Explicit_all)
+    {C876.tool_hints=[(876,hint None)];system_hints=[(-1,hint None)];message_hints=[((876,0),hint None)]}));
+  p876 "breakpoints cap0" (let bp = C876.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C876.max_breakpoints);
+  p876 "cache control hint5m" (let bp = C876.new_breakpoints () in
+    match C876.cache_control bp (Some (hint None)) with Some j -> mjs876 j | None -> "none");
+  p876 "cache control drain" (let bp = C876.new_breakpoints ~cap:1 () in
+    let first = C876.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C876.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p876 "places none policy" (b876 (C876.places_markers (req [] [] [] (Some C876.Auto) C876.Explicit_all)));
+  p876 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs876 v) (C876.openai_ttl_fields C876.Explicit_all (Some (C876.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p876 "manual of applied2" (let r = C876.apply (req [C876.Tool{name="t876";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C876.Auto) C876.Explicit_all) in
+    let m = C876.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p876 "partial to json2" (js876 (A876.partial_to_json {A876.text="hi876"}));
+  p876 "partial of json text" (match A876.partial_of_json (parse876 {|{"text":"","extra":876}|}) with Some x -> x.text | None -> "none");
+  p876 "partial of json scalar" (match A876.partial_of_json (parse876 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p876 "with partial set" (let e = {A876.reason_tag="Y876";message="m876";partial=None} in
+    match (A876.with_partial e (Some {A876.text="new876"})).partial with Some x -> x.text | None -> "none");
+  p876 "with partial keep" (let e = {A876.reason_tag="Y876";message="m876";partial=Some {A876.text="old876"}} in
+    match (A876.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E876 = A876.Extraction in
+  p876 "ext consts2" (E876.provider ^ "|" ^ E876.route_name ^ "|" ^ string_of_int (List.length E876.answer_types));
+  p876 "ext endpoint plain" (E876.endpoint_path "a/b/c876" ^ "|" ^ E876.endpoint_path "/");
+  p876 "ext body plain" (js876 (E876.body ~model_id:"m876" ~input:"input876" ~fields:[("h876", parse876 {|{"type":"text"}|});("i876", parse876 {|{"type":"list"}|})] ()));
+  p876 "ext validate bogus" (match E876.validate_fields [("f876", parse876 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p876 "ext is answer3" (String.concat "," (List.map (fun t -> b876 (E876.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E876.decode_answer t (parse876 s) with Ok j -> js876 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p876 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x876"}|}); ("number",{|{"value":876.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[876]}|});
+     ("estimate",{|{"value":876}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E876.decode_response ~fields (parse876 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js876 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo876 u.inputTokens^"/"^fo876 u.outputTokens^"/"^fo876 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p876 "ext resp two fields" (resp [("f",parse876 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b876"}},"usage":{"inputTokens":876,"outputTokens":1752,"totalTokens":2628}}}|});
+  p876 "ext resp extra answer" (resp [("f",parse876 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x876"}}}}|});
+  p876 "ext resp empty env" (resp [("f",parse876 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp876 = A876.Compaction in
+  p876 "comp part full" (match Cp876.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q876");("id",Message.String "i876");("encrypted",Message.String "enc876")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p876 "comp part summary only2" (match Cp876.part_of_json (Message.Object [("provider",Message.String "p876")]) with
+    Some c -> c.provider | None -> "none");
+  p876 "comp part null" (match Cp876.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p876 "comp resp with usage" (match Cp876.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1752)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b876 (u <> None) | None -> "none");
+  p876 "comp resp scalar" (match Cp876.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p876 "comp can forms2" (String.concat "," (List.map (fun m -> b876 (Cp876.can_compact ?mechanism:m Cp876.no_compact_api))
+    [Some "trigger"; Some "auto876"; None]));
+  p876 "comp unsupported trigger2" (match Cp876.unsupported_compaction ~provider:"p876" ~route:"r876" ~mechanism:"trigger876" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p876 "comp unsupported endpoint2" (match Cp876.unsupported_compaction ~provider:"p876" ~route:"r876" ~mechanism:"auto876" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re876 = A876.Request_encoding in
+  p876 "enc of valid2" (String.concat "," (List.map (fun s -> match Re876.of_string s with Some e -> Re876.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none876"]));
+  p876 "enc threshold2" (string_of_int (Re876.fast_gzip_threshold mod 876));
+  p876 "enc headers gzip" (let (hs, body) = Re876.headers ~encoding:Re876.Gzip "hi876" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p876 "enc compress small" (match Re876.compress "x876" (Some Re876.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p876 "enc compress none enc" (match Re876.compress "" (Some Re876.None_encoding) with Some _ -> "some" | None -> "none");
+  p876 "enc decompress plain" (match Re876.decompress Re876.Zstd "not-zstd876" with Some s -> s | None -> "none");
+  (* route *)
+  let module R876 = A876.Route_adapter in
+  let proto : (Json.t, string, int) R876.protocol = { id="p1752";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R876.http ~name:"n876" ~kind:"k876" ~protocol:proto ~path:"/v876/" in
+  let model = { R876.id="m876"; provider="prov876"; api } in
+  let reqh = R876.request ~model:{model with api=R876.with_base_url api "http://h"} ~prompt:"yo876" in
+  p876 "route compile slash" (match R876.compile reqh with Ok pr -> pr.url ^ " " ^ js876 pr.body | Error e -> e.message);
+  p876 "route terminal ok" (match R876.require_terminal ~route:"r876"
+      [Turn.Text_delta{id="1";text="only876";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p876 "route terminal no finish" (match R876.require_terminal ~route:"r876"
+      [Turn.Text_delta{id="1";text="hi876";native=None}; Turn.Text_delta{id="2";text="more876";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p876 "route stream empty" (match R876.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p876 "route generate finish2" (match R876.generate ~send:(fun ~url:_ ~body:_ -> "x876\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all876 = List.rev !collected876 in
+   let slice876 a876 b876 =
+     List.filteri (fun i876 _ -> i876 >= a876 && i876 < b876) all876
+   in
+   check "D876 1 token sub sum"
+     (slice876 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.307";
+        "0.";
+        "876.";
+        "0.5" ])
+   ;
+   check "D876 2 visible tool-result"
+     (slice876 8 16 =
+      [
+        "1752.";
+        "876.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a876\":true}}";
+        "{\"type\":\"content\",\"value\":\"x876\"}";
+        "{\"type\":\"Error\",\"value\":876}" ])
+   ;
+   check "D876 3 is-value sanitize"
+     (slice876 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D876 4 sanitize json allow repair"
+     (slice876 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D876 5 repair parse-partial"
+     (slice876 32 40 =
+      [
+        "79383736090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b876\"";
+        "{\"\239\191\189k876\":1752}";
+        "{\"a\":[{\"b876\":[{\"c876\":\"876\239\191\189\"}]}]}";
+        "12 0 496 876 384 0 0 10";
+        "{\\\"j\\\":[876,],}" ])
+   ;
+   check "D876 6 parse-partial shapes"
+     (slice876 40 48 =
+      [
+        "{'k':1752}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u876x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[876,1752]";
+        "{\"a\":876}" ])
+   ;
+   check "D876 7 parse-partial allow merge"
+     (slice876 48 56 =
+      [
+        "\"x876\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "876" ])
+   ;
+   check "D876 8 merge cost-matches"
+     (slice876 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s876\"";
+        "[876,1752]";
+        "{}";
+        "[876e-999]";
+        "[876]";
+        "\"s876\"";
+        "876" ])
+   ;
+   check "D876 9 cost-matches ops"
+     (slice876 64 72 =
+      [
+        "true";
+        "[876]";
+        "Infinity";
+        "-Infinity";
+        "876";
+        "[876]";
+        "{\"a\":1752}";
+        "{\"a\":[1752]}" ])
+   ;
+   check "D876 10 override factor"
+     (slice876 72 80 =
+      [
+        "{\"a\":876,\"b\":1752,\"c\":2628}";
+        "{\"a\":876}";
+        "{\"a\":{\"b\":{\"d\":1752},\"c\":1752}}";
+        "{\"a\":1752,\"when\":{\"x\":876}}";
+        "{\"a\":876}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D876 11 factor estimate"
+     (slice876 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D876 12 estimate facts trim encode"
+     (slice876 88 96 =
+      [
+        "false";
+        "{\"price\":876,\"overrides\":\"x876\"}";
+        "{\"price\":876,\"overrides\":[876]}";
+        "{\"price\":2628,\"overrides\":[{\"price\":1752},{\"when\":{},\"price\":2628}],\"when\":{}}";
+        "{\"price\":1752,\"overrides\":[{\"when\":{\"x\":{\"equals\":876}},\"price\":1752},{\"price\":2628}],\"when\":{\"x\":{\"equals\":876}}}";
+        "1.";
+        "1752.";
+        "1." ])
+   ;
+   check "D876 13 encode valid-url"
+     (slice876 96 104 =
+      [
+        "1.";
+        "876.";
+        "1.";
+        "876.";
+        "0.";
+        "1752.";
+        "0.";
+        "876." ])
+   ;
+   check "D876 14 valid-url query endpoint"
+     (slice876 104 112 =
+      [
+        "0.";
+        "1752.";
+        "nan";
+        "serviceTier=priority876,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=876h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1752.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h876/api";
+        "" ])
+   ;
+   check "D876 15 endpoint normalize"
+     (slice876 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~876._-";
+        "x%20y%25z876";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D876 16 normalize fold"
+     (slice876 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=876#frag&z=";
+        "http://h/p?b=v876";
+        "http://h/p?a=876&b=1752";
+        "http://h/p?a=876&a=1752";
+        "http://h/api/v876" ])
+   ;
+   check "D876 17 fold secret auth"
+     (slice876 128 136 =
+      [
+        "http://h/v876/?a=876&a=1752";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first876] | assistant:[call:c876/f876] | tool:[res:c876/f876={\"type\":\"text\",\"value\":\"ok876\"}]";
+        "assistant:[call:876/h876] | tool:[res:876/h876={\"type\":\"text\",\"value\":\"ok876\"}]";
+        "assistant:[call:876/f,call:1752/g] | tool:[res:876/f={\"type\":\"text\",\"value\":\"a876\"},res:1752/g={\"type\":\"text\",\"value\":\"dup876\"}]";
+        "developer:[text:dev876]";
+        "user:[file:{\"uri\":\"u876.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:876/f] | tool:[res:876/f={\"type\":\"text\",\"value\":\"x876\"}]" ])
+   ;
+   check "D876 18 auth headers api-key"
+     (slice876 136 144 =
+      [
+        "user:[text:mid876] | tool:[res:876/f={\"type\":\"text\",\"value\":\"x876\"}]";
+        "T:a876b876,R:r876";
+        "none";
+        "Some:part876";
+        "t876a,t876a";
+        "T:ghost876";
+        "T:fin876b876";
+        "R:r876" ])
+   ;
+   check "D876 19 auth custom media kind"
+     (slice876 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "876";
+        "X-A=876,x-a=1752,x-c=2628";
+        "X-B=1752";
+        "Ok authorization=Bearer  ";
+        "Ok =v876";
+        "Ok authorization=Bearer v876";
+        "Ok " ])
+   ;
+   check "D876 20 media detect extension"
+     (slice876 152 160 =
+      [
+        "Ok authorization=Bearer env876";
+        "Err :Missing auth credential: ";
+        "Ok a=876,b=1752";
+        "Ok b=876";
+        "Authentication:Missing auth credential: ";
+        "Err K876:K876 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D876 21 media data-url base64"
+     (slice876 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D876 22 base64 make inline"
+     (slice876 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/876";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D876 23 inline source asset"
+     (slice876 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D876 24 asset gateway resolve"
+     (slice876 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODc2";
+        "application/octet-stream|url:https://h/x876.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x876.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D876 25 resolve select cache"
+     (slice876 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y876.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f876\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a876.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t876.png";
+        "all" ])
+   ;
+   check "D876 26 cache manual breakpoints"
+     (slice876 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D876 27 breakpoints places partial"
+     (slice876 208 216 =
+      [
+        "true false none";
+        "tools[ns876(1),b876*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t876*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D876 28 partial extraction"
+     (slice876 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi876\"}";
+        "";
+        "none";
+        "new876";
+        "old876";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D876 29 extraction decode response"
+     (slice876 224 232 =
+      [
+        "/a/b/c876|//";
+        "{\"model\":\"m876\",\"state\":\"input876\",\"fields\":{\"h876\":{\"type\":\"text\"},\"i876\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x876\"}";
+        "{\"value\":876.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[876]}" ])
+   ;
+   check "D876 30 compaction encoding"
+     (slice876 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b876\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q876/i876";
+        "none";
+        "none" ])
+   ;
+   check "D876 31 encoding route"
+     (slice876 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger876";
+        "Unknown compaction mechanism: auto876";
+        "gzip,zstd,none,none";
+        "8";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D876 32 route terminal stream"
+     (slice876 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v876/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
