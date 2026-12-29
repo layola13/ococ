@@ -6501,8 +6501,13 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
           with
           | Error _ as e -> e
           | Ok sealed ->
-          if install_signal_handlers then
+          if install_signal_handlers then begin
             Duck_sealed.scrub_env_key ();
+            (* phase 309: reclaim plaintext work dirs of
+               sealed daemons killed before cleanup,
+               even when this daemon serves plaintext *)
+            Duck_sealed.sweep_stale_tmp ()
+          end;
           Fun.protect
             ~finally:(fun () ->
               match sealed with
@@ -6585,7 +6590,22 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                      SIGTERM/SIGINT instead of leaving a stale
                      file the next client must race past.
                      Off by default so in-process test servers
-                     never hijack the host process signals. *)
+                     never hijack the host process signals.
+                     Phase 309: SIGHUP/SIGQUIT take the same
+                     clean exit.  The daemon is spawned with
+                     no setsid, so a terminal close HUPs it;
+                     the default disposition killed it
+                     leaving a stale socket and, for a sealed
+                     db, the decrypted plaintext work file
+                     in its private tmp dir indefinitely.
+                     SIGQUIT additionally core-dumped (key and
+                     plaintext in the image).  Mid-commit the
+                     handler still races worker threads and
+                     exits without acking the in-flight op;
+                     acked writes are already fsynced, the
+                     unacked op may or may not be present
+                     after respawn, integrity holds (the
+                     kill-9 ack contract). *)
                   if install_signal_handlers then begin
                     let on_signal _ =
                       ignore (D.unlink_stale_socket socket_path);
@@ -6599,6 +6619,10 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                     Sys.set_signal Sys.sigterm
                       (Sys.Signal_handle on_signal);
                     Sys.set_signal Sys.sigint
+                      (Sys.Signal_handle on_signal);
+                    Sys.set_signal Sys.sighup
+                      (Sys.Signal_handle on_signal);
+                    Sys.set_signal Sys.sigquit
                       (Sys.Signal_handle on_signal)
                   end;
                   let cap = max 1 max_concurrent in

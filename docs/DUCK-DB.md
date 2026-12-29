@@ -35482,3 +35482,93 @@ pass/0 fail（非并行、
 OPENCODE_DUCK_DAEMON=off、每文件
 timeout 900s，单次顺序跑完）。
 TMPDIR 钉 .tmp308 并清理。
+
+## 第三百零九阶段（2026-12-30，lion 维护排序正确性维度：信号中途——SIGPIPE 客户端断开、SIGTERM/SIGINT/SIGHUP/SIGQUIT 在 commit/checkpoint 中途；挂着项复测守成 + 顺序全量；保持 PIE）
+
+探针亲测（合成小库、子进程隔离发信号）：
+daemon 对 SIGTERM/SIGINT 已有清理退出（rc=0、
+socket 摘除、acked 写 respawn 后在、完整性
+ok），但 SIGHUP 与 SIGQUIT 走默认处置被信号
+杀死（rc=-1/-3）：socket 残留，且 sealed 库的
+解密明文 work.duck 留在
+/dev/shm/.duck-sealed-<pid>-* 私有目录（0600/
+0700）无限期不回收——daemon 无 setsid 拉起，
+关终端即 HUP；SIGQUIT 还 core dump（密钥与
+明文进镜像）。本机 /dev/shm 当时积了约 180 个
+此类残留目录。SIGPIPE 面无洞：daemon/client/
+reader/CLI 均 ignore，客户端中途消失 x5 后
+daemon 存活续 ack，CLI dump 入关闭管道为
+EPIPE 分类不被信号杀。TERM 写中途 8 轮：
+rc=0、socket 摘除、acked 子集 respawn 后全在、
+完整性 ok，未 ack 的在途 op 可在可不在（与
+kill-9 同 ack 合同）。CLI vacuum 被 INT/TERM/
+HUP 杀：完整性 ok，TERM/HUP 可留 orphan temp
+（明列界，同 phase296 孤儿 temp 口径）。
+
+修复：daemon 的 SIGHUP/SIGQUIT 并入既有清理
+退出（摘 socket、drop attachments、sealed
+session 清理、exit 0）；新增 sealed tmp 清扫：
+下一次 sealed 打开或 daemon 启动时，删除
+/dev/shm 下自有 uid、创建 pid 已死的
+.duck-sealed-* 目录（活 pid 含 pid 复用与自身
+一律保留，运行中 session 不被扫）；db 目录
+回退位可能在共享 fs、pid 判断无意义，不扫
+（界明列）；被杀 daemon 的 fts helper 可能失
+work 路径下一次 op 失败，respawn 的 daemon
+自起 helper，明文回收优先。
+
+挂着项复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 25847KiB
+（约 25.2MiB，门 <40MiB，幅度未清）；
+fts_create 委托 131.3ms 对 sqlite
+rebuild 149.1ms（WAL+FULL，本轮低、历轮
+互有高低，不报稳定反超）；checkpoint 8x50
+p50/p95/max 23.5/73.1/348.7ms、checkpoints
+16、reload 2.3ms，默认 16x 不变；CJK
+含叶 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致；大 base load off 0.34/on
+4.53ms（约 +4.2ms/20MiB），append save
+off 41.37/on 35.20ms。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（真实本体差分本地脚本
+只回传计数还是接受合成已验先行、
+Win/mac CI 触发还是 Linux-only 明说，
+等用户裁定）；守成项同前（热态树
+Pss 幅度、fts_create/build 口径、
+checkpoint 尾界 16x、CJK 超集有意
+设计、大 base 全区哈希代价、churn
+reload 与混合 p95、daemon 单独 RSS）；
+挂着项新增明列：信号界（daemon 四信号
+清理退出、sealed tmp 死 pid 清扫仅
+/dev/shm、CLI 信号杀 orphan temp、
+未 ack 在途 op 可在可不在）；其余
+挂着项同 phase308 清单。真阻塞
+仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验；真断电介质
+未验（kill-9 与 fault injection 亲测，
+ack 前 fsync 未改）；geopoly 无 oracle；
+全量 runtest 未跑（本地只跑
+test_duck_*）；多机共享同一库文件不
+支持；不声称 lion 合并门槛满足，不声称
+全面超越 sqlite。
+
+验证：新增 test_duck_phase309 42/42
+（docs/PIE、四信号清理退出与 acked
+respawn、sealed HUP 明文回收、死/活 pid
+清扫、SIGPIPE 消失续 ack、dump 关闭管道、
+TERM 写中途 acked 子集、vacuum 三信号
+完整性、热峰/fts_create 对照/checkpoint/
+CJK/大 base load 守成）。相关 phase190
+21/21、192 30/30、201 30/30、212
+64/64、300 34/34、301 22/22、308
+49/49。顺序全量 test_duck 292 文件 292
+pass/0 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s，单次顺序跑完）。TMPDIR 钉
+.tmp309 并清理。

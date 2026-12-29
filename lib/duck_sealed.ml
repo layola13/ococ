@@ -2032,7 +2032,83 @@ let fresh_session ~mode ~passphrase ~machine_id ~tmp_dir =
     s_max_journal_bytes = default_journal_max_bytes;
     s_is_mount = false }
 
+(* Phase 309: sweep sealed session tmp dirs whose
+   creating pid is dead.  A daemon killed by SIGHUP
+   (before the phase-309 handler), SIGKILL, or a crash
+   left the decrypted plaintext [work.duck] in
+   [/dev/shm/.duck-sealed-<pid>-<rand>] indefinitely
+   (0600 in a 0700 dir, but never reclaimed).  The
+   next sealed open removes own-uid dirs whose pid no
+   longer exists; a live pid (including pid reuse and
+   our own) keeps its dir, so a running session is
+   never swept.  Only [/dev/shm] is swept: it is a
+   local tmpfs where the pid test is meaningful; the
+   db-directory fallback may sit on a shared fs where
+   a foreign machine's live pid looks dead here, so
+   those leftovers stay (bound).  Best effort: every
+   failure is ignored.  A still-running fts helper of
+   a killed daemon may lose its work path and fail
+   its next op; the respawned daemon starts its own
+   helper, and plaintext reclamation wins. *)
+let sweep_stale_tmp () =
+  let prefix = ".duck-sealed-" in
+  let plen = String.length prefix in
+  let uid = Unix.getuid () in
+  let self = Unix.getpid () in
+  match Sys.readdir "/dev/shm" with
+  | exception Sys_error _ -> ()
+  | names ->
+      Array.iter
+        (fun name ->
+          if
+            String.length name > plen
+            && String.sub name 0 plen = prefix
+          then
+            let rest =
+              String.sub name plen (String.length name - plen)
+            in
+            match String.index_opt rest '-' with
+            | None -> ()
+            | Some dash -> (
+                match
+                  int_of_string_opt (String.sub rest 0 dash)
+                with
+                | None -> ()
+                | Some pid when pid = self || pid <= 0 -> ()
+                | Some pid -> (
+                    let alive =
+                      try
+                        Unix.kill pid 0;
+                        true
+                      with
+                      | Unix.Unix_error (Unix.ESRCH, _, _) ->
+                          false
+                      | Unix.Unix_error _ -> true
+                    in
+                    if not alive then
+                      let dir = Filename.concat "/dev/shm" name in
+                      match Unix.lstat dir with
+                      | exception Unix.Unix_error _ -> ()
+                      | st
+                        when st.Unix.st_kind = Unix.S_DIR
+                             && st.Unix.st_uid = uid -> (
+                          (match Sys.readdir dir with
+                           | exception Sys_error _ -> ()
+                           | files ->
+                               Array.iter
+                                 (fun f ->
+                                   try
+                                     Unix.unlink
+                                       (Filename.concat dir f)
+                                   with Unix.Unix_error _ -> ())
+                                 files);
+                          try Unix.rmdir dir
+                          with Unix.Unix_error _ -> ())
+                      | _ -> ())))
+        names
+
 let make_tmp_dir db_path =
+  sweep_stale_tmp ();
   let suffix =
     match random_bytes 6 with
     | Some raw ->
