@@ -646,6 +646,22 @@ dead，手动 retry 先同会话重连、dead 才 DELETE 旧会话
 再新建（旧 retry 无条件新建且旧会话不 DELETE 泄漏已
 修）；重连耗尽停 closed 保留 id/cursor 供手动 retry
 同会话再试。
+终端 UTF-8 切帧已补（2026-12-29）：后端 live chunk 是
+Unix.read 任意字节切、replay 是固定 64KiB 切，多字节
+字符可跨帧、也可被断连切开（cursor 按原始字节、重连
+从字符中间续传）；此前输出走 WS text 帧，浏览器在 JS
+拿到前就损坏/断连，且前端每帧新建 TextDecoder 使两半
+各变 U+FFFD。现后端 live/replay 输出改 binary 帧（原版
+即 raw binary；meta 仍 \0{cursor} binary），前端每标签
+一个流式 TextDecoder（stream:true）跨帧、跨同会话重连
+保留，meta 帧不进解码器，restart/换 session id 重置
+防旧半截污染，字符串帧兼容透传（字节计数不变），真
+非法序列仍 U+FFFD 且不吞后续文本，帧尾不完整序列补齐
+前不输出。内嵌 Web UI 终端同改流式解码。web-src 测试
+1167 项（+23：2/3/4 字节各切点、meta 夹中间、非法
+序列、跨重连、restart/新标签/换会话重置、bytes 不变），
+bundle 332,991B 重建两次字节一致（sha256 c7e96601…）。
+残留：浏览器真机未验（§8）。
 终端图片粘贴/文件拖放已补（2026-12-29，划掉残留「图片
 粘贴/文件拖放未做」）：粘贴优先取 clipboardData.files
 （items 兜底），拖放取 dataTransfer.files，文本粘贴行为
