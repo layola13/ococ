@@ -542818,5 +542818,818 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D988 Provider_openai hundred-fifty-ninth
+     deep boundary remainder: rotation D985
+     openai hundred-fifty-eighth/D986 gemini
+     hundred-fifty-eighth/D987 ai_core
+     hundred-fifty-ninth, next openai
+     hundred-fifty-ninth; self-take
+     continuation, D985-D987 delivered
+     awaiting muse booking, member msgs
+     record-only.
+     explore measured Provider_openai 2004
+     lines with a hundred-fifty-eighth prior
+     faces still has a full remainder (181/256
+     values differ from D985 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     hundred-fifty-ninth is taken.
+     Pins flipped spellings/shapes with
+     988/1976 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D982
+     direction, opposite D985, no exceptions;
+     e/DBL_MIN literals measured in body985,
+     neither contains ren target 985 or new
+     value 988, reverse flip gives pi/DBL_MAX,
+     see gen988.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body988.inc /
+     labels988.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P988 = Provider_openai in
+  let js988 = P988.json_to_string in
+  let obj988 f988 = Message.Object f988 in
+  let str988 s988 = Message.String s988 in
+  let so988 = function None -> "None" | Some s988 -> "Some " ^ s988 in
+  let fo988 = function
+    | None -> "None" | Some f988 -> "Some " ^ string_of_float f988 in
+  let io988 = function
+    | None -> "None" | Some i988 -> "Some " ^ string_of_int i988 in
+  let b988 = string_of_bool in
+  let req988 ?(provider988 = "openai") ?(base_url988 = "")
+      ?(model988 = "m988") msgs988 =
+    { (P988.default_request ~provider:provider988 ~model:model988 msgs988)
+      with P988.base_url = base_url988 } in
+  let err988 (e988 : P988.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e988.problem e988.message (io988 e988.status) (so988 e988.code)
+      (so988 e988.body)
+      (match e988.http with
+       | None -> "None"
+       | Some h988 ->
+           h988.Provider_error.url ^ "/" ^ string_of_int h988.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k988, v988) -> k988 ^ "=" ^ v988) h988.headers))
+      (io988 e988.retry_after_ms) (so988 e988.cause) in
+  let usage988 = function
+    | None -> "None"
+    | Some (u988 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo988 u988.inputTokens) (fo988 u988.outputTokens)
+          (fo988 u988.nonCachedInputTokens) (fo988 u988.cacheReadInputTokens)
+          (fo988 u988.cacheWriteInputTokens) (fo988 u988.reasoningTokens)
+          (fo988 u988.totalTokens) (fo988 u988.cost_usd)
+          (match u988.cost_source with None -> "-" | Some s988 -> s988) in
+  let ev988 = function
+    | Turn.Text_start t988 -> "Text_start " ^ t988.id
+    | Turn.Text_delta t988 -> "Text_delta " ^ t988.id ^ " " ^ t988.text
+    | Turn.Text_end t988 -> "Text_end " ^ t988.id
+    | Turn.Reasoning_start t988 -> "Reasoning_start " ^ t988.id
+    | Turn.Reasoning_delta t988 ->
+        "Reasoning_delta " ^ t988.id ^ " " ^ t988.text
+    | Turn.Reasoning_end t988 -> "Reasoning_end " ^ t988.id
+    | Turn.Tool_input_start t988 -> "Tool_input_start " ^ t988.id ^ " " ^ t988.name
+    | Turn.Tool_input_delta t988 ->
+        "Tool_input_delta " ^ t988.id ^ " " ^ t988.name ^ " " ^ t988.text
+    | Turn.Tool_input_end t988 -> "Tool_input_end " ^ t988.id ^ " " ^ t988.name
+    | Turn.Tool_input_error t988 ->
+        "Tool_input_error " ^ t988.id ^ " " ^ t988.name ^ " raw=" ^ t988.raw
+    | Turn.Tool_call t988 ->
+        "Tool_call " ^ t988.id ^ " " ^ t988.name ^ " " ^ js988 t988.input
+        ^ " pe=" ^ (match t988.providerExecuted with
+                    | None -> "-" | Some x988 -> b988 x988)
+        ^ " nat=" ^ (match t988.native with
+                     | None -> "-" | Some ns988 -> js988 (obj988 ns988))
+    | Turn.Finish t988 ->
+        "Finish " ^ Turn.finish_reason_to_string t988.finish.Turn.reason
+        ^ " raw=" ^ Option.value t988.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage988 t988.usage
+    | Turn.Raw r988 -> "Raw " ^ js988 r988
+    | _ -> "Other" in
+  let evs988 = function
+    | Ok es988 ->
+        "Ok[" ^ string_of_int (List.length es988) ^ "] "
+        ^ String.concat " | " (List.map ev988 es988)
+    | Error e988 -> "Error " ^ err988 e988 in
+  let seq988 ?(require988 = true) ?(raw988 = false) payloads988 =
+    let parser988 =
+      P988.create_parser ~require_finish_reason:require988
+        ~include_raw:raw988 () in
+    let steps988 =
+      List.map (fun p988 -> evs988 (P988.step parser988 p988)) payloads988 in
+    String.concat " ;; " steps988
+    ^ " ;; finish: " ^ evs988 (P988.finish_events parser988) in
+  let sse988 ?(require988 = true) ?(raw988 = false) body988 =
+    evs988
+      (P988.parse_sse ~require_finish_reason:require988 ~include_raw:raw988
+         body988) in
+  let expl988 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t988 ->
+        "targets[" ^ String.concat "," t988.targets ^ "]cap="
+        ^ io988 t988.max_breakpoints in
+  let asset988 source988 mt988 : Ai_core.Media.asset =
+    { source = source988; media_type = mt988 } in
+  let bytes988 mt988 data988 =
+    asset988 (Ai_core.Media.Bytes { data = data988; media_type = mt988 }) mt988 in
+  let b64_988 mt988 data988 =
+    asset988 (Ai_core.Media.Base64 { data = data988; media_type = mt988 }) mt988 in
+  let url988 mt988 u988 =
+    asset988
+      (Ai_core.Media.Url { url = u988; media_type = Some mt988; expires_at = None })
+      mt988 in
+  let ref988 mt988 =
+    asset988
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt988 })
+      mt988 in
+  let try988 f988 = try js988 (f988 ()) with Failure m988 -> "Failure:" ^ m988 in
+  let text988 t988 = Ai_core.Content_part.Text t988 in
+  let med988 ?filename988 a988 =
+    Ai_core.Content_part.Media { asset = a988; filename = filename988; native = None } in
+  let marker988 = Some (obj988 [ ("type", str988 "ephemeral") ]) in
+  let asst988 ?(text988 = "") ?reasoning988 ?(parts988 = []) ?(calls988 = []) () =
+    P988.Assistant
+      { text = text988; reasoning = reasoning988; reasoning_parts = parts988;
+        tool_calls = calls988 } in
+  let call988 id988 name988 input988 : P988.tool_call =
+    { id = id988; name = name988; input = input988; native = None } in
+  let tool988 name988 =
+    P988.make_tool ~name:name988 ~description:"d" ~input_schema:(obj988 []) () in
+  let body988 r988 = try988 (fun () -> P988.body r988) in
+  let schema988 =
+    obj988
+      [ ("type", str988 "object");
+        ("properties", obj988 [ ("input", obj988 [ ("type", str988 "string") ]) ]);
+        ("required", Message.Array [ str988 "input" ]) ] in
+  let ff988 name988 =
+    P988.make_tool ~name:name988 ~description:"d" ~input_schema:schema988
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl988 r988 = expl988 (P988.explicit_of_request r988) in
+  let fr988 r988 =
+    match P988.map_finish_reason r988 with
+    | Ok f988 -> Turn.finish_reason_to_string f988
+    | Error e988 -> "Error:" ^ e988.problem ^ ":" ^ e988.message in
+   let collected988 = ref [] in
+   let p988 _label988 value988 = collected988 := value988 :: !collected988 in
+  (
+  p988 "consts rev" (P988.adapter ^ "|" ^ P988.path ^ "|" ^ P988.default_base_url);
+  p988 "body empty model slash" (body988 (req988 ~model988:"988~Model?988&z=1976" []));
+  p988 "js float 0" (js988 (Message.Float (988.875)));
+  p988 "js float 1" (js988 (Message.Float (-988.988)));
+  p988 "js float 2" (js988 (Message.Float (-9.88e12)));
+  p988 "js float 3" (js988 (Message.Float (1.976e13)));
+  p988 "js float 4" (js988 (Message.Float (1976.988)));
+  p988 "js float 5" (js988 (Message.Float (3e-323)));
+  p988 "js float 6" (js988 (Message.Float (-9.88e-308)));
+  p988 "js float 7" (js988 (Message.Float (1.7976931348623157e308)));
+  p988 "mj '00'" (js988 (P988.message_of_json (Json.Number "00988")));
+  p988 "mj '-00'" (js988 (P988.message_of_json (Json.Number "-988.5")));
+  p988 "mj '+2'" (js988 (P988.message_of_json (Json.Number "988e-3")));
+  p988 "mj '007'" (js988 (P988.message_of_json (Json.Number "988__988")));
+  p988 "mj '2.'" (js988 (P988.message_of_json (Json.Number ".988e2")));
+  p988 "mj '.25'" (js988 (P988.message_of_json (Json.Number "+.988")));
+  p988 "mj '2e'" (js988 (P988.message_of_json (Json.Number "988E")));
+  p988 "mj '2e-'" (js988 (P988.message_of_json (Json.Number "988E-")));
+  p988 "mj '0x1f'" (js988 (P988.message_of_json (Json.Number "0o17")));
+  p988 "mj '2_000'" (js988 (P988.message_of_json (Json.Number "_988")));
+  p988 "jom 0.2" (Json.to_string (P988.json_of_message (Message.Float (-0.))));
+  p988 "jom 2e6" (Json.to_string (P988.json_of_message (Message.Float (9.88e6))));
+  p988 "jom 2e7" (Json.to_string (P988.json_of_message (Message.Float (-9.88e7))));
+  p988 "jom -2e-7" (Json.to_string (P988.json_of_message (Message.Float (3.141592653589793))));
+  p988 "jom 5.491234988898823" (Json.to_string (P988.json_of_message (Message.Float (-. nan))));
+  p988 "jom nan" (Json.to_string (P988.json_of_message (Message.Float (infinity))));
+  p988 "jom infinity" (Json.to_string (P988.json_of_message (Message.Float (988988.988))));
+  p988 "jom neg_infinity" (Json.to_string (P988.json_of_message (Message.Float (988988988988988988.))));
+  p988 "field shape" (js988 (obj988 (P988.opt_field "zz988" (Some (Message.Array [])) [("yy988", Message.Bool true)])));
+  p988 "field shape" (io988 (P988.int_field "mm988" (obj988 [("mm988", str988 "988")])));
+  p988 "native header" ((match P988.native_header (Some [("a", obj988 [("header", Message.Bool true)])]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "native header" ((match P988.native_header (Some [("a", Message.Int 988)]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "native header" ((match P988.native_header (Some [("a", obj988 [("header", Message.Float 9.88)]); ("b", obj988 [("header", Message.Array [str988 "h988"])])]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "native header" ((match P988.native_header (Some [("a", obj988 [("HEADER", str988 "cap988")])]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "native header" ((match P988.native_header (Some [("a", obj988 [("header", obj988 [("y988", Message.Int 1976)])])]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "native header" ((match P988.native_header (Some [("k988", obj988 [("header", obj988 [("header", str988 "1976")])])]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "native header" ((match P988.native_header (Some [("a", obj988 [("header", str988 "first988"); ("header", str988 "second988")])]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "native header" ((match P988.native_header (Some [("header", str988 "bare988")]) with None -> "None" | Some j988 -> Json.to_string j988));
+  p988 "audio audio/aac988" (P988.audio_format "audio/wav988");
+  p988 "audio audio/x-aac988" (P988.audio_format "audio/x-wav988");
+  p988 "audio audio/xx-aac988" (P988.audio_format "audio/vnd.wav988");
+  p988 "audio audio/X-AAC988" (P988.audio_format "Audio/Wav988");
+  p988 "audio aac" (P988.audio_format "wav");
+  p988 "audio x-flac" (P988.audio_format "x-wav");
+  p988 "audio audio/vnd.wave;codecs=988" (P988.audio_format "audio/webm;codecs=988");
+  p988 "audio audio/" (P988.audio_format "audio/988");
+  p988 "audio /" (P988.audio_format "/988");
+  p988 "audio " (P988.audio_format "");
+  p988 "media" (try988 (fun () -> P988.lower_media_part (bytes988 "image/avif988" "zz988") None));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (b64_988 "image/tiff988" "SUkq") (Some "x988.tiff")));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (url988 "video/mkv988" "http://v988") None));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (bytes988 "video/avi988" "zz988") None));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (ref988 "audio/wav988") None));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (ref988 "image/png988") (Some "n988.png")));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (bytes988 "text/md988" "#988") None));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (url988 "audio/wav" "http://j988") None));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (bytes988 "audio/flac988" "zz988") (Some "a988.flac")));
+  p988 "media" (try988 (fun () -> P988.lower_media_part (b64_988 "audio/aac988" "RklG") None));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content None [text988 "c988"; text988 "d988"; text988 "e988"]));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content marker988 [med988 (bytes988 "image/png" "zz"); text988 "m988"]));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content None [med988 (url988 "image/jpeg" "http://j"); med988 (url988 "image/png" "http://i")]));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content marker988 [med988 (url988 "image/gif" "http://g")]));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content None [text988 " "]));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content None [med988 (url988 "image/png" "http://i"); med988 (url988 "image/gif" "http://g"); text988 "after988"]));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content marker988 [text988 "y988"; text988 "z988"]));
+  p988 "luc" (try988 (fun () -> P988.lower_user_content (Some (obj988 [("type", str988 "ephemeral"); ("ttl", Message.Int 988)])) [text988 "b988"]));
+  p988 "wrap lower" (P988.wrap_system_update "&amp;988;");
+  p988 "wrap lower" (P988.wrap_system_update "'988' & \"x\"");
+  p988 "wrap lower" (P988.wrap_system_update "&lt;988&gt;");
+  p988 "wrap lower" (try988 (fun () -> P988.lower_message (P988.System "\n988")));
+  p988 "wrap lower" (try988 (fun () -> P988.lower_message (P988.User "  u988  ")));
+  p988 "wrap lower" (try988 (fun () -> P988.lower_message (P988.System_update "\t")));
+  p988 "wrap lower" (try988 (fun () -> P988.lower_message ~groq:true (P988.System_update "")));
+  p988 "wrap lower" (try988 (fun () -> P988.lower_message (P988.User_content [text988 ""])));
+  p988 "wrap lower" (try988 (fun () -> P988.lower_message (P988.User_content [text988 "h988"])));
+  p988 "wrap lower" (try988 (fun () -> P988.lower_message ~custom:(P988.custom_tools [ff988 "g988"] ["text"]) (P988.User "u988")));
+  p988 "assistant" (try988 (fun () -> P988.lower_message (asst988 ~reasoning988:"r988" ~text988:"" ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message (asst988 ~text988:"" ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message ~groq:true (asst988 ~text988:"t988" ~reasoning988:"r988" ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message (asst988 ~calls988:[call988 "988" "f988" (Message.Array [])] ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message (asst988 ~text988:"t" ~calls988:[call988 "1" "f" (str988 "raw988")] ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message (asst988 ~calls988:[call988 "1" "f" (Message.Bool true); call988 "22" "g" (Message.Float (-9.88))] ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message ~custom:(P988.custom_tools [ff988 "f988"] ["text"]) (asst988 ~calls988:[call988 "1" "f" (obj988 [("input", str988 "")])] ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message ~custom:(P988.custom_tools [ff988 "f988"] ["text"]) (asst988 ~calls988:[call988 "1" "f" (obj988 [("input", Message.Int 988)])] ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message ~custom:(P988.custom_tools [ff988 "f988"] ["text"]) (asst988 ~calls988:[call988 "1" "g" (obj988 [("input", Message.Array [])])] ())));
+  p988 "assistant" (try988 (fun () -> P988.lower_message (asst988 ~parts988:[("q988", Some [("openai", obj988 [("k988", str988 "v988")])]); ("p988", None)] ~text988:"t988" ())));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Tool_result {id="y988"; content="s988"})));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Tool_result {id=""; content=""})));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Tool_result_content {id="1"; content=[text988 "cap988 head"; med988 (url988 "image/png" "http://i")]})));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Tool_result_content {id="1"; content=[text988 "only988"; text988 "more988"]})));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Assistant_content [text988 ""])));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Assistant_content [med988 (url988 "image/png" "http://i"); text988 "a988"])));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Assistant_compaction {provider="r988"; id=Some "i988"; encrypted=None; text=Some "t988"})));
+  p988 "toolcontent" (try988 (fun () -> P988.lower_message (P988.Effort_update (Some "high988"))));
+  p988 "cached" (try988 (fun () -> P988.lower_message_cached None (P988.System "s988")));
+  p988 "cached" (try988 (fun () -> P988.lower_message_cached marker988 (P988.User_content [text988 "c988"])));
+  p988 "cached" (try988 (fun () -> P988.lower_message_cached None (P988.User "u988")));
+  p988 "cached" (try988 (fun () -> P988.lower_message_cached marker988 (P988.User_content [text988 "b988"; text988 "a988"])));
+  p988 "cached" (try988 (fun () -> P988.lower_message_cached None (asst988 ~text988:"t988" ~reasoning988:"r988" ())));
+  p988 "cached" (try988 (fun () -> P988.lower_message_cached None (P988.Tool_result {id="1"; content="r988"})));
+  p988 "cached" (js988 (Message.Array (P988.lower_messages_cached None (P988.User "u988"))));
+  p988 "cached" (js988 (Message.Array (P988.lower_messages_cached marker988 (P988.Tool_result_content {id="1"; content=[text988 "a988"; text988 "b988"]}))));
+  p988 "cached" (js988 (Message.Array (P988.lower_messages_cached marker988 (P988.User_content [med988 (url988 "image/png" "http://i")]))));
+  p988 "cached" (try988 (fun () -> P988.lower_message_cached None (P988.System_update "x988")));
+  p988 "has tool" (b988 (P988.has_tool_history [P988.User "u988"; P988.Tool_result {id="1"; content="r988"}]));
+  p988 "has tool" (b988 (P988.has_tool_history [asst988 ~text988:"t988" ()]));
+  p988 "has tool" (b988 (P988.has_tool_history [P988.System "s988"]));
+  p988 "has tool" (b988 (P988.has_tool_history [P988.Assistant_content [text988 "a988"]]));
+  p988 "has tool" (b988 (P988.has_tool_history [asst988 ~reasoning988:"r988" ()]));
+  p988 "has tool" (b988 (P988.has_tool_history [P988.Tool_result_content {id="1"; content=[text988 "r988"]}; P988.User "u988"]));
+  p988 "contains" (b988 (P988.contains_sub "9885" "05"));
+  p988 "contains" (b988 (P988.contains_sub "abc988" "c5"));
+  p988 "contains" (b988 (P988.contains_sub "988" ""));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"groq-988" ~base_url988:"" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"groq988" ~base_url988:"" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"groq988" ~base_url988:"" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"openrouter-988" ~base_url988:"" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"openrouter988" ~base_url988:"" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"openrouter988" ~base_url988:"" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"together-988" ~base_url988:"" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"together988" ~base_url988:"" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"together988" ~base_url988:"" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"fireworks-988" ~base_url988:"" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"fireworks988" ~base_url988:"" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"fireworks988" ~base_url988:"" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"cerebras-988" ~base_url988:"" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"cerebras988" ~base_url988:"" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"cerebras988" ~base_url988:"" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"xai-988" ~base_url988:"" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"xai988" ~base_url988:"" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"xai988" ~base_url988:"" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"perplexity-988" ~base_url988:"" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"perplexity988" ~base_url988:"" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"perplexity988" ~base_url988:"" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"x" ~base_url988:"https://api.deepseek.com/v1" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"x" ~base_url988:"https://api.deepseek.com/v1" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"x" ~base_url988:"https://api.deepseek.com/v1" [])));
+  p988 "detect" (P988.max_tokens_field (req988 ~provider988:"x" ~base_url988:"https://api.moonshot.ai/v1" []) ^ "/" ^ b988 (P988.supports_store (req988 ~provider988:"x" ~base_url988:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b988 (P988.supports_strict_mode (req988 ~provider988:"x" ~base_url988:"https://api.z.ai/api/paas/v4" [])));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"openai" ~base_url988:"" ~model988:"gpt-988-mini" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"digitalocean" ~base_url988:"" ~model988:"claude-988" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"openrouter" ~base_url988:"" ~model988:"anthropic/claude-988-sonnet" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"openrouter" ~base_url988:"" ~model988:"openai/gpt-988" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"alibaba" ~base_url988:"" ~model988:"qwen3-988" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"alibaba" ~base_url988:"" ~model988:"qwq-988-max" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"alibaba" ~base_url988:"" ~model988:"glm-988-air" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"x" ~base_url988:"https://openrouter.ai/api/v1" ~model988:"google/gemini-988-pro" []));
+  p988 "explicit" (show_expl988 (req988 ~provider988:"x" ~base_url988:"https://inference.do-ai.run/v1" ~model988:"m988" []));
+  p988 "split" ((let (s988,o988,r988)=P988.split_system [P988.System "a988"; P988.System "b988"] in String.concat "+" s988 ^ "@" ^ string_of_int o988 ^ "/" ^ string_of_int (List.length r988)));
+  p988 "split" ((let (s988,o988,r988)=P988.split_system [P988.User "u"; P988.System "a988"; P988.System_update "x988"] in String.concat "+" s988 ^ "@" ^ string_of_int o988 ^ "/" ^ string_of_int (List.length r988)));
+  p988 "split" ((let (s988,o988,r988)=P988.split_system [P988.System_update "x988"; P988.User "u"] in String.concat "+" s988 ^ "@" ^ string_of_int o988 ^ "/" ^ string_of_int (List.length r988)));
+  p988 "split" ((let (s988,o988,r988)=P988.split_system [P988.System "d988"; P988.User "u"; P988.System ""] in String.concat "+" s988 ^ "@" ^ string_of_int o988 ^ "/" ^ string_of_int (List.length r988)));
+  p988 "abstract" ((let a988=P988.abstract_message (P988.System_update "s988") in a988.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt988 -> pt988.Ai_core.Cache_policy.kind) a988.content)));
+  p988 "abstract" ((let a988=P988.abstract_message (P988.User_content [text988 "u988"]) in a988.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt988 -> pt988.Ai_core.Cache_policy.kind) a988.content)));
+  p988 "abstract" ((let a988=P988.abstract_message (P988.Tool_result_content {id="1"; content=[text988 "r988"]}) in a988.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt988 -> pt988.Ai_core.Cache_policy.kind) a988.content)));
+  p988 "abstract" ((let a988=P988.abstract_message (asst988 ~text988:"a988" ()) in a988.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt988 -> pt988.Ai_core.Cache_policy.kind) a988.content)));
+  p988 "abstract" ((let a988=P988.abstract_message (P988.Effort_update (Some "low988")) in a988.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt988 -> pt988.Ai_core.Cache_policy.kind) a988.content)));
+  p988 "cache" ((let (mm988,tm988)=P988.cache_markers (req988 [P988.System "s988"; P988.User "u988"]) in string_of_int (List.length mm988) ^ "/" ^ string_of_int (List.length tm988)));
+  p988 "cache" ((let (mm988,tm988)=P988.cache_markers { (req988 ~provider988:"openrouter" [P988.User "u"; P988.System "s"]) with P988.tools=[tool988 "f988"; tool988 "g988"] } in String.concat "," (List.map (fun (i988,m988)->string_of_int i988 ^ "=" ^ (match m988 with None->"-"|Some v988->js988 v988)) mm988) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v988->js988 v988) tm988)));
+  p988 "cache" ((let p988=P988.cache_placement { (req988 ~provider988:"digitalocean" [P988.User "u"]) with P988.tools=[tool988 "f988"] } in string_of_int (List.length p988.system_hints) ^ "/" ^ string_of_int (List.length p988.message_hints) ^ "/" ^ string_of_int (List.length p988.tool_hints)));
+  p988 "cache" (body988 { (req988 ~provider988:"openrouter" [P988.User "u"]) with P988.tools=[tool988 "f988"; tool988 "g988"] });
+  p988 "cache" (body988 { (req988 [P988.System "s"; P988.User "u"]) with P988.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p988 "cache" (body988 { (req988 [P988.System "s"; P988.User "u"]) with P988.cache=None; cache_marker_writer=Some true });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.max_tokens=Some 0 });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.temperature=Some 1.988 });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.top_p=Some 1.988; frequency_penalty=Some (-0.988); presence_penalty=Some 0.988 });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.seed=Some (-988); stop=Some ["b988"; "c988"] });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.reasoning_effort=Some "high988" });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.store=Some false });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.parallel_tool_calls=Some true });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex988"; verbosity=Some "high988" });
+  p988 "body opts" (body988 { (req988 [P988.User "u"]) with P988.stream_usage=false });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tools=[] });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tools=[tool988 "g988"; tool988 "f988"]; tool_choice=Some P988.Required });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tools=[tool988 "g988"]; tool_choice=Some P988.Auto });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tools=[tool988 "f988"; tool988 "g988"]; tool_choice=Some P988.None_choice });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tools=[tool988 "f988"]; tool_choice=Some (P988.Function "f988") });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tool_choice=Some P988.Required });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tool_choice=Some (P988.Function "z988") });
+  p988 "body tools" (body988 { (req988 [P988.User "u"]) with P988.tools=[P988.make_tool ~name:"n988" ~description:"d988" ~input_schema:(obj988 []) ()] });
+  p988 "body tools" (body988 { (req988 ~provider988:"groq" [P988.User "u"]) with P988.groq=false; tools=[tool988 "f988"] });
+  p988 "body msgs" (body988 (req988 [P988.User "u988"; asst988 ~text988:"a988" (); P988.System "s988"]));
+  p988 "body msgs" (body988 (req988 [P988.System_update "x988"; P988.User "u"]));
+  p988 "body msgs" (body988 (req988 [P988.System_update "x988"; P988.System "s988"; P988.User "u"]));
+  p988 "body msgs" (body988 (req988 [P988.System "s988"; P988.System ""; P988.User "u"]));
+  p988 "body msgs" (body988 { (req988 [P988.User "u"]) with P988.groq=true; reasoning_format=Some "parsed988"; include_reasoning=Some true; user=None });
+  p988 "body msgs" (body988 { (req988 ~model988:"gpt-oss-988" [P988.User "u"]) with P988.groq=true });
+  p988 "body msgs" (body988 { (req988 [asst988 ~reasoning988:"r988" ()]) with P988.groq=true });
+  p988 "body msgs" (body988 (req988 [P988.User "u988"; P988.Tool_result {id="1"; content="r988"}]));
+  p988 "classify" (err988 (P988.classify ~message:"" ()));
+  p988 "classify" (err988 (P988.classify ~message:"m988" ~status:0 ()));
+  p988 "classify" (err988 (P988.classify ~message:"rate_limit988" ~status:429 ()));
+  p988 "classify" (err988 (P988.classify ~message:"quota988" ~status:403 ()));
+  p988 "classify" (err988 (P988.classify ~message:"m" ~status:988 ~code:"invalid_api_key988" ()));
+  p988 "classify" (err988 (P988.classify ~message:"m" ~status:988 ~code:"model_not_found988" ()));
+  p988 "classify" (err988 (P988.classify ~message:"m" ~status:988 ~retry_after_ms:0 ()));
+  p988 "classify" (err988 (P988.classify ~message:"m" ~status:988 ~headers:[("Retry-After","988")] ~url:"https://api.openai.com/v988" ()));
+  p988 "classify" (err988 (P988.classify ~message:"context_length988" ~status:400 ()));
+  p988 "http ci" (err988 (P988.with_http (P988.classify ~message:"m988" ()) ~url:"https://c988/x" ~status:0 ~headers:[]));
+  p988 "http ci" (err988 (P988.with_http (P988.classify ~message:"m988b" ~status:988 ()) ~url:"https://d988" ~status:988 ~headers:[("Z988","w")]));
+  p988 "http ci" (b988 (P988.contains_ci "World988" "WOR"));
+  p988 "http ci" (b988 (P988.contains_ci "World988" "988x"));
+  p988 "http ci" (b988 (P988.contains_ci "a" "A"));
+  p988 "http ci" (b988 (P988.contains_ci "" ""));
+  p988 "finish stop" (fr988 "Stop");
+  p988 "finish length" (fr988 "LENGTH");
+  p988 "finish tool_calls" (fr988 "tool_calls988");
+  p988 "finish content_filter" (fr988 "content_filter988");
+  p988 "finish function_call" (fr988 "function_call988");
+  p988 "finish eos" (fr988 "eos");
+  p988 "finish end_turn" (fr988 "end_turn988");
+  p988 "finish max_tokens" (fr988 "max_tokens988");
+  p988 "finish refusal" (fr988 "refusal988");
+  p988 "usage" (fo988 (P988.sum_tokens [Some 9.88; Some 988.]));
+  p988 "usage" (fo988 (P988.sum_tokens [Some 988.; Some (-988.)]));
+  p988 "usage" (usage988 (P988.map_usage (Some (obj988 [("prompt_tokens",Message.Int 0)]))));
+  p988 "usage" (usage988 (P988.map_usage None));
+  p988 "usage" (usage988 (P988.map_usage (Some (obj988 [("prompt_tokens",Message.Int 1976);("completion_tokens",Message.Int 988);("total_tokens",Message.Int 988)]))));
+  p988 "usage" (usage988 (P988.map_usage (Some (obj988 [("prompt_tokens",Message.Int 988);("prompt_tokens_details",obj988 [("cached_tokens",Message.Int 1976)])]))));
+  p988 "usage" (usage988 (P988.map_usage (Some (obj988 [("completion_tokens",Message.Int 988);("completion_tokens_details",obj988 [("reasoning_tokens",Message.Int 0)])]))));
+  p988 "usage" (usage988 (P988.map_usage (Some (obj988 [("prompt_tokens",str988 "988");("completion_tokens",Message.Float 988.9)]))));
+  p988 "usage" (usage988 (P988.map_usage (Some (obj988 [("cost",Message.Float (-0.988))]))));
+  p988 "reasoning" ((match P988.reasoning_delta (obj988 [("reasoning_content",str988 "")]) with None->"None"|Some (k988,t988)->k988^"="^t988));
+  p988 "reasoning" ((match P988.reasoning_delta (obj988 [("reasoning_text",str988 "r988")]) with None->"None"|Some (k988,t988)->k988^"="^t988));
+  p988 "reasoning" ((match P988.reasoning_delta (obj988 [("reasoning",str988 "r988");("reasoning_text",str988 "r988b")]) with None->"None"|Some (k988,t988)->k988^"="^t988));
+  p988 "reasoning" ((match P988.reasoning_delta (obj988 [("reasoning",Message.Int 988)]) with None->"None"|Some (k988,t988)->k988^"="^t988));
+  p988 "reasoning" (so988 (P988.reasoning_detail_text (obj988 [("reasoning_details",Message.Array [obj988 [("type",str988 "reasoning.summary");("summary",str988 "S988")]])]) ~hide_summary:false));
+  p988 "reasoning" (so988 (P988.reasoning_detail_text (obj988 [("reasoning_details",Message.Array [obj988 [("type",str988 "reasoning.text");("text",str988 "T988")]])]) ~hide_summary:true));
+  p988 "reasoning" (so988 (P988.reasoning_detail_text (obj988 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p988 "reasoning" (so988 (P988.reasoning_detail_text (obj988 [("reasoning_details",Message.Array [obj988 [("type",str988 "reasoning.encrypted988")]])]) ~hide_summary:false));
+  p988 "step" (seq988 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c988\",\"function\":{\"name\":\"f988\",\"arguments\":\"{\\\"x\\\":988}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p988 "step" (seq988 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p988 "step" (seq988 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p988 "step" (seq988 ["{\"error\":{\"message\":\"boom988\",\"code\":988}}"]);
+  p988 "step" (seq988 ["988garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a988\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p988 "step" (seq988 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p988 "step" (seq988 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p988 "step" (seq988 ["{\"choices\":[{\"delta\":\"x988\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p988 "step" (seq988 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r988\",\"content\":\"a988\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p988 "step usage" (seq988 ["{\"usage\":{\"completion_tokens\":988,\"completion_tokens_details\":{\"reasoning_tokens\":988}}}"; "[DONE]"]);
+  p988 "step usage" (seq988 ["{\"choices\":[{\"delta\":{\"content\":\"a988\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":988}}"; "[DONE]"]);
+  p988 "step usage" (seq988 ~raw988:false ["{\"choices\":[{\"delta\":{\"content\":\"a988\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p988 "step usage" (seq988 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r988\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p988 "step usage" (seq988 ["{\"choices\":[{\"delta\":{\"content\":\"x988\"},\"finish_reason\":\"stop988\"}]}"; "[DONE]"]);
+  p988 "step usage" (seq988 ["{\"choices\":[{\"delta\":{\"content\":\"a988\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.988}}"; "[DONE]"]);
+  p988 "step tools" (seq988 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d988\",\"function\":{\"name\":\"g988\",\"arguments\":\"{\\\"y\\\":988}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p988 "step tools" (seq988 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c988\",\"function\":{\"name\":\"f988\",\"arguments\":\"[988\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"988\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p988 "step tools" (seq988 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c988\",\"function\":{\"name\":\"f988\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c988\",\"function\":{\"name\":\"f988\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p988 "step tools" (seq988 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c988\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p988 "step tools" (seq988 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f988\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p988 "step tools" (seq988 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c988\",\"function\":{\"name\":\"f988\",\"arguments\":\"[988\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p988 "sse" (sse988 "id:988\ndata: {\"choices\":[{\"delta\":{\"content\":\"a988\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p988 "sse" (sse988 "retry:988\ndata: {\"choices\":[{\"delta\":{\"content\":\"b988\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p988 "sse" (sse988 "data:[DONE]\n\n");
+  p988 "sse" (sse988 "\n\n");
+  p988 "sse" (sse988 ~require988:true "data: {\"choices\":[{\"delta\":{\"content\":\"a988\"},\"finish_reason\":\"length\"}]}\n\n");
+  p988 "sse" (sse988 "event:error988\ndata: {\"error\":{\"message\":\"boom988\"}}\n\n");
+  p988 "sse" (sse988 "data: {\"choices\":[{\"delta\":{\"content\":\"a988\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p988 "sse" (sse988 "data: {\"choices\":[{\"delta\":{\"content\":\"a988\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p988 "custom" (String.concat "," (List.map fst (P988.custom_tools [ff988 "f988"] ["grammar988"; "text"])));
+  p988 "custom" (String.concat "," (List.map fst (P988.custom_tools [ff988 "g988"] ["text"; "grammar988"])));
+  p988 "custom" (String.concat "," (List.map fst (P988.custom_tools [] ["text"])));
+  p988 "custom" (body988 { (req988 [P988.User "u"]) with P988.tools=[ff988 "f988"]; freeform_formats=["text"; "grammar988"] });
+  p988 "custom" (body988 { (req988 [P988.User "u"]) with P988.tools=[ff988 "f988"; tool988 "g988"]; freeform_formats=["grammar988"] });
+  p988 "custom" (body988 { (req988 [P988.User "u"; asst988 ~calls988:[call988 "c1" "f988" (obj988 [("input",str988 "bye988")])] ()]) with P988.tools=[ff988 "f988"]; freeform_formats=["text"] });
+  p988 "tail" (body988 (req988 ~provider988:"openrouter" ~base_url988:"https://example.org" ~model988:"m988" [P988.User "u"]));
+  p988 "tail" (js988 (Message.Array [Message.Object [("a988", Message.Int 1976)]; str988 "y988"]));
+  p988 "tail" (seq988 ["{\"choices\":[{\"delta\":{\"content\":\"a988\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1976\"}}"]);
+  p988 "tail" (usage988 (P988.map_usage (Some (obj988 [("cost",Message.Float 9.88);("completion_tokens",Message.Int 988)]))));
+  p988 "tail" (fr988 "stop988");
+  p988 "tail" (P988.audio_format "audio/ogg;codecs=opus");
+  p988 "tail" (try988 (fun () -> P988.lower_message (P988.User_content [text988 "cap988"; med988 (url988 "image/png" "http://i")])));
+  p988 "tail" (body988 { (req988 [P988.User "u"]) with P988.tools=[tool988 "f988"]; parallel_tool_calls=Some true; tool_choice=Some P988.Auto })
+   );
+   let all988 = List.rev !collected988 in
+   let slice988 a988 b988 =
+     List.filteri (fun i988 _ -> i988 >= a988 && i988 < b988) all988
+   in
+   check "D988 1 consts rev"
+     (slice988 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"988~Model?988&z=1976\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "988.875";
+        "-988.988";
+        "-9880000000000.0";
+        "19760000000000.0";
+        "1976.99";
+        "2.96439e-323" ])
+   ;
+   check "D988 2 js float 6"
+     (slice988 8 16 =
+      [
+        "-9.88e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "988";
+        "-988.5";
+        "0.988";
+        "988988";
+        "98.8";
+        "0.988" ])
+   ;
+   check "D988 3 mj '2e'"
+     (slice988 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "988.0";
+        "-0";
+        "9.88e+06";
+        "-9.88e+07";
+        "3.14159" ])
+   ;
+   check "D988 4 jom 5.491234988898823"
+     (slice988 24 32 =
+      [
+        "-nan";
+        "inf";
+        "988989";
+        "9.88989e+17";
+        "{\"yy988\":true,\"zz988\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D988 5 native header"
+     (slice988 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first988\"";
+        "None";
+        "wav988";
+        "wav988" ])
+   ;
+   check "D988 6 audio audio/xx-aac988"
+     (slice988 40 48 =
+      [
+        "vnd.wav988";
+        "Wav988";
+        "wav";
+        "wav";
+        "webm;codecs=988";
+        "988";
+        "988";
+        "" ])
+   ;
+   check "D988 7 media"
+     (slice988 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif988;base64,eno5ODg=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff988;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v988\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi988;base64,eno5ODg=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md988";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D988 8 media"
+     (slice988 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno5ODg=\",\"format\":\"flac988\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac988\"}}";
+        "\"c988d988e988\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m988\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after988\"}]" ])
+   ;
+   check "D988 9 luc"
+     (slice988 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y988\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z988\"}]";
+        "[{\"type\":\"text\",\"text\":\"b988\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":988}}]";
+        "<system-update>\010&amp;amp;988;\010</system-update>";
+        "<system-update>\010'988' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;988&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n988\"}";
+        "{\"role\":\"user\",\"content\":\"  u988  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D988 10 wrap lower"
+     (slice988 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h988\"}";
+        "{\"role\":\"user\",\"content\":\"u988\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r988\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t988\",\"reasoning\":\"r988\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"988\",\"type\":\"function\",\"function\":{\"name\":\"f988\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D988 11 assistant"
+     (slice988 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw988\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-9.88\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":988}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t988\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y988\",\"content\":\"s988\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D988 12 toolcontent"
+     (slice988 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap988 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only988\\nmore988\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s988\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c988\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D988 13 cached"
+     (slice988 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u988\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b988\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a988\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t988\",\"reasoning_content\":\"r988\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r988\"}";
+        "[{\"role\":\"user\",\"content\":\"u988\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a988\\nb988\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx988\\n</system-update>\"}" ])
+   ;
+   check "D988 14 has tool"
+     (slice988 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D988 15 contains"
+     (slice988 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D988 16 detect"
+     (slice988 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D988 17 explicit"
+     (slice988 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a988+b988@2/0";
+        "@0/3";
+        "@0/2";
+        "d988@1/2";
+        "user:text" ])
+   ;
+   check "D988 18 abstract"
+     (slice988 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D988 19 cache"
+     (slice988 144 152 =
+      [
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.988,\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.988,\"frequency_penalty\":-0.988,\"presence_penalty\":0.988,\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-988,\"stop\":[\"b988\",\"c988\"],\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high988\",\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D988 20 body opts"
+     (slice988 152 160 =
+      [
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high988\",\"service_tier\":\"flex988\",\"metadata\":{}}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f988\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D988 21 body tools"
+     (slice988 160 168 =
+      [
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z988\", which is not one of the request's tools";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n988\",\"description\":\"d988\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u988\"},{\"role\":\"assistant\",\"content\":\"a988\"},{\"role\":\"system\",\"content\":\"s988\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx988\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx988\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s988\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"system\",\"content\":\"s988\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D988 22 body msgs"
+     (slice988 168 176 =
+      [
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed988\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r988\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u988\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r988\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m988 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit988 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota988 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D988 23 classify"
+     (slice988 176 184 =
+      [
+        "problem=internal msg=m status=Some 988 code=Some invalid_api_key988 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 988 code=Some model_not_found988 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 988 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 988 code=None body=None http=https://api.openai.com/v988/988/retry-after=988 retry=None cause=None";
+        "problem=invalid-request msg=context_length988 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m988 status=Some 0 code=None body=None http=https://c988/x/0/ retry=None cause=None";
+        "problem=internal msg=m988b status=Some 988 code=None body=None http=https://d988/988/z988=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D988 24 http ci"
+     (slice988 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D988 25 finish eos"
+     (slice988 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 997.88";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D988 26 usage"
+     (slice988 200 208 =
+      [
+        "in=Some 1976. out=Some 988. nonc=Some 1976. cr=None cw=None rs=None tot=Some 988. cost=None src=-";
+        "in=Some 988. out=None nonc=Some 0. cr=Some 1976. cw=None rs=None tot=Some 988. cost=None src=-";
+        "in=None out=Some 988. nonc=None cr=None cw=None rs=Some 0. tot=Some 988. cost=None src=-";
+        "in=None out=Some 988.9 nonc=None cr=None cw=None rs=None tot=Some 988.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r988";
+        "reasoning=r988" ])
+   ;
+   check "D988 27 reasoning"
+     (slice988 208 216 =
+      [
+        "None";
+        "Some S988";
+        "Some T988";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c988 f988 | Tool_input_delta c988 f988 {\"x\":988} ;; Ok[3] Tool_input_end c988 f988 | Tool_call c988 f988 {\"x\":988} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D988 28 step"
+     (slice988 216 224 =
+      [
+        "Error problem=internal msg=boom988 status=Some 988 code=None body=Some {\"error\":{\"message\":\"boom988\",\"code\":988}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a988 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r988 | Text_start text-0 | Text_delta text-0 a988 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a988 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 988. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 988. cost=None src=-" ])
+   ;
+   check "D988 29 step usage"
+     (slice988 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a988 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r988 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x988 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop988 usage=None ;; finish: Ok[1] Finish unknown raw=stop988 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a988 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.988 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.988 src=provider";
+        "Ok[2] Tool_input_start d988 g988 | Tool_input_delta d988 g988 {\"y\":988} ;; Ok[3] Tool_input_end d988 g988 | Tool_call d988 g988 {\"y\":988} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c988 f988 | Tool_input_delta c988 f988 {} | Tool_input_delta c988 f988 {} ;; Ok[3] Tool_input_end c988 f988 | Tool_input_error c988 f988 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D988 30 step tools"
+     (slice988 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c988 f988 | Tool_input_delta c988 f988 [988 ;; Ok[3] Tool_input_end c988 f988 | Tool_input_error c988 f988 raw=[988 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a988 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b988 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a988 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom988 status=None code=None body=Some {\"error\":{\"message\":\"boom988\"}} http=None retry=None cause=None" ])
+   ;
+   check "D988 31 sse"
+     (slice988 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a988 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a988 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f988";
+        "g988";
+        "";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f988\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f988\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f988\",\"input\":\"bye988\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f988\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D988 32 tail"
+     (slice988 248 256 =
+      [
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a988\":1976},\"y988\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a988 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1976 status=None code=None body=Some {\"error\":{\"message\":\"late1976\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 988. nonc=None cr=None cw=None rs=None tot=Some 988. cost=Some 9.88 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap988\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m988\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f988\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
