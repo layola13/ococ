@@ -274,6 +274,29 @@ expect "plugin inner versions verified in complete set" 0 \
     "ok      plugin version: priten-rule-plugin-0.1.204-linux-x64.tgz" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/goodver204"
 
+# 17. Plugin set is version-gated: 0.1.213 requires
+#     openairouter + cxu-web (ten payloads); the same set
+#     minus cxu-web fails naming it, and 0.1.212 does not
+#     require cxu-web.
+LINUX213="opencode-linux-x64.tar.gz
+opencode-linux-x64-lite16m.tar.gz
+opencode-linux-x64-lite10m.tar.gz
+cxu-plugin-0.1.213-linux-x64.tgz
+cxu-savmtool-plugin-0.1.213-linux-x64.tgz
+swarm-plugin-0.1.213-linux-x64.tgz
+savm-safe-plugin-0.1.213-linux-x64.tgz
+priten-rule-plugin-0.1.213-linux-x64.tgz
+openairouter-plugin-0.1.213-linux-x64.tgz
+cxu-web-plugin-0.1.213-linux-x64.tgz"
+# shellcheck disable=SC2086
+make_assets "$TMP/linux213" 0.1.213 $LINUX213
+expect "linux-x64 complete 0.1.213 set passes" 0 "payload 10/10" \
+    bash "$CHECK" --version 0.1.213 --mode linux-x64 --strict "$TMP/linux213"
+rm "$TMP/linux213/cxu-web-plugin-0.1.213-linux-x64.tgz"
+expect "0.1.213 missing cxu-web fails naming it" 1 \
+    "MISSING plugin cxu-web" \
+    bash "$CHECK" --version 0.1.213 --mode linux-x64 "$TMP/linux213"
+
 echo "----"
 echo "test_check_release_assets: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

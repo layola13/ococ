@@ -1,10 +1,10 @@
 name: linux-x64-release
 # Linux x64 small-version release (user 2026-12-27: release
 # assets are generated and uploaded by GitHub Actions, not
-# built locally and uploaded by hand).  Builds the nine
+# built locally and uploaded by hand).  Builds the ten
 # linux-x64 assets on ubuntu-22.04 -- full, lite16, lite10
 # (lite-split-<tier>M trees via release/build.sh --mem) and
-# the six plugin packages -- generates checksums-<ver>.txt,
+# the seven plugin packages -- generates checksums-<ver>.txt,
 # runs the asset completeness gate + stabcheck on the built
 # full binary, uploads everything as a workflow artifact,
 # and publishes it to the GitHub Release v2.6.6-<ver>.
@@ -61,7 +61,7 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter; do
+          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web; do
             (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION")
             cp "plugins/$p/$p-plugin-$VERSION-linux-x64.tgz" release-assets/
           done
