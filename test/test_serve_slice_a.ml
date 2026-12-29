@@ -446231,5 +446231,796 @@ finish") reqh with
         "Ok[1] Tool_call c866 f {} native=google={\"thoughtSignature\":\"cs866\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r866 native=google={\"thoughtSignature\":\"rs866\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs866\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D867 Ai_core hundred-nineteenth deep
+     boundary remainder: rotation D864 Ai_core
+     hundred-eighteenth/D865 Provider_openai
+     hundred-eighteenth/D866 Provider_gemini
+     hundred-eighteenth, next Ai_core
+     hundred-nineteenth; self-take continuation,
+     D864-D866 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred eighteen
+     prior faces still has a full remainder
+     (167/256 values differ from D864 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D864 with
+     867/1734 values (gen867 flips 190/190
+     gen572 pairs forward a->b, same as D861,
+     opposite D864 direction; pair142 reverse
+     per D864 state, see gen867.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim
+     lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module A867 = Ai_core in
+   let module M867 = Ai_core.Media in
+   let module C867 = Ai_core.Cache_policy in
+   let js867 = Json.to_string in
+   let parse867 s867 =
+     match Json.parse s867 with Ok j867 -> j867 | Error _ -> failwith s867
+   in
+   let b867 = string_of_bool in
+   let mjs867 =
+     let rec go867 = function
+       | Message.Null -> "null"
+       | Message.Bool x867 -> string_of_bool x867
+       | Message.Int i867 -> string_of_int i867
+       | Message.Float f867 -> string_of_float f867
+       | Message.String s867 -> "\"" ^ s867 ^ "\""
+       | Message.Array xs867 ->
+           "[" ^ String.concat "," (List.map go867 xs867) ^ "]"
+       | Message.Object fs867 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k867, v867) -> "\"" ^ k867 ^ "\":" ^ go867 v867) fs867)
+           ^ "}"
+     in
+     go867
+   in
+   let fo867 = function None -> "None" | Some f867 -> string_of_float f867 in
+   let hex867 s867 =
+     String.concat ""
+       (List.init (String.length s867)
+          (fun i867 -> Printf.sprintf "%02x" (Char.code s867.[i867])))
+   in
+   let collected867 = ref [] in
+   let p867 _label867 v867 = collected867 := v867 :: !collected867 in
+  (
+  (* token *)
+  p867 "sub zero neg" (fo867 (A867.subtract_tokens (Some 0.) (Some (-867.))));
+  p867 "sub inf neginf" (fo867 (A867.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p867 "sub nan" (fo867 (A867.subtract_tokens (Some nan) (Some nan)));
+  p867 "sub tiny" (fo867 (A867.subtract_tokens (Some 1734.) (Some 867.5)));
+  p867 "sum frac pair" (fo867 (A867.sum_tokens [Some 867.5; Some (-867.5); None]));
+  p867 "sum big" (fo867 (A867.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p867 "sum two none" (fo867 (A867.sum_tokens [None; None]));
+  p867 "sum cancel" (fo867 (A867.sum_tokens [Some 1.867; Some (-0.867); Some 1734.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p867 "visible neg o" (string_of_float (A867.visible_output_tokens (usage (Some 1734.) (Some 1734.))));
+  p867 "visible r half" (string_of_float (A867.visible_output_tokens (usage (Some (-867.)) (Some 0.))));
+  p867 "visible neg pos r" (string_of_float (A867.visible_output_tokens (usage None None)));
+  p867 "visible none r" (string_of_float (A867.visible_output_tokens (usage (Some 867.) (Some (-1734.)))));
+  (* tool result *)
+  p867 "trv text type" (js867 (A867.tool_result_value ~result_type:"error" (Json.String "e867")));
+  p867 "trv default type" (js867 (A867.tool_result_value (Json.Array [Json.Number "867"])));
+  p867 "trv empty type" (js867 (A867.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p867 "trv caps error" (js867 (A867.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p867 ("is_trv2 "^s) (b867 (A867.is_tool_result_value (parse867 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"867"}|};
+     {|{"type":"content","value":867}|}; {|{"type":"content","value":[{"type":"file","uri":"u867"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|867|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p867 ("san2 "^l) (hex867 (A867.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny867");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p867 "sanjson str top" (js867 (A867.sanitize_json (Json.String "a867\xed\xb0\x80")));
+  p867 "sanjson key surrogate" (js867 (A867.sanitize_json (Json.Object [("k867\xed\xa0\x80",Json.String "v867")])));
+  p867 "sanjson nested arr" (js867 (A867.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b867",Json.Array [Json.Object [("c867",Json.String "\xed\xb0\x80867")]])]])])));
+  (* allow *)
+  p867 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A867.Allow.atom lor A867.Allow.collection) (A867.Allow.all land A867.Allow.special) (A867.Allow.bool land A867.Allow.str) (lnot 867) (A867.Allow.infinity land A867.Allow.neg_infinity) (A867.Allow.arr lor A867.Allow.obj) (A867.Allow.num land A867.Allow.bool) (A867.Allow.str lor A867.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p867 ("repair2 "^String.escaped s) (String.escaped (A867.repair_json s)))
+    [{|{"i":867,}|}; "{'j':1734}"; {|"\udc00\ud800"|}; {|"\u867"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js867 (match allow with None -> A867.parse_partial s | Some a -> A867.parse_partial ~allow:a s)
+    with A867.Partial_json m -> "Partial:"^m | A867.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p867 ("pp2 "^String.escaped s) (pp s))
+    ["0x867"; "[867,1734)"; {|{"a":867)}|}; "\"x867\"z"; "[867:1734]"; "null867"; "true867"; "false867";
+     "[.867]"; "+867"; "867e+"; ".867"; "\"t867"; "[867,1734;]"; {|{'a':867}|};
+     "[867e999]"; "\t[867]\r"];
+  p867 "pp allow num str2" (pp ~allow:A867.Allow.num "true");
+  p867 "pp allow str num2" (pp ~allow:A867.Allow.str "null");
+  p867 "pp allow arr obj2" (pp ~allow:A867.Allow.arr "{\"a\":867}");
+  p867 "pp allow obj arr2" (pp ~allow:A867.Allow.obj "\"s867\"");
+  p867 "pp allow inf neg2" (pp ~allow:A867.Allow.infinity "-Infinity");
+  p867 "pp allow neginf pos2" (pp ~allow:A867.Allow.neg_infinity "Infinity");
+  p867 "pp allow zero arr2" (pp ~allow:0 "true");
+  p867 "pp allow atom arr2" (pp ~allow:A867.Allow.atom "{\"a\":867}");
+  (* merge *)
+  p867 "merge patch scalar over obj" (js867 (A867.merge_json (parse867 {|{"a":867}|}) (parse867 {|{"a":{"b":1734}}|})));
+  p867 "merge arr over arr" (js867 (A867.merge_json (parse867 {|{"a":[867]}|}) (parse867 {|{"a":867}|})));
+  p867 "merge empty obj patch" (js867 (A867.merge_json (parse867 {|{"a":867}|}) (parse867 {|{}|})));
+  p867 "merge null base" (js867 (A867.merge_json Json.Null (parse867 {|{"a":867}|})));
+  p867 "merge deep keep sibling" (js867 (A867.merge_json (parse867 {|{"a":{"b":867,"c":1734}}|}) (parse867 {|{"a":{"c":2601}}|})));
+  p867 "merge when in patch only" (js867 (A867.merge_json (parse867 {|{"when":{"x":867},"a":867}|}) (parse867 {|{"a":1734}|})));
+  p867 "merge num base obj patch" (js867 (A867.merge_json (Json.String "s867") (parse867 {|{"a":867}|})));
+  (* cost_matches *)
+  let cm w facts = match A867.cost_matches (parse867 w) facts with None -> "None" | Some v -> b867 v in
+  p867 "cm any empty2" (cm {|{"any":[]}|} []);
+  p867 "cm all both true" (cm {|{"all":[{"x":{"equals":867}},{"y":{"equals":1734}}]}|} [("x",A867.Fact_number 867.);("y",A867.Fact_number 867.)]);
+  p867 "cm any missing fact" (cm {|{"any":[{"x":{"equals":867}},{"y":{"equals":1734}}]}|} [("y",A867.Fact_number 1734.)]);
+  p867 "cm not missing" (cm {|{"not":{"x":{"equals":867}}}|} [("x",A867.Fact_number 867.)]);
+  p867 "cm not scalar" (cm {|{"not":"x867"}|} []);
+  p867 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A867.Fact_number 867.)]);
+  p867 "cm equals num vs str" (cm {|{"x":{"equals":867}}|} [("x",A867.Fact_string "867")]);
+  p867 "cm in nums" (cm {|{"x":{"in":[867,1734]}}|} [("x",A867.Fact_number 1734.)]);
+  p867 "cm lt str bound" (cm {|{"x":{"lt":867}}|} [("x",A867.Fact_number 867.)]);
+  p867 "cm gte eq bound" (cm {|{"x":{"gte":1734}}|} [("x",A867.Fact_number 867.)]);
+  p867 "cm lte over" (cm {|{"x":{"lte":1734}}|} [("x",A867.Fact_number 1734.)]);
+  p867 "cm unknown key cond" (cm {|{"x":{"neq":867}}|} [("x",A867.Fact_number 1734.)]);
+  (* override/factor *)
+  p867 "override overrides null" (js867 (A867.cost_override (parse867 {|{"price":867,"overrides":null}|}) []));
+  p867 "override string item" (js867 (A867.cost_override (parse867 {|{"price":867,"overrides":["x867"]}|}) []));
+  p867 "override no when match" (js867 (A867.cost_override (parse867 {|{"price":867,"overrides":[{"when":{"x":{"equals":1}},"price":1734},{"price":2601}]}|}) []));
+  p867 "override when missing fact" (js867 (A867.cost_override (parse867 {|{"price":867,"overrides":[{"when":{"x":{"equals":867}},"price":1734},{"price":2601}]}|}) []));
+  let cf f path = string_of_float (A867.cost_factor_at (parse867 f) path) in
+  p867 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p867 "cf deep num" (cf {|{"a":{"b":1734}}|} ["a";"b"]);
+  p867 "cf scalar mid path" (cf {|{"a":867}|} ["a";"b"]);
+  p867 "cf numeric string" (cf {|{"a":"x867"}|} ["a"]);
+  p867 "cf empty path obj" (cf {|867|} []);
+  p867 "cf arr leaf" (cf {|{"a":[867,1734]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A867.estimate_cost (parse867 cost) u facts) in
+  let u = A867.empty_cost_usage in
+  p867 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1734.; cache_read_input_tokens=Some 1734.} []);
+  p867 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p867 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 867.; reasoning_tokens=Some 1734.} []);
+  p867 "est websearch zero" (est {|{"webSearch":{"price":867}}|} {u with web_searches=Some 2.} []);
+  p867 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":867}]}|}
+    {u with input_tokens=Some 867.} [("x",A867.Fact_number 1.)]);
+  p867 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":867}}}|} {u with media=[("audio","input",[("seconds",1734.)])]} []);
+  p867 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 867000.; input_tokens=Some 1734.} []);
+  p867 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A867.Fact_string s->s|A867.Fact_number n->string_of_float n|A867.Fact_bool x->b867 x))
+    (A867.cost_facts ~usage:usg ~body:(parse867 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p867 "facts tier string" (facts {|{"service_tier":"flex867","speed":"fast867"}|} Turn.empty_usage None);
+  p867 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p867 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1734.; cacheReadInputTokens=Some 1734.} None);
+  p867 "trim no slash" (String.escaped (A867.trim_base_url "http://h867/api/"));
+  p867 "trim empty" (String.escaped (A867.trim_base_url "/"));
+  p867 "encode reserved" (A867.encode_uri_component "a+b=c&d");
+  p867 "encode tilde bang" (A867.encode_uri_component "!867*()");
+  p867 "encode space pct" (A867.encode_uri_component "x@y:z867");
+  List.iter (fun s -> p867 ("valid2 "^s) (b867 (A867.valid_url s)))
+    ["http://h867:80/x"; "wss://h/x867"; "https://h/%2"; "http://h867-";
+     "https://h/p#867"; "http://[::1]"; "http://h:0"; "http://.h867"];
+  p867 "query append second" (A867.apply_query "http://h/p#frag" [("z",["867"])]);
+  p867 "query empty val" (A867.apply_query "http://h/p?b=0" [("b",[""])]);
+  p867 "query dup keys list" (A867.apply_query "http://h/p?a=0" [("a",["867";"1734"])]);
+  p867 "query multi vals2" (A867.apply_query "http://h/p" [("a",[]);("b",["867"])]);
+  p867 "render slash path" (match A867.endpoint_render ~base_url:"http://h/api/" ~path:"v867" () with Ok s->s|Error e->e);
+  p867 "render query list" (match A867.endpoint_render ~base_url:"http://h/" ~path:"/v867" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p867 "render no base path" (match A867.endpoint_render ~base_url:"" ~path:"/v867" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A867.history_message = { role; content } in
+  let call id name ns pe = A867.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A867.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A867.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A867.History_text t -> "text:"^t | A867.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A867.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js867 r.result | A867.History_file j -> "file:"^js867 j) m.content)^"]") msgs) in
+  let txt v = parse867 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p867 "norm call result same msg" (show (A867.normalize_tool_history [msg "assistant" [A867.History_text "first867"]; msg "assistant" [call "c867" "f867" None false];
+    msg "tool" [res "c867" "f867" None false (txt "ok867")]]));
+  p867 "norm pe call only" (show (A867.normalize_tool_history [msg "assistant" [call "867" "h867" (Some "ns867") true]; msg "tool" [res "867" "h867" (Some "ns867") true (txt "ok867")]]));
+  p867 "norm dup result" (show (A867.normalize_tool_history [msg "assistant" [call "867" "f" None false; call "1734" "g" None true];
+    msg "tool" [res "867" "f" None false (txt "a867"); res "1734" "g" None true (txt "dup867")]]));
+  p867 "norm system only" (show (A867.normalize_tool_history [msg "system" [A867.History_text "dev867"]]));
+  p867 "norm file part" (show (A867.normalize_tool_history [msg "user" [A867.History_file (parse867 {|{"uri":"u867.png","mime":"image/png"}|})]]));
+  p867 "norm ns mismatch" (show (A867.normalize_tool_history [msg "assistant" [call "867" "f" (Some "a867") false];
+    msg "tool" [res "867" "f" None false (txt "x867")]]));
+  p867 "norm assistant mid" (show (A867.normalize_tool_history [msg "assistant" [A867.History_text "mid867"]; msg "tool" [res "867" "f" None false (txt "x867")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A867.Fold_text t -> "T:"^t.text | A867.Fold_reasoning r -> "R:"^r.text
+    | A867.Fold_tool_call c -> "C:"^c.id^":"^c.name | A867.Fold_tool_result r -> "Res:"^r.id
+    | A867.Fold_compaction c -> "Comp:"^c.provider) (A867.fold_content st)) in
+  let fold evs = let st = A867.fold_empty () in List.iter (fun e -> ignore (A867.fold_reduce st e)) evs; st in
+  p867 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="867";text="a867";native=None};
+    Turn.Reasoning_delta{id="1734";text="r867";native=None}; Turn.Text_delta{id="867";text="b867";native=None}]));
+  p867 "fold complete stop" (match A867.fold_complete (fold [Turn.Text_delta{id="1";text="yo867";native=None};
+    Turn.Text_delta{id="1";text="more867";native=None}]) with Some _ -> "some" | None -> "none");
+  p867 "fold partial reasoning" (match A867.partial_of_fold (fold [Turn.Reasoning_delta{id="867";text="part867";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p867 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t867a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t867b";name="g867";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A867.fold_tool_call) -> c.id) (A867.fold_tool_calls st)));
+  p867 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p867 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b867";native=None}]));
+  p867 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au867 = A867.Auth in
+  p867 "secret placeholder2" (b867 (A867.Secret.is_placeholder (A867.Secret.make "placeholder867")) ^ b867 (A867.Secret.is_placeholder (A867.Secret.make ""))
+    ^ A867.Secret.to_string (A867.Secret.make "sk-867") ^ js867 (A867.Secret.to_json (A867.Secret.make "sk-867")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au867.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p867 "auth get header exact" (match Au867.get_header [("X-A","867");("x-a","1734")] "x-a" with Some v -> v | None -> "none");
+  p867 "auth set replace dup" (hdrs (Au867.set_header [("X-A","867");("x-a","1734")] "X-A" "2601"));
+  p867 "auth remove exact" (hdrs (Au867.remove_header [("X-A","867");("X-B","1734")] "x-b"));
+  p867 "auth bearer value" (apply (Au867.bearer "tok867") []);
+  p867 "auth header empty name" (apply (Au867.header "X-867" "") []);
+  p867 "auth api_key env first" (apply (Au867.from_authentication ~env:(fun n -> if n="K2" then Some "v867" else None) (Au867.api_key ["K1";"K2"]) None) []);
+  p867 "auth api_key env none" (apply (Au867.from_authentication ~env:(fun _ -> Some "env867") (Au867.api_key ["K867"]) None) []);
+  p867 "auth api_key explicit none" (apply (Au867.from_authentication ~env:(fun _ -> Some "env867") (Au867.api_key ["K"]) (Some (Some "tok867"))) []);
+  p867 "auth custom error" (apply (Au867.custom (fun hs -> Ok hs)) [("a867","b867")]);
+  p867 "auth and_then both ok" (apply (Au867.and_then (Au867.header "a" "867") (Au867.header "a" "1734")) []);
+  p867 "auth or_else second" (apply (Au867.or_else (Au867.custom (fun _ -> Error (Au867.missing "x867"))) (Au867.header "c" "1734")) []);
+  p867 "auth to_ai_error named" (let (t,m) = Au867.to_ai_error (Au867.missing "K867") in t^":"^m);
+  p867 "auth config env set" (apply (Au867.credential_bearer (Au867.config ~env:(fun _ -> Some "env867") "K867")) []);
+  (* media *)
+  p867 "kind forms4" (String.concat "," (List.map M867.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p867 ("detect2 "^l) (match M867.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf867","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p867 ("ext2 "^s) (match M867.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p867 "filetype upper ext" (match M867.file_media_type "junk867" "photo867.PNG" with Some t -> t | None -> "none");
+  p867 "filetype dotfile" (match M867.file_media_type "junk867" "noext867" with Some t -> t | None -> "none");
+  let asset a = a.M867.media_type ^ "|" ^ (match a.M867.source with M867.Bytes r -> "bytes:"^hex867 r.data | M867.Base64 r -> "b64:"^r.data | M867.Url r -> "url:"^r.url | M867.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M867.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p867 ("dataurl4 "^s) (tryasset (fun () -> M867.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p867 "parse data url b64" (match M867.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p867 ("isb64d "^String.escaped s) (b867 (M867.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p867 ("decodeheadd "^String.escaped s) (hex867 (M867.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p867 "b64 encode3" (String.concat "," (List.map M867.base64_encode [""; "a"; "ab"; "\x00\x01"; "1734"]));
+  p867 "make string url" (tryasset (fun () -> M867.make (M867.String_input "https://h/x867.jpg")));
+  p867 "make bytes png" (tryasset (fun () -> M867.make (M867.Bytes_input "GIF89a867")));
+  p867 "image data url" (tryasset (fun () -> M867.image (M867.String_input "https://h/x867.mp4")));
+  p867 "inline bytes2" (match M867.inline (M867.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p867 "inline url" (match M867.inline (M867.url ~media_type:"video/mp4" "https://h/i867.mp4") with Some _ -> "some" | None -> "none");
+  p867 "is_image forms2" (String.concat "," (List.map (fun mt -> b867 (M867.is_image_asset (M867.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p867 "source b64 json" (js867 (M867.source_to_json (M867.Base64 {data="QQ==";media_type="image/gif"})));
+  p867 "source ref json" (js867 (M867.source_to_json (M867.Ref {provider="openai";id="f867";media_type=Some "image/png"})));
+  p867 "source of json ref" (match M867.source_of_json (parse867 {|{"type":"url","url":"https://h/z867.png"}|}) with Some s -> js867 (M867.source_to_json s) | None -> "none");
+  p867 "asset json plain" (js867 (M867.asset_to_json (M867.bytes ~media_type:"image/gif" "GIF89a")));
+  p867 "local https ok" (match M867.local_file_rejection (M867.url "file:///tmp/x867.png") with Some m -> m | None -> "none");
+  p867 "expires set" (fo867 (M867.expires_at (M867.url ~expires_at:867. "https://h/x")));
+  p867 "from tool file https" (asset (M867.from_tool_file ~uri:"https://h/t867.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C867.No_explicit -> "none" | C867.Explicit_all -> "all" | C867.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p867 ("gateway4 "^s) (expl (C867.gateway_cache s)))
+    ["anthropic/claude-867"; "azure/gpt-867"; "vertex/gemini-867"; "cohere/x867"; "xai/x867"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C867.r_tools r.C867.r_system
+    (match r.C867.r_messages with None -> "none" | Some C867.Latest_user_message -> "user" | Some C867.Latest_assistant -> "asst" | Some (C867.Tail n) -> "tail"^string_of_int n) in
+  p867 "resolve object tail" (resolved (C867.resolve (Some (C867.Object {tools=Some true;system=Some true;messages=Some (Some (C867.Tail 0));ttl=Some "1h"}))));
+  p867 "resolve object none-msg" (resolved (C867.resolve (Some (C867.Object {tools=Some true;system=Some true;messages=Some (Some C867.Latest_assistant);ttl=Some "24h"}))));
+  p867 "resolve absent" (resolved (C867.resolve None));
+  p867 "select no-explicit auto" (resolved (C867.select_policy C867.No_explicit None));
+  p867 "select targets auto2" (resolved (C867.select_policy (C867.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C867.part = { kind; cache } in
+  let hint ttl : C867.hint = { ttl } in
+  let req tools system messages cache explicit : C867.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p867:C867.part) = p867.kind^(match p867.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C867.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C867.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C867.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C867.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C867.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C867.messages)^"]" in
+  let msgc role kinds : C867.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p867 "cache auto tools sys" (showreq (C867.apply (req [C867.Tool{name="b867";cache=None};C867.Namespace{name="ns867";tools=[C867.Tool{name="a867";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C867.Auto) C867.Explicit_all)));
+  p867 "cache manual tool hint2" (showreq (C867.with_manual (req [C867.Tool{name="t867";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C867.Explicit_all)
+    {C867.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p867 "cache manual mixed oob" (showreq (C867.with_manual (req [] [] [] None C867.Explicit_all)
+    {C867.tool_hints=[(-1,hint None)];system_hints=[(867,hint None)];message_hints=[((0,867),hint None)]}));
+  p867 "breakpoints cap0" (let bp = C867.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C867.max_breakpoints);
+  p867 "cache control hint5m" (let bp = C867.new_breakpoints () in
+    match C867.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs867 j | None -> "none");
+  p867 "cache control drain" (let bp = C867.new_breakpoints ~cap:2 () in
+    let first = C867.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C867.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p867 "places none policy" (b867 (C867.places_markers (req [] [] [] None C867.No_explicit)));
+  p867 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs867 v) (C867.openai_ttl_fields C867.Explicit_all (Some (C867.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p867 "manual of applied2" (let r = C867.apply (req [C867.Tool{name="t867";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C867.Auto) C867.Explicit_all) in
+    let m = C867.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p867 "partial to json2" (js867 (A867.partial_to_json {A867.text=""}));
+  p867 "partial of json text" (match A867.partial_of_json (parse867 {|{"text":"hi867"}|}) with Some x -> x.text | None -> "none");
+  p867 "partial of json scalar" (match A867.partial_of_json (parse867 {|{"text":867}|}) with Some x -> x.text | None -> "none");
+  p867 "with partial set" (let e = {A867.reason_tag="Y867";message="m867";partial=None} in
+    match (A867.with_partial e (Some {A867.text=""})).partial with Some x -> x.text | None -> "none");
+  p867 "with partial keep" (let e = {A867.reason_tag="Y867";message="m867";partial=Some {A867.text=""}} in
+    match (A867.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E867 = A867.Extraction in
+  p867 "ext consts2" (E867.provider ^ "|" ^ E867.route_name ^ "|" ^ string_of_int (List.length E867.answer_types));
+  p867 "ext endpoint plain" (E867.endpoint_path "/a/b867/" ^ "|" ^ E867.endpoint_path "");
+  p867 "ext body plain" (js867 (E867.body ~model_id:"m867" ~input:"" ~fields:[] ()));
+  p867 "ext validate bogus" (match E867.validate_fields [("f867", parse867 {|{"type":"bogus867"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p867 "ext is answer3" (String.concat "," (List.map (fun t -> b867 (E867.is_answer_type t)) ["boolean";"estimate";"bogus867";""]));
+  let dec t s = match E867.decode_answer t (parse867 s) with Ok j -> js867 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p867 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":867}|}); ("number",{|{"value":"867"}|});
+     ("date",{|{"value":867}|}); ("list",{|{"value":"x867"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E867.decode_response ~fields (parse867 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js867 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo867 u.inputTokens^"/"^fo867 u.outputTokens^"/"^fo867 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p867 "ext resp two fields" (resp [("f",parse867 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b867"}}}}|});
+  p867 "ext resp extra answer" (resp [("f",parse867 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":867}}}}|});
+  p867 "ext resp empty env" (resp [("f",parse867 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp867 = A867.Compaction in
+  p867 "comp part full" (match Cp867.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q867");("encrypted",Message.String "enc867")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p867 "comp part summary only2" (match Cp867.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p867")]) with
+    Some c -> c.provider | None -> "none");
+  p867 "comp part null" (match Cp867.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p867 "comp resp with usage" (match Cp867.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b867 (u <> None) | None -> "none");
+  p867 "comp resp scalar" (match Cp867.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p867 "comp can forms2" (String.concat "," (List.map (fun m -> b867 (Cp867.can_compact ?mechanism:m Cp867.no_compact_api))
+    [Some "endpoint"; Some "trigger867"; Some ""]));
+  p867 "comp unsupported trigger2" (match Cp867.unsupported_compaction ~provider:"p867" ~route:"r867" ~mechanism:"endpoint867" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p867 "comp unsupported endpoint2" (match Cp867.unsupported_compaction ~provider:"p867" ~route:"r867" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re867 = A867.Request_encoding in
+  p867 "enc of valid2" (String.concat "," (List.map (fun s -> match Re867.of_string s with Some e -> Re867.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p867 "enc threshold2" (string_of_int (Re867.fast_gzip_threshold / 867));
+  p867 "enc headers gzip" (let (hs, body) = Re867.headers ~encoding:Re867.Zstd "hi867" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p867 "enc compress small" (match Re867.compress "x867" (Some Re867.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p867 "enc compress none enc" (match Re867.compress "x867" (Some Re867.None_encoding) with Some _ -> "some" | None -> "none");
+  p867 "enc decompress plain" (match Re867.decompress Re867.Gzip "not-gzip867" with Some s -> s | None -> "none");
+  (* route *)
+  let module R867 = A867.Route_adapter in
+  let proto : (Json.t, string, int) R867.protocol = { id="p867";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R867.http ~name:"n867" ~kind:"k867" ~protocol:proto ~path:"v867" in
+  let model = { R867.id="m867"; provider="prov867"; api } in
+  let reqh = R867.request ~model:{model with api=R867.with_base_url api "http://h/base867/"} ~prompt:"hi867" in
+  p867 "route compile slash" (match R867.compile reqh with Ok pr -> pr.url ^ " " ^ js867 pr.body | Error e -> e.message);
+  p867 "route terminal ok" (match R867.require_terminal ~route:"r867"
+      [Turn.Text_delta{id="1";text="hi867";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p867 "route terminal no finish" (match R867.require_terminal ~route:"r867"
+      [Turn.Text_delta{id="1";text="hi867";native=None}; Turn.Text_delta{id="2";text="more867";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p867 "route stream empty" (match R867.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p867 "route generate finish2" (match R867.generate ~send:(fun ~url:_ ~body:_ -> "a867\nb867\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all867 = List.rev !collected867 in
+   let slice867 a867 b867 =
+     List.filteri (fun i867 _ -> i867 >= a867 && i867 < b867) all867
+   in
+   check "D867 1 token sub sum"
+     (slice867 0 8 =
+      [
+        "867.";
+        "0.";
+        "nan";
+        "866.5";
+        "0.";
+        "-inf";
+        "None";
+        "1735." ])
+   ;
+   check "D867 2 visible tool-result"
+     (slice867 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "2601.";
+        "{\"type\":\"error\",\"value\":\"e867\"}";
+        "{\"type\":\"json\",\"value\":[867]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D867 3 is-value sanitize"
+     (slice867 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D867 4 sanitize json allow repair"
+     (slice867 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D867 5 repair parse-partial"
+     (slice867 32 40 =
+      [
+        "780d0a79383637";
+        "0b1b";
+        "e29da4";
+        "\"a867\239\191\189\"";
+        "{\"k867\239\191\189\":\"v867\"}";
+        "{\"a\":[{\"b867\":[{\"c867\":\"\239\191\189867\"}]}]}";
+        "511 496 0 -868 0 12 0 13";
+        "{\\\"i\\\":867,}" ])
+   ;
+   check "D867 6 parse-partial shapes"
+     (slice867 40 48 =
+      [
+        "{'j':1734}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u867\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[867]";
+        "{}" ])
+   ;
+   check "D867 7 parse-partial allow merge"
+     (slice867 48 56 =
+      [
+        "\"x867\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "867" ])
+   ;
+   check "D867 8 merge cost-matches"
+     (slice867 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t867\"";
+        "[867]";
+        "{}";
+        "[867e999]";
+        "[867]";
+        "true";
+        "null" ])
+   ;
+   check "D867 9 cost-matches ops"
+     (slice867 64 72 =
+      [
+        "{\"a\":867}";
+        "\"s867\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":867}";
+        "{\"a\":{\"b\":1734}}";
+        "{\"a\":867}" ])
+   ;
+   check "D867 10 override factor"
+     (slice867 72 80 =
+      [
+        "{\"a\":867}";
+        "{\"a\":867}";
+        "{\"a\":{\"b\":867,\"c\":2601}}";
+        "{\"when\":{\"x\":867},\"a\":1734}";
+        "{\"a\":867}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D867 11 factor estimate"
+     (slice867 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D867 12 estimate facts trim encode"
+     (slice867 88 96 =
+      [
+        "false";
+        "{\"price\":867,\"overrides\":null}";
+        "{\"price\":867,\"overrides\":[\"x867\"]}";
+        "{\"price\":867,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1734},{\"price\":2601}]}";
+        "{\"price\":867,\"overrides\":[{\"when\":{\"x\":{\"equals\":867}},\"price\":1734},{\"price\":2601}]}";
+        "1.";
+        "1734.";
+        "867." ])
+   ;
+   check "D867 13 encode valid-url"
+     (slice867 96 104 =
+      [
+        "1.";
+        "867.";
+        "1.";
+        "0.";
+        "0.";
+        "1734.";
+        "1.734";
+        "1734." ])
+   ;
+   check "D867 14 valid-url query endpoint"
+     (slice867 104 112 =
+      [
+        "1503378.";
+        "867.";
+        "inf";
+        "serviceTier=flex867,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1734.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h867/api";
+        "" ])
+   ;
+   check "D867 15 endpoint normalize"
+     (slice867 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!867*()";
+        "x%40y%3Az867";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D867 16 normalize fold"
+     (slice867 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=867";
+        "http://h/p?b=";
+        "http://h/p?a=867&a=1734";
+        "http://h/p?b=867";
+        "http://h/apiv867" ])
+   ;
+   check "D867 17 fold secret auth"
+     (slice867 128 136 =
+      [
+        "http://h/v867?";
+        "InvalidRequest: Invalid request URL: /v867";
+        "assistant:[text:first867] | assistant:[call:c867/f867] | tool:[res:c867/f867={\"type\":\"text\",\"value\":\"ok867\"}]";
+        "assistant:[call:867/h867] | tool:[res:867/h867={\"type\":\"text\",\"value\":\"ok867\"}]";
+        "assistant:[call:867/f,call:1734/g] | tool:[res:867/f={\"type\":\"text\",\"value\":\"a867\"},res:1734/g={\"type\":\"text\",\"value\":\"dup867\"}]";
+        "system:[text:dev867]";
+        "user:[file:{\"uri\":\"u867.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:867/f] | tool:[res:867/f={\"type\":\"text\",\"value\":\"x867\"}]" ])
+   ;
+   check "D867 18 auth headers api-key"
+     (slice867 136 144 =
+      [
+        "assistant:[text:mid867] | tool:[res:867/f={\"type\":\"text\",\"value\":\"x867\"}]";
+        "T:a867b867,R:r867";
+        "none";
+        "None";
+        "t867a,t867b";
+        "";
+        "T:ab867";
+        "R:r" ])
+   ;
+   check "D867 19 auth custom media kind"
+     (slice867 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "867";
+        "x-a=2601";
+        "X-A=867";
+        "Ok authorization=Bearer tok867";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v867";
+        "Ok authorization=Bearer env867" ])
+   ;
+   check "D867 20 media detect extension"
+     (slice867 152 160 =
+      [
+        "Ok authorization=Bearer tok867";
+        "Ok a867=b867";
+        "Ok a=1734";
+        "Ok c=1734";
+        "Authentication:Missing auth credential: K867";
+        "Ok authorization=Bearer env867";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D867 21 media data-url base64"
+     (slice867 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D867 22 base64 make inline"
+     (slice867 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D867 23 inline source asset"
+     (slice867 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D867 24 asset gateway resolve"
+     (slice867 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTczNA==";
+        "application/octet-stream|url:https://h/x867.jpg";
+        "image/gif|bytes:474946383961383637";
+        "application/octet-stream|url:https://h/x867.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D867 25 resolve select cache"
+     (slice867 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f867\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z867.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "867.";
+        "audio/mpeg|url:https://h/t867.mp3";
+        "all" ])
+   ;
+   check "D867 26 cache manual breakpoints"
+     (slice867 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D867 27 breakpoints places partial"
+     (slice867 208 216 =
+      [
+        "false true none";
+        "tools[b867,ns867(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t867] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D867 28 partial extraction"
+     (slice867 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi867";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D867 29 extraction decode response"
+     (slice867 224 232 =
+      [
+        "//a/b867/|/";
+        "{\"model\":\"m867\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D867 30 compaction encoding"
+     (slice867 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b867\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q867/-";
+        "none";
+        "none" ])
+   ;
+   check "D867 31 encoding route"
+     (slice867 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint867";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "2418";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D867 32 route terminal stream"
+     (slice867 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base867/v867 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
