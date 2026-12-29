@@ -528444,5 +528444,817 @@ finish") reqh with
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D970 Provider_openai hundred-fifty-third
+     deep boundary remainder: rotation D967
+     openai hundred-fifty-second/D968 gemini
+     hundred-fifty-second/D969 ai_core
+     hundred-fifty-third, next openai
+     hundred-fifty-third; self-take
+     continuation, D967-D969 delivered
+     awaiting muse booking, member msgs
+     record-only, no pause.
+     explore measured Provider_openai 2004
+     lines with a hundred-fifty-second prior
+     faces still has a full remainder (160/256
+     values differ from D967 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     hundred-fifty-third is taken.
+     Pins flipped spellings/shapes with
+     970/1940 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D964
+     direction, opposite D967, no exceptions;
+     e/DBL_MIN literals measured in body967,
+     neither contains ren target 967, reverse
+     flip gives pi/DBL_MAX, see gen970.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body970.inc /
+     labels970.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P970 = Provider_openai in
+  let js970 = P970.json_to_string in
+  let obj970 f970 = Message.Object f970 in
+  let str970 s970 = Message.String s970 in
+  let so970 = function None -> "None" | Some s970 -> "Some " ^ s970 in
+  let fo970 = function
+    | None -> "None" | Some f970 -> "Some " ^ string_of_float f970 in
+  let io970 = function
+    | None -> "None" | Some i970 -> "Some " ^ string_of_int i970 in
+  let b970 = string_of_bool in
+  let req970 ?(provider970 = "openai") ?(base_url970 = "")
+      ?(model970 = "m970") msgs970 =
+    { (P970.default_request ~provider:provider970 ~model:model970 msgs970)
+      with P970.base_url = base_url970 } in
+  let err970 (e970 : P970.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e970.problem e970.message (io970 e970.status) (so970 e970.code)
+      (so970 e970.body)
+      (match e970.http with
+       | None -> "None"
+       | Some h970 ->
+           h970.Provider_error.url ^ "/" ^ string_of_int h970.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k970, v970) -> k970 ^ "=" ^ v970) h970.headers))
+      (io970 e970.retry_after_ms) (so970 e970.cause) in
+  let usage970 = function
+    | None -> "None"
+    | Some (u970 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo970 u970.inputTokens) (fo970 u970.outputTokens)
+          (fo970 u970.nonCachedInputTokens) (fo970 u970.cacheReadInputTokens)
+          (fo970 u970.cacheWriteInputTokens) (fo970 u970.reasoningTokens)
+          (fo970 u970.totalTokens) (fo970 u970.cost_usd)
+          (match u970.cost_source with None -> "-" | Some s970 -> s970) in
+  let ev970 = function
+    | Turn.Text_start t970 -> "Text_start " ^ t970.id
+    | Turn.Text_delta t970 -> "Text_delta " ^ t970.id ^ " " ^ t970.text
+    | Turn.Text_end t970 -> "Text_end " ^ t970.id
+    | Turn.Reasoning_start t970 -> "Reasoning_start " ^ t970.id
+    | Turn.Reasoning_delta t970 ->
+        "Reasoning_delta " ^ t970.id ^ " " ^ t970.text
+    | Turn.Reasoning_end t970 -> "Reasoning_end " ^ t970.id
+    | Turn.Tool_input_start t970 -> "Tool_input_start " ^ t970.id ^ " " ^ t970.name
+    | Turn.Tool_input_delta t970 ->
+        "Tool_input_delta " ^ t970.id ^ " " ^ t970.name ^ " " ^ t970.text
+    | Turn.Tool_input_end t970 -> "Tool_input_end " ^ t970.id ^ " " ^ t970.name
+    | Turn.Tool_input_error t970 ->
+        "Tool_input_error " ^ t970.id ^ " " ^ t970.name ^ " raw=" ^ t970.raw
+    | Turn.Tool_call t970 ->
+        "Tool_call " ^ t970.id ^ " " ^ t970.name ^ " " ^ js970 t970.input
+        ^ " pe=" ^ (match t970.providerExecuted with
+                    | None -> "-" | Some x970 -> b970 x970)
+        ^ " nat=" ^ (match t970.native with
+                     | None -> "-" | Some ns970 -> js970 (obj970 ns970))
+    | Turn.Finish t970 ->
+        "Finish " ^ Turn.finish_reason_to_string t970.finish.Turn.reason
+        ^ " raw=" ^ Option.value t970.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage970 t970.usage
+    | Turn.Raw r970 -> "Raw " ^ js970 r970
+    | _ -> "Other" in
+  let evs970 = function
+    | Ok es970 ->
+        "Ok[" ^ string_of_int (List.length es970) ^ "] "
+        ^ String.concat " | " (List.map ev970 es970)
+    | Error e970 -> "Error " ^ err970 e970 in
+  let seq970 ?(require970 = true) ?(raw970 = false) payloads970 =
+    let parser970 =
+      P970.create_parser ~require_finish_reason:require970
+        ~include_raw:raw970 () in
+    let steps970 =
+      List.map (fun p970 -> evs970 (P970.step parser970 p970)) payloads970 in
+    String.concat " ;; " steps970
+    ^ " ;; finish: " ^ evs970 (P970.finish_events parser970) in
+  let sse970 ?(require970 = true) ?(raw970 = false) body970 =
+    evs970
+      (P970.parse_sse ~require_finish_reason:require970 ~include_raw:raw970
+         body970) in
+  let expl970 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t970 ->
+        "targets[" ^ String.concat "," t970.targets ^ "]cap="
+        ^ io970 t970.max_breakpoints in
+  let asset970 source970 mt970 : Ai_core.Media.asset =
+    { source = source970; media_type = mt970 } in
+  let bytes970 mt970 data970 =
+    asset970 (Ai_core.Media.Bytes { data = data970; media_type = mt970 }) mt970 in
+  let b64_970 mt970 data970 =
+    asset970 (Ai_core.Media.Base64 { data = data970; media_type = mt970 }) mt970 in
+  let url970 mt970 u970 =
+    asset970
+      (Ai_core.Media.Url { url = u970; media_type = Some mt970; expires_at = None })
+      mt970 in
+  let ref970 mt970 =
+    asset970
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt970 })
+      mt970 in
+  let try970 f970 = try js970 (f970 ()) with Failure m970 -> "Failure:" ^ m970 in
+  let text970 t970 = Ai_core.Content_part.Text t970 in
+  let med970 ?filename970 a970 =
+    Ai_core.Content_part.Media { asset = a970; filename = filename970; native = None } in
+  let marker970 = Some (obj970 [ ("type", str970 "ephemeral") ]) in
+  let asst970 ?(text970 = "") ?reasoning970 ?(parts970 = []) ?(calls970 = []) () =
+    P970.Assistant
+      { text = text970; reasoning = reasoning970; reasoning_parts = parts970;
+        tool_calls = calls970 } in
+  let call970 id970 name970 input970 : P970.tool_call =
+    { id = id970; name = name970; input = input970; native = None } in
+  let tool970 name970 =
+    P970.make_tool ~name:name970 ~description:"d" ~input_schema:(obj970 []) () in
+  let body970 r970 = try970 (fun () -> P970.body r970) in
+  let schema970 =
+    obj970
+      [ ("type", str970 "object");
+        ("properties", obj970 [ ("input", obj970 [ ("type", str970 "string") ]) ]);
+        ("required", Message.Array [ str970 "input" ]) ] in
+  let ff970 name970 =
+    P970.make_tool ~name:name970 ~description:"d" ~input_schema:schema970
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl970 r970 = expl970 (P970.explicit_of_request r970) in
+  let fr970 r970 =
+    match P970.map_finish_reason r970 with
+    | Ok f970 -> Turn.finish_reason_to_string f970
+    | Error e970 -> "Error:" ^ e970.problem ^ ":" ^ e970.message in
+   let collected970 = ref [] in
+   let p970 _label970 value970 = collected970 := value970 :: !collected970 in
+  (
+  p970 "consts rev" (P970.adapter ^ "|" ^ P970.path ^ "|" ^ P970.default_base_url);
+  p970 "body empty model slash" (body970 (req970 ~model970:"970~Model?970&z=1940" []));
+  p970 "js float 0" (js970 (Message.Float (970.875)));
+  p970 "js float 1" (js970 (Message.Float (-970.970)));
+  p970 "js float 2" (js970 (Message.Float (-9.70e12)));
+  p970 "js float 3" (js970 (Message.Float (1.940e13)));
+  p970 "js float 4" (js970 (Message.Float (1940.970)));
+  p970 "js float 5" (js970 (Message.Float (3e-323)));
+  p970 "js float 6" (js970 (Message.Float (-9.70e-308)));
+  p970 "js float 7" (js970 (Message.Float (1.7976931348623157e308)));
+  p970 "mj '00'" (js970 (P970.message_of_json (Json.Number "00970")));
+  p970 "mj '-00'" (js970 (P970.message_of_json (Json.Number "-970.5")));
+  p970 "mj '+2'" (js970 (P970.message_of_json (Json.Number "970e-3")));
+  p970 "mj '007'" (js970 (P970.message_of_json (Json.Number "970__970")));
+  p970 "mj '2.'" (js970 (P970.message_of_json (Json.Number ".970e2")));
+  p970 "mj '.25'" (js970 (P970.message_of_json (Json.Number "+.970")));
+  p970 "mj '2e'" (js970 (P970.message_of_json (Json.Number "970E")));
+  p970 "mj '2e-'" (js970 (P970.message_of_json (Json.Number "970E-")));
+  p970 "mj '0x1f'" (js970 (P970.message_of_json (Json.Number "0o17")));
+  p970 "mj '2_000'" (js970 (P970.message_of_json (Json.Number "_970")));
+  p970 "jom 0.2" (Json.to_string (P970.json_of_message (Message.Float (-0.))));
+  p970 "jom 2e6" (Json.to_string (P970.json_of_message (Message.Float (9.70e6))));
+  p970 "jom 2e7" (Json.to_string (P970.json_of_message (Message.Float (-9.70e7))));
+  p970 "jom -2e-7" (Json.to_string (P970.json_of_message (Message.Float (3.141592653589793))));
+  p970 "jom 5.491234970897023" (Json.to_string (P970.json_of_message (Message.Float (-. nan))));
+  p970 "jom nan" (Json.to_string (P970.json_of_message (Message.Float (infinity))));
+  p970 "jom infinity" (Json.to_string (P970.json_of_message (Message.Float (970970.970))));
+  p970 "jom neg_infinity" (Json.to_string (P970.json_of_message (Message.Float (970970970970970970.))));
+  p970 "field shape" (js970 (obj970 (P970.opt_field "zz970" (Some (Message.Array [])) [("yy970", Message.Bool true)])));
+  p970 "field shape" (io970 (P970.int_field "mm970" (obj970 [("mm970", str970 "970")])));
+  p970 "native header" ((match P970.native_header (Some [("a", obj970 [("header", Message.Bool true)])]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "native header" ((match P970.native_header (Some [("a", Message.Int 970)]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "native header" ((match P970.native_header (Some [("a", obj970 [("header", Message.Float 9.70)]); ("b", obj970 [("header", Message.Array [str970 "h970"])])]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "native header" ((match P970.native_header (Some [("a", obj970 [("HEADER", str970 "cap970")])]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "native header" ((match P970.native_header (Some [("a", obj970 [("header", obj970 [("y970", Message.Int 1940)])])]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "native header" ((match P970.native_header (Some [("k970", obj970 [("header", obj970 [("header", str970 "1940")])])]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "native header" ((match P970.native_header (Some [("a", obj970 [("header", str970 "first970"); ("header", str970 "second970")])]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "native header" ((match P970.native_header (Some [("header", str970 "bare970")]) with None -> "None" | Some j970 -> Json.to_string j970));
+  p970 "audio audio/aac970" (P970.audio_format "audio/wav970");
+  p970 "audio audio/x-aac970" (P970.audio_format "audio/x-wav970");
+  p970 "audio audio/xx-aac970" (P970.audio_format "audio/vnd.wav970");
+  p970 "audio audio/X-AAC970" (P970.audio_format "Audio/Wav970");
+  p970 "audio aac" (P970.audio_format "wav");
+  p970 "audio x-flac" (P970.audio_format "x-wav");
+  p970 "audio audio/vnd.wave;codecs=970" (P970.audio_format "audio/webm;codecs=970");
+  p970 "audio audio/" (P970.audio_format "audio/970");
+  p970 "audio /" (P970.audio_format "/970");
+  p970 "audio " (P970.audio_format "");
+  p970 "media" (try970 (fun () -> P970.lower_media_part (bytes970 "image/avif970" "zz970") None));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (b64_970 "image/tiff970" "SUkq") (Some "x970.tiff")));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (url970 "video/mkv970" "http://v970") None));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (bytes970 "video/avi970" "zz970") None));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (ref970 "audio/wav970") None));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (ref970 "image/png970") (Some "n970.png")));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (bytes970 "text/md970" "#970") None));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (url970 "audio/wav" "http://j970") None));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (bytes970 "audio/flac970" "zz970") (Some "a970.flac")));
+  p970 "media" (try970 (fun () -> P970.lower_media_part (b64_970 "audio/aac970" "RklG") None));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content None [text970 "c970"; text970 "d970"; text970 "e970"]));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content marker970 [med970 (bytes970 "image/png" "zz"); text970 "m970"]));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content None [med970 (url970 "image/jpeg" "http://j"); med970 (url970 "image/png" "http://i")]));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content marker970 [med970 (url970 "image/gif" "http://g")]));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content None [text970 " "]));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content None [med970 (url970 "image/png" "http://i"); med970 (url970 "image/gif" "http://g"); text970 "after970"]));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content marker970 [text970 "y970"; text970 "z970"]));
+  p970 "luc" (try970 (fun () -> P970.lower_user_content (Some (obj970 [("type", str970 "ephemeral"); ("ttl", Message.Int 970)])) [text970 "b970"]));
+  p970 "wrap lower" (P970.wrap_system_update "&amp;970;");
+  p970 "wrap lower" (P970.wrap_system_update "'970' & \"x\"");
+  p970 "wrap lower" (P970.wrap_system_update "&lt;970&gt;");
+  p970 "wrap lower" (try970 (fun () -> P970.lower_message (P970.System "\n970")));
+  p970 "wrap lower" (try970 (fun () -> P970.lower_message (P970.User "  u970  ")));
+  p970 "wrap lower" (try970 (fun () -> P970.lower_message (P970.System_update "\t")));
+  p970 "wrap lower" (try970 (fun () -> P970.lower_message ~groq:true (P970.System_update "")));
+  p970 "wrap lower" (try970 (fun () -> P970.lower_message (P970.User_content [text970 ""])));
+  p970 "wrap lower" (try970 (fun () -> P970.lower_message (P970.User_content [text970 "h970"])));
+  p970 "wrap lower" (try970 (fun () -> P970.lower_message ~custom:(P970.custom_tools [ff970 "g970"] ["text"]) (P970.User "u970")));
+  p970 "assistant" (try970 (fun () -> P970.lower_message (asst970 ~reasoning970:"r970" ~text970:"" ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message (asst970 ~text970:"" ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message ~groq:true (asst970 ~text970:"t970" ~reasoning970:"r970" ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message (asst970 ~calls970:[call970 "970" "f970" (Message.Array [])] ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message (asst970 ~text970:"t" ~calls970:[call970 "1" "f" (str970 "raw970")] ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message (asst970 ~calls970:[call970 "1" "f" (Message.Bool true); call970 "22" "g" (Message.Float (-9.70))] ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message ~custom:(P970.custom_tools [ff970 "f970"] ["text"]) (asst970 ~calls970:[call970 "1" "f" (obj970 [("input", str970 "")])] ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message ~custom:(P970.custom_tools [ff970 "f970"] ["text"]) (asst970 ~calls970:[call970 "1" "f" (obj970 [("input", Message.Int 970)])] ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message ~custom:(P970.custom_tools [ff970 "f970"] ["text"]) (asst970 ~calls970:[call970 "1" "g" (obj970 [("input", Message.Array [])])] ())));
+  p970 "assistant" (try970 (fun () -> P970.lower_message (asst970 ~parts970:[("q970", Some [("openai", obj970 [("k970", str970 "v970")])]); ("p970", None)] ~text970:"t970" ())));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Tool_result {id="y970"; content="s970"})));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Tool_result {id=""; content=""})));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Tool_result_content {id="1"; content=[text970 "cap970 head"; med970 (url970 "image/png" "http://i")]})));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Tool_result_content {id="1"; content=[text970 "only970"; text970 "more970"]})));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Assistant_content [text970 ""])));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Assistant_content [med970 (url970 "image/png" "http://i"); text970 "a970"])));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Assistant_compaction {provider="r970"; id=Some "i970"; encrypted=None; text=Some "t970"})));
+  p970 "toolcontent" (try970 (fun () -> P970.lower_message (P970.Effort_update (Some "high970"))));
+  p970 "cached" (try970 (fun () -> P970.lower_message_cached None (P970.System "s970")));
+  p970 "cached" (try970 (fun () -> P970.lower_message_cached marker970 (P970.User_content [text970 "c970"])));
+  p970 "cached" (try970 (fun () -> P970.lower_message_cached None (P970.User "u970")));
+  p970 "cached" (try970 (fun () -> P970.lower_message_cached marker970 (P970.User_content [text970 "b970"; text970 "a970"])));
+  p970 "cached" (try970 (fun () -> P970.lower_message_cached None (asst970 ~text970:"t970" ~reasoning970:"r970" ())));
+  p970 "cached" (try970 (fun () -> P970.lower_message_cached None (P970.Tool_result {id="1"; content="r970"})));
+  p970 "cached" (js970 (Message.Array (P970.lower_messages_cached None (P970.User "u970"))));
+  p970 "cached" (js970 (Message.Array (P970.lower_messages_cached marker970 (P970.Tool_result_content {id="1"; content=[text970 "a970"; text970 "b970"]}))));
+  p970 "cached" (js970 (Message.Array (P970.lower_messages_cached marker970 (P970.User_content [med970 (url970 "image/png" "http://i")]))));
+  p970 "cached" (try970 (fun () -> P970.lower_message_cached None (P970.System_update "x970")));
+  p970 "has tool" (b970 (P970.has_tool_history [P970.User "u970"; P970.Tool_result {id="1"; content="r970"}]));
+  p970 "has tool" (b970 (P970.has_tool_history [asst970 ~text970:"t970" ()]));
+  p970 "has tool" (b970 (P970.has_tool_history [P970.System "s970"]));
+  p970 "has tool" (b970 (P970.has_tool_history [P970.Assistant_content [text970 "a970"]]));
+  p970 "has tool" (b970 (P970.has_tool_history [asst970 ~reasoning970:"r970" ()]));
+  p970 "has tool" (b970 (P970.has_tool_history [P970.Tool_result_content {id="1"; content=[text970 "r970"]}; P970.User "u970"]));
+  p970 "contains" (b970 (P970.contains_sub "9705" "05"));
+  p970 "contains" (b970 (P970.contains_sub "abc970" "c5"));
+  p970 "contains" (b970 (P970.contains_sub "970" ""));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"groq-970" ~base_url970:"" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"groq970" ~base_url970:"" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"groq970" ~base_url970:"" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"openrouter-970" ~base_url970:"" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"openrouter970" ~base_url970:"" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"openrouter970" ~base_url970:"" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"together-970" ~base_url970:"" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"together970" ~base_url970:"" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"together970" ~base_url970:"" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"fireworks-970" ~base_url970:"" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"fireworks970" ~base_url970:"" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"fireworks970" ~base_url970:"" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"cerebras-970" ~base_url970:"" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"cerebras970" ~base_url970:"" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"cerebras970" ~base_url970:"" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"xai-970" ~base_url970:"" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"xai970" ~base_url970:"" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"xai970" ~base_url970:"" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"perplexity-970" ~base_url970:"" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"perplexity970" ~base_url970:"" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"perplexity970" ~base_url970:"" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"x" ~base_url970:"https://api.deepseek.com/v1" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"x" ~base_url970:"https://api.deepseek.com/v1" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"x" ~base_url970:"https://api.deepseek.com/v1" [])));
+  p970 "detect" (P970.max_tokens_field (req970 ~provider970:"x" ~base_url970:"https://api.moonshot.ai/v1" []) ^ "/" ^ b970 (P970.supports_store (req970 ~provider970:"x" ~base_url970:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b970 (P970.supports_strict_mode (req970 ~provider970:"x" ~base_url970:"https://api.z.ai/api/paas/v4" [])));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"openai" ~base_url970:"" ~model970:"gpt-970-mini" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"digitalocean" ~base_url970:"" ~model970:"claude-970" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"openrouter" ~base_url970:"" ~model970:"anthropic/claude-970-sonnet" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"openrouter" ~base_url970:"" ~model970:"openai/gpt-970" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"alibaba" ~base_url970:"" ~model970:"qwen3-970" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"alibaba" ~base_url970:"" ~model970:"qwq-970-max" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"alibaba" ~base_url970:"" ~model970:"glm-970-air" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"x" ~base_url970:"https://openrouter.ai/api/v1" ~model970:"google/gemini-970-pro" []));
+  p970 "explicit" (show_expl970 (req970 ~provider970:"x" ~base_url970:"https://inference.do-ai.run/v1" ~model970:"m970" []));
+  p970 "split" ((let (s970,o970,r970)=P970.split_system [P970.System "a970"; P970.System "b970"] in String.concat "+" s970 ^ "@" ^ string_of_int o970 ^ "/" ^ string_of_int (List.length r970)));
+  p970 "split" ((let (s970,o970,r970)=P970.split_system [P970.User "u"; P970.System "a970"; P970.System_update "x970"] in String.concat "+" s970 ^ "@" ^ string_of_int o970 ^ "/" ^ string_of_int (List.length r970)));
+  p970 "split" ((let (s970,o970,r970)=P970.split_system [P970.System_update "x970"; P970.User "u"] in String.concat "+" s970 ^ "@" ^ string_of_int o970 ^ "/" ^ string_of_int (List.length r970)));
+  p970 "split" ((let (s970,o970,r970)=P970.split_system [P970.System "d970"; P970.User "u"; P970.System ""] in String.concat "+" s970 ^ "@" ^ string_of_int o970 ^ "/" ^ string_of_int (List.length r970)));
+  p970 "abstract" ((let a970=P970.abstract_message (P970.System_update "s970") in a970.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt970 -> pt970.Ai_core.Cache_policy.kind) a970.content)));
+  p970 "abstract" ((let a970=P970.abstract_message (P970.User_content [text970 "u970"]) in a970.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt970 -> pt970.Ai_core.Cache_policy.kind) a970.content)));
+  p970 "abstract" ((let a970=P970.abstract_message (P970.Tool_result_content {id="1"; content=[text970 "r970"]}) in a970.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt970 -> pt970.Ai_core.Cache_policy.kind) a970.content)));
+  p970 "abstract" ((let a970=P970.abstract_message (asst970 ~text970:"a970" ()) in a970.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt970 -> pt970.Ai_core.Cache_policy.kind) a970.content)));
+  p970 "abstract" ((let a970=P970.abstract_message (P970.Effort_update (Some "low970")) in a970.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt970 -> pt970.Ai_core.Cache_policy.kind) a970.content)));
+  p970 "cache" ((let (mm970,tm970)=P970.cache_markers (req970 [P970.System "s970"; P970.User "u970"]) in string_of_int (List.length mm970) ^ "/" ^ string_of_int (List.length tm970)));
+  p970 "cache" ((let (mm970,tm970)=P970.cache_markers { (req970 ~provider970:"openrouter" [P970.User "u"; P970.System "s"]) with P970.tools=[tool970 "f970"; tool970 "g970"] } in String.concat "," (List.map (fun (i970,m970)->string_of_int i970 ^ "=" ^ (match m970 with None->"-"|Some v970->js970 v970)) mm970) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v970->js970 v970) tm970)));
+  p970 "cache" ((let p970=P970.cache_placement { (req970 ~provider970:"digitalocean" [P970.User "u"]) with P970.tools=[tool970 "f970"] } in string_of_int (List.length p970.system_hints) ^ "/" ^ string_of_int (List.length p970.message_hints) ^ "/" ^ string_of_int (List.length p970.tool_hints)));
+  p970 "cache" (body970 { (req970 ~provider970:"openrouter" [P970.User "u"]) with P970.tools=[tool970 "f970"; tool970 "g970"] });
+  p970 "cache" (body970 { (req970 [P970.System "s"; P970.User "u"]) with P970.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p970 "cache" (body970 { (req970 [P970.System "s"; P970.User "u"]) with P970.cache=None; cache_marker_writer=Some true });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.max_tokens=Some 0 });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.temperature=Some 1.970 });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.top_p=Some 1.970; frequency_penalty=Some (-0.970); presence_penalty=Some 0.970 });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.seed=Some (-970); stop=Some ["b970"; "c970"] });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.reasoning_effort=Some "high970" });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.store=Some false });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.parallel_tool_calls=Some true });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex970"; verbosity=Some "high970" });
+  p970 "body opts" (body970 { (req970 [P970.User "u"]) with P970.stream_usage=false });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tools=[] });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tools=[tool970 "g970"; tool970 "f970"]; tool_choice=Some P970.Required });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tools=[tool970 "g970"]; tool_choice=Some P970.Auto });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tools=[tool970 "f970"; tool970 "g970"]; tool_choice=Some P970.None_choice });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tools=[tool970 "f970"]; tool_choice=Some (P970.Function "f970") });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tool_choice=Some P970.Required });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tool_choice=Some (P970.Function "z970") });
+  p970 "body tools" (body970 { (req970 [P970.User "u"]) with P970.tools=[P970.make_tool ~name:"n970" ~description:"d970" ~input_schema:(obj970 []) ()] });
+  p970 "body tools" (body970 { (req970 ~provider970:"groq" [P970.User "u"]) with P970.groq=false; tools=[tool970 "f970"] });
+  p970 "body msgs" (body970 (req970 [P970.User "u970"; asst970 ~text970:"a970" (); P970.System "s970"]));
+  p970 "body msgs" (body970 (req970 [P970.System_update "x970"; P970.User "u"]));
+  p970 "body msgs" (body970 (req970 [P970.System_update "x970"; P970.System "s970"; P970.User "u"]));
+  p970 "body msgs" (body970 (req970 [P970.System "s970"; P970.System ""; P970.User "u"]));
+  p970 "body msgs" (body970 { (req970 [P970.User "u"]) with P970.groq=true; reasoning_format=Some "parsed970"; include_reasoning=Some true; user=None });
+  p970 "body msgs" (body970 { (req970 ~model970:"gpt-oss-970" [P970.User "u"]) with P970.groq=true });
+  p970 "body msgs" (body970 { (req970 [asst970 ~reasoning970:"r970" ()]) with P970.groq=true });
+  p970 "body msgs" (body970 (req970 [P970.User "u970"; P970.Tool_result {id="1"; content="r970"}]));
+  p970 "classify" (err970 (P970.classify ~message:"" ()));
+  p970 "classify" (err970 (P970.classify ~message:"m970" ~status:0 ()));
+  p970 "classify" (err970 (P970.classify ~message:"rate_limit970" ~status:429 ()));
+  p970 "classify" (err970 (P970.classify ~message:"quota970" ~status:403 ()));
+  p970 "classify" (err970 (P970.classify ~message:"m" ~status:970 ~code:"invalid_api_key970" ()));
+  p970 "classify" (err970 (P970.classify ~message:"m" ~status:970 ~code:"model_not_found970" ()));
+  p970 "classify" (err970 (P970.classify ~message:"m" ~status:970 ~retry_after_ms:0 ()));
+  p970 "classify" (err970 (P970.classify ~message:"m" ~status:970 ~headers:[("Retry-After","970")] ~url:"https://api.openai.com/v970" ()));
+  p970 "classify" (err970 (P970.classify ~message:"context_length970" ~status:400 ()));
+  p970 "http ci" (err970 (P970.with_http (P970.classify ~message:"m970" ()) ~url:"https://c970/x" ~status:0 ~headers:[]));
+  p970 "http ci" (err970 (P970.with_http (P970.classify ~message:"m970b" ~status:970 ()) ~url:"https://d970" ~status:970 ~headers:[("Z970","w")]));
+  p970 "http ci" (b970 (P970.contains_ci "World970" "WOR"));
+  p970 "http ci" (b970 (P970.contains_ci "World970" "970x"));
+  p970 "http ci" (b970 (P970.contains_ci "a" "A"));
+  p970 "http ci" (b970 (P970.contains_ci "" ""));
+  p970 "finish stop" (fr970 "Stop");
+  p970 "finish length" (fr970 "LENGTH");
+  p970 "finish tool_calls" (fr970 "tool_calls970");
+  p970 "finish content_filter" (fr970 "content_filter970");
+  p970 "finish function_call" (fr970 "function_call970");
+  p970 "finish eos" (fr970 "eos");
+  p970 "finish end_turn" (fr970 "end_turn970");
+  p970 "finish max_tokens" (fr970 "max_tokens970");
+  p970 "finish refusal" (fr970 "refusal970");
+  p970 "usage" (fo970 (P970.sum_tokens [Some 9.70; Some 970.]));
+  p970 "usage" (fo970 (P970.sum_tokens [Some 970.; Some (-970.)]));
+  p970 "usage" (usage970 (P970.map_usage (Some (obj970 [("prompt_tokens",Message.Int 0)]))));
+  p970 "usage" (usage970 (P970.map_usage None));
+  p970 "usage" (usage970 (P970.map_usage (Some (obj970 [("prompt_tokens",Message.Int 1940);("completion_tokens",Message.Int 970);("total_tokens",Message.Int 970)]))));
+  p970 "usage" (usage970 (P970.map_usage (Some (obj970 [("prompt_tokens",Message.Int 970);("prompt_tokens_details",obj970 [("cached_tokens",Message.Int 1940)])]))));
+  p970 "usage" (usage970 (P970.map_usage (Some (obj970 [("completion_tokens",Message.Int 970);("completion_tokens_details",obj970 [("reasoning_tokens",Message.Int 0)])]))));
+  p970 "usage" (usage970 (P970.map_usage (Some (obj970 [("prompt_tokens",str970 "970");("completion_tokens",Message.Float 970.9)]))));
+  p970 "usage" (usage970 (P970.map_usage (Some (obj970 [("cost",Message.Float (-0.970))]))));
+  p970 "reasoning" ((match P970.reasoning_delta (obj970 [("reasoning_content",str970 "")]) with None->"None"|Some (k970,t970)->k970^"="^t970));
+  p970 "reasoning" ((match P970.reasoning_delta (obj970 [("reasoning_text",str970 "r970")]) with None->"None"|Some (k970,t970)->k970^"="^t970));
+  p970 "reasoning" ((match P970.reasoning_delta (obj970 [("reasoning",str970 "r970");("reasoning_text",str970 "r970b")]) with None->"None"|Some (k970,t970)->k970^"="^t970));
+  p970 "reasoning" ((match P970.reasoning_delta (obj970 [("reasoning",Message.Int 970)]) with None->"None"|Some (k970,t970)->k970^"="^t970));
+  p970 "reasoning" (so970 (P970.reasoning_detail_text (obj970 [("reasoning_details",Message.Array [obj970 [("type",str970 "reasoning.summary");("summary",str970 "S970")]])]) ~hide_summary:false));
+  p970 "reasoning" (so970 (P970.reasoning_detail_text (obj970 [("reasoning_details",Message.Array [obj970 [("type",str970 "reasoning.text");("text",str970 "T970")]])]) ~hide_summary:true));
+  p970 "reasoning" (so970 (P970.reasoning_detail_text (obj970 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p970 "reasoning" (so970 (P970.reasoning_detail_text (obj970 [("reasoning_details",Message.Array [obj970 [("type",str970 "reasoning.encrypted970")]])]) ~hide_summary:false));
+  p970 "step" (seq970 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c970\",\"function\":{\"name\":\"f970\",\"arguments\":\"{\\\"x\\\":970}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p970 "step" (seq970 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p970 "step" (seq970 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p970 "step" (seq970 ["{\"error\":{\"message\":\"boom970\",\"code\":970}}"]);
+  p970 "step" (seq970 ["970garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a970\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p970 "step" (seq970 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p970 "step" (seq970 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p970 "step" (seq970 ["{\"choices\":[{\"delta\":\"x970\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p970 "step" (seq970 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r970\",\"content\":\"a970\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p970 "step usage" (seq970 ["{\"usage\":{\"completion_tokens\":970,\"completion_tokens_details\":{\"reasoning_tokens\":970}}}"; "[DONE]"]);
+  p970 "step usage" (seq970 ["{\"choices\":[{\"delta\":{\"content\":\"a970\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":970}}"; "[DONE]"]);
+  p970 "step usage" (seq970 ~raw970:false ["{\"choices\":[{\"delta\":{\"content\":\"a970\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p970 "step usage" (seq970 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r970\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p970 "step usage" (seq970 ["{\"choices\":[{\"delta\":{\"content\":\"x970\"},\"finish_reason\":\"stop970\"}]}"; "[DONE]"]);
+  p970 "step usage" (seq970 ["{\"choices\":[{\"delta\":{\"content\":\"a970\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.970}}"; "[DONE]"]);
+  p970 "step tools" (seq970 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d970\",\"function\":{\"name\":\"g970\",\"arguments\":\"{\\\"y\\\":970}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p970 "step tools" (seq970 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c970\",\"function\":{\"name\":\"f970\",\"arguments\":\"[970\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"970\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p970 "step tools" (seq970 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c970\",\"function\":{\"name\":\"f970\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c970\",\"function\":{\"name\":\"f970\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p970 "step tools" (seq970 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c970\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p970 "step tools" (seq970 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f970\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p970 "step tools" (seq970 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c970\",\"function\":{\"name\":\"f970\",\"arguments\":\"[970\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p970 "sse" (sse970 "id:970\ndata: {\"choices\":[{\"delta\":{\"content\":\"a970\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p970 "sse" (sse970 "retry:970\ndata: {\"choices\":[{\"delta\":{\"content\":\"b970\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p970 "sse" (sse970 "data:[DONE]\n\n");
+  p970 "sse" (sse970 "\n\n");
+  p970 "sse" (sse970 ~require970:true "data: {\"choices\":[{\"delta\":{\"content\":\"a970\"},\"finish_reason\":\"length\"}]}\n\n");
+  p970 "sse" (sse970 "event:error970\ndata: {\"error\":{\"message\":\"boom970\"}}\n\n");
+  p970 "sse" (sse970 "data: {\"choices\":[{\"delta\":{\"content\":\"a970\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p970 "sse" (sse970 "data: {\"choices\":[{\"delta\":{\"content\":\"a970\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p970 "custom" (String.concat "," (List.map fst (P970.custom_tools [ff970 "f970"] ["grammar970"; "text"])));
+  p970 "custom" (String.concat "," (List.map fst (P970.custom_tools [ff970 "g970"] ["text"; "grammar970"])));
+  p970 "custom" (String.concat "," (List.map fst (P970.custom_tools [] ["text"])));
+  p970 "custom" (body970 { (req970 [P970.User "u"]) with P970.tools=[ff970 "f970"]; freeform_formats=["text"; "grammar970"] });
+  p970 "custom" (body970 { (req970 [P970.User "u"]) with P970.tools=[ff970 "f970"; tool970 "g970"]; freeform_formats=["grammar970"] });
+  p970 "custom" (body970 { (req970 [P970.User "u"; asst970 ~calls970:[call970 "c1" "f970" (obj970 [("input",str970 "bye970")])] ()]) with P970.tools=[ff970 "f970"]; freeform_formats=["text"] });
+  p970 "tail" (body970 (req970 ~provider970:"openrouter" ~base_url970:"https://example.org" ~model970:"m970" [P970.User "u"]));
+  p970 "tail" (js970 (Message.Array [Message.Object [("a970", Message.Int 1940)]; str970 "y970"]));
+  p970 "tail" (seq970 ["{\"choices\":[{\"delta\":{\"content\":\"a970\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1940\"}}"]);
+  p970 "tail" (usage970 (P970.map_usage (Some (obj970 [("cost",Message.Float 9.70);("completion_tokens",Message.Int 970)]))));
+  p970 "tail" (fr970 "stop970");
+  p970 "tail" (P970.audio_format "audio/ogg;codecs=opus");
+  p970 "tail" (try970 (fun () -> P970.lower_message (P970.User_content [text970 "cap970"; med970 (url970 "image/png" "http://i")])));
+  p970 "tail" (body970 { (req970 [P970.User "u"]) with P970.tools=[tool970 "f970"]; parallel_tool_calls=Some true; tool_choice=Some P970.Auto })
+   );
+   let all970 = List.rev !collected970 in
+   let slice970 a970 b970 =
+     List.filteri (fun i970 _ -> i970 >= a970 && i970 < b970) all970
+   in
+   check "D970 1 consts rev"
+     (slice970 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"970~Model?970&z=1940\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "970.875";
+        "-970.97";
+        "-9700000000000.0";
+        "19400000000000.0";
+        "1940.97";
+        "2.96439e-323" ])
+   ;
+   check "D970 2 js float 6"
+     (slice970 8 16 =
+      [
+        "-9.7e-308";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "970";
+        "-970.5";
+        "0.97";
+        "970970";
+        "97.0";
+        "0.97" ])
+   ;
+   check "D970 3 mj '2e'"
+     (slice970 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "970.0";
+        "-0";
+        "9.7e+06";
+        "-9.7e+07";
+        "3.14159" ])
+   ;
+   check "D970 4 jom 5.491234970897023"
+     (slice970 24 32 =
+      [
+        "-nan";
+        "inf";
+        "970971";
+        "9.70971e+17";
+        "{\"yy970\":true,\"zz970\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D970 5 native header"
+     (slice970 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first970\"";
+        "None";
+        "wav970";
+        "wav970" ])
+   ;
+   check "D970 6 audio audio/xx-aac970"
+     (slice970 40 48 =
+      [
+        "vnd.wav970";
+        "Wav970";
+        "wav";
+        "wav";
+        "webm;codecs=970";
+        "970";
+        "970";
+        "" ])
+   ;
+   check "D970 7 media"
+     (slice970 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif970;base64,eno5NzA=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff970;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v970\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi970;base64,eno5NzA=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md970";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D970 8 media"
+     (slice970 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno5NzA=\",\"format\":\"flac970\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac970\"}}";
+        "\"c970d970e970\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m970\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after970\"}]" ])
+   ;
+   check "D970 9 luc"
+     (slice970 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y970\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z970\"}]";
+        "[{\"type\":\"text\",\"text\":\"b970\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":970}}]";
+        "<system-update>\010&amp;amp;970;\010</system-update>";
+        "<system-update>\010'970' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;970&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n970\"}";
+        "{\"role\":\"user\",\"content\":\"  u970  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D970 10 wrap lower"
+     (slice970 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h970\"}";
+        "{\"role\":\"user\",\"content\":\"u970\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r970\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t970\",\"reasoning\":\"r970\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"970\",\"type\":\"function\",\"function\":{\"name\":\"f970\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D970 11 assistant"
+     (slice970 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw970\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-9.7\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":970}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t970\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y970\",\"content\":\"s970\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D970 12 toolcontent"
+     (slice970 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap970 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only970\\nmore970\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s970\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c970\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D970 13 cached"
+     (slice970 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u970\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b970\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a970\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t970\",\"reasoning_content\":\"r970\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r970\"}";
+        "[{\"role\":\"user\",\"content\":\"u970\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a970\\nb970\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx970\\n</system-update>\"}" ])
+   ;
+   check "D970 14 has tool"
+     (slice970 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D970 15 contains"
+     (slice970 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D970 16 detect"
+     (slice970 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D970 17 explicit"
+     (slice970 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a970+b970@2/0";
+        "@0/3";
+        "@0/2";
+        "d970@1/2";
+        "user:text" ])
+   ;
+   check "D970 18 abstract"
+     (slice970 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D970 19 cache"
+     (slice970 144 152 =
+      [
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.97,\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.97,\"frequency_penalty\":-0.97,\"presence_penalty\":0.97,\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-970,\"stop\":[\"b970\",\"c970\"],\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high970\",\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D970 20 body opts"
+     (slice970 152 160 =
+      [
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high970\",\"service_tier\":\"flex970\",\"metadata\":{}}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f970\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D970 21 body tools"
+     (slice970 160 168 =
+      [
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z970\", which is not one of the request's tools";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n970\",\"description\":\"d970\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u970\"},{\"role\":\"assistant\",\"content\":\"a970\"},{\"role\":\"system\",\"content\":\"s970\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx970\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx970\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s970\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"system\",\"content\":\"s970\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D970 22 body msgs"
+     (slice970 168 176 =
+      [
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed970\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r970\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u970\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r970\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m970 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit970 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota970 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D970 23 classify"
+     (slice970 176 184 =
+      [
+        "problem=internal msg=m status=Some 970 code=Some invalid_api_key970 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 970 code=Some model_not_found970 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 970 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 970 code=None body=None http=https://api.openai.com/v970/970/retry-after=970 retry=None cause=None";
+        "problem=invalid-request msg=context_length970 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m970 status=Some 0 code=None body=None http=https://c970/x/0/ retry=None cause=None";
+        "problem=internal msg=m970b status=Some 970 code=None body=None http=https://d970/970/z970=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D970 24 http ci"
+     (slice970 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D970 25 finish eos"
+     (slice970 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 979.7";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D970 26 usage"
+     (slice970 200 208 =
+      [
+        "in=Some 1940. out=Some 970. nonc=Some 1940. cr=None cw=None rs=None tot=Some 970. cost=None src=-";
+        "in=Some 970. out=None nonc=Some 0. cr=Some 1940. cw=None rs=None tot=Some 970. cost=None src=-";
+        "in=None out=Some 970. nonc=None cr=None cw=None rs=Some 0. tot=Some 970. cost=None src=-";
+        "in=None out=Some 970.9 nonc=None cr=None cw=None rs=None tot=Some 970.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r970";
+        "reasoning=r970" ])
+   ;
+   check "D970 27 reasoning"
+     (slice970 208 216 =
+      [
+        "None";
+        "Some S970";
+        "Some T970";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c970 f970 | Tool_input_delta c970 f970 {\"x\":970} ;; Ok[3] Tool_input_end c970 f970 | Tool_call c970 f970 {\"x\":970} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D970 28 step"
+     (slice970 216 224 =
+      [
+        "Error problem=internal msg=boom970 status=Some 970 code=None body=Some {\"error\":{\"message\":\"boom970\",\"code\":970}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a970 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r970 | Text_start text-0 | Text_delta text-0 a970 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a970 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 970. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 970. cost=None src=-" ])
+   ;
+   check "D970 29 step usage"
+     (slice970 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a970 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r970 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x970 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop970 usage=None ;; finish: Ok[1] Finish unknown raw=stop970 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a970 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.97 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 0.97 src=provider";
+        "Ok[2] Tool_input_start d970 g970 | Tool_input_delta d970 g970 {\"y\":970} ;; Ok[3] Tool_input_end d970 g970 | Tool_call d970 g970 {\"y\":970} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c970 f970 | Tool_input_delta c970 f970 {} | Tool_input_delta c970 f970 {} ;; Ok[3] Tool_input_end c970 f970 | Tool_input_error c970 f970 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D970 30 step tools"
+     (slice970 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c970 f970 | Tool_input_delta c970 f970 [970 ;; Ok[3] Tool_input_end c970 f970 | Tool_input_error c970 f970 raw=[970 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a970 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b970 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a970 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom970 status=None code=None body=Some {\"error\":{\"message\":\"boom970\"}} http=None retry=None cause=None" ])
+   ;
+   check "D970 31 sse"
+     (slice970 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a970 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a970 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f970";
+        "g970";
+        "";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f970\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f970\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f970\",\"input\":\"bye970\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f970\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D970 32 tail"
+     (slice970 248 256 =
+      [
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a970\":1940},\"y970\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a970 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1940 status=None code=None body=Some {\"error\":{\"message\":\"late1940\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 970. nonc=None cr=None cw=None rs=None tot=Some 970. cost=Some 9.7 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap970\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m970\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f970\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
