@@ -536443,5 +536443,798 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap979\"}]}";
         "{\"model\":\"m979\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f979\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D980 Provider_gemini hundred-fifty-sixth
+     deep boundary remainder: rotation
+     D977 gemini hundred-fifty-fifth/D978 ai_core
+     hundred-fifty-sixth/D979 openai
+     hundred-fifty-sixth; self-take continuation,
+     D977-D979 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with one hundred fifty-five prior
+     faces still has a full remainder (180/256
+     values differ from D977 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     hundred-fifty-sixth is taken. Pins flipped
+     spellings/shapes (980/1960 numerics, gen980
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D974 direction, opposite D977):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D977 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M980 = struct
+   module G980 = Provider_gemini let js980 = Provider_openai.json_to_string let obj980 f980 = Message.Object f980
+   let str980 s980 = Message.String s980 let b980 = string_of_bool
+   let asset980 source980 media_type980 : Ai_core.Media.asset = { source = source980; media_type = media_type980 }
+   let url980 url media_type980 = asset980 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type980 let ref980 provider id media_type980 =
+   asset980 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type980 let b64_980 data media_type980 =
+   asset980 (Ai_core.Media.Base64 { data; media_type = media_type980 }) media_type980
+   let bytes980 data media_type980 = asset980 (Ai_core.Media.Bytes { data; media_type = media_type980 })
+   media_type980 let try980 f980 = try js980 (f980 ()) with Failure m980 -> "Failure: " ^ m980
+   let req980 ?(model980 = "gemini-3-pro") msgs980 =
+   G980.default_request ~provider:"google" ~model:model980 msgs980 let contents980 ?model980 msgs980 =
+   js980 (Message.Array (G980.lower_contents (req980 ?model980 msgs980))) let call980 id980 name980 ?signature980
+   ?(input980 = obj980 [ ("a", Message.Int 1) ]) () : G980.tool_call =
+   { id = id980; name = name980; input = input980; signature = signature980 }
+   let asst980 ?(text980 = "") ?text_signature980 ?reasoning980 ?reasoning_signature980 ?(tool_calls980 = []) () =
+   G980.Assistant { text = text980; text_signature = text_signature980;
+   reasoning = reasoning980; reasoning_signature = reasoning_signature980; tool_calls = tool_calls980 }
+   let mcp980 asset980 = Ai_core.Content_part.Media { asset = asset980; filename = None; native = None }
+   let tcp980 t980 = Ai_core.Content_part.Text t980 let tool980 name980 : G980.tool =
+   Provider_openai.make_tool ~name:name980 ~description:("d-" ^ name980)
+   ~input_schema:(obj980 [ ("type", str980 "object") ]) () let err980 (e980 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e980.problem e980.message
+   (match e980.status with None -> "-" | Some i980 -> string_of_int i980) (Option.value e980.code ~default:"-")
+   (Option.value e980.body ~default:"-") (Option.value e980.cause ~default:"-") let native980 = function
+   | None -> "None" | Some l980 -> String.concat "," (List.map (fun (k980, v980) -> k980 ^ "=" ^ js980 v980) l980)
+   let usage980 = function | None -> "None" | Some u980 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u980.Turn.inputTokens with
+   | None -> "-" | Some f980 -> string_of_float f980) (match u980.outputTokens with
+   | None -> "-" | Some f980 -> string_of_float f980) (match u980.nonCachedInputTokens with
+   | None -> "-" | Some f980 -> string_of_float f980) (match u980.cacheReadInputTokens with
+   | None -> "-" | Some f980 -> string_of_float f980) (match u980.reasoningTokens with
+   | None -> "-" | Some f980 -> string_of_float f980) (match u980.totalTokens with
+   | None -> "-" | Some f980 -> string_of_float f980) (match u980.cost_usd with
+   | None -> "-" | Some f980 -> string_of_float f980) (Option.value u980.cost_source ~default:"-")
+   let norm_id980 id980 = if String.length id980 > 5 && String.sub id980 0 5 = "tool_" then "tool_GEN" else id980
+   let ev980 = function | Turn.Text_start t980 -> "Text_start " ^ t980.id | Turn.Text_delta t980 ->
+   "Text_delta " ^ t980.id ^ " " ^ t980.text ^ " native=" ^ native980 t980.native
+   | Turn.Text_end t980 -> "Text_end " ^ t980.id ^ " native=" ^ native980 t980.native
+   | Turn.Reasoning_start t980 -> "Reasoning_start " ^ t980.id | Turn.Reasoning_delta t980 ->
+   "Reasoning_delta " ^ t980.id ^ " " ^ t980.text ^ " native=" ^ native980 t980.native | Turn.Reasoning_end t980 ->
+   "Reasoning_end " ^ t980.id ^ " native=" ^ native980 t980.native | Turn.Tool_call t980 ->
+   "Tool_call " ^ norm_id980 t980.id ^ " " ^ t980.name ^ " " ^ js980 t980.input
+   ^ " native=" ^ native980 t980.native | Turn.Finish t980 ->
+   "Finish " ^ Turn.finish_reason_to_string t980.finish.reason
+   ^ " raw=" ^ Option.value t980.finish.raw ~default:"-" ^ " usage=" ^ usage980 t980.usage
+   ^ " native=" ^ native980 t980.native | Turn.Raw r980 -> "Raw " ^ js980 r980 | _ -> "Other" let evs980 = function
+   | Error e980 -> "Error " ^ err980 e980 | Ok es980 -> Printf.sprintf "Ok[%d] %s" (List.length es980)
+   (String.concat " | " (List.map ev980 es980))
+   let step1_980 payload980 = evs980 (G980.step (G980.create_parser ()) payload980) let seq980 payloads980 =
+   let parser980 = G980.create_parser () in
+   let steps980 = List.map (fun p980 -> evs980 (G980.step parser980 p980)) payloads980 in
+   String.concat " ;; " steps980 ^ " ;; finish: " ^ evs980 (Ok (G980.finish_events parser980))
+   let seqnr980 items980 = let parser980 = G980.create_parser () in let steps980 = List.map (fun item980 ->
+   match item980 with | `S s980 -> evs980 (G980.step parser980 s980)
+   | `N -> "next:" ^ evs980 (Ok (G980.next_request parser980))) items980 in String.concat " ;; " steps980
+   ^ " ;; finish: " ^ evs980 (Ok (G980.finish_events parser980)) let cand980 parts980 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts980 let gen980 r980 =
+   js980 (Option.value (G980.generation_config r980) ~default:Message.Null)
+   let body980 r980 = js980 (G980.body r980) let contains980 needle980 hay980 =
+   let n980 = String.length needle980 and h980 = String.length hay980 in let rec go980 i980 = i980 + n980 <= h980
+   && (String.sub hay980 i980 n980 = needle980 || go980 (i980 + 1)) in go980 0 let collected980 = ref []
+   let p980 _label980 value980 = let buf980 = Buffer.create (String.length value980) in String.iter (function
+   | '\n' -> Buffer.add_string buf980 "\\n" | '\t' -> Buffer.add_string buf980 "\\t"
+   | '\r' -> Buffer.add_string buf980 "\\r" | c980 -> Buffer.add_char buf980 c980) value980;
+   collected980 := Buffer.contents buf980 :: !collected980
+   let () =
+   (* A path consts (8) *)
+   p980 "path slash" (G980.path "m980:x"); p980 "path paren" (G980.path "m980{y}");
+   p980 "path star" (G980.path "m980@x"); p980 "path dquote" (G980.path "m980~q");
+   p980 "path models nested" (G980.path "models/m980/");
+   p980 "consts base sentinel min" (G980.default_base_url ^ "@" ^ string_of_int (G980.min_thinking_budget - 980)
+   ^ "@" ^ G980.skip_thought_signature_validator);
+   p980 "native keys order" (String.concat "|" G980.native_keys);
+   p980 "lower starts edges" (G980.lower "980GeMiNi" ^ " " ^ b980 (G980.starts_with "gemini" "gemini-980")
+   ^ " " ^ b980 (G980.starts_with "g" "") ^ " " ^ b980 (G980.starts_with "g" "g980"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p980 ("routes " ^ m) (b980 (G980.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-980x"; "gemini-2.5-pro980x"; "gemini-2.5_flash-980"; "gemini-2.5@980";
+   "gemini-2.5#980"; "gemini-2.5$980"; "gemini-2.5*980"; "gemini-2.5!980";
+   "gemini-2.5.9800"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash980"; "gemini-980-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r980" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p980 ("omits " ^ m) (b980 (G980.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-980-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-980-flash"; "gemma-5"; "gemini-1960-pro"; " gemini-980";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash980"; "gemini-live-3-flash-980" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p980 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G980.fit_thinking_budget b m)))
+   [ (1960, Some 563); (980, Some 1145); (980, Some 573); (980, Some 563);
+   (16384, None); (16383, None); (-980, Some 1960); (4, Some 980);
+   (980, Some (-980)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p980 "escape quotes" (G980.escape_system_update_text "'980'&");
+   p980 "escape double amp" (G980.escape_system_update_text "&lt;980&gt;");
+   p980 "wrap space only" (String.escaped (G980.wrap_system_update "\t"));
+   p980 "wrap crlf" (String.escaped (G980.wrap_system_update "a980\tb980\t"));
+   p980 "text part sig empty" (js980 (G980.text_part ~signature:"\n" "v980"));
+   p980 "text part empty sig" (js980 (G980.text_part ~signature:"" "x980"));
+   p980 "lower tool schema string" (js980 (G980.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj980 [ ("n980", Message.Int 980) ]) ())));
+   p980 "lower tool schema null" (js980 (G980.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p980 "lower tool schema float" (js980 (G980.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-9.80)) ())));
+   p980 "tool config required" (js980 (G980.lower_tool_config (G980.Function "")));
+   p980 "tool config none" (js980 (G980.lower_tool_config G980.None_choice));
+   p980 "tool config function spaces" (js980 (G980.lower_tool_config G980.Required));
+   p980 "escape unicode lt" (G980.escape_system_update_text "980>\240\159\152\128");
+   p980 "wrap nested tags" (G980.wrap_system_update "</system-update>980<system-update>");
+   p980 "lower tool desc empty" (js980 (G980.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d980" ~input_schema:(obj980 [ ("type", str980 "980") ]) ())));
+   p980 "lower content part text" (js980 (G980.lower_content_part (tcp980 "x980")));
+   (* F media part (16) *)
+   p980 "media video Gs mixed" (try980 (fun () -> G980.media_part (url980 "gs://b980/v980.mov" "video/quicktime")));
+   p980 "media image https url" (try980 (fun () -> G980.media_part (url980 "https://h980/i980.png#980" "image/png")));
+   p980 "media pdf http url" (try980 (fun () -> G980.media_part (url980 "http://h980/a980.flac" "audio/flac")));
+   p980 "media data uri video" (try980 (fun () -> G980.media_part (url980 "data:video/mp4;base64,AA980" "video/mp4")));
+   p980 "media ref google video" (try980 (fun () -> G980.media_part (ref980 "google" "files/980" "video/mp4")));
+   p980 "media bytes wav" (try980 (fun () -> G980.media_part (bytes980 "GIF980" "image/gif")));
+   p980 "media b64 pdf" (try980 (fun () -> G980.media_part (b64_980 "BB980" "application/pdf")));
+   p980 "media url audio mp3" (try980 (fun () -> G980.media_part (url980 "gs://b980/a980.ogg" "audio/ogg")));
+   p980 "media type svg" (try980 (fun () -> G980.media_part (b64_980 "AA980" "image/svg+xml")));
+   p980 "media type empty" (try980 (fun () -> G980.media_part (b64_980 "" "image/png")));
+   p980 "media type slash only" (try980 (fun () -> G980.media_part (b64_980 "AA980" "image/")));
+   p980 "media bytes empty video" (try980 (fun () -> G980.media_part (bytes980 "x980" "audio/wav")));
+   p980 "media ref other provider" (try980 (fun () -> G980.media_part (ref980 "openai" "file-980" "image/png")));
+   p980 "media gs pdf url" (try980 (fun () -> G980.media_part (url980 "gs://b980/d980.txt" "text/plain")));
+   p980 "media b64 webp" (try980 (fun () -> G980.media_part (b64_980 "AA980" "image/webp")));
+   p980 "media video gs query" (try980 (fun () -> G980.media_part (url980 "gs://b980/v980.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p980 "contents system only" (contents980 [ G980.System "s980"; G980.User "u980"; G980.System "t980" ]);
+   p980 "contents user assistant" (contents980 [ G980.User "u980"; asst980 ~text980:"a980" () ]);
+   p980 "contents reasoning sig" (contents980 [ asst980 ~reasoning980:"r980" ~reasoning_signature980:"rs980" () ]);
+   p980 "contents text sig reasoning sig" (contents980 [ asst980 ~text980:"t980" ~text_signature980:"ts980" () ]);
+   p980 "contents user content media only" (contents980
+   [ G980.User_content [ tcp980 "x980"; mcp980 (b64_980 "AA980" "image/png") ] ]);
+   p980 "contents assistant content text only" ((try contents980 [ G980.Assistant_content [ tcp980 "a980"; mcp980 (b64_980 "AA980" "image/png") ] ] with Failure m980 -> "Failure: " ^ m980));
+   p980 "contents result then assistant" (contents980
+   [ G980.User "u980"; G980.Tool_result { id = "c980"; name = "f"; content = "r980" } ]);
+   p980 "contents system user system user" (contents980
+   [ asst980 ~text980:"a980" (); G980.System "s980"; G980.User "u980" ]);
+   p980 "contents reasoning sig only empty" (contents980 [ asst980 ~text980:"" ~reasoning980:"" () ]);
+   p980 "contents empty assistant" (contents980 [ asst980 () ]);
+   p980 "contents user spaces" (contents980 [ G980.User "   " ]);
+   p980 "contents system tab merge" (contents980 [ G980.System "\t980\r" ]);
+   p980 "contents two results diff" (contents980
+   [ G980.Tool_result { id = "c1"; name = "f"; content = "r980" };
+   G980.Tool_result { id = "c2"; name = "g980"; content = "s980" } ]);
+   p980 "contents user content empty" (contents980 [ G980.User_content [ tcp980 "" ] ]);
+   p980 "contents assistant content empty" (contents980 [ G980.Assistant_content [ tcp980 "" ] ]);
+   p980 "contents live3 call keep" (contents980 ~model980:"gemini-3-flash"
+   [ asst980 ~tool_calls980:[ call980 "id980" "f" () ] () ]);
+   p980 "contents gemini2 call omit" (contents980 ~model980:"gemini-2.5-flash"
+   [ asst980 ~tool_calls980:[ call980 "id980" "f" () ] () ]);
+   p980 "contents user emoji" (contents980 [ G980.User "\240\159\152\128980 <x>" ]);
+   p980 "contents system tags" (contents980 [ G980.System " 980 " ]);
+   p980 "contents assistant text spaces" (contents980 [ asst980 ~text980:"\t980\n" () ]);
+   (* H calls results tool content (24) *)
+   p980 "calls four unsigned" (contents980 [ asst980 ~tool_calls980:
+   [ call980 "c1" "a" (); call980 "c2" "b" (); call980 "c3" "c" (); call980 "c4" "d" () ] () ]);
+   p980 "calls signed first only" (contents980 [ asst980 ~tool_calls980:
+   [ call980 "c1" "a" ~signature980:"s980" (); call980 "c2" "b" (); call980 "c3" "c" () ] () ]);
+   p980 "calls signed last only" (contents980 [ asst980 ~tool_calls980:
+   [ call980 "c1" "a" ~signature980:"" (); call980 "c2" "b" ~signature980:"s980" () ] () ]);
+   p980 "call input string" (contents980 [ asst980 ~tool_calls980:[ call980 "c980" "f" ~input980:(str980 "") () ] () ]);
+   p980 "call input int" (contents980 [ asst980 ~tool_calls980:[ call980 "c980" "f" ~input980:(Message.Float 9.80) () ] () ]);
+   p980 "call input bool" (contents980 [ asst980 ~tool_calls980:[ call980 "c980" "f" ~input980:(Message.Bool false) () ] () ]);
+   p980 "call input nested array" (contents980 [ asst980 ~tool_calls980:[ call980 "c980" "f"
+   ~input980:(obj980 [ ("x980", Message.Array [ Message.Int 1960 ]) ]) () ] () ]);
+   p980 "result spaces content" (contents980 [ G980.Tool_result { id = "c980"; name = "f"; content = "" } ]);
+   p980 "result json like" (contents980 [ G980.Tool_result { id = "c980"; name = "f"; content = "[980]" } ]);
+   p980 "results same id diff name" (contents980
+   [ G980.Tool_result { id = "c980"; name = "f"; content = "r980" };
+   G980.Tool_result { id = "c980"; name = "f"; content = "s980" } ]);
+   p980 "tool content media only modern" (contents980 [ G980.Tool_result_content { id = "c980"; name = "f";
+   content = [ tcp980 ""; mcp980 (b64_980 "AA980" "image/png") ] } ]);
+   p980 "tool content legacy text only" (contents980 ~model980:"gemini-2.5-pro"
+   [ G980.Tool_result_content { id = "c980"; name = "f"; content = [ mcp980 (b64_980 "AA980" "image/png"); tcp980 "a980" ] } ]);
+   p980 "pending flush by user" ((try contents980 [ G980.Tool_result_content { id = "c980"; name = "f";
+   content = [ mcp980 (url980 "gs://b980/v980.mov" "video/quicktime") ] }; G980.User "next980" ] with Failure m980 -> "Failure: " ^ m980));
+   p980 "pending flush by result" (contents980 [ G980.Tool_result_content { id = "c980"; name = "f";
+   content = [ mcp980 (b64_980 "AA980" "image/png") ] };
+   G980.Tool_result { id = "c2"; name = "g"; content = "r980" } ]);
+   p980 "result omit gemini2" (contents980 ~model980:"gemini-2-flash"
+   [ G980.Tool_result { id = "c980"; name = "f"; content = "r980" } ]);
+   p980 "result keep gemini3" (contents980 ~model980:"gemini-3-pro"
+   [ G980.Tool_result { id = "c980"; name = "f"; content = "r980" } ]);
+   p980 "call name unicode" (contents980 [ asst980 ~tool_calls980:[ call980 "c980" "f980.g" () ] () ]);
+   p980 "call id spaces" (contents980 [ asst980 ~tool_calls980:[ call980 "" "f980" () ] () ]);
+   p980 "result name empty" (contents980 [ G980.Tool_result { id = ""; name = "f980"; content = "r980" } ]);
+   p980 "tool content three texts" (contents980 [ G980.Tool_result_content { id = "c980"; name = "f";
+   content = [ tcp980 "a980"; tcp980 "b980"; tcp980 "c980" ] } ]);
+   p980 "tool content media text media" (contents980 [ G980.Tool_result_content { id = "c980"; name = "f";
+   content = [ mcp980 (b64_980 "AA980" "image/png"); tcp980 "post980"; mcp980 (b64_980 "BB980" "image/jpeg") ] } ]);
+   p980 "tool content legacy bytes text" ((try contents980 ~model980:"gemini-2.5-flash"
+   [ G980.Tool_result_content { id = "c980"; name = "f"; content =
+   [ mcp980 (bytes980 "x980" "audio/wav"); tcp980 "tail980" ] } ] with Failure m980 -> "Failure: " ^ m980));
+   p980 "tool content modern ref inline" ((try contents980 [ G980.Tool_result_content { id = "c980"; name = "f";
+   content = [ tcp980 "cap980"; mcp980 (ref980 "google" "files/980" "image/png") ] } ] with Failure m980 -> "Failure: " ^ m980));
+   p980 "calls text reasoning calls" (contents980 [ asst980 ~text980:"t980" ~reasoning980:"r980"
+   ~tool_calls980:[ call980 "c1" "a" ~signature980:"s980" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req980 [ G980.User "hi980" ] in
+   p980 "gen temp zero" (gen980 { req0 with temperature = Some 2.980 });
+   p980 "gen temp negative" (gen980 { req0 with temperature = Some 0. });
+   p980 "gen top p one" (gen980 { req0 with top_p = Some 0.980 });
+   p980 "gen top k zero" (gen980 { req0 with top_k = Some 980 });
+   p980 "gen seed negative" (gen980 { req0 with seed = Some 1960 });
+   p980 "gen max zero" (gen980 { req0 with max_tokens = Some (-980) });
+   p980 "gen penalties zero" (gen980 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p980 "gen stop empty list" (gen980 { req0 with stop = Some [] });
+   p980 "gen stop one empty" (gen980 { req0 with stop = Some [ "980" ] });
+   p980 "gen budget zero" (gen980 { req0 with options = { G980.default_options with thinking_config =
+   Some { G980.thinking_budget = Some 980; include_thoughts = Some true; thinking_level = None } } });
+   p980 "gen budget negative" (gen980 { req0 with options = { G980.default_options with thinking_config =
+   Some { G980.thinking_budget = Some 1960; include_thoughts = None; thinking_level = Some "high" } } });
+   p980 "gen include false" (gen980 { req0 with options = { G980.default_options with thinking_config =
+   Some { G980.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium980" } } });
+   p980 "gen level high" (gen980 { req0 with options = { G980.default_options with thinking_config =
+   Some { G980.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH980" } } });
+   p980 "gen level High caps" (gen980 { req0 with options = { G980.default_options with thinking_config =
+   Some { G980.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p980 "gen level empty" (gen980 { req0 with options = { G980.default_options with thinking_config =
+   Some { G980.thinking_budget = None; include_thoughts = None; thinking_level = Some "980" } } });
+   p980 "body cached spaces" (body980 { req0 with options = { G980.default_options with cached_content = Some "" } });
+   p980 "body tier flex" (body980 { req0 with options = { G980.default_options with service_tier = Some "standard980" } });
+   p980 "body tier unknown" (body980 { req0 with options = { G980.default_options with service_tier = Some "" } });
+   p980 "body labels empty key val" (body980 { req0 with options = { G980.default_options with
+   labels = [ ("k980", "v980"); ("k980", "w980") ] } });
+   p980 "body safety array" (body980 { req0 with options = { G980.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 980 ]) } });
+   p980 "body safety null" (body980 { req0 with options = { G980.default_options with
+   safety_settings = Some (str980 "980") } });
+   p980 "body safety int" (body980 { req0 with options = { G980.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p980 "body system one empty" (body980 { req0 with system = [ "s980" ] });
+   p980 "body tools two" (body980 { req0 with tools = [ tool980 "f980" ] });
+   p980 "body choice required no tools" (body980 { req0 with tool_choice = Some G980.Required });
+   p980 "body choice auto tools" (body980 { req0 with tools = [ tool980 "f980"; tool980 "g980" ]; tool_choice = Some G980.None_choice });
+   p980 "body model legacy" (body980 (req980 ~model980:"gemini-980" [ G980.User "hi980" ]));
+   p980 "gen all fields" (gen980 { req0 with max_tokens = Some 980; temperature = Some 9.80;
+   top_p = Some (-0.980); top_k = Some 1960; seed = Some (-1960); stop = Some [ ""; "x980" ] });
+   (* J error of event (16) *)
+   let eoe s = err980 (G980.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p980 "err code 400 plain" (eoe {|{"error":{"message":"ia980","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p980 "err code 401" (eoe {|{"error":{"message":"ua980","code":401,"status":"PERMISSION_DENIED"}}|});
+   p980 "err code 403 plain" (eoe {|{"error":{"message":"pd980","code":403,"status":"PERMISSION_DENIED980"}}|});
+   p980 "err code 429 plain" (eoe {|{"error":{"message":"rl980","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p980 "err code 500 plain" (eoe {|{"error":{"message":"int980","code":501}}|});
+   p980 "err code 502" (eoe {|{"error":{"message":"bg980","code":503}}|});
+   p980 "err code 503 no status" (eoe {|{"error":{"message":"de980","code":504,"status":"UNAVAILABLE"}}|});
+   p980 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc980","code":404}}|});
+   p980 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p980 "err code string numeric" (eoe {|{"error":{"message":"m980","code":"400"}}|});
+   p980 "err code float" (eoe {|{"error":{"message":"m980","code":429.9}}|});
+   p980 "err null fields" (eoe {|{"error":true}|});
+   p980 "err empty object" (eoe {|{"error":null}|});
+   p980 "err details message" (eoe {|{"error":{"message":"m980","code":400,"details":{"x":980}}}|});
+   p980 "err status lowercase" (eoe {|{"error":{"message":"m980","code":400,"status":""}}|});
+   p980 "err top level string" (eoe {|980|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G980.map_finish_reason r tc) in
+   p980 "fin stop no tools" (fin (Some "STOP") true);
+   p980 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p980 "fin safety no tools" (fin (Some "SAFETY") false);
+   p980 "fin recitation" (fin (Some "RECITATION980") false);
+   p980 "fin blocklist" (fin (Some "blocklist") true);
+   p980 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p980 "fin spii" (fin (Some "SPII980") true);
+   p980 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p980 "fin image other" (fin (Some "IMAGE_OTHER980") false);
+   p980 "fin other" (fin (Some "") false);
+   p980 "fin unspecified no tools" (fin None true);
+   p980 "terminal stop" (match G980.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p980 "terminal max tokens" (match G980.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p980 "terminal other" (match G980.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p980 "terminal none" (match G980.terminal_finish_reason (Some "980") with None -> "none" | Some s -> s);
+   p980 "filtered recitation" (b980 (G980.content_filtered (Some "RECITATION")));
+   p980 "filtered blocklist" (b980 (G980.content_filtered (Some "PROHIBITED_CONTENT")));
+   p980 "filtered spii" (b980 (G980.content_filtered (Some "STOP")));
+   p980 "filtered none" (b980 (G980.content_filtered None));
+   p980 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G980.error_finish_reasons)
+   (List.length G980.recoverable_finish_reasons) (List.length G980.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage980 (G980.map_usage (Stream.Json.parse_opt s)) in
+   p980 "usage prompt only" (mu {|{"promptTokenCount":980}|});
+   p980 "usage candidates only" (mu {|{"candidatesTokenCount":980}|});
+   p980 "usage total only" (mu {|{"totalTokenCount":980}|});
+   p980 "usage thoughts only" (mu {|{"thoughtsTokenCount":980}|});
+   p980 "usage cached only" (mu {|{"cachedContentTokenCount":980}|});
+   p980 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1960}|});
+   p980 "usage negative prompt" (mu {|{"promptTokenCount":-1960,"candidatesTokenCount":-980}|});
+   p980 "usage float counts" (mu {|{"promptTokenCount":980.5,"candidatesTokenCount":1960.5}|});
+   p980 "usage cost string" (mu {|{"cost":"980","promptTokenCount":980}|});
+   p980 "usage empty object" (mu {|{}|});
+   p980 "usage null json" (mu {|{"trafficType":"980","promptTokenCount":1960}|});
+   p980 "usage extra fields" (mu {|{"promptTokenCount":980,"candidatesTokenCount":980,"totalTokenCount":980,"cachedContentTokenCount":1960,"thoughtsTokenCount":1960,"toolUsePromptTokenCount":980,"cost":9.80}|});
+   let cont ss = usage980 (G980.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p980 "continued empty" (cont []);
+   p980 "continued single" (cont [ {|{"candidatesTokenCount":980,"cost":1.980}|} ]);
+   p980 "continued three cost" (cont
+   [ {|{"promptTokenCount":980,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1960,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":980,"candidatesTokenCount":7}|} ]);
+   p980 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1960,"cachedContentTokenCount":980,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":980,"candidatesTokenCount":2}|} ]);
+   p980 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1960,"totalTokenCount":980}|}; {|{"thoughtsTokenCount":980,"totalTokenCount":1960}|} ]);
+   p980 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":980,"cost":2.980}|}; {|{"promptTokenCount":1960,"cost":0.980}|} ]);
+   p980 "sum tokens empty" (match G980.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p980 "sum tokens single neg" (match G980.sum_tokens [ Some (-980.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p980 "step text finish same" (seq980
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi980"}]}}]}|} ]);
+   p980 "step call finish same" (seq980
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c980","name":"f","args":{"x":980}}},{"text":"post980"}]}}]}|} ]);
+   p980 "step reasoning only frame" (step1_980 (cand980 {|{"text":"t980","thoughtSignature":"ts980"}|}));
+   p980 "step two calls same frame" (step1_980 (cand980
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":980}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p980 "step thought sig only part" (step1_980 (cand980 {|{"text":"t980","thought":false,"thoughtSignature":"sig980"}|}));
+   p980 "step text empty no thought" (seq980 [ cand980 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p980 "step call args string" (step1_980 (cand980 {|{"functionCall":{"id":"c980","name":"f","args":980}}|}));
+   p980 "step call args int" (step1_980 (cand980 {|{"functionCall":{"id":"c980","name":"f","args":true}}|}));
+   p980 "step call args null" (step1_980 (cand980 {|{"functionCall":{"id":"c980","name":"f","args":"x980"}}|}));
+   p980 "step call args array" (step1_980 (cand980 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p980 "step call id numeric" (step1_980 (cand980 {|{"functionCall":{"id":"c980","args":{}}}|}));
+   p980 "step call name numeric" (step1_980 (cand980 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p980 "step executable code part" (step1_980 (cand980 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK980","output":"980"}}|}));
+   p980 "step inline missing mime" (step1_980 (cand980 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p980 "step inline missing data" (step1_980 (cand980 {|{"inlineData":{"mimeType":980,"data":"AA980"}}|}));
+   p980 "step file data part" (step1_980 (cand980 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b980/v980.mov"}}|}));
+   p980 "step candidate index" (step1_980
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p980 "step finish numeric" (seq980 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p980 "step usage only frame" (seq980 [ {|{"usageMetadata":{"promptTokenCount":980}}|} ]);
+   p980 "step feedback other" (seq980 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p980 "step error code string" (step1_980 {|{"error":{"message":"m980","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p980 "step candidates empty" (seq980 [ {|{"candidates":[]}|} ]);
+   p980 "step candidates null" (seq980 [ {|{"candidates":null}|} ]);
+   p980 "step top array" (step1_980 {|{}|});
+   p980 "step top number" (step1_980 {|"x980"|});
+   p980 "step role MODEL caps" (step1_980 {|{"candidates":[{"content":{"role":"MODEL980","parts":[{"text":"hi980"}]}}]}|});
+   p980 "step text thought false" (step1_980 (cand980 {|{"text":"hi980","thought":false}|}));
+   p980 "step text thought string" (step1_980 (cand980 {|{"functionCall":{"id":"c980","name":"f","args":{}},"thoughtSignature":"cs980"},{"text":"hi980"}|}));
+   (* N seq finish next sse (16) *)
+   p980 "seq text then error" (seq980 [ cand980 {|{"text":"hi980"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p980 "seq call finish max" (seq980 [ cand980 {|{"functionCall":{"id":"c980","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p980 "seq next before any" (seqnr980 [ `S {|{"text":"hi980"}|}; `N ]);
+   p980 "seq next after finish" (seqnr980 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p980 "sse crlf" (evs980 (G980.parse_sse ("data: " ^ cand980 {|{"text":"hi980"}|} ^ "\n")));
+   p980 "sse multiline data" (evs980 (G980.parse_sse ("id: 980\ndata: " ^ cand980 {|{"text":"hi980"}|} ^ "\n\n")));
+   p980 "sse done marker" (evs980 (G980.parse_sse "data: [DONE]\n\n"));
+   p980 "sse empty body" (evs980 (G980.parse_sse ""));
+   p980 "sse include raw error" (evs980 (G980.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m980\",\"code\":500}}\n\n"));
+   p980 "seq two finishes" (seq980 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p980 "seq feedback then finish" (seq980 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p980 "seq usage twice finish" (seq980
+   [ {|{"usageMetadata":{"promptTokenCount":1960,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":980,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p980 "sse custom route valid" (evs980 (G980.parse_sse ~route:"google/generate980"
+   ("data: " ^ cand980 {|{"text":"hi980"}|} ^ "\n\n")));
+   p980 "sse custom metadata key" (evs980 (G980.parse_sse ~metadata_key:"google980"
+   ("data: " ^ cand980 {|{"text":"hi980"}|} ^ "\n\n")));
+   p980 "seq reasoning call sig" (seq980 [ cand980 {|{"functionCall":{"id":"c980","name":"f","args":{}},"thoughtSignature":"cs980"}|};
+   cand980 {|{"text":"r980","thought":true,"thoughtSignature":"rs980"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p980 "finish events empty parser" (evs980 (Ok (G980.next_request (G980.create_parser ()))))
+   end in
+   let all980 = List.rev !M980.collected980 in
+   let slice980 a980 b980 =
+     List.filteri (fun i980 _ -> i980 >= a980 && i980 < b980) all980
+   in
+   check "D980 1 path consts"
+     (slice980 0 8 =
+      [
+        "/models/m980:x:streamGenerateContent?alt=sse";
+        "/models/m980{y}:streamGenerateContent?alt=sse";
+        "/models/m980@x:streamGenerateContent?alt=sse";
+        "/models/m980~q:streamGenerateContent?alt=sse";
+        "/models/models/m980/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-468@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "980gemini true false true" ])
+   ;
+   check "D980 2 legacy suffix punct"
+     (slice980 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D980 3 legacy version caps"
+     (slice980 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D980 4 omits majors"
+     (slice980 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D980 5 omits live gemma"
+     (slice980 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D980 6 fit escape wrap"
+     (slice980 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-980";
+        "4" ])
+   ;
+   check "D980 7 escape tool schema"
+     (slice980 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'980'&amp;";
+        "&amp;lt;980&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na980\\tb980\\t\\n</system-update>" ])
+   ;
+   check "D980 8 tool config media"
+     (slice980 56 64 =
+      [
+        "{\"text\":\"v980\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x980\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n980\":980}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-9.8}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D980 9 media ref bytes"
+     (slice980 64 72 =
+      [
+        "980&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;980&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d980\",\"parametersJsonSchema\":{\"type\":\"980\"}}";
+        "{\"text\":\"x980\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b980/v980.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D980 10 media types gs"
+     (slice980 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/980\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGOTgw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB980\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA980\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA980\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk4MA==\"}}" ])
+   ;
+   check "D980 11 contents system sig"
+     (slice980 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA980\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b980/v980.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns980\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u980\"},{\"text\":\"<system-update>\\nt980\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u980\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a980\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r980\",\"thought\":true,\"thoughtSignature\":\"rs980\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t980\",\"thoughtSignature\":\"ts980\"}]}]" ])
+   ;
+   check "D980 12 contents empty lists"
+     (slice980 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x980\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA980\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a980\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA980\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u980\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r980\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a980\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns980\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u980\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t980\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D980 13 contents omit emoji"
+     (slice980 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r980\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g980\",\"response\":{\"name\":\"g980\",\"content\":\"s980\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id980\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128980 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 980 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t980\\n\"}]}]" ])
+   ;
+   check "D980 14 calls signed inputs"
+     (slice980 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s980\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s980\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c980\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c980\",\"name\":\"f\",\"args\":9.8},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c980\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c980\",\"name\":\"f\",\"args\":{\"x980\":[1960]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D980 15 call inputs results"
+     (slice980 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[980]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r980\"}}},{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s980\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA980\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a980\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA980\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b980/v980.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next980\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA980\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r980\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r980\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r980\"}}}]}]" ])
+   ;
+   check "D980 16 tool content pending"
+     (slice980 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c980\",\"name\":\"f980.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f980\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f980\",\"response\":{\"name\":\"f980\",\"content\":\"r980\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a980\\nb980\\nc980\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post980\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA980\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB980\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail980\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDk4MA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c980\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap980\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/980\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r980\",\"thought\":true},{\"text\":\"t980\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s980\"}]}]" ])
+   ;
+   check "D980 17 result omit keep"
+     (slice980 128 136 =
+      [
+        "{\"temperature\":2.98}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.98}";
+        "{\"topK\":980}";
+        "{\"seed\":1960}";
+        "{\"maxOutputTokens\":-980}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D980 18 tool content order"
+     (slice980 136 144 =
+      [
+        "{\"stopSequences\":[\"980\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":980,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1960,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium980\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH980\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"980\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}]}" ])
+   ;
+   check "D980 19 gen temp top seed"
+     (slice980 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"serviceTier\":\"standard980\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"labels\":{\"k980\":\"v980\",\"k980\":\"w980\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"safetySettings\":[980]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"safetySettings\":\"980\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s980\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f980\",\"description\":\"d-f980\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D980 20 gen budget level body"
+     (slice980 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f980\",\"description\":\"d-f980\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g980\",\"description\":\"d-g980\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi980\"}]}]}";
+        "{\"maxOutputTokens\":980,\"temperature\":9.8,\"topP\":-0.98,\"topK\":1960,\"seed\":-1960,\"stopSequences\":[\"\",\"x980\"]}";
+        "problem=invalid-request message=ia980 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia980\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua980 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua980\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd980 status=403 code=PERMISSION_DENIED980 body={\"error\":{\"message\":\"pd980\",\"code\":403,\"status\":\"PERMISSION_DENIED980\"}} cause=-";
+        "problem=rate-limit message=rl980 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl980\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D980 21 body tier labels safety"
+     (slice980 160 168 =
+      [
+        "problem=internal message=int980 status=501 code=- body={\"error\":{\"message\":\"int980\",\"code\":501}} cause=-";
+        "problem=internal message=bg980 status=503 code=- body={\"error\":{\"message\":\"bg980\",\"code\":503}} cause=-";
+        "problem=internal message=de980 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de980\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc980 status=404 code=- body={\"error\":{\"message\":\"cc980\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m980 status=- code=400 body={\"error\":{\"message\":\"m980\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m980 status=429 code=- body={\"error\":{\"message\":\"m980\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D980 22 body system tools choice"
+     (slice980 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m980 status=400 code=- body={\"error\":{\"message\":\"m980\",\"code\":400,\"details\":{\"x\":980}}} cause=-";
+        "problem=invalid-request message=m980 status=400 code= body={\"error\":{\"message\":\"m980\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=980 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D980 23 error codes status"
+     (slice980 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D980 24 error fields top"
+     (slice980 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "980";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D980 25 finish mapping terminal"
+     (slice980 192 200 =
+      [
+        "in=980. out=- noncached=980. cached=- reasoning=- total=980. cost=- src=-";
+        "in=- out=980. noncached=- cached=- reasoning=- total=980. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=980. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=980. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=980. reasoning=- total=- cost=- src=-";
+        "in=1960. out=- noncached=1960. cached=- reasoning=- total=1960. cost=- src=-";
+        "in=-1960. out=-980. noncached=-1960. cached=- reasoning=- total=-2940. cost=- src=-";
+        "in=980.5 out=1960.5 noncached=980.5 cached=- reasoning=- total=2941. cost=- src=-" ])
+   ;
+   check "D980 26 filtered usage single"
+     (slice980 200 208 =
+      [
+        "in=980. out=- noncached=980. cached=- reasoning=- total=980. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1960. out=- noncached=1960. cached=- reasoning=- total=1960. cost=- src=-";
+        "in=1960. out=2940. noncached=0. cached=1960. reasoning=1960. total=980. cost=9.8 src=provider";
+        "None";
+        "in=- out=980. noncached=- cached=- reasoning=- total=980. cost=1.98 src=provider";
+        "in=980. out=18. noncached=980. cached=- reasoning=- total=998. cost=- src=-";
+        "in=1960. out=3. noncached=980. cached=980. reasoning=- total=1963. cost=- src=-" ])
+   ;
+   check "D980 27 usage combos continued"
+     (slice980 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=2940. total=- cost=- src=-";
+        "in=980. out=- noncached=980. cached=- reasoning=- total=980. cost=3.96 src=provider";
+        "none";
+        "-980.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi980 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c980 f {\"x\":980} native=None | Text_start text-0 | Text_delta text-0 post980 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t980 native=google={\"thoughtSignature\":\"ts980\"}";
+        "Ok[2] Tool_call c1 f {\"y\":980} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D980 28 continued sum parser"
+     (slice980 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t980 native=google={\"thoughtSignature\":\"sig980\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c980 f 980 native=None";
+        "Ok[1] Tool_call c980 f true native=None";
+        "Ok[1] Tool_call c980 f \"x980\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D980 29 parser calls args"
+     (slice980 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":980,\"data\":\"AA980\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=980. out=- noncached=980. cached=- reasoning=- total=980. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D980 30 parser parts candidates"
+     (slice980 232 240 =
+      [
+        "Error problem=rate-limit message=m980 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m980\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi980 native=None";
+        "Ok[3] Tool_call c980 f {} native=google={\"thoughtSignature\":\"cs980\"} | Text_start text-0 | Text_delta text-0 hi980 native=None" ])
+   ;
+   check "D980 31 seq next sse"
+     (slice980 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi980 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c980 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi980 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D980 32 sse seq text finish"
+     (slice980 248 256 =
+      [
+        "Error problem=internal message=m980 status=500 code=- body={\"error\":{\"message\":\"m980\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=980. out=1. noncached=980. cached=- reasoning=- total=981. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi980 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi980 native=None";
+        "Ok[1] Tool_call c980 f {} native=google={\"thoughtSignature\":\"cs980\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r980 native=google={\"thoughtSignature\":\"rs980\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs980\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
