@@ -1987,6 +1987,239 @@ feedTab(eraTabs, eraB.key, 'wxyz');
 ok(termText(eraA.term) === "  cd" && termText(eraB.term) === "wxyz",
   "rect ops: per-tab isolated");
 
+// --- DECCARA / DECRARA rectangular attribute ops
+// (red probe first 4/4 red: both $ r / $ t were swallowed
+// whole, attributes never changed; xterm ctlseqs / VT510
+// caliber, see terminal.js) ---
+const spanOf = (t, txt) => termLines(t).flat().find((sp) => sp.text === txt);
+// DECCARA sets exactly the rectangle, rendered via styleCss,
+// text and cursor untouched
+const cara = rect();
+feedTerm(cara, 'abcd\r\nefgh\x1b[1;2;2;3;1;4$r');
+ok(spanOf(cara, "bc")?.style?.bold && spanOf(cara, "bc")?.style?.underline === 1
+  && styleCss(spanOf(cara, "bc").style).fontWeight === 700
+  && styleCss(spanOf(cara, "bc").style).textDecoration === "underline"
+  && spanOf(cara, "fg")?.style?.bold
+  && !spanOf(cara, "a")?.style?.bold && !spanOf(cara, "d")?.style?.bold
+  && !spanOf(cara, "e")?.style?.bold && !spanOf(cara, "h")?.style?.bold
+  && termText(cara) === "abcd\nefgh" && cara.row === 1 && cara.col === 4,
+  "DECCARA: 1;4 bold+underline in rect only, cursor stays");
+// DECCARA 5;7;8: slow blink, inverse, conceal all render
+const cara2 = rect();
+feedTerm(cara2, 'ab\x1b[1;1;1;2;5;7;8$r');
+ok(spanOf(cara2, "ab")?.style?.blink === 5 && spanOf(cara2, "ab")?.style?.inverse
+  && spanOf(cara2, "ab")?.style?.conceal
+  && styleCss(spanOf(cara2, "ab").style).animationName === "cxu-term-blink"
+  && styleCss(spanOf(cara2, "ab").style).color === "transparent"
+  && styleCss(spanOf(cara2, "ab").style).backgroundColor === TERM_FG,
+  "DECCARA: 5;7;8 blink+inverse+conceal render");
+// DECCARA 0 clears bold/underline/blink/inverse only:
+// conceal (xterm ext, needs 28), dim/italic/strike/
+// overline and colors survive (ctlseqs caliber)
+const cara0 = rect();
+feedTerm(cara0, '\x1b[1;2;3;4;5;7;8;9;53;31;42;58;5;196mab\x1b[0m\x1b[1;1;1;2;0$r');
+const cara0st = spanOf(cara0, "ab")?.style;
+ok(cara0st && !cara0st.bold && cara0st.underline === 0 && cara0st.blink === 0
+  && !cara0st.inverse && cara0st.conceal && cara0st.dim && cara0st.italic
+  && cara0st.strike && cara0st.overline && cara0st.fg && cara0st.bg
+  && cara0st.underlineColor,
+  "DECCARA: 0 clears four, conceal/dim/colors survive");
+// the Ps list is cumulative in order
+const caraOrd = rect();
+feedTerm(caraOrd, '\x1b[4;7mab\x1b[0mcd\x1b[1;1;1;2;0;1$r\x1b[1;3;1;4;1;0$r');
+ok(spanOf(caraOrd, "ab")?.style?.bold && !spanOf(caraOrd, "ab")?.style?.underline
+  && !spanOf(caraOrd, "ab")?.style?.inverse
+  && !spanOf(caraOrd, "cd")?.style?.bold,
+  "DECCARA: Ps cumulative, 0;1 vs 1;0");
+// individual clears 22/24/25/27/28; 22 keeps dim,
+// 24 keeps the SGR 58 underline color
+const caraClr = rect();
+feedTerm(caraClr, '\x1b[1;2;4;5;7;8;58;5;196mab\x1b[0m\x1b[1;1;1;2;22;24;25;27;28$r');
+const caraClrst = spanOf(caraClr, "ab")?.style;
+ok(caraClrst && !caraClrst.bold && caraClrst.dim && caraClrst.underline === 0
+  && caraClrst.underlineColor && caraClrst.blink === 0
+  && !caraClrst.inverse && !caraClrst.conceal,
+  "DECCARA: 22/24/25/27/28 clear, dim+ul color kept");
+// values outside the VT/xterm set are ignored, not full SGR
+const caraIgn = rect();
+feedTerm(caraIgn, 'ab\x1b[1;1;1;2;2;3;6;9;31;41;53;99$r');
+ok(spanOf(caraIgn, "ab") && styleCss(spanOf(caraIgn, "ab").style) === undefined,
+  "DECCARA: 2/3/6/9/colors/53 ignored");
+// omitted/empty Ps defaults to 0; omitted rectangle is
+// the whole screen
+const caraDef = rect();
+feedTerm(caraDef, '\x1b[1mab\x1b[0m\x1b[1;1;1;2$r');
+ok(!spanOf(caraDef, "ab")?.style?.bold, "DECCARA: omitted Ps = 0");
+const caraDef2 = rect();
+feedTerm(caraDef2, '\x1b[1;4mab\r\ncd\x1b[0m\x1b[$r');
+ok(!spanOf(caraDef2, "ab")?.style?.bold && !spanOf(caraDef2, "cd")?.style?.underline,
+  "DECCARA: omitted params, whole screen Ps 0");
+const caraDef3 = rect();
+feedTerm(caraDef3, '\x1b[1mab\x1b[0m\x1b[;;;;$r');
+ok(!spanOf(caraDef3, "ab")?.style?.bold, "DECCARA: empty params default");
+const caraDef4 = rect();
+feedTerm(caraDef4, '\x1b[1mab\x1b[0m\x1b[1;1;1;2;$r');
+ok(!spanOf(caraDef4, "ab")?.style?.bold, "DECCARA: empty Ps slot = 0");
+// DECRARA toggles per cell; toggling twice restores
+const rara = rect();
+feedTerm(rara, '\x1b[1ma\x1b[0mb\x1b[1;1;1;2;1$t');
+ok(!spanOf(rara, "a")?.style?.bold && spanOf(rara, "b")?.style?.bold
+  && styleCss(spanOf(rara, "b").style).fontWeight === 700,
+  "DECRARA: 1 reverses bold per cell");
+feedTerm(rara, '\x1b[1;1;1;2;1$t');
+ok(spanOf(rara, "a")?.style?.bold && !spanOf(rara, "b")?.style?.bold,
+  "DECRARA: second reversal restores");
+// DECRARA 4/5/7/8 each toggle; styled underline and fast
+// blink reverse off, then back to single/slow
+const rara2 = rect();
+feedTerm(rara2, '\x1b[4:3ma\x1b[6mb\x1b[7mc\x1b[8md\x1b[0m\x1b[1;1;1;4;4;5;7;8$t');
+ok(spanOf(rara2, "a")?.style?.underline === 0
+  && spanOf(rara2, "b")?.style?.blink === 0
+  && !spanOf(rara2, "c")?.style?.inverse
+  && !spanOf(rara2, "d")?.style?.conceal,
+  "DECRARA: 4/5/7/8 reverse off (styled/fast too)");
+feedTerm(rara2, '\x1b[1;1;1;4;4;5;7;8$t');
+ok(spanOf(rara2, "a")?.style?.underline === 1
+  && spanOf(rara2, "b")?.style?.blink === 5
+  && spanOf(rara2, "c")?.style?.inverse
+  && spanOf(rara2, "d")?.style?.conceal,
+  "DECRARA: reverse back on as single/slow");
+// DECRARA 0 reverses the four, not conceal; cumulative
+// 0;4 toggles underline twice (net unchanged)
+const rara0 = rect();
+feedTerm(rara0, '\x1b[8mab\x1b[0m\x1b[1;1;1;2;0$t');
+const rara0st = spanOf(rara0, "ab")?.style;
+ok(rara0st?.bold && rara0st.underline === 1 && rara0st.blink === 5
+  && rara0st.inverse && rara0st.conceal,
+  "DECRARA: 0 reverses four, conceal untouched");
+const raraOrd = rect();
+feedTerm(raraOrd, 'ab\x1b[1;1;1;2;0;4$t');
+ok(spanOf(raraOrd, "ab")?.style?.bold
+  && spanOf(raraOrd, "ab")?.style?.underline === 0
+  && spanOf(raraOrd, "ab")?.style?.inverse,
+  "DECRARA: Ps cumulative, 0;4 underline net unchanged");
+// DECRARA does not reverse on 22/24/25/27/28 or others
+const raraIgn = rect();
+feedTerm(raraIgn, '\x1b[1;4mab\x1b[0mcd\x1b[1;1;1;4;22;24;25;27;28;2;3;31$t');
+ok(spanOf(raraIgn, "ab")?.style?.bold && spanOf(raraIgn, "ab")?.style?.underline === 1
+  && styleCss(spanOf(raraIgn, "cd").style) === undefined,
+  "DECRARA: 22/24/25/27/28 and others ignored");
+// omitted Ps defaults to 0 (reverse all four)
+const raraDef = rect();
+feedTerm(raraDef, 'ab\x1b[1;1;1;2$t');
+ok(spanOf(raraDef, "ab")?.style?.bold && spanOf(raraDef, "ab")?.style?.inverse,
+  "DECRARA: omitted Ps = 0 reverses four");
+// rectangle defaults, clamping and inversion, DECERA caliber
+const caraPart = rect();
+feedTerm(caraPart, 'ab\r\ncd\r\nef\x1b[2;;2;;1$r');
+ok(!spanOf(caraPart, "ab")?.style?.bold && spanOf(caraPart, "cd")?.style?.bold
+  && !spanOf(caraPart, "ef")?.style?.bold,
+  "DECCARA: Pt/Pb given, Pl/Pr default");
+const caraClamp = createTerm(5, 2);
+feedTerm(caraClamp, 'abcde\r\nfghij\x1b[99;99;99;99;1$r');
+ok(spanOf(caraClamp, "j")?.style?.bold && !spanOf(caraClamp, "fghi")?.style?.bold,
+  "DECCARA: huge coords clamp to last cell");
+const caraInv = rect();
+feedTerm(caraInv, 'abcd\r\nefgh\x1b[2;1;1;3;1$r\x1b[1;4;2;2;1$t');
+ok(styleCss(spanOf(caraInv, "abcd").style) === undefined
+  && styleCss(spanOf(caraInv, "efgh").style) === undefined,
+  "DECCARA/DECRARA: inverted rectangle ignored whole");
+const caraZero = rect();
+feedTerm(caraZero, 'ab\x1b[0;0;0;0;1$r');
+ok(spanOf(caraZero, "ab")?.style?.bold,
+  "DECCARA: zero rect params are defaults");
+// origin mode counts from region top + left margin and
+// clamps inside; margins alone do not limit
+const caraOrg = createTerm(10, 4);
+feedTerm(caraOrg, 'r1\r\nr2\r\nr3\r\nr4\x1b[2;3r\x1b[?6h\x1b[?25l\x1b[1;1;99;99;1$r');
+ok(!spanOf(caraOrg, "r1")?.style?.bold && spanOf(caraOrg, "r2")?.style?.bold
+  && spanOf(caraOrg, "r3")?.style?.bold && !spanOf(caraOrg, "r4")?.style?.bold,
+  "DECCARA: origin mode counts/clamps inside region");
+const caraMar = createTerm(10, 4);
+feedTerm(caraMar, 'abcdefgh\x1b[?69h\x1b[3;6s\x1b[?25l\x1b[1;1;1;2;1$r');
+ok(spanOf(caraMar, "ab")?.style?.bold && !spanOf(caraMar, "cdefgh")?.style?.bold,
+  "DECCARA: margins without origin do not limit");
+const caraMar2 = createTerm(10, 4);
+feedTerm(caraMar2, 'abcdefgh\x1b[?69h\x1b[3;6s\x1b[?6h\x1b[?25l\x1b[1;1;1;1;1$r');
+ok(spanOf(caraMar2, "c")?.style?.bold && !spanOf(caraMar2, "ab")?.style?.bold,
+  "DECCARA: origin counts columns from left margin");
+// alt buffer acts on alt only; main coordinates are the
+// visible screen, scrollback untouched
+const caraAlt = rect();
+feedTerm(caraAlt, 'MAIN\x1b[?1049h\ralt!\x1b[1;1;1;4;1$r');
+ok(spanOf(caraAlt, "alt!")?.style?.bold, "DECCARA: acts in alt buffer");
+feedTerm(caraAlt, '\x1b[?1049l');
+ok(spanOf(caraAlt, "MAIN") && !spanOf(caraAlt, "MAIN").style?.bold,
+  "DECCARA: main buffer untouched by alt rect");
+const caraSb = createTerm(10, 3);
+feedTerm(caraSb, 'l1\r\nl2\r\nl3\r\nl4\x1b[1;1;1;2;1$r');
+ok(!spanOf(caraSb, "l1")?.style?.bold && spanOf(caraSb, "l2")?.style?.bold
+  && !spanOf(caraSb, "l3")?.style?.bold,
+  "DECCARA: main rect is visible-screen relative");
+// wide chars are never split: either half in the rect
+// changes both halves, exactly once (no double reversal)
+const caraW = rect();
+feedTerm(caraW, 'a\u4e2db\x1b[1;2;1;2;1$r');
+ok(spanOf(caraW, "\u4e2d")?.style?.bold && caraW.rows[0][2].st?.bold
+  && !spanOf(caraW, "a")?.style?.bold && termText(caraW) === "a\u4e2db",
+  "DECCARA: head half in rect changes whole wide");
+const caraW2 = rect();
+feedTerm(caraW2, 'a\u4e2db\x1b[1;3;1;3;1$r');
+ok(spanOf(caraW2, "\u4e2d")?.style?.bold && caraW2.rows[0][2].st?.bold,
+  "DECCARA: cont half in rect changes whole wide");
+const raraW = rect();
+feedTerm(raraW, 'a\u4e2db\x1b[1;2;1;3;1$t');
+ok(spanOf(raraW, "\u4e2d")?.style?.bold && raraW.rows[0][2].st?.bold,
+  "DECRARA: both halves in rect reverse once only");
+// empty area materialises (dense-grid caliber): inverse
+// blanks paint, and a second reversal sees the state
+const caraEmpty = rect();
+feedTerm(caraEmpty, 'ab\x1b[2;3;2;5;7$r');
+ok(termLines(caraEmpty)[1].some((sp) => sp.text === "   " && sp.style?.inverse
+  && styleCss(sp.style).backgroundColor === TERM_FG),
+  "DECCARA: inverse blanks materialise and paint");
+feedTerm(caraEmpty, '\x1b[2;3;2;5;7$t');
+ok(!termLines(caraEmpty)[1].some((sp) => sp.style?.inverse),
+  "DECRARA: reversal on materialised blanks toggles off");
+// protected cells are not exempt; protection itself and
+// the current pen survive, wrap-pending too
+const caraProt = rect();
+feedTerm(caraProt, '\x1b[1"qP\x1b[0"q\x1b[1;1;1;1;1$r\x1b[1;1;1;1${');
+ok(termText(caraProt) === "P" && spanOf(caraProt, "P")?.style?.bold,
+  "DECCARA: protected cell changes, stays protected");
+const caraPen = rect();
+feedTerm(caraPen, '\x1b[1;31mab\x1b[1;1;1;2;0$rX');
+ok(spanOf(caraPen, "X")?.style?.bold && spanOf(caraPen, "X")?.style?.fg,
+  "DECCARA: current pen untouched");
+const caraPend = createTerm(10, 4);
+feedTerm(caraPend, '0123456789\x1b[1;1;1;1;1$rX');
+ok(termText(caraPend) === "0123456789\nX" && spanOf(caraPend, "0")?.style?.bold,
+  "DECCARA: wrap-pending kept");
+// malformed forms are other controls, ignored whole;
+// split chunks parse; wrapped rows stay joined
+const caraBad = rect();
+feedTerm(caraBad, 'abcd\x1b[?1;1;1;2;1$r\x1b[1;1;1;2;1$$r'
+  + '\x1b[1:2;1;1;2;1$r\x1b[?1;1;1;2;1$t');
+ok(styleCss(spanOf(caraBad, "abcd").style) === undefined,
+  "DECCARA/DECRARA: private / $$ / colon forms ignored");
+const caraSplit = rect();
+feedTerm(caraSplit, 'abcd\x1b[1;2;1;3;');
+feedTerm(caraSplit, '1$r');
+ok(spanOf(caraSplit, "bc")?.style?.bold, "DECCARA: split across chunks");
+const caraWrap = createTerm(5, 4);
+feedTerm(caraWrap, 'abcdefgh\x1b[2;1;2;5;1$r');
+ok(caraWrap.rows[1].wrapped && spanOf(caraWrap, "fgh")?.style?.bold,
+  "DECCARA: attribute change keeps wrapped");
+// per-tab isolation
+const caraTabs = createTermTabs();
+const caraA = addTermTab(caraTabs, { cols: 20, rows: 4 });
+const caraB = addTermTab(caraTabs, { cols: 20, rows: 4 });
+feedTab(caraTabs, caraA.key, 'abcd\x1b[1;1;1;2;1$r');
+feedTab(caraTabs, caraB.key, 'wxyz');
+ok(spanOf(caraA.term, "ab")?.style?.bold
+  && styleCss(spanOf(caraB.term, "wxyz").style) === undefined,
+  "DECCARA: per-tab isolated");
+
 // --- OSC 52 clipboard write (red probe first: the write
 // was swallowed, no queue/callback existed; the query
 // form stays unanswered by design) ---

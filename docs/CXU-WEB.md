@@ -1178,6 +1178,48 @@ area 仍未做，保护位仍只由 DECSCA 产生；DECFRA 的
 Pc 按码点直填、无 GL 字符集映射（本终端无字符集
 状态，DEC 特殊图形集整体未做）。
 
+终端矩形属性变更/反转 DECCARA / DECRARA 真实现
+已做（2026-12-29，划掉上段残留 DECCARA/DECRARA
+改/反属性，红探针先行 4/4 红：$ r / $ t 全被吞、
+属性纹丝不动，后转绿）：xterm ctlseqs/VT510 语义
+——DECCARA CSI Pt;Pl;Pb;Pr;Ps... $ r、DECRARA
+CSI Pt;Pl;Pb;Pr;Ps... $ t，坐标 1 基含端点、缺
+省/0/越界钳制/倒置忽略/origin 自滚动区顶+左边
+距起算钳区内/无 origin 边距不限/可见屏口径与
+DECERA 三序完全一致（复用 rectArea，main 只碰最
+后 screenRows 行、alt 只作用 alt）；Ps 列表累积
+顺序执行，缺省/空 Ps=0。只认 VT/xterm 属性集、
+不扩成全 SGR：DECCARA 1/4/5/7/8 置 bold/单下划
+线/慢 blink/inverse/conceal（8 为 xterm 扩展，4
+替样式下划线为单线、5 替快 blink 为慢），22/24/
+25/27/28 分别清（22 只清 bold 不清 dim，24 保
+SGR 58 下划线色），0 只清 bold/underline/blink/
+inverse 四项（ctlseqs 明示 SGR 0 在此只复位
+1/4/5/7，conceal 须 28 清，dim/italic/strike/
+overline/颜色不动）；DECRARA 只反转 0/1/4/5/7/8
+（0 反四项不反 conceal，样式下划线反成无、再反
+单线，快 blink 反成无、再反慢），22/24/25/27/28
+不反转，与 2/3/6/9/颜色等一并忽略。属性真落
+cell 并经 styleCss 呈现（单测断言 fontWeight/
+textDecoration/animation/transparent/反色背景真
+变化）；字符、DECSCA 保护位、当前 pen、光标与
+wrap-pending 不动，受保护格不豁免；宽字跨矩形边
+整字同改且只改一次（不双反转）；空区物化（密网
+格口径，inverse/underline 空格真画、二次反转看
+得到已反状态），属性变更不脱 wrapped 续行标记；
+private 前缀/双中间字节/冒号子参整序忽略。
+web-src 测试 1315 项（+40，基线 1275），bundle
+337,013B 重建两次字节一致（sha256 f39c7538…），
+serve 真起（127.0.0.1:4331、隔离 HOME、密码鉴
+权）shell 与 bundle 字节一致、/cxu-web/api/status
+与 /api/pty 无 token 401、basic status 200、PTY
+create running、DELETE 204 后列表空，验完停进
+程。残留：浏览器真机未验（真程序 DECCARA/
+DECRARA 帧呈现未亲验）；DECCRA 复制、DECSACE
+属性变更范围（stream extent 未做，本二序恒矩形，
+即 DECSACE 2 口径）、SPA/EPA guarded area 仍未
+做，保护位仍只由 DECSCA 产生。
+
 ## 8. React 前端 1:1 对照（用户 2026-12-28 20:23 CST）
 
 「WEB前端界面是react的」「要1：1 cxu 前端，不要原创」——前端由
@@ -1356,9 +1398,9 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   ?1007 alternate scroll 已做（见 §7：
   alt 内滚轮转光标键、跟踪优先、DECCKM 同形、子行
   delta 累积），浏览器真机滚轮未验；
-  终端矩形区域操作 DECERA/DECSERA/DECFRA 已做
-  （见 §7），残留 DECCRA/DECCARA/DECRARA/DECSACE/
-  SPA/EPA 未做、浏览器真机未验；
+  终端矩形区域操作 DECERA/DECSERA/DECFRA 与
+  DECCARA/DECRARA 已做（见 §7），残留 DECCRA/
+  DECSACE/SPA/EPA 未做、浏览器真机未验；
   DECRQSS/XTGETTCAP 已答（见 §7），其中
   DECRQSS 的 DECSCL/DECSLPP/DECSCPP/DECSASD/
   DECSSDT/DECSTGLT/DECSACE/DECSNLS 无真状态答无效，

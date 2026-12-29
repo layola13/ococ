@@ -757,7 +757,8 @@ function clearPairAt(line, c) {
 }
 // --- Rectangular area ops (DECERA CSI Pt;Pl;Pb;Pr $ z,
 // DECSERA CSI Pt;Pl;Pb;Pr $ {, DECFRA CSI Pc;Pt;Pl;Pb;Pr
-// $ x; VT400/VT420, xterm ctlseqs) ---
+// $ x, DECCARA CSI Pt;Pl;Pb;Pr;Ps... $ r, DECRARA
+// CSI Pt;Pl;Pb;Pr;Ps... $ t; VT400/VT420, xterm ctlseqs) ---
 // Coordinates are 1-based inclusive on the visible screen
 // (in the main buffer the last screenRows scrollback rows,
 // so scrollback above the screen is never touched; in alt
@@ -771,7 +772,9 @@ function clearPairAt(line, c) {
 // the scroll region and margins do not limit the area
 // (VT510: not affected by the page margins). Extra
 // parameters past the rectangle are ignored (xterm
-// Param() caliber); a private prefix, a doubled
+// Param() caliber) except DECCARA/DECRARA, whose
+// parameters past Pr are the attribute list; a private
+// prefix, a doubled
 // intermediate or colon sub-parameters are a different
 // control and never reach here. The cursor and any
 // wrap-pending are untouched, as in xterm. DECERA erases
@@ -781,15 +784,48 @@ function clearPairAt(line, c) {
 // the DECSED/DECSEL caliber; DECFRA fills in the current
 // SGR pen and current DECSCA setting, as printing does,
 // and its Pc must be 32..126 or 160..255 (VT510) or the
-// whole sequence is ignored. A wide char straddling the
-// rectangle edge is never split: erasing or filling one
-// half takes the whole char (blanking the far half
-// outside the rectangle), and a protected wide char
-// survives DECSERA whole. Erase ops never materialise
-// rows for empty area; DECFRA does, down to its bottom
-// row. A row left all blank detaches from its wrap
-// predecessor (DECSEL caliber); a partial edit keeps the
-// wrapped flag, like ECH/ICH/DCH here.
+// whole sequence is ignored. DECCARA/DECRARA change or
+// reverse rendition in place (characters, DECSCA
+// protection and the current pen untouched; protected
+// cells are not exempt, protection is selective-erase
+// only). Their Ps list applies cumulatively in order,
+// an omitted or empty Ps defaults to 0 (VT510), and
+// only the VT/xterm attribute set is recognised --
+// every other value (dim 2, italic 3, strike 9, colors,
+// ...) is ignored, never widened to full SGR. DECCARA:
+// 0 clears bold/underline/blink/inverse (xterm ctlseqs:
+// SGR 0 here resets modes 1/4/5/7 only, so conceal --
+// the xterm extension 8 -- survives 0 and needs 28, and
+// dim/italic/strike/overline/colors/underline color are
+// likewise untouched), 1/4/5/7/8 set bold / single
+// underline / slow blink / inverse / conceal (the SGR
+// caliber: 4 replaces a styled underline with single,
+// 5 replaces fast blink with slow), 22/24/25/27/28
+// clear bold / underline (its SGR 58 color kept, as
+// SGR 24) / blink / inverse / conceal; 22 clears bold
+// only, never dim (VT510 "no bold"). DECRARA reverses
+// only 0/1/4/5/7/8: 0 reverses bold/underline/blink/
+// inverse (not conceal), 1/7/8 toggle bold/inverse/
+// conceal, 4 toggles underline off (any style) or to
+// single, 5 toggles blink off (slow or fast) or to
+// slow; 22/24/25/27/28 do not reverse anything and are
+// ignored (VT510: all other values ignored). DECSACE
+// stream extent is not implemented, so both always act
+// on the exact rectangle (the DECSACE 2 caliber). A
+// wide char straddling the rectangle edge is never
+// split: erasing or filling one half takes the whole
+// char (blanking the far half outside the rectangle),
+// a protected wide char survives DECSERA whole, and
+// DECCARA/DECRARA apply to both halves exactly once
+// (never a double reversal). Erase ops never
+// materialise rows for empty area; DECFRA does, down to
+// its bottom row, and so do DECCARA/DECRARA (xterm's
+// grid is dense: inverse/underline blanks paint, and a
+// later reversal must see the toggled state). A row
+// left all blank by erase/fill detaches from its wrap
+// predecessor (DECSEL caliber); a partial edit keeps
+// the wrapped flag, like ECH/ICH/DCH here, and an
+// attribute-only change never detaches it.
 function rectArea(term, params, at) {
   const base = screenTop(term), region = regionOf(term);
   const m = marginsOf(term), org = term.originMode;
@@ -806,6 +842,42 @@ function rectArea(term, params, at) {
   const right = coord(params[at + 3], term.cols,
     leftBound, leftBound, rightBound);
   return top > bottom || left > right ? null : { top, left, bottom, right };
+}
+// One cell's DECCARA (reverse=false) / DECRARA
+// (reverse=true) attribute list, in order; see the
+// rectangular-area comment above for the exact set.
+function rectAttr(st, attrs, reverse) {
+  for (const raw of attrs) {
+    const p = raw == null ? 0 : raw; // omitted Ps = 0
+    if (reverse) {
+      if (p === 0) {
+        st.bold = !st.bold;
+        st.underline = st.underline ? 0 : 1;
+        st.blink = st.blink ? 0 : 5;
+        st.inverse = !st.inverse;
+      }
+      else if (p === 1) st.bold = !st.bold;
+      else if (p === 4) st.underline = st.underline ? 0 : 1;
+      else if (p === 5) st.blink = st.blink ? 0 : 5;
+      else if (p === 7) st.inverse = !st.inverse;
+      else if (p === 8) st.conceal = !st.conceal;
+    } else {
+      if (p === 0) {
+        st.bold = false; st.underline = 0;
+        st.blink = 0; st.inverse = false;
+      }
+      else if (p === 1) st.bold = true;
+      else if (p === 4) st.underline = 1;
+      else if (p === 5) st.blink = 5;
+      else if (p === 7) st.inverse = true;
+      else if (p === 8) st.conceal = true;
+      else if (p === 22) st.bold = false;
+      else if (p === 24) st.underline = 0;
+      else if (p === 25) st.blink = 0;
+      else if (p === 27) st.inverse = false;
+      else if (p === 28) st.conceal = false;
+    }
+  }
 }
 function applyRect(term, params, final) {
   let r;
@@ -827,6 +899,32 @@ function applyRect(term, params, final) {
         line[c] = cell;
       }
     }
+  } else if (final === "r" || final === "t") {
+    // DECCARA ($ r) / DECRARA ($ t): attributes past Pr,
+    // defaulting to [0] when the list is absent entirely.
+    r = rectArea(term, params, 0);
+    if (!r) return;
+    const attrs = params.length > 4 ? params.slice(4) : [0];
+    ensureRow(term, r.bottom);
+    const done = new Set(); // wide pair: apply once only
+    for (let row = r.top; row <= r.bottom; row++) {
+      const line = term.rows[row];
+      while (line.length <= r.right) line.push({ ch: " ", st: null });
+      for (let c = r.left; c <= r.right; c++) {
+        const pair = isCont(line, c) ? c - 1
+          : isWideHead(line, c) && isCont(line, c + 1) ? c + 1 : -1;
+        for (const cc of pair >= 0 ? [c, pair] : [c]) {
+          const key = row + ":" + cc;
+          if (done.has(key)) continue;
+          done.add(key);
+          const cell = line[cc];
+          if (!cell) continue;
+          if (!cell.st) cell.st = blankStyle();
+          rectAttr(cell.st, attrs, final === "t");
+        }
+      }
+    }
+    return; // content unchanged: no wrapped detach below
   } else { // DECERA ($ z) / DECSERA ($ {)
     r = rectArea(term, params, 0);
     if (!r) return;
@@ -2051,8 +2149,10 @@ function applyCsi(term, params, prefix, inter, final, body, now) {
       // reset, and the kitty spec only mandates the
       // per-screen stacks). RIS clears both stacks.
     } else if (inter === "$" && !priv
-        && (final === "z" || final === "{" || final === "x")) {
-      // DECERA / DECSERA / DECFRA (see applyRect). Colon
+        && (final === "z" || final === "{" || final === "x"
+          || final === "r" || final === "t")) {
+      // DECERA / DECSERA / DECFRA / DECCARA / DECRARA
+      // (see applyRect). Colon
       // sub-parameters are a different form, ignored whole;
       // like DECSCA this never disturbs cursor/wrap-pending.
       if (!(body || "").includes(":")) applyRect(term, params, final);
