@@ -439053,5 +439053,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r857 native=google={\"thoughtSignature\":\"rs857\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs857\"} | Tool_call c857 f {} native=google={\"thoughtSignature\":\"cs857\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D858 Ai_core hundred-sixteenth deep
+     boundary remainder: rotation D855 Ai_core
+     hundred-fifteenth/D856 Provider_openai
+     hundred-fifteenth/D857 Provider_gemini
+     hundred-fifteenth, next Ai_core
+     hundred-sixteenth; self-take continuation,
+     D855-D857 delivered awaiting muse booking,
+     member msgs record-only. explore measured
+     Ai_core 3060 lines with one hundred fifteen
+     prior faces still has a full remainder
+     (167/256 values differ from D855 after
+     rotation numeric normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D855 with
+     858/1716 values (gen858 flips 190/190
+     gen572 pairs reverse b->a, same as D852,
+     opposite D855 direction; pair142 forward
+     per D855 state, see gen858.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A858 = Ai_core in
+   let module M858 = Ai_core.Media in
+   let module C858 = Ai_core.Cache_policy in
+   let js858 = Json.to_string in
+   let parse858 s858 =
+     match Json.parse s858 with Ok j858 -> j858 | Error _ -> failwith s858
+   in
+   let b858 = string_of_bool in
+   let mjs858 =
+     let rec go858 = function
+       | Message.Null -> "null"
+       | Message.Bool x858 -> string_of_bool x858
+       | Message.Int i858 -> string_of_int i858
+       | Message.Float f858 -> string_of_float f858
+       | Message.String s858 -> "\"" ^ s858 ^ "\""
+       | Message.Array xs858 ->
+           "[" ^ String.concat "," (List.map go858 xs858) ^ "]"
+       | Message.Object fs858 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k858, v858) -> "\"" ^ k858 ^ "\":" ^ go858 v858) fs858)
+           ^ "}"
+     in
+     go858
+   in
+   let fo858 = function None -> "None" | Some f858 -> string_of_float f858 in
+   let hex858 s858 =
+     String.concat ""
+       (List.init (String.length s858)
+          (fun i858 -> Printf.sprintf "%02x" (Char.code s858.[i858])))
+   in
+   let collected858 = ref [] in
+   let p858 _label858 v858 = collected858 := v858 :: !collected858 in
+  (
+  (* token *)
+  p858 "sub zero neg" (fo858 (A858.subtract_tokens (Some (-858.)) (Some 858.)));
+  p858 "sub inf neginf" (fo858 (A858.subtract_tokens (Some infinity) (Some infinity)));
+  p858 "sub nan" (fo858 (A858.subtract_tokens (Some 858.) (Some nan)));
+  p858 "sub tiny" (fo858 (A858.subtract_tokens (Some 858.5) (Some 1716.)));
+  p858 "sum frac pair" (fo858 (A858.sum_tokens [Some 0.858; Some 0.431; Some (-1.)]));
+  p858 "sum big" (fo858 (A858.sum_tokens [Some 1e308; Some (-1e308)]));
+  p858 "sum two none" (fo858 (A858.sum_tokens [None; Some 858.; None]));
+  p858 "sum cancel" (fo858 (A858.sum_tokens [Some (-858.); Some 858.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p858 "visible neg o" (string_of_float (A858.visible_output_tokens (usage (Some 2574.) (Some 858.))));
+  p858 "visible r half" (string_of_float (A858.visible_output_tokens (usage (Some 0.) (Some (-858.)))));
+  p858 "visible neg pos r" (string_of_float (A858.visible_output_tokens (usage None (Some 858.))));
+  p858 "visible none r" (string_of_float (A858.visible_output_tokens (usage (Some (-1716.)) (Some (-858.)))));
+  (* tool result *)
+  p858 "trv text type" (js858 (A858.tool_result_value ~result_type:"json" (Json.Array [])));
+  p858 "trv default type" (js858 (A858.tool_result_value (Json.Object [("a858", Json.Bool true)])));
+  p858 "trv empty type" (js858 (A858.tool_result_value ~result_type:"content" (Json.String "x858")));
+  p858 "trv caps error" (js858 (A858.tool_result_value ~result_type:"Error" (Json.Number "858")));
+  List.iter (fun s -> p858 ("is_trv2 "^s) (b858 (A858.is_tool_result_value (parse858 s))))
+    [{|{"type":"error","value":858}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"858"}|}; {|{"type":"content","value":[{"type":"file","id":"f858"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":858}]}|};
+     {|{"type":858,"value":"x"}|};
+     {|[]|}; {|"x858"|}; {|{"value":858}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p858 ("san2 "^l) (hex858 (A858.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y858\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p858 "sanjson str top" (js858 (A858.sanitize_json (Json.String "\xed\xa0\x80b858")));
+  p858 "sanjson key surrogate" (js858 (A858.sanitize_json (Json.Object [("\xed\xb0\x80k858",Json.Number "1716")])));
+  p858 "sanjson nested arr" (js858 (A858.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b858",Json.Array [Json.Object [("c858",Json.String "858\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p858 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A858.Allow.all land lnot A858.Allow.atom) (A858.Allow.atom land A858.Allow.collection) (A858.Allow.special lor A858.Allow.bool) 858 (A858.Allow.neg_infinity lor A858.Allow.infinity) (A858.Allow.obj land A858.Allow.arr) (A858.Allow.str land A858.Allow.bool) (A858.Allow.num lor A858.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p858 ("repair2 "^String.escaped s) (String.escaped (A858.repair_json s)))
+    [{|{"j":[858,],}|}; "{'k':1716}"; {|"\ud800\udc00"|}; {|"\u858x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js858 (match allow with None -> A858.parse_partial s | Some a -> A858.parse_partial ~allow:a s)
+    with A858.Partial_json m -> "Partial:"^m | A858.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p858 ("pp2 "^String.escaped s) (pp s))
+    ["0b858"; "[858,1716}"; {|{"a":858]|}; "\"x858\"y"; "[858;1716]"; "nul858"; "tru858"; "fals858";
+     "[858.]"; "-.858"; "858e-"; "858."; "\"s858"; "[858,1716,]"; {|{a:858}|};
+     "[858e-999]"; "\n [ 858 ] \n"];
+  p858 "pp allow num str2" (pp ~allow:A858.Allow.num "\"s858\"");
+  p858 "pp allow str num2" (pp ~allow:A858.Allow.str "858");
+  p858 "pp allow arr obj2" (pp ~allow:A858.Allow.arr "true");
+  p858 "pp allow obj arr2" (pp ~allow:A858.Allow.obj "[858]");
+  p858 "pp allow inf neg2" (pp ~allow:A858.Allow.infinity "Infinity");
+  p858 "pp allow neginf pos2" (pp ~allow:A858.Allow.neg_infinity "-Infinity");
+  p858 "pp allow zero arr2" (pp ~allow:0 "858");
+  p858 "pp allow atom arr2" (pp ~allow:A858.Allow.atom "[858]");
+  (* merge *)
+  p858 "merge patch scalar over obj" (js858 (A858.merge_json (parse858 {|{"a":{"b":858,"c":1716}}|}) (parse858 {|{"a":1716}|})));
+  p858 "merge arr over arr" (js858 (A858.merge_json (parse858 {|{"a":[858,1716]}|}) (parse858 {|{"a":[1716]}|})));
+  p858 "merge empty obj patch" (js858 (A858.merge_json (parse858 {|{"a":858,"b":1716}|}) (parse858 {|{"c":2574}|})));
+  p858 "merge null base" (js858 (A858.merge_json (Json.Array [Json.Number "858"]) (parse858 {|{"a":858}|})));
+  p858 "merge deep keep sibling" (js858 (A858.merge_json (parse858 {|{"a":{"b":{"d":858},"c":1716}}|}) (parse858 {|{"a":{"b":{"d":1716}}}|})));
+  p858 "merge when in patch only" (js858 (A858.merge_json (parse858 {|{"a":858}|}) (parse858 {|{"when":{"x":858},"a":1716}|})));
+  p858 "merge num base obj patch" (js858 (A858.merge_json (Json.Number "858") (parse858 {|{"a":858}|})));
+  (* cost_matches *)
+  let cm w facts = match A858.cost_matches (parse858 w) facts with None -> "None" | Some v -> b858 v in
+  p858 "cm any empty2" (cm {|{"all":[]}|} []);
+  p858 "cm all both true" (cm {|{"all":[{"x":{"equals":858}},{"y":{"equals":1716}}]}|} [("x",A858.Fact_number 858.);("y",A858.Fact_number 1716.)]);
+  p858 "cm any missing fact" (cm {|{"any":[{"x":{"equals":858}},{"y":{"equals":1716}}]}|} [("x",A858.Fact_number 858.)]);
+  p858 "cm not missing" (cm {|{"not":{"x":{"equals":858}}}|} []);
+  p858 "cm not scalar" (cm {|{"not":858}|} []);
+  p858 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A858.Fact_number 858.)]);
+  p858 "cm equals num vs str" (cm {|{"x":{"equals":"s858"}}|} [("x",A858.Fact_number 858.)]);
+  p858 "cm in nums" (cm {|{"x":{"in":["a858","b858"]}}|} [("x",A858.Fact_string "c858")]);
+  p858 "cm lt str bound" (cm {|{"x":{"lt":"1716"}}|} [("x",A858.Fact_number 858.)]);
+  p858 "cm gte eq bound" (cm {|{"x":{"gte":1716}}|} [("x",A858.Fact_number 1716.)]);
+  p858 "cm lte over" (cm {|{"x":{"lte":858}}|} [("x",A858.Fact_number 1716.)]);
+  p858 "cm unknown key cond" (cm {|{"x":{"between":858}}|} [("x",A858.Fact_number 1716.)]);
+  (* override/factor *)
+  p858 "override overrides null" (js858 (A858.cost_override (parse858 {|{"price":858,"overrides":"x858"}|}) []));
+  p858 "override string item" (js858 (A858.cost_override (parse858 {|{"price":858,"overrides":[858]}|}) []));
+  p858 "override no when match" (js858 (A858.cost_override (parse858 {|{"price":858,"overrides":[{"price":1716},{"when":{},"price":2574}]}|}) []));
+  p858 "override when missing fact" (js858 (A858.cost_override (parse858 {|{"price":858,"overrides":[{"when":{"x":{"equals":858}},"price":1716},{"price":2574}]}|}) [("x",A858.Fact_number 858.)]));
+  let cf f path = string_of_float (A858.cost_factor_at (parse858 f) path) in
+  p858 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p858 "cf deep num" (cf {|{"a":{"b":1716}}|} ["a";"b";"c"]);
+  p858 "cf scalar mid path" (cf {|{"a":[858]}|} ["a";"b"]);
+  p858 "cf numeric string" (cf {|{"a":"858.5x"}|} ["a"]);
+  p858 "cf empty path obj" (cf {|{"a":858}|} []);
+  p858 "cf arr leaf" (cf {|{"a":[858,1716]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A858.estimate_cost (parse858 cost) u facts) in
+  let u = A858.empty_cost_usage in
+  p858 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1716.; cache_read_input_tokens=Some 858.} []);
+  p858 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-858.)} []);
+  p858 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1716.; reasoning_tokens=Some 858.} []);
+  p858 "est websearch zero" (est {|{"webSearch":{"price":858}}|} {u with web_searches=Some 0.} []);
+  p858 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":858}]}|}
+    {u with input_tokens=Some 858.} [("x",A858.Fact_number 2.)]);
+  p858 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":858}}}|} {u with media=[("audio","input",[("minutes",1716.)])]} []);
+  p858 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1716000.; input_tokens=Some 1716.} []);
+  p858 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A858.Fact_string s->s|A858.Fact_number n->string_of_float n|A858.Fact_bool x->b858 x))
+    (A858.cost_facts ~usage:usg ~body:(parse858 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p858 "facts tier string" (facts {|{"service_tier":"priority858","speed":"slow858"}|} Turn.empty_usage None);
+  p858 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "858h"));
+  p858 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1716.; cacheReadInputTokens=Some 858.} None);
+  p858 "trim no slash" (String.escaped (A858.trim_base_url "http://h858/api"));
+  p858 "trim empty" (String.escaped (A858.trim_base_url ""));
+  p858 "encode reserved" (A858.encode_uri_component "a/b?c#d");
+  p858 "encode tilde bang" (A858.encode_uri_component "~858._-");
+  p858 "encode space pct" (A858.encode_uri_component "x y%z858");
+  List.iter (fun s -> p858 ("valid2 "^s) (b858 (A858.valid_url s)))
+    ["https://h858:443/x"; "ws://h/x858"; "http://h/%zz"; "http://-h858";
+     "https://h/p?858"; "http://[::1]:858"; "http://h:858x"; "http://h..858"];
+  p858 "query append second" (A858.apply_query "http://h/p?x=858#frag" [("z",[""])]);
+  p858 "query empty val" (A858.apply_query "http://h/p" [("b",["v858"])]);
+  p858 "query dup keys list" (A858.apply_query "http://h/p?a=0&a=1" [("a",["858"]);("b",["1716"])]);
+  p858 "query multi vals2" (A858.apply_query "http://h/p" [("a",["858";"1716"]);("b",[])]);
+  p858 "render slash path" (match A858.endpoint_render ~base_url:"http://h/api" ~path:"/v858" () with Ok s->s|Error e->e);
+  p858 "render query list" (match A858.endpoint_render ~base_url:"http://h" ~path:"/v858/" ~query:[("a",["858";"1716"])] () with Ok s->s|Error e->e);
+  p858 "render no base path" (match A858.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A858.history_message = { role; content } in
+  let call id name ns pe = A858.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A858.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A858.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A858.History_text t -> "text:"^t | A858.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A858.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js858 r.result | A858.History_file j -> "file:"^js858 j) m.content)^"]") msgs) in
+  let txt v = parse858 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p858 "norm call result same msg" (show (A858.normalize_tool_history [msg "user" [A858.History_text "first858"]; msg "assistant" [call "c858" "f858" None false];
+    msg "tool" [res "c858" "f858" None false (txt "ok858")]]));
+  p858 "norm pe call only" (show (A858.normalize_tool_history [msg "assistant" [call "858" "h858" None true]; msg "tool" [res "858" "h858" None true (txt "ok858")]]));
+  p858 "norm dup result" (show (A858.normalize_tool_history [msg "assistant" [call "858" "f" None false; call "1716" "g" None false];
+    msg "tool" [res "858" "f" None false (txt "a858"); res "1716" "g" None false (txt "dup858")]]));
+  p858 "norm system only" (show (A858.normalize_tool_history [msg "developer" [A858.History_text "dev858"]]));
+  p858 "norm file part" (show (A858.normalize_tool_history [msg "user" [A858.History_file (parse858 {|{"uri":"u858.pdf","mime":"application/pdf"}|})]]));
+  p858 "norm ns mismatch" (show (A858.normalize_tool_history [msg "assistant" [call "858" "f" (Some "a858") false];
+    msg "tool" [res "858" "f" (Some "b858") false (txt "x858")]]));
+  p858 "norm assistant mid" (show (A858.normalize_tool_history [msg "user" [A858.History_text "mid858"]; msg "tool" [res "858" "f" None false (txt "x858")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A858.Fold_text t -> "T:"^t.text | A858.Fold_reasoning r -> "R:"^r.text
+    | A858.Fold_tool_call c -> "C:"^c.id^":"^c.name | A858.Fold_tool_result r -> "Res:"^r.id
+    | A858.Fold_compaction c -> "Comp:"^c.provider) (A858.fold_content st)) in
+  let fold evs = let st = A858.fold_empty () in List.iter (fun e -> ignore (A858.fold_reduce st e)) evs; st in
+  p858 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="858";text="a858";native=None};
+    Turn.Reasoning_delta{id="858";text="r858";native=None}; Turn.Text_delta{id="858";text="b858";native=None}]));
+  p858 "fold complete stop" (match A858.fold_complete (fold [Turn.Text_delta{id="1";text="yo858";native=None};
+    Turn.Text_delta{id="2";text="more858";native=None}]) with Some _ -> "some" | None -> "none");
+  p858 "fold partial reasoning" (match A858.partial_of_fold (fold [Turn.Text_delta{id="858";text="part858";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p858 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t858a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t858a";name="g858";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A858.fold_tool_call) -> c.id) (A858.fold_tool_calls st)));
+  p858 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost858";native=None}]));
+  p858 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin858";native=None}; Turn.Text_delta{id="1";text="b858";native=None}]));
+  p858 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r858";native=None}]));
+  (* secret/auth *)
+  let module Au858 = A858.Auth in
+  p858 "secret placeholder2" (b858 (A858.Secret.is_placeholder (A858.Secret.make "changeme858")) ^ b858 (A858.Secret.is_placeholder (A858.Secret.make "858"))
+    ^ A858.Secret.to_string (A858.Secret.make "sk-real") ^ js858 (A858.Secret.to_json (A858.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au858.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p858 "auth get header exact" (match Au858.get_header [("X-A","858");("x-a","1716")] "X-A" with Some v -> v | None -> "none");
+  p858 "auth set replace dup" (hdrs (Au858.set_header [("X-A","858");("x-a","1716")] "X-C" "2574"));
+  p858 "auth remove exact" (hdrs (Au858.remove_header [("X-A","858");("X-B","1716")] "X-A"));
+  p858 "auth bearer value" (apply (Au858.bearer " ") []);
+  p858 "auth header empty name" (apply (Au858.header "" "v858") []);
+  p858 "auth api_key env first" (apply (Au858.from_authentication ~env:(fun n -> if n="K1" then Some "v858" else None) (Au858.api_key ["K1";"K2"]) None) []);
+  p858 "auth api_key env none" (apply (Au858.from_authentication ~env:(fun _ -> Some "env858") (Au858.api_key ["K858"]) (Some None)) []);
+  p858 "auth api_key explicit none" (apply (Au858.from_authentication ~env:(fun _ -> Some "env858") (Au858.api_key ["K"]) (Some (Some ""))) []);
+  p858 "auth custom error" (apply (Au858.custom (fun _ -> Error (Au858.missing ""))) [("a858","b858")]);
+  p858 "auth and_then both ok" (apply (Au858.and_then (Au858.header "a" "858") (Au858.header "b" "1716")) []);
+  p858 "auth or_else second" (apply (Au858.or_else (Au858.header "b" "858") (Au858.header "c" "1716")) []);
+  p858 "auth to_ai_error named" (let (t,m) = Au858.to_ai_error (Au858.missing "") in t^":"^m);
+  p858 "auth config env set" (apply (Au858.credential_bearer (Au858.config ~env:(fun _ -> None) "K858")) []);
+  (* media *)
+  p858 "kind forms4" (String.concat "," (List.map M858.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p858 ("detect2 "^l) (match M858.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf858","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p858 ("ext2 "^s) (match M858.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p858 "filetype upper ext" (match M858.file_media_type "junk858" "photo858.JPG" with Some t -> t | None -> "none");
+  p858 "filetype dotfile" (match M858.file_media_type "junk858" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M858.media_type ^ "|" ^ (match a.M858.source with M858.Bytes r -> "bytes:"^hex858 r.data | M858.Base64 r -> "b64:"^r.data | M858.Url r -> "url:"^r.url | M858.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M858.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p858 ("dataurl4 "^s) (tryasset (fun () -> M858.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/858"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi858"];
+  p858 "parse data url b64" (match M858.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p858 ("isb64d "^String.escaped s) (b858 (M858.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p858 ("decodeheadd "^String.escaped s) (hex858 (M858.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p858 "b64 encode3" (String.concat "," (List.map M858.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "858"]));
+  p858 "make string url" (tryasset (fun () -> M858.make (M858.String_input "https://h/x858.png")));
+  p858 "make bytes png" (tryasset (fun () -> M858.make (M858.Bytes_input "\x89PNG858")));
+  p858 "image data url" (tryasset (fun () -> M858.image (M858.String_input "https://h/x858.gif")));
+  p858 "inline bytes2" (match M858.inline (M858.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p858 "inline url" (match M858.inline (M858.url ~media_type:"image/png" "https://h/i858.png") with Some _ -> "some" | None -> "none");
+  p858 "is_image forms2" (String.concat "," (List.map (fun mt -> b858 (M858.is_image_asset (M858.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p858 "source b64 json" (js858 (M858.source_to_json (M858.Bytes {data="";media_type="image/png"})));
+  p858 "source ref json" (js858 (M858.source_to_json (M858.Url {url="https://h/y858.png";media_type=None;expires_at=None})));
+  p858 "source of json ref" (match M858.source_of_json (parse858 {|{"type":"ref","provider":"google","id":"f858"}|}) with Some s -> js858 (M858.source_to_json s) | None -> "none");
+  p858 "asset json plain" (js858 (M858.asset_to_json (M858.url ~media_type:"image/png" "https://h/a858.png")));
+  p858 "local https ok" (match M858.local_file_rejection (M858.url "https://h/x858.png") with Some m -> m | None -> "none");
+  p858 "expires set" (fo858 (M858.expires_at (M858.url "https://h/x")));
+  p858 "from tool file https" (asset (M858.from_tool_file ~uri:"https://h/t858.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C858.No_explicit -> "none" | C858.Explicit_all -> "all" | C858.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p858 ("gateway4 "^s) (expl (C858.gateway_cache s)))
+    ["anthropic/claude-858"; "openai/gpt-858"; "google/gemini-858"; "mistral/x858"; "groq/x858"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C858.r_tools r.C858.r_system
+    (match r.C858.r_messages with None -> "none" | Some C858.Latest_user_message -> "user" | Some C858.Latest_assistant -> "asst" | Some (C858.Tail n) -> "tail"^string_of_int n) in
+  p858 "resolve object tail" (resolved (C858.resolve (Some (C858.Object {tools=Some true;system=Some true;messages=Some (Some (C858.Tail 3));ttl=Some "5m"}))));
+  p858 "resolve object none-msg" (resolved (C858.resolve (Some (C858.Object {tools=Some true;system=Some true;messages=Some (Some C858.Latest_user_message);ttl=Some "1h"}))));
+  p858 "resolve absent" (resolved (C858.resolve (Some (C858.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p858 "select no-explicit auto" (resolved (C858.select_policy C858.Explicit_all None));
+  p858 "select targets auto2" (resolved (C858.select_policy (C858.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C858.part = { kind; cache } in
+  let hint ttl : C858.hint = { ttl } in
+  let req tools system messages cache explicit : C858.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p858:C858.part) = p858.kind^(match p858.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C858.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C858.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C858.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C858.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C858.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C858.messages)^"]" in
+  let msgc role kinds : C858.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p858 "cache auto tools sys" (showreq (C858.apply (req [C858.Namespace{name="ns858";tools=[C858.Tool{name="a858";cache=None}]};C858.Tool{name="b858";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C858.Auto) C858.Explicit_all)));
+  p858 "cache manual tool hint2" (showreq (C858.with_manual (req [C858.Tool{name="t858";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C858.Explicit_all)
+    {C858.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p858 "cache manual mixed oob" (showreq (C858.with_manual (req [] [] [] None C858.Explicit_all)
+    {C858.tool_hints=[(858,hint None)];system_hints=[(-1,hint None)];message_hints=[((858,0),hint None)]}));
+  p858 "breakpoints cap0" (let bp = C858.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C858.max_breakpoints);
+  p858 "cache control hint5m" (let bp = C858.new_breakpoints () in
+    match C858.cache_control bp (Some (hint None)) with Some j -> mjs858 j | None -> "none");
+  p858 "cache control drain" (let bp = C858.new_breakpoints ~cap:1 () in
+    let first = C858.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C858.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p858 "places none policy" (b858 (C858.places_markers (req [] [] [] (Some C858.Auto) C858.Explicit_all)));
+  p858 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs858 v) (C858.openai_ttl_fields C858.Explicit_all (Some (C858.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p858 "manual of applied2" (let r = C858.apply (req [C858.Tool{name="t858";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C858.Auto) C858.Explicit_all) in
+    let m = C858.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p858 "partial to json2" (js858 (A858.partial_to_json {A858.text="hi858"}));
+  p858 "partial of json text" (match A858.partial_of_json (parse858 {|{"text":"","extra":858}|}) with Some x -> x.text | None -> "none");
+  p858 "partial of json scalar" (match A858.partial_of_json (parse858 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p858 "with partial set" (let e = {A858.reason_tag="Y858";message="m858";partial=None} in
+    match (A858.with_partial e (Some {A858.text="new858"})).partial with Some x -> x.text | None -> "none");
+  p858 "with partial keep" (let e = {A858.reason_tag="Y858";message="m858";partial=Some {A858.text="old858"}} in
+    match (A858.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E858 = A858.Extraction in
+  p858 "ext consts2" (E858.provider ^ "|" ^ E858.route_name ^ "|" ^ string_of_int (List.length E858.answer_types));
+  p858 "ext endpoint plain" (E858.endpoint_path "a/b/c858" ^ "|" ^ E858.endpoint_path "/");
+  p858 "ext body plain" (js858 (E858.body ~model_id:"m858" ~input:"input858" ~fields:[("h858", parse858 {|{"type":"text"}|});("i858", parse858 {|{"type":"list"}|})] ()));
+  p858 "ext validate bogus" (match E858.validate_fields [("f858", parse858 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p858 "ext is answer3" (String.concat "," (List.map (fun t -> b858 (E858.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E858.decode_answer t (parse858 s) with Ok j -> js858 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p858 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x858"}|}); ("number",{|{"value":858.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[858]}|});
+     ("estimate",{|{"value":858}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E858.decode_response ~fields (parse858 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js858 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo858 u.inputTokens^"/"^fo858 u.outputTokens^"/"^fo858 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p858 "ext resp two fields" (resp [("f",parse858 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b858"}},"usage":{"inputTokens":858,"outputTokens":1716,"totalTokens":2574}}}|});
+  p858 "ext resp extra answer" (resp [("f",parse858 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x858"}}}}|});
+  p858 "ext resp empty env" (resp [("f",parse858 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp858 = A858.Compaction in
+  p858 "comp part full" (match Cp858.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q858");("id",Message.String "i858");("encrypted",Message.String "enc858")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p858 "comp part summary only2" (match Cp858.part_of_json (Message.Object [("provider",Message.String "p858")]) with
+    Some c -> c.provider | None -> "none");
+  p858 "comp part null" (match Cp858.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p858 "comp resp with usage" (match Cp858.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 1716)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b858 (u <> None) | None -> "none");
+  p858 "comp resp scalar" (match Cp858.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p858 "comp can forms2" (String.concat "," (List.map (fun m -> b858 (Cp858.can_compact ?mechanism:m Cp858.no_compact_api))
+    [Some "trigger"; Some "auto858"; None]));
+  p858 "comp unsupported trigger2" (match Cp858.unsupported_compaction ~provider:"p858" ~route:"r858" ~mechanism:"trigger858" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p858 "comp unsupported endpoint2" (match Cp858.unsupported_compaction ~provider:"p858" ~route:"r858" ~mechanism:"auto858" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re858 = A858.Request_encoding in
+  p858 "enc of valid2" (String.concat "," (List.map (fun s -> match Re858.of_string s with Some e -> Re858.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none858"]));
+  p858 "enc threshold2" (string_of_int (Re858.fast_gzip_threshold mod 858));
+  p858 "enc headers gzip" (let (hs, body) = Re858.headers ~encoding:Re858.Gzip "hi858" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p858 "enc compress small" (match Re858.compress "x858" (Some Re858.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p858 "enc compress none enc" (match Re858.compress "" (Some Re858.None_encoding) with Some _ -> "some" | None -> "none");
+  p858 "enc decompress plain" (match Re858.decompress Re858.Zstd "not-zstd858" with Some s -> s | None -> "none");
+  (* route *)
+  let module R858 = A858.Route_adapter in
+  let proto : (Json.t, string, int) R858.protocol = { id="p1716";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R858.http ~name:"n858" ~kind:"k858" ~protocol:proto ~path:"/v858/" in
+  let model = { R858.id="m858"; provider="prov858"; api } in
+  let reqh = R858.request ~model:{model with api=R858.with_base_url api "http://h"} ~prompt:"yo858" in
+  p858 "route compile slash" (match R858.compile reqh with Ok pr -> pr.url ^ " " ^ js858 pr.body | Error e -> e.message);
+  p858 "route terminal ok" (match R858.require_terminal ~route:"r858"
+      [Turn.Text_delta{id="1";text="only858";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p858 "route terminal no finish" (match R858.require_terminal ~route:"r858"
+      [Turn.Text_delta{id="1";text="hi858";native=None}; Turn.Text_delta{id="2";text="more858";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p858 "route stream empty" (match R858.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p858 "route generate finish2" (match R858.generate ~send:(fun ~url:_ ~body:_ -> "x858\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all858 = List.rev !collected858 in
+   let slice858 a858 b858 =
+     List.filteri (fun i858 _ -> i858 >= a858 && i858 < b858) all858
+   in
+   check "D858 1 token sub sum"
+     (slice858 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.289";
+        "0.";
+        "858.";
+        "0.5" ])
+   ;
+   check "D858 2 visible tool-result"
+     (slice858 8 16 =
+      [
+        "1716.";
+        "858.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a858\":true}}";
+        "{\"type\":\"content\",\"value\":\"x858\"}";
+        "{\"type\":\"Error\",\"value\":858}" ])
+   ;
+   check "D858 3 is-value sanitize"
+     (slice858 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D858 4 sanitize json allow repair"
+     (slice858 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D858 5 repair parse-partial"
+     (slice858 32 40 =
+      [
+        "79383538090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b858\"";
+        "{\"\239\191\189k858\":1716}";
+        "{\"a\":[{\"b858\":[{\"c858\":\"858\239\191\189\"}]}]}";
+        "12 0 496 858 384 0 0 10";
+        "{\\\"j\\\":[858,],}" ])
+   ;
+   check "D858 6 parse-partial shapes"
+     (slice858 40 48 =
+      [
+        "{'k':1716}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u858x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[858,1716]";
+        "{\"a\":858}" ])
+   ;
+   check "D858 7 parse-partial allow merge"
+     (slice858 48 56 =
+      [
+        "\"x858\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "858" ])
+   ;
+   check "D858 8 merge cost-matches"
+     (slice858 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s858\"";
+        "[858,1716]";
+        "{}";
+        "[858e-999]";
+        "[858]";
+        "\"s858\"";
+        "858" ])
+   ;
+   check "D858 9 cost-matches ops"
+     (slice858 64 72 =
+      [
+        "true";
+        "[858]";
+        "Infinity";
+        "-Infinity";
+        "858";
+        "[858]";
+        "{\"a\":1716}";
+        "{\"a\":[1716]}" ])
+   ;
+   check "D858 10 override factor"
+     (slice858 72 80 =
+      [
+        "{\"a\":858,\"b\":1716,\"c\":2574}";
+        "{\"a\":858}";
+        "{\"a\":{\"b\":{\"d\":1716},\"c\":1716}}";
+        "{\"a\":1716,\"when\":{\"x\":858}}";
+        "{\"a\":858}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D858 11 factor estimate"
+     (slice858 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D858 12 estimate facts trim encode"
+     (slice858 88 96 =
+      [
+        "false";
+        "{\"price\":858,\"overrides\":\"x858\"}";
+        "{\"price\":858,\"overrides\":[858]}";
+        "{\"price\":2574,\"overrides\":[{\"price\":1716},{\"when\":{},\"price\":2574}],\"when\":{}}";
+        "{\"price\":1716,\"overrides\":[{\"when\":{\"x\":{\"equals\":858}},\"price\":1716},{\"price\":2574}],\"when\":{\"x\":{\"equals\":858}}}";
+        "1.";
+        "1716.";
+        "1." ])
+   ;
+   check "D858 13 encode valid-url"
+     (slice858 96 104 =
+      [
+        "1.";
+        "858.";
+        "1.";
+        "858.";
+        "0.";
+        "1716.";
+        "0.";
+        "858." ])
+   ;
+   check "D858 14 valid-url query endpoint"
+     (slice858 104 112 =
+      [
+        "0.";
+        "1716.";
+        "nan";
+        "serviceTier=priority858,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=858h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1716.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h858/api";
+        "" ])
+   ;
+   check "D858 15 endpoint normalize"
+     (slice858 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~858._-";
+        "x%20y%25z858";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D858 16 normalize fold"
+     (slice858 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=858#frag&z=";
+        "http://h/p?b=v858";
+        "http://h/p?a=858&b=1716";
+        "http://h/p?a=858&a=1716";
+        "http://h/api/v858" ])
+   ;
+   check "D858 17 fold secret auth"
+     (slice858 128 136 =
+      [
+        "http://h/v858/?a=858&a=1716";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first858] | assistant:[call:c858/f858] | tool:[res:c858/f858={\"type\":\"text\",\"value\":\"ok858\"}]";
+        "assistant:[call:858/h858] | tool:[res:858/h858={\"type\":\"text\",\"value\":\"ok858\"}]";
+        "assistant:[call:858/f,call:1716/g] | tool:[res:858/f={\"type\":\"text\",\"value\":\"a858\"},res:1716/g={\"type\":\"text\",\"value\":\"dup858\"}]";
+        "developer:[text:dev858]";
+        "user:[file:{\"uri\":\"u858.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:858/f] | tool:[res:858/f={\"type\":\"text\",\"value\":\"x858\"}]" ])
+   ;
+   check "D858 18 auth headers api-key"
+     (slice858 136 144 =
+      [
+        "user:[text:mid858] | tool:[res:858/f={\"type\":\"text\",\"value\":\"x858\"}]";
+        "T:a858b858,R:r858";
+        "none";
+        "Some:part858";
+        "t858a,t858a";
+        "T:ghost858";
+        "T:fin858b858";
+        "R:r858" ])
+   ;
+   check "D858 19 auth custom media kind"
+     (slice858 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "858";
+        "X-A=858,x-a=1716,x-c=2574";
+        "X-B=1716";
+        "Ok authorization=Bearer  ";
+        "Ok =v858";
+        "Ok authorization=Bearer v858";
+        "Ok " ])
+   ;
+   check "D858 20 media detect extension"
+     (slice858 152 160 =
+      [
+        "Ok authorization=Bearer env858";
+        "Err :Missing auth credential: ";
+        "Ok a=858,b=1716";
+        "Ok b=858";
+        "Authentication:Missing auth credential: ";
+        "Err K858:K858 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D858 21 media data-url base64"
+     (slice858 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D858 22 base64 make inline"
+     (slice858 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/858";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D858 23 inline source asset"
+     (slice858 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D858 24 asset gateway resolve"
+     (slice858 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,ODU4";
+        "application/octet-stream|url:https://h/x858.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x858.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D858 25 resolve select cache"
+     (slice858 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y858.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f858\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a858.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t858.png";
+        "all" ])
+   ;
+   check "D858 26 cache manual breakpoints"
+     (slice858 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D858 27 breakpoints places partial"
+     (slice858 208 216 =
+      [
+        "true false none";
+        "tools[ns858(1),b858*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t858*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D858 28 partial extraction"
+     (slice858 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi858\"}";
+        "";
+        "none";
+        "new858";
+        "old858";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D858 29 extraction decode response"
+     (slice858 224 232 =
+      [
+        "/a/b/c858|//";
+        "{\"model\":\"m858\",\"state\":\"input858\",\"fields\":{\"h858\":{\"type\":\"text\"},\"i858\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x858\"}";
+        "{\"value\":858.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[858]}" ])
+   ;
+   check "D858 30 compaction encoding"
+     (slice858 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b858\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q858/i858";
+        "none";
+        "none" ])
+   ;
+   check "D858 31 encoding route"
+     (slice858 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger858";
+        "Unknown compaction mechanism: auto858";
+        "gzip,zstd,none,none";
+        "200";
+        "content-type=application/json,content-encoding=gzip|25" ])
+   ;
+   check "D858 32 route terminal stream"
+     (slice858 248 256 =
+      [
+        "17";
+        "none";
+        "none";
+        "http://h/v858/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
