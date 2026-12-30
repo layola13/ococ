@@ -271,6 +271,20 @@ let serve db_path socket_path =
              exit 1);
         let listen_fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
         Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
+        (* Phase 313: HUP/QUIT/XCPU clean exit, same
+           rationale as the daemon/helper: no stale
+           socket, no SIGQUIT core dump of the snapshot
+           rows.  The client respawns the reader on the
+           next snapshot read.  TERM/INT keep the
+           default disposition (the client's stop path
+           owns those). *)
+        let on_signal _ =
+          ignore (D.unlink_stale_socket socket_path);
+          exit 0
+        in
+        Sys.set_signal Sys.sighup (Sys.Signal_handle on_signal);
+        Sys.set_signal Sys.sigquit (Sys.Signal_handle on_signal);
+        Sys.set_signal Sys.sigxcpu (Sys.Signal_handle on_signal);
         Unix.listen listen_fd 16;
         let shutdown = ref false in
         while not !shutdown do

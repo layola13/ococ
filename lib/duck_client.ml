@@ -333,16 +333,29 @@ let reap pid =
    [child_exited] waitpid race resolves as ECHILD
    on one side, which both treat as already-dead. *)
 let reap_async pid cleanup =
-  ignore
-    (Thread.create
-       (fun () ->
-         (try ignore (Unix.waitpid [] pid)
-          with Unix.Unix_error _ -> ());
-         Mutex.lock mutex;
-         Fun.protect
-           ~finally:(fun () -> Mutex.unlock mutex)
-           cleanup)
-       ())
+  (* Phase 313: reaper-thread creation can fail under
+     task limits; uncaught it would escape into the
+     spawn path and fail the client op raw, after the
+     child already started.  Degrade to the pre-311
+     shape instead: the child stays registered, a
+     zombie is reaped by the next dead-check
+     ([reader_worker_dead] / [child_exited] waitpid)
+     or by [stop_auto_daemons] / at-exit, and the
+     cleanup bookkeeping runs then or not at all --
+     stated bound, never a raw [Sys_error] into the
+     host. *)
+  try
+    ignore
+      (Thread.create
+         (fun () ->
+           (try ignore (Unix.waitpid [] pid)
+            with Unix.Unix_error _ -> ());
+           Mutex.lock mutex;
+           Fun.protect
+             ~finally:(fun () -> Mutex.unlock mutex)
+             cleanup)
+         ())
+  with _ -> ()
 
 let stop_auto_daemons () =
   let pids = !spawned in

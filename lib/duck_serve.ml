@@ -3800,9 +3800,23 @@ let group_write srv op args =
     if spawn then srv.gc_checkpoint_running <- true;
     Mutex.unlock srv.gc_m;
     if spawn then
-      ignore
-        (Thread.create
-           (fun () ->
+      (* Phase 313: thread creation can fail under
+         RLIMIT_NPROC / cgroup pids pressure
+         ([Sys_error "Thread.create: Resource
+         temporarily unavailable"], probe: sleeper-filled
+         task table).  Uncaught, it escaped into the
+         group-commit leader after delivery (queued
+         writers errored) and left
+         [gc_checkpoint_running] set forever -- no
+         checkpoint thread ever respawned for the
+         daemon's life (probe: checkpoints stayed 0
+         after slots freed, vs 1 in the control).
+         Reset the flag so the next due commit retries;
+         the acked writes are already durable. *)
+      (try
+         ignore
+           (Thread.create
+              (fun () ->
              (* Phase 253: the deferred action is a
                 reload-evict, not a snapshot rewrite,
                 until the tail reaches 16x the
@@ -4284,7 +4298,11 @@ let group_write srv op args =
              Mutex.lock srv.gc_m;
              srv.gc_checkpoint_running <- false;
              Mutex.unlock srv.gc_m)
-           ())
+              ())
+       with _ ->
+         Mutex.lock srv.gc_m;
+         srv.gc_checkpoint_running <- false;
+         Mutex.unlock srv.gc_m)
   in
   let run_batch batch =
     rw_lock_write srv.rw;
@@ -7159,9 +7177,35 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                     Sys.set_signal Sys.sighup
                       (Sys.Signal_handle on_signal);
                     Sys.set_signal Sys.sigquit
+                      (Sys.Signal_handle on_signal);
+                    (* Phase 313: RLIMIT_CPU soft expiry
+                       raises SIGXCPU (repeatedly, until
+                       the hard limit SIGKILLs).  The
+                       default disposition killed the
+                       daemon like pre-309 HUP/QUIT --
+                       stale socket, sealed plaintext
+                       work file left in /dev/shm (probe:
+                       kill -XCPU and a real 1s CPU limit
+                       under hammering both rc=-24 with
+                       both left behind).  Take the same
+                       clean exit on the first SIGXCPU:
+                       the limit is the operator's stop
+                       order, and continuing only trades
+                       it for an unclean hard-limit
+                       SIGKILL.  An auto daemon respawns
+                       on the next call with fresh CPU
+                       accounting; the in-flight op
+                       follows the unacked contract.
+                       Embedded hosts keep their own
+                       SIGXCPU disposition -- only a real
+                       daemon process installs this. *)
+                    Sys.set_signal Sys.sigxcpu
                       (Sys.Signal_handle on_signal)
                   end;
                   let cap = max 1 max_concurrent in
+                  let accept_thread_failure_logged =
+                    ref false
+                  in
                   let m = Mutex.create () in
                   let c = Condition.create () in
                   let active = ref 0 in
@@ -7283,7 +7327,28 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                                ()
                            with
                            | _thread -> ()
-                           | exception _ ->
+                           | exception exn ->
+                               (* Phase 313: handler-thread
+                                  creation failure (task
+                                  limit) drops this
+                                  connection; the daemon
+                                  stays up and established
+                                  clients keep serving.
+                                  Log the first failure only
+                                  -- a connection flood at
+                                  the cap must not fill the
+                                  daemon log. *)
+                               if not !accept_thread_failure_logged
+                               then begin
+                                 accept_thread_failure_logged :=
+                                   true;
+                                 Printf.eprintf
+                                   "duck daemon: handler \
+                                    thread creation failed \
+                                    (%s); dropping \
+                                    connection\n%!"
+                                   (Printexc.to_string exn)
+                               end;
                                (try Unix.close client_fd
                                 with Unix.Unix_error _ -> ());
                                slot_freed ());
@@ -7460,15 +7525,33 @@ let call_stream_body client op args init f =
    the reply partly read): callers must drop it --
    Duck_client drops its cached connection on this
    kind, and a write follows the unacked contract. *)
+(* Phase 313: a daemon that exits mid-call (CPU
+   limit clean exit, kill, crash) with the request
+   still unread closes with RST, and the reply read
+   raises [Unix_error ECONNRESET] raw -- the write
+   side was classified, the read side was not
+   (probe: hammering a 1s-CPU-limit daemon raised
+   [Fatal error] in the client instead of a
+   classified result).  Classify read-side transport
+   failure as [io] here, the unacked-op contract
+   applies to a write in flight. *)
 let call_plain client op args =
   try call_plain_body client op args
-  with (Out_of_memory | Stack_overflow) as exn ->
-    memory_failure_result exn ("client call " ^ op)
+  with
+  | (Out_of_memory | Stack_overflow) as exn ->
+      memory_failure_result exn ("client call " ^ op)
+  | Unix.Unix_error (e, _, _) ->
+      err D.Io_error
+        ("daemon connection lost: " ^ Unix.error_message e)
 
 let call_stream client op args init f =
   try call_stream_body client op args init f
-  with (Out_of_memory | Stack_overflow) as exn ->
-    memory_failure_result exn ("client stream " ^ op)
+  with
+  | (Out_of_memory | Stack_overflow) as exn ->
+      memory_failure_result exn ("client stream " ^ op)
+  | Unix.Unix_error (e, _, _) ->
+      err D.Io_error
+        ("daemon connection lost: " ^ Unix.error_message e)
 
 let call client op args =
   try

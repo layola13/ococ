@@ -448,15 +448,37 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                   [| exe; "fts-serve"; helper_db_path; sock |]
                   env Unix.stdin Unix.stdout Unix.stderr
               with
-              | pid ->
-                  (* reap the helper whenever it exits *)
-                  ignore
-                    (Thread.create
-                       (fun () ->
-                         try ignore (Unix.waitpid [] pid)
-                         with Unix.Unix_error _ -> ())
-                       ());
-                  if not wait then begin
+              | pid -> (
+                  (* reap the helper whenever it exits.
+                     Phase 313: if the reaper thread
+                     cannot be created (task limit --
+                     probe: fork took the last slot,
+                     [Thread.create] raised [Sys_error]
+                     uncaught, killed the handler thread
+                     and dropped the client mid-fts_create
+                     with no fallback), kill and reap the
+                     helper synchronously and refuse
+                     delegation for this op: the caller
+                     falls back to the in-process path,
+                     exactly as for a fork failure. *)
+                  let reaper_ok =
+                    match
+                      Thread.create
+                        (fun () ->
+                          try ignore (Unix.waitpid [] pid)
+                          with Unix.Unix_error _ -> ())
+                        ()
+                    with
+                    | _reaper -> true
+                    | exception _ ->
+                        (try Unix.kill pid Sys.sigkill
+                         with Unix.Unix_error _ -> ());
+                        (try ignore (Unix.waitpid [] pid)
+                         with Unix.Unix_error _ -> ());
+                        false
+                  in
+                  if not reaper_ok then None
+                  else if not wait then begin
                     (* Phase 266 prewarm: the process
                        binds while the caller commits;
                        the next delegated op polls for
@@ -488,7 +510,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                         end
                   in
                   wait_connect 0.001
-                  end
+                  end)
               | exception Unix.Unix_error _ -> None)
         in
         let fd =
@@ -546,7 +568,16 @@ let fts_helper_call (srv : Duck_serve.server) op args =
               else op
             in
             let read_reply want_id =
-              match Duck_serve.read_frame fd with
+              (* Phase 313: helper exiting mid-reply
+                 (CPU limit / kill) can RST the socket;
+                 a raw [Unix_error] here would kill the
+                 daemon handler thread instead of
+                 falling back in-process. *)
+              match
+                (try Duck_serve.read_frame fd
+                 with Unix.Unix_error _ ->
+                   Duck_serve.other "helper connection lost")
+              with
               | Ok (Some (rid :: "ok" :: payload))
                 when rid = want_id ->
                   Some (Ok payload)
@@ -890,6 +921,22 @@ let fts_serve ~db_path ~socket_path =
       ignore (D.unlink_stale_socket socket_path))
     (fun () ->
       Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
+      (* Phase 313: HUP/QUIT/XCPU clean exit, same
+         rationale as the daemon (phase 309/313): the
+         helper holds a plaintext index (a sealed
+         main's work file) in memory -- SIGQUIT would
+         core-dump it, SIGXCPU/HUP would leave a stale
+         socket.  The daemon falls back in-process or
+         respawns the helper on the next delegated op.
+         TERM/INT keep the default disposition (the
+         daemon's stop path owns those). *)
+      let on_signal _ =
+        ignore (D.unlink_stale_socket socket_path);
+        exit 0
+      in
+      Sys.set_signal Sys.sighup (Sys.Signal_handle on_signal);
+      Sys.set_signal Sys.sigquit (Sys.Signal_handle on_signal);
+      Sys.set_signal Sys.sigxcpu (Sys.Signal_handle on_signal);
       (* phase 299: helper socket private before listen,
          same rule as the daemon socket *)
       (try Unix.chmod socket_path 0o600
