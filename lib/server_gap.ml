@@ -13580,11 +13580,14 @@ let pv_validate operation (request : Http_server.request) params =
       (* Blob.ListQuery (protocol/groups/blob.ts) in schema field
          order: sessionID, mime, limit, cursor. Every field is a
          scalar string on the wire (limit is NumberFromString ->
-         PositiveInt, i.e. JS Number lexing), so a repeated key
-         decodes as an array and fails Expected string. *)
+         PositiveInt, i.e. JS Number lexing; cursor is the
+         branded Blob.ListCursor string), so a repeated or
+         bracket key decodes as an array/object and fails
+         Expected string at its field, ahead of the ses-prefix,
+         integer/range and invalid-cursor checks. *)
       pv_first
         [
-          q_dup "sessionID";
+          q_scalar "sessionID" "string";
           (match q "sessionID" with
            | None -> None
            | Some id
@@ -13595,11 +13598,11 @@ let pv_validate operation (request : Http_server.request) params =
                  (pv_kind_error "Query"
                     "Expected a string starting with \"ses\"\n\
                     \  at [\"sessionID\"]"));
-          q_dup "mime";
-          q_dup "limit";
+          q_scalar "mime" "string";
+          q_scalar "limit" "string";
           q_int "limit" ~min:1
             ~min_message:"Expected a value greater than 0";
-          q_dup "cursor";
+          q_scalar "cursor" "string";
         ]
   | "experimental.blob.create" ->
       (* Blob.CreateQuery (protocol/groups/blob.ts) in schema field
