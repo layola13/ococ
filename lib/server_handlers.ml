@@ -6761,7 +6761,20 @@ let pv_validate operation (request : Http_server.request) =
       if query_dup request "directory" || query_bracket request "directory"
       then q_error "Expected string\n  at [\"directory\"]"
       else None
-  | "vcs.init" -> q_dup "provider"
+  | "vcs.init" ->
+      (* InitQuery (protocol/groups/vcs.ts) in schema field
+         order: location (LocationQuery, generic
+         scalar-location layer in the handler ahead of this),
+         then provider optional String. Provider is a scalar
+         on the wire, so a repeated or bracket key
+         (provider[]=, provider[0]=, provider[foo]=,
+         plain+bracket mixes) decodes as an array/object and
+         fails Expected string before the handler -- not the
+         git default, and ahead of the unknown-provider
+         check -- same wording as the duplicate-key case. *)
+      if query_dup request "provider" || query_bracket request "provider"
+      then q_error "Expected string\n  at [\"provider\"]"
+      else None
   | _ -> None
 
 (* Session-location middleware routes decode the payload only after
