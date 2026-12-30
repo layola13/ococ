@@ -6695,9 +6695,10 @@ let pv_validate operation (request : Http_server.request) =
       if query_dup request "path" || query_bracket request "path" then
         q_error "Expected string\n  at [\"path\"]"
       else None
-  (* fs.find query decode (duplicate query/type/limit in schema
-     field order) lives in Server_gap.pv_validate; a duplicate
-     limit pre-check here would beat earlier query/type errors. *)
+  (* fs.find query decode (repeated/bracket query/type/limit in
+     schema field order) lives in Server_gap.pv_validate; a
+     duplicate limit pre-check here would beat earlier
+     query/type errors. *)
   | "experimental.fs.write" ->
       (* WriteQuery (protocol/groups/fs.ts) in schema field order:
          location (LocationQuery, generic scalar-location layer
@@ -6916,7 +6917,16 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
       | Some _ -> None
     in
     match route.operation with
-    | "fs.find" -> missing "query"
+    | "fs.find" ->
+        (* A bracket query (query[]=zzz) is present but decodes
+           as an array/object: Expected string, not Missing key
+           (FindQuery query is a scalar String; type/limit
+           bracket forms are caught in Server_gap.pv_validate,
+           scalar-location still wins, checked earlier). *)
+        if query_bracket request "query" then
+          Some
+            (kind_error "Query" "Expected string\n  at [\"query\"]")
+        else missing "query"
     | "plugin.gui" ->
         (* A bracket id key is present but the wrong shape:
            pv_validate reports Expected Plugin.ID, not Missing
