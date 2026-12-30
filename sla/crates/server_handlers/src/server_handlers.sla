@@ -3332,6 +3332,34 @@ fn sh_exec_settle_asks(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA
     sh_cancel_session_forms(wc, wd, wt, wa, wb, sid);
 }
 
+// G436 drain registry: begin coalesces, finish clears + interrupt.
+fn sh_exec_begin(wt: &ShTables, sid: Str) -> bool {
+    if sh_strs_contains(&wt.exec_active, sid) { return false; };
+    wt.exec_active.push(sid);
+    return true;
+}
+
+fn sh_exec_finish(wt: &ShTables, sid: Str) {
+    let kept: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(wt.exec_active) {
+        if !str_equal(wt.exec_active[i], sid) { kept.push(wt.exec_active[i]); };
+        i = i + 1;
+    }
+    wt.exec_active = kept;
+    let kept2: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < len(wt.exec_interrupted) {
+        if !str_equal(wt.exec_interrupted[j], sid) { kept2.push(wt.exec_interrupted[j]); };
+        j = j + 1;
+    }
+    wt.exec_interrupted = kept2;
+}
+
+fn sh_exec_is_interrupted(wt: &ShTables, sid: Str) -> bool {
+    return sh_strs_contains(&wt.exec_interrupted, sid);
+}
+
 fn sh_exec_is_active(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, sid: Str) -> bool {
     return sh_strs_contains(&wt.exec_active, sid);
 }
