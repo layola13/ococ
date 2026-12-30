@@ -6255,6 +6255,31 @@ fn sh_persist(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &Sh
 // ---------- Snapshot seams (scripted, TODO(G435)) ----------
 
 fn sh_snap_capture(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB) -> Option<Str> {
+    if wd.real_clock == 1 {
+        // Real capture: git stash create in cwd (empty output = clean
+        // tree, fall back to HEAD); not-a-repo -> None like oracle.
+        let argv: Vec<Str> = Vec::new();
+        argv.push(sh_s("git"));
+        argv.push(sh_s("-C"));
+        argv.push(wd.cwd);
+        argv.push(sh_s("stash"));
+        argv.push(sh_s("create"));
+        let r: ShExecOut = sh_exec_capture(&argv);
+        if r.rc != 0 || r.code != 0 { return None; };
+        let h: Str = sh_trim(r.stdout);
+        if sh_len(h) > 0 { return Some(h); };
+        let argv2: Vec<Str> = Vec::new();
+        argv2.push(sh_s("git"));
+        argv2.push(sh_s("-C"));
+        argv2.push(wd.cwd);
+        argv2.push(sh_s("rev-parse"));
+        argv2.push(sh_s("HEAD"));
+        let r2: ShExecOut = sh_exec_capture(&argv2);
+        if r2.rc != 0 || r2.code != 0 { return None; };
+        let h2: Str = sh_trim(r2.stdout);
+        if sh_len(h2) == 0 { return None; };
+        return Some(h2);
+    };
     if !wa.snap_attached { return None; };
     if wa.snap_capture_idx < len(wa.snap_captures) {
         let entry: ShOptStr = wa.snap_captures[wa.snap_capture_idx];
