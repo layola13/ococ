@@ -7222,13 +7222,28 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
         | _ -> None
       else None
     in
-    match session_param_error with
+    (* Params decode follows schema field order
+       (protocol/src/groups/*.ts): sessionID is first on every
+       checked pair except push.device.session.set/remove,
+       whose params are { deviceID, sessionID }, so a bad
+       deviceID there reports ["deviceID"] ahead of a bad
+       sessionID. The session-location missing-session check
+       stays between the two (it never applies to push). *)
+    let first_param_error, second_param_error =
+      if
+        List.mem route.operation
+          [ "experimental.push.device.session.set";
+            "experimental.push.device.session.remove" ]
+      then (param_pattern_error, session_param_error)
+      else (session_param_error, param_pattern_error)
+    in
+    match first_param_error with
     | Some _ as error -> error
     | None -> (
     match session_missing_error with
     | Some _ as error -> error
     | None -> (
-    match param_pattern_error with
+    match second_param_error with
     | Some _ as error -> error
     | None -> (
     match scalar_location_error with
