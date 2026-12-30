@@ -621146,5 +621146,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1085 native=google={\"thoughtSignature\":\"rs1085\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1085\"} | Tool_call c1085 f {} native=google={\"thoughtSignature\":\"cs1085\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1086 Ai_core hundred-ninety-second deep
+     boundary remainder: rotation D1083 Ai_core
+     hundred-ninety-first/D1084 Provider_openai
+     hundred-ninety-first/D1085 Provider_gemini
+     hundred-ninety-first, next Ai_core
+     hundred-ninety-second, next D1087
+     Provider_openai hundred-ninety-second;
+     self-take continuation, D1083-D1085 delivered
+     awaiting muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred ninety-one prior faces still has
+     a full remainder (180/256 values differ
+     from D1083 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1083 with
+     1086/2172 values (gen1086 flips 190/190
+     gen572 pairs reverse b->a, same as D1080,
+     opposite D1083 direction; pair142 forward
+     per D1083 state, see gen1086.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1086 = Ai_core in
+   let module M1086 = Ai_core.Media in
+   let module C1086 = Ai_core.Cache_policy in
+   let js1086 = Json.to_string in
+   let parse1086 s1086 =
+     match Json.parse s1086 with Ok j1086 -> j1086 | Error _ -> failwith s1086
+   in
+   let b1086 = string_of_bool in
+   let mjs1086 =
+     let rec go1086 = function
+       | Message.Null -> "null"
+       | Message.Bool x1086 -> string_of_bool x1086
+       | Message.Int i1086 -> string_of_int i1086
+       | Message.Float f1086 -> string_of_float f1086
+       | Message.String s1086 -> "\"" ^ s1086 ^ "\""
+       | Message.Array xs1086 ->
+           "[" ^ String.concat "," (List.map go1086 xs1086) ^ "]"
+       | Message.Object fs1086 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1086, v1086) -> "\"" ^ k1086 ^ "\":" ^ go1086 v1086) fs1086)
+           ^ "}"
+     in
+     go1086
+   in
+   let fo1086 = function None -> "None" | Some f1086 -> string_of_float f1086 in
+   let hex1086 s1086 =
+     String.concat ""
+       (List.init (String.length s1086)
+          (fun i1086 -> Printf.sprintf "%02x" (Char.code s1086.[i1086])))
+   in
+   let collected1086 = ref [] in
+   let p1086 _label1086 v1086 = collected1086 := v1086 :: !collected1086 in
+  (
+  (* token *)
+  p1086 "sub zero neg" (fo1086 (A1086.subtract_tokens (Some (-1086.)) (Some 1086.)));
+  p1086 "sub inf neginf" (fo1086 (A1086.subtract_tokens (Some infinity) (Some infinity)));
+  p1086 "sub nan" (fo1086 (A1086.subtract_tokens (Some 1086.) (Some nan)));
+  p1086 "sub tiny" (fo1086 (A1086.subtract_tokens (Some 1086.5) (Some 2172.)));
+  p1086 "sum frac pair" (fo1086 (A1086.sum_tokens [Some 1.086; Some 0.431; Some (-1.)]));
+  p1086 "sum big" (fo1086 (A1086.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1086 "sum two none" (fo1086 (A1086.sum_tokens [None; Some 1086.; None]));
+  p1086 "sum cancel" (fo1086 (A1086.sum_tokens [Some (-1086.); Some 1086.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1086 "visible neg o" (string_of_float (A1086.visible_output_tokens (usage (Some 3258.) (Some 1086.))));
+  p1086 "visible r half" (string_of_float (A1086.visible_output_tokens (usage (Some 0.) (Some (-1086.)))));
+  p1086 "visible neg pos r" (string_of_float (A1086.visible_output_tokens (usage None (Some 1086.))));
+  p1086 "visible none r" (string_of_float (A1086.visible_output_tokens (usage (Some (-2172.)) (Some (-1086.)))));
+  (* tool result *)
+  p1086 "trv text type" (js1086 (A1086.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1086 "trv default type" (js1086 (A1086.tool_result_value (Json.Object [("a1086", Json.Bool true)])));
+  p1086 "trv empty type" (js1086 (A1086.tool_result_value ~result_type:"content" (Json.String "x1086")));
+  p1086 "trv caps error" (js1086 (A1086.tool_result_value ~result_type:"Error" (Json.Number "1086")));
+  List.iter (fun s -> p1086 ("is_trv2 "^s) (b1086 (A1086.is_tool_result_value (parse1086 s))))
+    [{|{"type":"error","value":1086}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1086"}|}; {|{"type":"content","value":[{"type":"file","id":"f1086"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1086}]}|};
+     {|{"type":1086,"value":"x"}|};
+     {|[]|}; {|"x1086"|}; {|{"value":1086}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1086 ("san2 "^l) (hex1086 (A1086.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1086\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1086 "sanjson str top" (js1086 (A1086.sanitize_json (Json.String "\xed\xa0\x80b1086")));
+  p1086 "sanjson key surrogate" (js1086 (A1086.sanitize_json (Json.Object [("\xed\xb0\x80k1086",Json.Number "2172")])));
+  p1086 "sanjson nested arr" (js1086 (A1086.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1086",Json.Array [Json.Object [("c1086",Json.String "1086\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1086 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1086.Allow.all land lnot A1086.Allow.atom) (A1086.Allow.atom land A1086.Allow.collection) (A1086.Allow.special lor A1086.Allow.bool) 1086 (A1086.Allow.neg_infinity lor A1086.Allow.infinity) (A1086.Allow.obj land A1086.Allow.arr) (A1086.Allow.str land A1086.Allow.bool) (A1086.Allow.num lor A1086.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1086 ("repair2 "^String.escaped s) (String.escaped (A1086.repair_json s)))
+    [{|{"j":[1086,],}|}; "{'k':2172}"; {|"\ud800\udc00"|}; {|"\u1086x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1086 (match allow with None -> A1086.parse_partial s | Some a -> A1086.parse_partial ~allow:a s)
+    with A1086.Partial_json m -> "Partial:"^m | A1086.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1086 ("pp2 "^String.escaped s) (pp s))
+    ["0b1086"; "[1086,2172}"; {|{"a":1086]|}; "\"x1086\"y"; "[1086;2172]"; "nul1086"; "tru1086"; "fals1086";
+     "[1086.]"; "-.1086"; "1086e-"; "1086."; "\"s1086"; "[1086,2172,]"; {|{a:1086}|};
+     "[1086e-999]"; "\n [ 1086 ] \n"];
+  p1086 "pp allow num str2" (pp ~allow:A1086.Allow.num "\"s1086\"");
+  p1086 "pp allow str num2" (pp ~allow:A1086.Allow.str "1086");
+  p1086 "pp allow arr obj2" (pp ~allow:A1086.Allow.arr "true");
+  p1086 "pp allow obj arr2" (pp ~allow:A1086.Allow.obj "[1086]");
+  p1086 "pp allow inf neg2" (pp ~allow:A1086.Allow.infinity "Infinity");
+  p1086 "pp allow neginf pos2" (pp ~allow:A1086.Allow.neg_infinity "-Infinity");
+  p1086 "pp allow zero arr2" (pp ~allow:0 "1086");
+  p1086 "pp allow atom arr2" (pp ~allow:A1086.Allow.atom "[1086]");
+  (* merge *)
+  p1086 "merge patch scalar over obj" (js1086 (A1086.merge_json (parse1086 {|{"a":{"b":1086,"c":2172}}|}) (parse1086 {|{"a":2172}|})));
+  p1086 "merge arr over arr" (js1086 (A1086.merge_json (parse1086 {|{"a":[1086,2172]}|}) (parse1086 {|{"a":[2172]}|})));
+  p1086 "merge empty obj patch" (js1086 (A1086.merge_json (parse1086 {|{"a":1086,"b":2172}|}) (parse1086 {|{"c":3258}|})));
+  p1086 "merge null base" (js1086 (A1086.merge_json (Json.Array [Json.Number "1086"]) (parse1086 {|{"a":1086}|})));
+  p1086 "merge deep keep sibling" (js1086 (A1086.merge_json (parse1086 {|{"a":{"b":{"d":1086},"c":2172}}|}) (parse1086 {|{"a":{"b":{"d":2172}}}|})));
+  p1086 "merge when in patch only" (js1086 (A1086.merge_json (parse1086 {|{"a":1086}|}) (parse1086 {|{"when":{"x":1086},"a":2172}|})));
+  p1086 "merge num base obj patch" (js1086 (A1086.merge_json (Json.Number "1086") (parse1086 {|{"a":1086}|})));
+  (* cost_matches *)
+  let cm w facts = match A1086.cost_matches (parse1086 w) facts with None -> "None" | Some v -> b1086 v in
+  p1086 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1086 "cm all both true" (cm {|{"all":[{"x":{"equals":1086}},{"y":{"equals":2172}}]}|} [("x",A1086.Fact_number 1086.);("y",A1086.Fact_number 2172.)]);
+  p1086 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1086}},{"y":{"equals":2172}}]}|} [("x",A1086.Fact_number 1086.)]);
+  p1086 "cm not missing" (cm {|{"not":{"x":{"equals":1086}}}|} []);
+  p1086 "cm not scalar" (cm {|{"not":1086}|} []);
+  p1086 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1086.Fact_number 1086.)]);
+  p1086 "cm equals num vs str" (cm {|{"x":{"equals":"s1086"}}|} [("x",A1086.Fact_number 1086.)]);
+  p1086 "cm in nums" (cm {|{"x":{"in":["a1086","b1086"]}}|} [("x",A1086.Fact_string "c1086")]);
+  p1086 "cm lt str bound" (cm {|{"x":{"lt":"2172"}}|} [("x",A1086.Fact_number 1086.)]);
+  p1086 "cm gte eq bound" (cm {|{"x":{"gte":2172}}|} [("x",A1086.Fact_number 2172.)]);
+  p1086 "cm lte over" (cm {|{"x":{"lte":1086}}|} [("x",A1086.Fact_number 2172.)]);
+  p1086 "cm unknown key cond" (cm {|{"x":{"between":1086}}|} [("x",A1086.Fact_number 2172.)]);
+  (* override/factor *)
+  p1086 "override overrides null" (js1086 (A1086.cost_override (parse1086 {|{"price":1086,"overrides":"x1086"}|}) []));
+  p1086 "override string item" (js1086 (A1086.cost_override (parse1086 {|{"price":1086,"overrides":[1086]}|}) []));
+  p1086 "override no when match" (js1086 (A1086.cost_override (parse1086 {|{"price":1086,"overrides":[{"price":2172},{"when":{},"price":3258}]}|}) []));
+  p1086 "override when missing fact" (js1086 (A1086.cost_override (parse1086 {|{"price":1086,"overrides":[{"when":{"x":{"equals":1086}},"price":2172},{"price":3258}]}|}) [("x",A1086.Fact_number 1086.)]));
+  let cf f path = string_of_float (A1086.cost_factor_at (parse1086 f) path) in
+  p1086 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1086 "cf deep num" (cf {|{"a":{"b":2172}}|} ["a";"b";"c"]);
+  p1086 "cf scalar mid path" (cf {|{"a":[1086]}|} ["a";"b"]);
+  p1086 "cf numeric string" (cf {|{"a":"1086.5x"}|} ["a"]);
+  p1086 "cf empty path obj" (cf {|{"a":1086}|} []);
+  p1086 "cf arr leaf" (cf {|{"a":[1086,2172]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1086.estimate_cost (parse1086 cost) u facts) in
+  let u = A1086.empty_cost_usage in
+  p1086 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2172.; cache_read_input_tokens=Some 1086.} []);
+  p1086 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1086.)} []);
+  p1086 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2172.; reasoning_tokens=Some 1086.} []);
+  p1086 "est websearch zero" (est {|{"webSearch":{"price":1086}}|} {u with web_searches=Some 0.} []);
+  p1086 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1086}]}|}
+    {u with input_tokens=Some 1086.} [("x",A1086.Fact_number 2.)]);
+  p1086 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1086}}}|} {u with media=[("audio","input",[("minutes",2172.)])]} []);
+  p1086 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2172000.; input_tokens=Some 2172.} []);
+  p1086 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1086.Fact_string s->s|A1086.Fact_number n->string_of_float n|A1086.Fact_bool x->b1086 x))
+    (A1086.cost_facts ~usage:usg ~body:(parse1086 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1086 "facts tier string" (facts {|{"service_tier":"priority1086","speed":"slow1086"}|} Turn.empty_usage None);
+  p1086 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1086h"));
+  p1086 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2172.; cacheReadInputTokens=Some 1086.} None);
+  p1086 "trim no slash" (String.escaped (A1086.trim_base_url "http://h1086/api"));
+  p1086 "trim empty" (String.escaped (A1086.trim_base_url ""));
+  p1086 "encode reserved" (A1086.encode_uri_component "a/b?c#d");
+  p1086 "encode tilde bang" (A1086.encode_uri_component "~1086._-");
+  p1086 "encode space pct" (A1086.encode_uri_component "x y%z1086");
+  List.iter (fun s -> p1086 ("valid2 "^s) (b1086 (A1086.valid_url s)))
+    ["https://h1086:443/x"; "ws://h/x1086"; "http://h/%zz"; "http://-h1086";
+     "https://h/p?1086"; "http://[::1]:1086"; "http://h:1086x"; "http://h..1086"];
+  p1086 "query append second" (A1086.apply_query "http://h/p?x=1086#frag" [("z",[""])]);
+  p1086 "query empty val" (A1086.apply_query "http://h/p" [("b",["v1086"])]);
+  p1086 "query dup keys list" (A1086.apply_query "http://h/p?a=0&a=1" [("a",["1086"]);("b",["2172"])]);
+  p1086 "query multi vals2" (A1086.apply_query "http://h/p" [("a",["1086";"2172"]);("b",[])]);
+  p1086 "render slash path" (match A1086.endpoint_render ~base_url:"http://h/api" ~path:"/v1086" () with Ok s->s|Error e->e);
+  p1086 "render query list" (match A1086.endpoint_render ~base_url:"http://h" ~path:"/v1086/" ~query:[("a",["1086";"2172"])] () with Ok s->s|Error e->e);
+  p1086 "render no base path" (match A1086.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1086.history_message = { role; content } in
+  let call id name ns pe = A1086.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1086.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1086.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1086.History_text t -> "text:"^t | A1086.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1086.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1086 r.result | A1086.History_file j -> "file:"^js1086 j) m.content)^"]") msgs) in
+  let txt v = parse1086 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1086 "norm call result same msg" (show (A1086.normalize_tool_history [msg "user" [A1086.History_text "first1086"]; msg "assistant" [call "c1086" "f1086" None false];
+    msg "tool" [res "c1086" "f1086" None false (txt "ok1086")]]));
+  p1086 "norm pe call only" (show (A1086.normalize_tool_history [msg "assistant" [call "1086" "h1086" None true]; msg "tool" [res "1086" "h1086" None true (txt "ok1086")]]));
+  p1086 "norm dup result" (show (A1086.normalize_tool_history [msg "assistant" [call "1086" "f" None false; call "2172" "g" None false];
+    msg "tool" [res "1086" "f" None false (txt "a1086"); res "2172" "g" None false (txt "dup1086")]]));
+  p1086 "norm system only" (show (A1086.normalize_tool_history [msg "developer" [A1086.History_text "dev1086"]]));
+  p1086 "norm file part" (show (A1086.normalize_tool_history [msg "user" [A1086.History_file (parse1086 {|{"uri":"u1086.pdf","mime":"application/pdf"}|})]]));
+  p1086 "norm ns mismatch" (show (A1086.normalize_tool_history [msg "assistant" [call "1086" "f" (Some "a1086") false];
+    msg "tool" [res "1086" "f" (Some "b1086") false (txt "x1086")]]));
+  p1086 "norm assistant mid" (show (A1086.normalize_tool_history [msg "user" [A1086.History_text "mid1086"]; msg "tool" [res "1086" "f" None false (txt "x1086")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1086.Fold_text t -> "T:"^t.text | A1086.Fold_reasoning r -> "R:"^r.text
+    | A1086.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1086.Fold_tool_result r -> "Res:"^r.id
+    | A1086.Fold_compaction c -> "Comp:"^c.provider) (A1086.fold_content st)) in
+  let fold evs = let st = A1086.fold_empty () in List.iter (fun e -> ignore (A1086.fold_reduce st e)) evs; st in
+  p1086 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1086";text="a1086";native=None};
+    Turn.Reasoning_delta{id="1086";text="r1086";native=None}; Turn.Text_delta{id="1086";text="b1086";native=None}]));
+  p1086 "fold complete stop" (match A1086.fold_complete (fold [Turn.Text_delta{id="1";text="yo1086";native=None};
+    Turn.Text_delta{id="2";text="more1086";native=None}]) with Some _ -> "some" | None -> "none");
+  p1086 "fold partial reasoning" (match A1086.partial_of_fold (fold [Turn.Text_delta{id="1086";text="part1086";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1086 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1086a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1086a";name="g1086";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1086.fold_tool_call) -> c.id) (A1086.fold_tool_calls st)));
+  p1086 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1086";native=None}]));
+  p1086 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1086";native=None}; Turn.Text_delta{id="1";text="b1086";native=None}]));
+  p1086 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1086";native=None}]));
+  (* secret/auth *)
+  let module Au1086 = A1086.Auth in
+  p1086 "secret placeholder2" (b1086 (A1086.Secret.is_placeholder (A1086.Secret.make "changeme1086")) ^ b1086 (A1086.Secret.is_placeholder (A1086.Secret.make "1086"))
+    ^ A1086.Secret.to_string (A1086.Secret.make "sk-real") ^ js1086 (A1086.Secret.to_json (A1086.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1086.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1086 "auth get header exact" (match Au1086.get_header [("X-A","1086");("x-a","2172")] "X-A" with Some v -> v | None -> "none");
+  p1086 "auth set replace dup" (hdrs (Au1086.set_header [("X-A","1086");("x-a","2172")] "X-C" "3258"));
+  p1086 "auth remove exact" (hdrs (Au1086.remove_header [("X-A","1086");("X-B","2172")] "X-A"));
+  p1086 "auth bearer value" (apply (Au1086.bearer " ") []);
+  p1086 "auth header empty name" (apply (Au1086.header "" "v1086") []);
+  p1086 "auth api_key env first" (apply (Au1086.from_authentication ~env:(fun n -> if n="K1" then Some "v1086" else None) (Au1086.api_key ["K1";"K2"]) None) []);
+  p1086 "auth api_key env none" (apply (Au1086.from_authentication ~env:(fun _ -> Some "env1086") (Au1086.api_key ["K1086"]) (Some None)) []);
+  p1086 "auth api_key explicit none" (apply (Au1086.from_authentication ~env:(fun _ -> Some "env1086") (Au1086.api_key ["K"]) (Some (Some ""))) []);
+  p1086 "auth custom error" (apply (Au1086.custom (fun _ -> Error (Au1086.missing ""))) [("a1086","b1086")]);
+  p1086 "auth and_then both ok" (apply (Au1086.and_then (Au1086.header "a" "1086") (Au1086.header "b" "2172")) []);
+  p1086 "auth or_else second" (apply (Au1086.or_else (Au1086.header "b" "1086") (Au1086.header "c" "2172")) []);
+  p1086 "auth to_ai_error named" (let (t,m) = Au1086.to_ai_error (Au1086.missing "") in t^":"^m);
+  p1086 "auth config env set" (apply (Au1086.credential_bearer (Au1086.config ~env:(fun _ -> None) "K1086")) []);
+  (* media *)
+  p1086 "kind forms4" (String.concat "," (List.map M1086.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1086 ("detect2 "^l) (match M1086.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1086","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1086 ("ext2 "^s) (match M1086.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1086 "filetype upper ext" (match M1086.file_media_type "junk1086" "photo1086.JPG" with Some t -> t | None -> "none");
+  p1086 "filetype dotfile" (match M1086.file_media_type "junk1086" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1086.media_type ^ "|" ^ (match a.M1086.source with M1086.Bytes r -> "bytes:"^hex1086 r.data | M1086.Base64 r -> "b64:"^r.data | M1086.Url r -> "url:"^r.url | M1086.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1086.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1086 ("dataurl4 "^s) (tryasset (fun () -> M1086.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1086"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1086"];
+  p1086 "parse data url b64" (match M1086.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1086 ("isb64d "^String.escaped s) (b1086 (M1086.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1086 ("decodeheadd "^String.escaped s) (hex1086 (M1086.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1086 "b64 encode3" (String.concat "," (List.map M1086.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1086"]));
+  p1086 "make string url" (tryasset (fun () -> M1086.make (M1086.String_input "https://h/x1086.png")));
+  p1086 "make bytes png" (tryasset (fun () -> M1086.make (M1086.Bytes_input "\x89PNG1086")));
+  p1086 "image data url" (tryasset (fun () -> M1086.image (M1086.String_input "https://h/x1086.gif")));
+  p1086 "inline bytes2" (match M1086.inline (M1086.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1086 "inline url" (match M1086.inline (M1086.url ~media_type:"image/png" "https://h/i1086.png") with Some _ -> "some" | None -> "none");
+  p1086 "is_image forms2" (String.concat "," (List.map (fun mt -> b1086 (M1086.is_image_asset (M1086.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1086 "source b64 json" (js1086 (M1086.source_to_json (M1086.Bytes {data="";media_type="image/png"})));
+  p1086 "source ref json" (js1086 (M1086.source_to_json (M1086.Url {url="https://h/y1086.png";media_type=None;expires_at=None})));
+  p1086 "source of json ref" (match M1086.source_of_json (parse1086 {|{"type":"ref","provider":"google","id":"f1086"}|}) with Some s -> js1086 (M1086.source_to_json s) | None -> "none");
+  p1086 "asset json plain" (js1086 (M1086.asset_to_json (M1086.url ~media_type:"image/png" "https://h/a1086.png")));
+  p1086 "local https ok" (match M1086.local_file_rejection (M1086.url "https://h/x1086.png") with Some m -> m | None -> "none");
+  p1086 "expires set" (fo1086 (M1086.expires_at (M1086.url "https://h/x")));
+  p1086 "from tool file https" (asset (M1086.from_tool_file ~uri:"https://h/t1086.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1086.No_explicit -> "none" | C1086.Explicit_all -> "all" | C1086.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1086 ("gateway4 "^s) (expl (C1086.gateway_cache s)))
+    ["anthropic/claude-1086"; "openai/gpt-1086"; "google/gemini-1086"; "mistral/x1086"; "groq/x1086"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1086.r_tools r.C1086.r_system
+    (match r.C1086.r_messages with None -> "none" | Some C1086.Latest_user_message -> "user" | Some C1086.Latest_assistant -> "asst" | Some (C1086.Tail n) -> "tail"^string_of_int n) in
+  p1086 "resolve object tail" (resolved (C1086.resolve (Some (C1086.Object {tools=Some true;system=Some true;messages=Some (Some (C1086.Tail 3));ttl=Some "5m"}))));
+  p1086 "resolve object none-msg" (resolved (C1086.resolve (Some (C1086.Object {tools=Some true;system=Some true;messages=Some (Some C1086.Latest_user_message);ttl=Some "1h"}))));
+  p1086 "resolve absent" (resolved (C1086.resolve (Some (C1086.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1086 "select no-explicit auto" (resolved (C1086.select_policy C1086.Explicit_all None));
+  p1086 "select targets auto2" (resolved (C1086.select_policy (C1086.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1086.part = { kind; cache } in
+  let hint ttl : C1086.hint = { ttl } in
+  let req tools system messages cache explicit : C1086.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1086:C1086.part) = p1086.kind^(match p1086.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1086.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1086.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1086.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1086.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1086.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1086.messages)^"]" in
+  let msgc role kinds : C1086.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1086 "cache auto tools sys" (showreq (C1086.apply (req [C1086.Namespace{name="ns1086";tools=[C1086.Tool{name="a1086";cache=None}]};C1086.Tool{name="b1086";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1086.Auto) C1086.Explicit_all)));
+  p1086 "cache manual tool hint2" (showreq (C1086.with_manual (req [C1086.Tool{name="t1086";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1086.Explicit_all)
+    {C1086.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1086 "cache manual mixed oob" (showreq (C1086.with_manual (req [] [] [] None C1086.Explicit_all)
+    {C1086.tool_hints=[(1086,hint None)];system_hints=[(-1,hint None)];message_hints=[((1086,0),hint None)]}));
+  p1086 "breakpoints cap0" (let bp = C1086.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1086.max_breakpoints);
+  p1086 "cache control hint5m" (let bp = C1086.new_breakpoints () in
+    match C1086.cache_control bp (Some (hint None)) with Some j -> mjs1086 j | None -> "none");
+  p1086 "cache control drain" (let bp = C1086.new_breakpoints ~cap:1 () in
+    let first = C1086.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1086.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1086 "places none policy" (b1086 (C1086.places_markers (req [] [] [] (Some C1086.Auto) C1086.Explicit_all)));
+  p1086 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1086 v) (C1086.openai_ttl_fields C1086.Explicit_all (Some (C1086.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1086 "manual of applied2" (let r = C1086.apply (req [C1086.Tool{name="t1086";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1086.Auto) C1086.Explicit_all) in
+    let m = C1086.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1086 "partial to json2" (js1086 (A1086.partial_to_json {A1086.text="hi1086"}));
+  p1086 "partial of json text" (match A1086.partial_of_json (parse1086 {|{"text":"","extra":1086}|}) with Some x -> x.text | None -> "none");
+  p1086 "partial of json scalar" (match A1086.partial_of_json (parse1086 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1086 "with partial set" (let e = {A1086.reason_tag="Y1086";message="m1086";partial=None} in
+    match (A1086.with_partial e (Some {A1086.text="new1086"})).partial with Some x -> x.text | None -> "none");
+  p1086 "with partial keep" (let e = {A1086.reason_tag="Y1086";message="m1086";partial=Some {A1086.text="old1086"}} in
+    match (A1086.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1086 = A1086.Extraction in
+  p1086 "ext consts2" (E1086.provider ^ "|" ^ E1086.route_name ^ "|" ^ string_of_int (List.length E1086.answer_types));
+  p1086 "ext endpoint plain" (E1086.endpoint_path "a/b/c1086" ^ "|" ^ E1086.endpoint_path "/");
+  p1086 "ext body plain" (js1086 (E1086.body ~model_id:"m1086" ~input:"input1086" ~fields:[("h1086", parse1086 {|{"type":"text"}|});("i1086", parse1086 {|{"type":"list"}|})] ()));
+  p1086 "ext validate bogus" (match E1086.validate_fields [("f1086", parse1086 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1086 "ext is answer3" (String.concat "," (List.map (fun t -> b1086 (E1086.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1086.decode_answer t (parse1086 s) with Ok j -> js1086 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1086 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1086"}|}); ("number",{|{"value":1086.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1086]}|});
+     ("estimate",{|{"value":1086}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1086.decode_response ~fields (parse1086 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1086 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1086 u.inputTokens^"/"^fo1086 u.outputTokens^"/"^fo1086 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1086 "ext resp two fields" (resp [("f",parse1086 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1086"}},"usage":{"inputTokens":1086,"outputTokens":2172,"totalTokens":3258}}}|});
+  p1086 "ext resp extra answer" (resp [("f",parse1086 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1086"}}}}|});
+  p1086 "ext resp empty env" (resp [("f",parse1086 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1086 = A1086.Compaction in
+  p1086 "comp part full" (match Cp1086.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1086");("id",Message.String "i1086");("encrypted",Message.String "enc1086")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1086 "comp part summary only2" (match Cp1086.part_of_json (Message.Object [("provider",Message.String "p1086")]) with
+    Some c -> c.provider | None -> "none");
+  p1086 "comp part null" (match Cp1086.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1086 "comp resp with usage" (match Cp1086.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2172)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1086 (u <> None) | None -> "none");
+  p1086 "comp resp scalar" (match Cp1086.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1086 "comp can forms2" (String.concat "," (List.map (fun m -> b1086 (Cp1086.can_compact ?mechanism:m Cp1086.no_compact_api))
+    [Some "trigger"; Some "auto1086"; None]));
+  p1086 "comp unsupported trigger2" (match Cp1086.unsupported_compaction ~provider:"p1086" ~route:"r1086" ~mechanism:"trigger1086" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1086 "comp unsupported endpoint2" (match Cp1086.unsupported_compaction ~provider:"p1086" ~route:"r1086" ~mechanism:"auto1086" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1086 = A1086.Request_encoding in
+  p1086 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1086.of_string s with Some e -> Re1086.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1086"]));
+  p1086 "enc threshold2" (string_of_int (Re1086.fast_gzip_threshold mod 1086));
+  p1086 "enc headers gzip" (let (hs, body) = Re1086.headers ~encoding:Re1086.Gzip "hi1086" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1086 "enc compress small" (match Re1086.compress "x1086" (Some Re1086.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1086 "enc compress none enc" (match Re1086.compress "" (Some Re1086.None_encoding) with Some _ -> "some" | None -> "none");
+  p1086 "enc decompress plain" (match Re1086.decompress Re1086.Zstd "not-zstd1086" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1086 = A1086.Route_adapter in
+  let proto : (Json.t, string, int) R1086.protocol = { id="p2172";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1086.http ~name:"n1086" ~kind:"k1086" ~protocol:proto ~path:"/v1086/" in
+  let model = { R1086.id="m1086"; provider="prov1086"; api } in
+  let reqh = R1086.request ~model:{model with api=R1086.with_base_url api "http://h"} ~prompt:"yo1086" in
+  p1086 "route compile slash" (match R1086.compile reqh with Ok pr -> pr.url ^ " " ^ js1086 pr.body | Error e -> e.message);
+  p1086 "route terminal ok" (match R1086.require_terminal ~route:"r1086"
+      [Turn.Text_delta{id="1";text="only1086";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1086 "route terminal no finish" (match R1086.require_terminal ~route:"r1086"
+      [Turn.Text_delta{id="1";text="hi1086";native=None}; Turn.Text_delta{id="2";text="more1086";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1086 "route stream empty" (match R1086.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1086 "route generate finish2" (match R1086.generate ~send:(fun ~url:_ ~body:_ -> "x1086\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1086 = List.rev !collected1086 in
+   let slice1086 a1086 b1086 =
+     List.filteri (fun i1086 _ -> i1086 >= a1086 && i1086 < b1086) all1086
+   in
+   check "D1086 1 token sub sum"
+     (slice1086 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.517";
+        "0.";
+        "1086.";
+        "0.5" ])
+   ;
+   check "D1086 2 visible tool-result"
+     (slice1086 8 16 =
+      [
+        "2172.";
+        "1086.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1086\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1086\"}";
+        "{\"type\":\"Error\",\"value\":1086}" ])
+   ;
+   check "D1086 3 is-value sanitize"
+     (slice1086 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1086 4 sanitize json allow repair"
+     (slice1086 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1086 5 repair parse-partial"
+     (slice1086 32 40 =
+      [
+        "7931303836090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1086\"";
+        "{\"\239\191\189k1086\":2172}";
+        "{\"a\":[{\"b1086\":[{\"c1086\":\"1086\239\191\189\"}]}]}";
+        "12 0 496 1086 384 0 0 10";
+        "{\\\"j\\\":[1086,],}" ])
+   ;
+   check "D1086 6 parse-partial shapes"
+     (slice1086 40 48 =
+      [
+        "{'k':2172}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1086x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1086,2172]";
+        "{\"a\":1086}" ])
+   ;
+   check "D1086 7 parse-partial allow merge"
+     (slice1086 48 56 =
+      [
+        "\"x1086\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1086" ])
+   ;
+   check "D1086 8 merge cost-matches"
+     (slice1086 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1086\"";
+        "[1086,2172]";
+        "{}";
+        "[1086e-999]";
+        "[1086]";
+        "\"s1086\"";
+        "1086" ])
+   ;
+   check "D1086 9 cost-matches ops"
+     (slice1086 64 72 =
+      [
+        "true";
+        "[1086]";
+        "Infinity";
+        "-Infinity";
+        "1086";
+        "[1086]";
+        "{\"a\":2172}";
+        "{\"a\":[2172]}" ])
+   ;
+   check "D1086 10 override factor"
+     (slice1086 72 80 =
+      [
+        "{\"a\":1086,\"b\":2172,\"c\":3258}";
+        "{\"a\":1086}";
+        "{\"a\":{\"b\":{\"d\":2172},\"c\":2172}}";
+        "{\"a\":2172,\"when\":{\"x\":1086}}";
+        "{\"a\":1086}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1086 11 factor estimate"
+     (slice1086 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1086 12 estimate facts trim encode"
+     (slice1086 88 96 =
+      [
+        "false";
+        "{\"price\":1086,\"overrides\":\"x1086\"}";
+        "{\"price\":1086,\"overrides\":[1086]}";
+        "{\"price\":3258,\"overrides\":[{\"price\":2172},{\"when\":{},\"price\":3258}],\"when\":{}}";
+        "{\"price\":2172,\"overrides\":[{\"when\":{\"x\":{\"equals\":1086}},\"price\":2172},{\"price\":3258}],\"when\":{\"x\":{\"equals\":1086}}}";
+        "1.";
+        "2172.";
+        "1." ])
+   ;
+   check "D1086 13 encode valid-url"
+     (slice1086 96 104 =
+      [
+        "1.";
+        "1086.";
+        "1.";
+        "1086.";
+        "0.";
+        "2172.";
+        "0.";
+        "1086." ])
+   ;
+   check "D1086 14 valid-url query endpoint"
+     (slice1086 104 112 =
+      [
+        "0.";
+        "2172.";
+        "nan";
+        "serviceTier=priority1086,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1086h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2172.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1086/api";
+        "" ])
+   ;
+   check "D1086 15 endpoint normalize"
+     (slice1086 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1086._-";
+        "x%20y%25z1086";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1086 16 normalize fold"
+     (slice1086 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1086#frag&z=";
+        "http://h/p?b=v1086";
+        "http://h/p?a=1086&b=2172";
+        "http://h/p?a=1086&a=2172";
+        "http://h/api/v1086" ])
+   ;
+   check "D1086 17 fold secret auth"
+     (slice1086 128 136 =
+      [
+        "http://h/v1086/?a=1086&a=2172";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1086] | assistant:[call:c1086/f1086] | tool:[res:c1086/f1086={\"type\":\"text\",\"value\":\"ok1086\"}]";
+        "assistant:[call:1086/h1086] | tool:[res:1086/h1086={\"type\":\"text\",\"value\":\"ok1086\"}]";
+        "assistant:[call:1086/f,call:2172/g] | tool:[res:1086/f={\"type\":\"text\",\"value\":\"a1086\"},res:2172/g={\"type\":\"text\",\"value\":\"dup1086\"}]";
+        "developer:[text:dev1086]";
+        "user:[file:{\"uri\":\"u1086.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1086/f] | tool:[res:1086/f={\"type\":\"text\",\"value\":\"x1086\"}]" ])
+   ;
+   check "D1086 18 auth headers api-key"
+     (slice1086 136 144 =
+      [
+        "user:[text:mid1086] | tool:[res:1086/f={\"type\":\"text\",\"value\":\"x1086\"}]";
+        "T:a1086b1086,R:r1086";
+        "none";
+        "Some:part1086";
+        "t1086a,t1086a";
+        "T:ghost1086";
+        "T:fin1086b1086";
+        "R:r1086" ])
+   ;
+   check "D1086 19 auth custom media kind"
+     (slice1086 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1086";
+        "X-A=1086,x-a=2172,x-c=3258";
+        "X-B=2172";
+        "Ok authorization=Bearer  ";
+        "Ok =v1086";
+        "Ok authorization=Bearer v1086";
+        "Ok " ])
+   ;
+   check "D1086 20 media detect extension"
+     (slice1086 152 160 =
+      [
+        "Ok authorization=Bearer env1086";
+        "Err :Missing auth credential: ";
+        "Ok a=1086,b=2172";
+        "Ok b=1086";
+        "Authentication:Missing auth credential: ";
+        "Err K1086:K1086 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1086 21 media data-url base64"
+     (slice1086 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1086 22 base64 make inline"
+     (slice1086 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1086";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1086 23 inline source asset"
+     (slice1086 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1086 24 asset gateway resolve"
+     (slice1086 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTA4Ng==";
+        "application/octet-stream|url:https://h/x1086.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1086.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1086 25 resolve select cache"
+     (slice1086 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1086.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1086\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1086.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1086.png";
+        "all" ])
+   ;
+   check "D1086 26 cache manual breakpoints"
+     (slice1086 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1086 27 breakpoints places partial"
+     (slice1086 208 216 =
+      [
+        "true false none";
+        "tools[ns1086(1),b1086*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1086*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1086 28 partial extraction"
+     (slice1086 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1086\"}";
+        "";
+        "none";
+        "new1086";
+        "old1086";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1086 29 extraction decode response"
+     (slice1086 224 232 =
+      [
+        "/a/b/c1086|//";
+        "{\"model\":\"m1086\",\"state\":\"input1086\",\"fields\":{\"h1086\":{\"type\":\"text\"},\"i1086\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1086\"}";
+        "{\"value\":1086.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1086]}" ])
+   ;
+   check "D1086 30 compaction encoding"
+     (slice1086 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1086\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1086/i1086";
+        "none";
+        "none" ])
+   ;
+   check "D1086 31 encoding route"
+     (slice1086 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1086";
+        "Unknown compaction mechanism: auto1086";
+        "gzip,zstd,none,none";
+        "86";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1086 32 route terminal stream"
+     (slice1086 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1086/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
