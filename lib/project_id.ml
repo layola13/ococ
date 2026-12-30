@@ -259,7 +259,7 @@ let resolve directory =
                    let ic =
                      Unix.open_process_in
                        (Printf.sprintf
-                          "git -C %s rev-list --max-parents=0 HEAD \
+                          "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C %s rev-list --max-parents=0 HEAD </dev/null \
                            2>%s"
                           (Filename.quote root) Platform.Process.devnull_path)
                    in

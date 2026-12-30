@@ -323,6 +323,7 @@ let non_interactive_env =
     ("GIT_PAGER", "cat");
     ("GH_PAGER", "cat");
     ("GIT_TERMINAL_PROMPT", "0");
+    ("GCM_INTERACTIVE", "never");
     ("GIT_EDITOR", "false");
     ("GIT_SEQUENCE_EDITOR", "false");
     ("DEBIAN_FRONTEND", "noninteractive");
@@ -390,8 +391,14 @@ let shell_environment ?session_id ?(extra_env = []) () =
                   ^ (if Platform.is_windows then ";" else ":")
                   ^ dir)
                env)
+    |> (fun env ->
+         List.fold_left (fun env (k, v) -> set k v env) env extra_env)
+    (* extra_env (secret injection) must not re-enable a
+       credential prompt into the TUI *)
     |> fun env ->
-    List.fold_left (fun env (k, v) -> set k v env) env extra_env
+    List.fold_left
+      (fun env (k, v) -> set k v env)
+      env Platform.Process.credential_prompt_env
   in
   Array.of_list (List.map (fun (k, v) -> k ^ "=" ^ v) env)
 

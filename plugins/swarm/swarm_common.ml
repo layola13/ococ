@@ -1997,8 +1997,17 @@ let run_capture prog args =
     let null_fd = Unix.openfile devnull_path [ Unix.O_RDONLY ] 0 in
     let pid =
       try
-        Unix.create_process prog (Array.of_list (prog :: args)) null_fd
-          write_fd write_fd
+        Unix.create_process_env prog (Array.of_list (prog :: args))
+          (let forced = [ "GIT_TERMINAL_PROMPT"; "GCM_INTERACTIVE" ] in
+           Array.of_list
+             ((Unix.environment () |> Array.to_list
+               |> List.filter (fun entry ->
+                      match String.index_opt entry '=' with
+                      | Some i ->
+                          not (List.mem (String.sub entry 0 i) forced)
+                      | None -> true))
+              @ [ "GIT_TERMINAL_PROMPT=0"; "GCM_INTERACTIVE=never" ]))
+          null_fd write_fd write_fd
       with exn ->
         (try Unix.close write_fd with _ -> ());
         (try Unix.close null_fd with _ -> ());
@@ -2488,6 +2497,8 @@ let spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt =
       @ [
           "OPENCODE_SWARM_WORKER=" ^ name;
           "OPENCODE_SWARM_STATE=" ^ state_path ();
+          "GIT_TERMINAL_PROMPT=0";
+          "GCM_INTERACTIVE=never";
         ])
   in
   let log_fd =

@@ -697,7 +697,8 @@ let integrations list = List.map integration_info list
 
 let git_worktrees directory =
   let command =
-    Printf.sprintf "git -C %s worktree list --porcelain 2>%s"
+    Printf.sprintf
+      "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C %s worktree list --porcelain </dev/null 2>%s"
       (Filename.quote directory) Platform.Process.devnull_path
   in
   try

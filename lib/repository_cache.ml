@@ -43,8 +43,14 @@ let run_capture_impl argv =
   let out_r, out_w = Unix.pipe ~cloexec:true () in
   let err_r, err_w = Unix.pipe ~cloexec:true () in
   let pid =
-    Platform.Process.create_process_env (List.hd argv) (Array.of_list argv)
-      (Unix.environment ()) Unix.stdin out_w err_w
+    let devnull = Platform.Process.open_devnull [ Unix.O_RDONLY ] in
+    let pid =
+      Platform.Process.create_process_env (List.hd argv) (Array.of_list argv)
+        (Platform.Process.noninteractive_env (Unix.environment ()))
+        devnull out_w err_w
+    in
+    Unix.close devnull;
+    pid
   in
   Unix.close out_w;
   Unix.close err_w;

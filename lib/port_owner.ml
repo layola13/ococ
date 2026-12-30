@@ -187,16 +187,24 @@ let remedy ?(platform = Platform.node_platform) owner =
 
 let run_capture argv =
   try
-    let channel =
-      Unix.open_process_args_in argv.(0) argv
+    let out_r, out_w = Unix.pipe ~cloexec:true () in
+    let devnull = Platform.Process.open_devnull [ Unix.O_RDONLY ] in
+    let pid =
+      Platform.Process.create_process_env argv.(0) argv
+        (Platform.Process.noninteractive_env (Unix.environment ()))
+        devnull out_w out_w
     in
+    Unix.close devnull;
+    Unix.close out_w;
+    let channel = Unix.in_channel_of_descr out_r in
     let buf = Buffer.create 4096 in
     (try
        while Buffer.length buf < 1024 * 1024 do
          Buffer.add_channel buf channel 4096
        done
      with End_of_file -> ());
-    match Unix.close_process_in channel with
+    close_in channel;
+    match snd (Unix.waitpid [] pid) with
     | Unix.WEXITED 0 -> trim (Buffer.contents buf)
     | _ -> ""
   with _ -> ""

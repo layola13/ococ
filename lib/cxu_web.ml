@@ -233,17 +233,28 @@ let relay_json () =
           ("note", Json.String "no cxu relay store yet") ]
 
 let run_capture argv =
+  (* git capture: stdin devnull + credential prompts disabled,
+     never prompt into the TUI tty *)
   try
-    let ic =
-      Unix.open_process_args_in argv.(0) argv
+    let out_r, out_w = Unix.pipe ~cloexec:true () in
+    let devnull = Platform.Process.open_devnull [ Unix.O_RDONLY ] in
+    let pid =
+      Platform.Process.create_process_env argv.(0) argv
+        (Platform.Process.noninteractive_env (Unix.environment ()))
+        devnull out_w out_w
     in
+    Unix.close devnull;
+    Unix.close out_w;
     let buf = Buffer.create 4096 in
-    (try
-       while true do
-         Buffer.add_channel buf ic 4096
-       done
-     with End_of_file -> ());
-    ignore (Unix.close_process_in ic);
+    let chunk = Bytes.create 4096 in
+    let rec drain () =
+      match Unix.read out_r chunk 0 4096 with
+      | 0 -> ()
+      | n -> Buffer.add_subbytes buf chunk 0 n; drain ()
+    in
+    drain ();
+    Unix.close out_r;
+    ignore (Unix.waitpid [] pid);
     Buffer.contents buf
   with _ -> ""
 

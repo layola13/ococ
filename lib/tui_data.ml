@@ -1513,7 +1513,7 @@ let stats_lines_of store =
 let diff_files_of_directory directory =
   let command =
     Printf.sprintf
-      "git -C %s -c core.quotepath=false diff --no-color --no-ext-diff \
+      "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C %s -c core.quotepath=false diff --no-color --no-ext-diff </dev/null \
        --no-renames -U12 HEAD 2>%s"
       (Filename.quote directory) Platform.Process.devnull_path
   in

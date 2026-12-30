@@ -713,6 +713,30 @@ let devnull_path = devnull_path
 
 let open_devnull ?(perm = 0o666) flags = Unix.openfile devnull_path flags perm
 
+(* Credential prompts must never reach the TUI: git reads
+   usernames/passwords from /dev/tty directly, bypassing a
+   devnull stdin, and writes the prompt over the composer
+   while the TUI raw-mode reader eats the answer (user
+   2026-12-30 screenshot: Username for https://github.com
+   stuck in the composer).  Every captured/non-interactive
+   subprocess gets these forced, so a missing credential is
+   an explicit error (terminal prompts disabled) the model
+   or user can act on, never a hidden interactive prompt. *)
+let credential_prompt_env =
+  [ ("GIT_TERMINAL_PROMPT", "0"); ("GCM_INTERACTIVE", "never") ]
+
+let noninteractive_env env =
+  let forced = List.map fst credential_prompt_env in
+  let kept =
+    Array.to_list env
+    |> List.filter (fun entry ->
+           match String.index_opt entry '=' with
+           | Some i -> not (List.mem (String.sub entry 0 i) forced)
+           | None -> true)
+  in
+  Array.of_list
+    (kept @ List.map (fun (k, v) -> k ^ "=" ^ v) credential_prompt_env)
+
 (* CSPRNG bytes: BCryptGenRandom on Windows (no /dev/urandom
    there -- opening it crashed bare startup on real hardware),
    /dev/urandom read loop on POSIX.  Raises Failure on error. *)

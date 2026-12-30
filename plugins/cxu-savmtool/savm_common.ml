@@ -5669,10 +5669,31 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
             ~finally:(fun () -> try Sys.chdir old_cwd with _ -> ())
             (fun () ->
               Sys.chdir cwd;
+              (* credential prompts go to /dev/tty and would
+                 write over the TUI composer while raw-mode
+                 input eats the answer: force them off so a
+                 missing credential is an explicit error *)
+              let forced_env pairs =
+                let forced = [ "GIT_TERMINAL_PROMPT"; "GCM_INTERACTIVE" ] in
+                let base =
+                  Unix.environment () |> Array.to_list
+                  |> List.filter (fun entry ->
+                         match String.index_opt entry '=' with
+                         | Some i ->
+                             let key = String.sub entry 0 i in
+                             (not (List.mem key forced))
+                             && not (List.mem_assoc key pairs)
+                         | None -> true)
+                in
+                Array.of_list
+                  (base
+                  @ List.map (fun (k, v) -> k ^ "=" ^ v) pairs
+                  @ [ "GIT_TERMINAL_PROMPT=0"; "GCM_INTERACTIVE=never" ])
+              in
               match env with
               | None ->
-                  Unix.create_process prog (Array.of_list argv) in_fd
-                    out_fd err_fd
+                  Unix.create_process_env prog (Array.of_list argv)
+                    (forced_env []) in_fd out_fd err_fd
               | Some pairs ->
                   (* an env PATH override must govern the exe
                      lookup too: create_process_env searches
@@ -5706,22 +5727,7 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
                                 ^ ": not found in env PATH=" ^ path)))
                     | _ -> prog
                   in
-                  let base =
-                    Unix.environment () |> Array.to_list
-                    |> List.filter (fun entry ->
-                           match String.index_opt entry '=' with
-                           | Some i ->
-                               not
-                                 (List.mem_assoc
-                                    (String.sub entry 0 i)
-                                    pairs)
-                           | None -> true)
-                  in
-                  let env_array =
-                    Array.of_list
-                      (base
-                      @ List.map (fun (k, v) -> k ^ "=" ^ v) pairs)
-                  in
+                  let env_array = forced_env pairs in
                   Unix.create_process_env prog (Array.of_list argv)
                     env_array in_fd out_fd err_fd)
         in

@@ -18897,7 +18897,8 @@ let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
           let shell_text command =
             let ic =
               Unix.open_process_in
-                (command ^ " 2>&1 | head -c 4000")
+                ("export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; "
+                 ^ command ^ " </dev/null 2>&1 | head -c 4000")
             in
             let buf = Buffer.create 1024 in
             (try
@@ -28715,7 +28716,9 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
               in
               let channel =
                 Unix.open_process_in
-                  (Printf.sprintf "cd %s && exec %s 2>&1"
+                  (Printf.sprintf
+                     "export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; \
+                      cd %s && exec %s </dev/null 2>&1"
                      (Filename.quote directory) argv)
               in
               let buffer = Buffer.create 256 in
@@ -30754,9 +30757,13 @@ let run_capture argv =
   let fd = Unix.openfile out_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 in
   let status =
     try
+      let devnull = Platform.Process.open_devnull [ Unix.O_RDONLY ] in
       let pid =
-        Platform.Process.create_process argv.(0) argv Unix.stdin fd fd
+        Platform.Process.create_process_env argv.(0) argv
+          (Platform.Process.noninteractive_env (Unix.environment ()))
+          devnull fd fd
       in
+      Unix.close devnull;
       snd (Unix.waitpid [] pid)
     with Unix.Unix_error _ -> Unix.WEXITED 127
   in
@@ -32301,9 +32308,13 @@ let run_capture ?(timeout_s = 300) argv =
       try
         let out_r, out_w = Unix.pipe ~cloexec:true () in
         let err_r, err_w = Unix.pipe ~cloexec:true () in
+        let devnull = Platform.Process.open_devnull [ Unix.O_RDONLY ] in
         let pid =
-          Platform.Process.create_process prog (Array.of_list argv) Unix.stdin out_w err_w
+          Platform.Process.create_process_env prog (Array.of_list argv)
+            (Platform.Process.noninteractive_env (Unix.environment ()))
+            devnull out_w err_w
         in
+        Unix.close devnull;
         Unix.close out_w;
         Unix.close err_w;
         Platform.Process.set_nonblock out_r;
