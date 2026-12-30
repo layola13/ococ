@@ -13643,11 +13643,12 @@ let pv_validate operation (request : Http_server.request) params =
          schema field order: sessionID optional Session.ID
          (schema/session-id.ts isStartingWith "ses"), directory
          optional String. Both scalar strings on the wire, so a
-         repeated key fails Expected string and a non-ses
+         repeated or bracket key (sessionID[]=/directory[0]=,
+         plain+bracket mixes) fails Expected string and a non-ses
          sessionID fails the prefix, before the handler. *)
       pv_first
         [
-          q_dup "sessionID";
+          q_scalar "sessionID" "string";
           (match q "sessionID" with
            | None -> None
            | Some id
@@ -13658,7 +13659,7 @@ let pv_validate operation (request : Http_server.request) params =
                  (pv_kind_error "Query"
                     "Expected a string starting with \"ses\"\n\
                     \  at [\"sessionID\"]"));
-          q_dup "directory";
+          q_scalar "directory" "string";
         ]
   | "experimental.artifacts.list" ->
       (* Artifact ListQuery (protocol/groups/artifact.ts) in
