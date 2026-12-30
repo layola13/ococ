@@ -3172,6 +3172,20 @@ fn sh_store_evict(wt: &ShTables, cap: i64) {
     }
 }
 
+fn sh_store_refill(wt: &ShTables, cap: i64) {
+    let bi: i64 = 0;
+    while bi < len(wt.be_sessions) && len(wt.sessions) < cap {
+        let found: bool = false;
+        let ci: i64 = 0;
+        while ci < len(wt.sessions) {
+            if str_equal(wt.sessions[ci].id, wt.be_sessions[bi].id) { found = true; };
+            ci = ci + 1;
+        }
+        if !found { wt.sessions.push(wt.be_sessions[bi]); };
+        bi = bi + 1;
+    }
+}
+
 fn sh_store_list(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, filter: &ShListFilter, desc: bool, limit: i64) -> Vec<i64> {
     // G437 list merge: backend rows not cached join the list
     // (cached wins by id).
