@@ -6549,9 +6549,38 @@ let pv_validate operation (request : Http_server.request) =
                         ^\\d+\\.\\d+$\n  at [\"cursor\"]"));
         ]
   | "experimental.session.contextUsage" ->
+      (* Context-usage query decode (protocol/groups/session.ts
+         session.contextUsage) in schema field order -- topItems
+         optional NumberFromString int 1..50, includeText
+         optional BooleanFromString. Scalar fields reject
+         repeated and bracket keys before the single-value
+         checks (Expected string for the number field, same
+         convention as session.asset limit; Expected
+         "true" | "false" for the boolean field, same as
+         session.asset counts/distinct) and ahead of the
+         handler, so a bad query beats SessionNotFoundError. *)
+      let q_scalar name expected =
+        if query_dup request name || query_bracket request name then
+          q_error (Printf.sprintf "Expected %s\n  at [%S]" expected name)
+        else None
+      in
       pv_first
-        [ q_int_range "topItems" ~min:1 ~max:50; q_bool "includeText" ]
-  | "experimental.session.contextRaw" -> q_bool "includePrompt"
+        [
+          (match q_scalar "topItems" "string" with
+           | Some _ as error -> error
+           | None -> q_int_range "topItems" ~min:1 ~max:50);
+          (match q_scalar "includeText" "\"true\" | \"false\"" with
+           | Some _ as error -> error
+           | None -> q_bool "includeText");
+        ]
+  | "experimental.session.contextRaw" ->
+      (* Context-raw query decode (session.contextRaw):
+         includePrompt optional BooleanFromString; repeated
+         keys already fail in q_bool, bracket keys fail the
+         same way ahead of the handler. *)
+      if query_bracket request "includePrompt" then
+        q_error "Expected \"true\" | \"false\"\n  at [\"includePrompt\"]"
+      else q_bool "includePrompt"
   | "experimental.session.log" ->
       pv_first [ q_int_range "after" ~min:0 ~max:max_int; q_bool "follow" ]
   | "session.diff" ->
