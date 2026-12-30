@@ -650,4 +650,53 @@ let () =
   Unix.close client_fd;
   ignore (Pty.remove ws_registry ws_info.id);
 
+
+  (* --- connect query decode (handlers/{pty,persistent-pty}.ts +
+     middleware/authorization.ts singleSearchParam): a repeated
+     key reads as absent, empty is absent, cursor is Number()
+     lexing kept only as a safe integer (ordinary >= -1 else
+     replay-all; persistent >= 0 else bare 400). --- *)
+  let connect_req query =
+    { Http_server.method_ = "GET";
+      path = "/api/pty/pty_x/connect";
+      query;
+      headers = [];
+      body = "" }
+  in
+  let single query = Pty_socket.single_query_param (connect_req query) "ticket" in
+  assert_true "single ticket" (single [ ("ticket", "abc") ] = Some "abc");
+  assert_true "dup ticket absent"
+    (single [ ("ticket", "abc"); ("ticket", "def") ] = None);
+  assert_true "empty ticket absent" (single [ ("ticket", "") ] = None);
+  assert_true "no ticket absent" (single [] = None);
+  let cursor value =
+    Pty_socket.connect_cursor (connect_req [ ("cursor", value) ])
+  in
+  assert_true "cursor plain" (cursor "10" = Some 10);
+  assert_true "cursor -1 tail" (cursor "-1" = Some (-1));
+  assert_true "cursor exponent" (cursor "1e1" = Some 10);
+  assert_true "cursor trailing dot" (cursor "5." = Some 5);
+  assert_true "cursor hex" (cursor "0x10" = Some 16);
+  assert_true "cursor spaces" (cursor " 5 " = Some 5);
+  assert_true "cursor underscore NaN" (cursor "1_0" = None);
+  assert_true "cursor below -1" (cursor "-2" = None);
+  assert_true "cursor fractional" (cursor "1.5" = None);
+  assert_true "cursor unsafe int" (cursor "9007199254740992" = None);
+  assert_true "cursor max safe" (cursor "9007199254740991" = Some 9007199254740991);
+  assert_true "cursor empty absent" (cursor "" = None);
+  assert_true "cursor dup absent"
+    (Pty_socket.connect_cursor
+       (connect_req [ ("cursor", "10"); ("cursor", "0") ])
+     = None);
+  let pcursor query = Pty_socket.persistent_cursor (connect_req query) in
+  assert_true "persistent cursor default" (pcursor [] = Some 0);
+  assert_true "persistent cursor dup default"
+    (pcursor [ ("cursor", "10"); ("cursor", "0") ] = Some 0);
+  assert_true "persistent cursor exponent"
+    (pcursor [ ("cursor", "1e2") ] = Some 100);
+  assert_true "persistent cursor negative"
+    (pcursor [ ("cursor", "-1") ] = None);
+  assert_true "persistent cursor underscore"
+    (pcursor [ ("cursor", "1_0") ] = None);
+
   print_endline "test_pty ok"

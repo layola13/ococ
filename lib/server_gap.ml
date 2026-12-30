@@ -3134,11 +3134,7 @@ let socket_connect state ~password request route params fd =
      A ticket query stands in for auth here, as in the connect
      handlers. *)
   let params_error =
-    let has_ticket =
-      match Http_server.query_param request "ticket" with
-      | Some ticket -> ticket <> ""
-      | None -> false
-    in
+    let has_ticket = Pty_socket.single_query_param request "ticket" <> None in
     if
       (route.Protocol.operation = "pty.connect"
        || route.Protocol.operation = "experimental.persistentPty.connect")

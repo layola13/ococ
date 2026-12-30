@@ -221,6 +221,45 @@ let origin_allowed request =
           in
           authority = host)
 
+
+(* middleware/authorization.ts singleSearchParam: a repeated query
+   key decodes to an array in ParsedSearchParams, so it reads as
+   absent, and an empty value is absent too. Every connect-handler
+   query field (ticket, cursor, and the persistent role /
+   input_protocol / attachment_id / takeover) goes through it;
+   location[directory] does not (requestRef uses
+   URLSearchParams.get, first value wins). *)
+let single_query_param (request : Http_server.request) name =
+  match List.filter (fun (key, _) -> key = name) request.query with
+  | [ (_, value) ] when value <> "" -> Some value
+  | _ -> None
+
+(* handlers/pty.ts cursor: Number(single) kept only when a safe
+   integer >= -1, otherwise undefined (replay all retained
+   output). Number() lexing, not OCaml int_of_string: "1e1",
+   "5.", " 5", "0x10" parse; "1_0" is NaN. *)
+let connect_cursor request =
+  match single_query_param request "cursor" with
+  | None -> None
+  | Some text -> (
+      match Http_server.js_number_of_string text with
+      | Some value
+        when Float.is_finite value && value = Float.floor value
+             && abs_float value <= 9007199254740991. && value >= -1. ->
+          Some (int_of_float value)
+      | _ -> None)
+
+(* handlers/persistent-pty.ts cursor: Number(single ?? "0"), and
+   anything but a safe integer >= 0 is a bare 400. *)
+let persistent_cursor request =
+  let text = Option.value (single_query_param request "cursor") ~default:"0" in
+  match Http_server.js_number_of_string text with
+  | Some value
+    when Float.is_finite value && value = Float.floor value
+         && abs_float value <= 9007199254740991. && value >= 0. ->
+      Some (int_of_float value)
+  | _ -> None
+
 let empty_response status =
   { Http_server.status; headers = []; body = "" }
 
@@ -245,7 +284,7 @@ let empty_response status =
 let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
   if not (origin_allowed request) then Error (empty_response 403)
   else
-    let ticket = match Http_server.query_param request "ticket" with Some "" -> None | ticket -> ticket in
+    let ticket = single_query_param request "ticket" in
     let ticket_ok =
       match ticket with
       | Some ticket ->
@@ -265,14 +304,7 @@ let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
       match Http_server.header request "sec-websocket-key" with
       | None -> Error (empty_response 400)
       | Some key ->
-          let cursor =
-            match Http_server.query_param request "cursor" with
-            | None -> None
-            | Some text -> (
-                match int_of_string_opt text with
-                | Some value when value >= -1 -> Some value
-                | _ -> None)
-          in
+          let cursor = connect_cursor request in
           Http_server.write_all fd (Websocket.handshake_response key);
           let outbox = ref [] in
           let attachment_ref = ref None in
@@ -400,7 +432,7 @@ let persistent_event_frame = function
 let connect_persistent ~registry ~tickets ~password request pty_id fd =
   if not (origin_allowed request) then Error (empty_response 403)
   else
-    let ticket = match Http_server.query_param request "ticket" with Some "" -> None | ticket -> ticket in
+    let ticket = single_query_param request "ticket" in
     let ticket_ok =
       match ticket with
       | Some ticket ->
@@ -413,14 +445,7 @@ let connect_persistent ~registry ~tickets ~password request pty_id fd =
     else if Pty.Persistent.get registry pty_id = None then
       Error (empty_response 400)
     else
-      let cursor =
-        match Http_server.query_param request "cursor" with
-        | None -> Some 0
-        | Some text -> (
-            match int_of_string_opt text with
-            | Some value when value >= 0 -> Some value
-            | _ -> None)
-      in
+      let cursor = persistent_cursor request in
       match cursor with
       | None -> Error (empty_response 400)
       | Some cursor -> (
@@ -428,20 +453,20 @@ let connect_persistent ~registry ~tickets ~password request pty_id fd =
           | None -> Error (empty_response 400)
           | Some key ->
               let role =
-                if Http_server.query_param request "role" = Some "observer"
+                if single_query_param request "role" = Some "observer"
                 then Pty.Persistent.Observer
                 else Pty.Persistent.Controller
               in
               let framed_input =
-                Http_server.query_param request "input_protocol" = Some "1"
+                single_query_param request "input_protocol" = Some "1"
               in
               let attachment_id =
                 Option.value
-                  (Http_server.query_param request "attachment_id")
+                  (single_query_param request "attachment_id")
                   ~default:(Pty.random_uuid ())
               in
               let takeover =
-                Http_server.query_param request "takeover" = Some "true"
+                single_query_param request "takeover" = Some "true"
               in
               Http_server.write_all fd (Websocket.handshake_response key);
               let outbox = ref [] in
