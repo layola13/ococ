@@ -1659,3 +1659,121 @@ cxu web（`apps/web/src`），禁止原创设计；唯一偏差仍是 §7 裁剪
   按 ECMA-48、DECRQSS 如实报、保留码惰性），残留
   浏览器真机未验（字体面回退、框围整段、比例前进宽）；
   OSC 52 浏览器真机剪贴板权限未验。
+
+## 9. 前端 UI 1:1 对版审计（2026-12-30，基 0.1.231）
+
+对照 cxu `apps/web/src` 只读文本逐组件核（theme/create-theme.ts、
+theme/core/{palette,typography,components}.ts、theme/visual-tuning.ts、
+shell/{WorkbenchRoot,WorkbenchTopBar,WorkbenchMainArea,
+WorkbenchShellExtras,ComposerDockView}.tsx、history/HistorySidebar.tsx、
+waterfall/ChatRow.tsx、composer/Composer.tsx、
+components/{ChatPanel,RightWorkspacePanel}.tsx、chatTypography.ts）。
+口径：MUI sx spacing 单位 8px，`borderRadius:n` = n×8px
+（shape.borderRadius 8，cursor-minimal 10）。
+
+### 9.1 查出的差异（已修）
+
+- **divider 用错**：原版 `alpha(dividerBase, dark .14 / light .24)`，
+  我方用实色 dividerBase，边框整体过重。已改 theme.js 计算
+  `--divider/--input-border(.16)` 等 alpha token；连带修正
+  official-black dividerBase 应为 `#FFFFFF`（我方误 `#2A3644`）、
+  sakura-pink textSecondary 应为 `#414942`（误 `#756B63`）。
+- **主题缺 7 个**：原版 theme-config 共 19 个，我方 12 个。已补
+  atmospheric-codex/cursor-minimal/developer-leaf/dream-rose/
+  studio-black-gold/glass-blue/dollar-green（palette 值），
+  并加 onPrimary（contrastText 非白主题）。
+- **语义色**：原版 success `#22C55E`/warning `#FFAB00`/
+  error `#FF5630`/info `#00B8D9`，我方 `#3dd68c/#f5a524/#e5484d`。已对齐。
+- **字体**：原版 `"Plus Jakarta Sans","Manrope","JetBrains Mono",
+  Inter,"DM Sans",ui-sans-serif,...`，我方 system-ui 起头。已按
+  typography.ts 排栈（字体文件不捆绑，用户机有则命中，无则回退；
+  CJK 回退保留）。body 径向光晕（dark 青 .05/light 绿 .03）与
+  8px 滚动条（thumb alpha .16、hover .28、2px bg 边）已补。
+- **App 框架**：原版 WorkbenchRoot 是浮动面板——padding
+  sm12/lg20、gap sm10/lg12、顶栏行 56px、主区底圆角 24px
+  （sm borderRadius 3）+ customShadows.card；我方全幅贴边。已改
+  （<600px 贴边，同原版 mobile）。
+- **顶栏**：54px 我方已对；padding 应 sm12/lg16、底色
+  alpha(paper, panelSurfaceOpacity .82)（visual-tuning 标准面），
+  我方实色 paper。已改。Chip 应 radius 8/高 32/12px（MuiChip），
+  我方 999px 胶囊。已改。IconButton 32×32 radius 12（MuiButtonBase）。
+- **历史侧栏形态错**：原版是 overlay Drawer
+  `min(380px,88vw)`、top 70（lg 88）、高 `calc(100dvh-82px)`、
+  ml 12、radius 16、shadow 12、默认关、选中即关；我方是常驻
+  280px 列。已改抽屉（App.jsx 默认关、scrim 关、选中关；
+  旧 `leftOpen` 存储键弃用换 `leftDrawerOpen`）。行样式按
+  MuiListItemButton（margin 4px 8px、padding 9px 8px、选中
+  alpha(primary, dark .18/light .08)+primary 字），列表 padding 10。
+- **右栏宽度**：原版 react-resizable-panels 默认 32%
+  （min 24%/max 56% 可拖），我方固定 380px。已改
+  `clamp(300px,32%,56%)`；拖拽手柄未做（残留）。
+- **右栏 Tab**：原版 Tabs/Tab minHeight 42、Tab px 10、margin
+  4px 2px、weight 700、选中 primary 字 + 3px 指示条；我方
+  34px 高、选中面板底色。已改。Card 按 MuiPaper radius 8、
+  alpha(paper,.96)（我方 radius 12 实色 panel）。Pill radius 8。
+- **消息区**：原版内容 maxWidth 1120、px 16/pt 10、行距
+  Stack 14、chatTypography 默认 13px/1.52；我方 880/18px/
+  gap 13/14px/1.62。已改。Assistant 行非卡片：radius 8、
+  alpha(paper, dark .18/light .58)、padding 6px 8px；User 是
+  右对齐气泡 maxWidth 72%、radius `14px 14px 4px 14px`、
+  alpha(primary, dark .24/light .11) 底 + alpha(primary,.46/.28)
+  边。我方双双全宽卡片。已改。
+- **输入区**：原版 dock alpha(paper,.82)、内容 1120；Composer
+  textarea radius 24（borderRadius 3）、15px/1.65（mobile 16px）、
+  minRows 3/maxRows 8。我方 radius 14、14px/1.5、880。已改
+  （min-height 92/max 248 近似 3/8 行）。控件仍在 textarea 下方
+  一行（原版内嵌底部 pb 52px，残留）。
+- **按钮/输入框**：MuiButton minHeight 36、paddingInline 16、
+  weight 700、outlined 底 alpha(panel,.4)/边 alpha(dividerBase,.24)、
+  containedPrimary 阴影 `0 8px 20px -4px alpha(primary,.24)`、
+  hover primaryDark；MuiOutlinedInput 底 alpha(panel,.4)、边
+  alpha(dividerBase,.16)、hover alpha(primary,.48)、focus primary。
+  我方 padding 6/11、无 min-height、实色。已改（小控件保留
+  size=small 指标覆盖）。
+- **杂项**：pane-head 应 42px（任务 tab 行）非 36；mention 菜单
+  radius 20/项 radius 16/minHeight 40（Composer 菜单 paper
+  2.5/项 2）；diff 增删行加 GitHub 式底色
+  rgba(46,160,67,.10)/rgba(248,81,73,.10)；Switch 按 MUI
+  58×38/thumb 20；toast radius 8；pre/part radius 8。
+
+### 9.2 MUI 7 引入评估（结论：不引入，等效 CSS 继续）
+
+- 原版依赖：`@mui/material ^7.3.5` + `@mui/icons-material ^7.3.5`
+  + `@emotion/react ^11.14` + `@emotion/styled`。
+- 现 bundle：assets/index.html 356618 B / gzip 115313 B
+  （React 19 + 自制 CSS 20.5KB）。引入 MUI 后即使 esbuild
+  tree-shaking 只打用到的组件（AppBar/Toolbar/Button/IconButton/
+  Chip/Drawer/List/TextField/Select/Tabs/Paper/Menu/Dialog/
+  Tooltip/Switch/Stack/Box/Typography 等约 25 个 + emotion
+  runtime + 图标），增量估计 +250~400KB min / +80~130KB gzip
+  （**估计值，未实测**：本机无 MUI 包，未联网安装测量；量级
+  依据为 MUI 7 组件+emotion 的常见打包体积），即 gzip 近翻倍，
+  与低配机/单文件定位冲突；首帧 parse/eval 成本同增。
+- 构建影响：web-src 新增 4 个 devDependency + package-lock
+  大幅膨胀，离线重建需预置 npm 缓存；运行时仍零 Node（esbuild
+  预编译单文件不变）。emotion 运行时注入样式与现有 CSS 变量
+  主题并存需双轨维护。
+- 等效 CSS 已能对齐本节全部静态 token（尺寸/间距/圆角/颜色/
+  alpha/阴影/字号）；MUI 独有收益是行为层：ripple、Menu/Popover
+  定位与焦点陷阱、Drawer/Modal 的 a11y 与滚动锁、Select 原生
+  下拉替代。当前缺口（原生 select、无 ripple、菜单定位自制）
+  属行为残留，非视觉 token 差距；为此付近一倍 gzip 不划算。
+  若日后要像素级菜单/对话框行为，再单独 spike 实测体积后裁定。
+
+### 9.3 残留（未修，明列）
+
+- 字体文件不捆绑（Plus Jakarta/Manrope/JetBrains Mono 仅排栈，
+  无字体机回退系统字体，字形非像素级）。
+- visual-tuning 的 backdrop blur（标准面 blurStrength 22）与
+  背景媒体层未做：无背景媒体时 alpha 面已等效，blur 无可见差；
+  主题背景图/Pet/Three 仍按 §7 不搬。
+- Composer 控件未内嵌 textarea 底部（原版 pb 52px + 圆形发送钮
+  50% radius + 阴影）；我方控件行在下方。发送/附件图标仍文字
+  字形（原版 MUI icons）。
+- 右栏拖拽改宽（ResizeHandle）、顶栏 immersive/Discord/统计/
+  CLI 切换、历史后端/日期/视图过滤、虚拟滚动/楼层导航：同 §8
+  未对齐明列，未变。
+- cursor-minimal 的 shape radius 10 与专属语义色/阴影未特判
+  （现用通用 8 与通用语义色）。
+- 浏览器真机未验（本轮仅 web-src test 1512 passed + build；
+  抽屉/浮动框架/气泡布局需真机截图复核）。

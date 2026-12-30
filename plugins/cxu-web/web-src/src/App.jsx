@@ -24,7 +24,9 @@ export default function App() {
   const [theme, setThemeState] = useState(() => themeById(store.get("theme", matchMedia("(prefers-color-scheme: light)").matches ? "codex-light" : "codex-dark")).id);
   const [split, setSplitState] = useState(() => !!store.get("split", false));
   const [rightOpen, setRightState] = useState(() => store.get("rightOpen", true));
-  const [leftOpen, setLeftOpen] = useState(() => store.get("leftOpen", true));
+  // cxu history is an overlay Drawer (closed by default),
+  // not a permanent column: WorkbenchShellExtras.
+  const [leftOpen, setLeftOpen] = useState(() => store.get("leftDrawerOpen", false));
   const [mobileLeft, setMobileLeft] = useState(false);
   const [tab, setTabState] = useState(() => store.get("tab", "relay"));
   const [sessions, setSessions] = useState([]);
@@ -430,19 +432,19 @@ export default function App() {
     catch (e) { toast(t("error") + ": " + errText(e), "error"); }
   };
 
-  const wsClass = "workspace" + (rightOpen ? "" : " no-right") + (leftOpen ? "" : " no-left");
+  const wsClass = "workspace" + (rightOpen ? "" : " no-right");
   return (
-    <div className={"app" + (mobileLeft ? " left-open" : "")}>
+    <div className={"app" + (leftOpen || mobileLeft ? " left-open" : "")}>
       <TopBar t={t} lang={lang} setLang={setLang} theme={theme} themes={THEMES} setTheme={setTheme}
         conn={conn} version={info && pick(info, "version")} split={split} setSplit={setSplit}
         rightOpen={rightOpen} setRight={setRight}
-        onLeft={() => { if (innerWidth <= 820) setMobileLeft((v) => !v); else { setLeftOpen((v) => { store.set("leftOpen", !v); return !v; }); } }}
+        onLeft={() => { if (innerWidth <= 820) setMobileLeft((v) => !v); else { setLeftOpen((v) => { store.set("leftDrawerOpen", !v); return !v; }); } }}
         onNew={onNew}
         onSettings={() => { setTab("settings"); setRight(true); }} />
       <div className={wsClass}>
         <HistorySidebar t={t} sessions={sessions} activeId={panes[0].sessionId} error={sessError}
           onNew={onNew} onRefresh={() => loadSessions()}
-          onSelect={(id) => { selectSession(panesRef.current[0], id); setMobileLeft(false); }}
+          onSelect={(id) => { selectSession(panesRef.current[0], id); setMobileLeft(false); setLeftOpen(false); store.set("leftDrawerOpen", false); }}
           onRename={onRename} onArchive={onArchive} />
         <main className={"panes" + (split ? " split" : "")}>
           {panes.slice(0, split ? 2 : 1).map((pane) => (
@@ -463,7 +465,7 @@ export default function App() {
             info={info} toast={toast} onPassword={() => boot(true)} />
         )}
       </div>
-      <div className="scrim" onClick={() => setMobileLeft(false)} />
+      <div className="scrim" onClick={() => { setMobileLeft(false); setLeftOpen(false); store.set("leftDrawerOpen", false); }} />
       <div className="toasts" aria-live="polite">
         {toasts.map((x) => <div key={x.id} className={"toast " + x.kind}>{x.msg}</div>)}
       </div>

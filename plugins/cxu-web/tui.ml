@@ -9,7 +9,10 @@ let show_status () =
 
 let turn_on port =
   let previous = Cxu_web_common.load () in
-  let state = { Cxu_web_common.enabled = true; port } in
+  let state =
+    { Cxu_web_common.enabled = true; port;
+      token = Some (Cxu_web_common.fresh_token ()) }
+  in
   match Cxu_web_common.save state with
   | Error message -> Error message
   | Ok () -> (

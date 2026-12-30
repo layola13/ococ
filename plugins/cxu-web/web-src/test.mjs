@@ -10,7 +10,7 @@ import { joinServerPath, serverFileURL, mentionFile, mentionFiles, mergeMentione
 import { createPendingTracker, normPendingForms, normPendingPerms } from "./src/lib/pending.js";
 import { applyLiveEvent } from "./src/lib/live.js";
 import { HISTORY_PAGE_SIZE, historyPath, parseHistoryPage } from "./src/lib/history.js";
-import { themeById, THEMES } from "./src/lib/theme.js";
+import { themeById, THEMES, alpha } from "./src/lib/theme.js";
 import { createTerm, feedTerm, termText, termLines, keyToPty, keyReleaseToPty, kittyFlags, KITTY_MAX_STACK, KITTY_SERIAL_MAX, parsePtyFrame, createPtyDecoder, tabPtyFrame, ptyConnectUrl, clampSize, estimateSize, color256, charWidth, resizeTerm, createTermTabs, addTermTab, setTabSession, setTabStatus, feedTab, tabFrame, selectTermTab, closeTermTab, activeTermTab, termTabTitle, failTermTab, restartTermTab, isTabLive, planTermReconnect, planTermRetry, markTabConnected, reconnectDelay, TERM_RECONNECT_MAX, takeTermReplies, takeTermClipboard, writeClipboardTexts, OSC52_MAX_B64, pasteText, focusEvent, mouseTracking, encodeMouse, createMouseGate, alternateScrollActive, createAlternateScrollGate, setTermCellSize, setTermWindowGeometry, expireSyncOutput, syncOutputActive, syncDeadline, termPresentation, presentedScrollTop, setPresentedScrollTop, SYNC_TIMEOUT_MS, SYNC_MAX_CHARS, styleCss, TERM_FG, TERM_BG, TERM_UPLOAD_MAX, shellQuotePath, termUploadInsert, termPasteFiles, termDropFiles, uploadTermFiles } from "./src/lib/terminal.js";
 
 let n = 0;
@@ -53,7 +53,10 @@ ok(classifyEvent(JSON.stringify({ type: "session.execution.started", data: { ses
 
 ok(themeById("dark").id === "codex-dark", "theme migrate dark");
 ok(themeById("nope").id === "codex-dark", "theme fallback");
-ok(THEMES.length >= 12, "theme list");
+ok(THEMES.length === 19, "theme list matches cxu theme-config");
+ok(alpha("#3A3A3A", 0.14) === "rgba(58,58,58,0.14)", "divider alpha dark");
+ok(themeById("official-black").divider === "#FFFFFF", "official-black dividerBase");
+ok(themeById("sakura-pink").muted === "#414942", "sakura textSecondary");
 const term = createTerm();
 feedTerm(term, "hello\r\nworld");
 ok(termText(term) === "hello\nworld", "term plain lines");

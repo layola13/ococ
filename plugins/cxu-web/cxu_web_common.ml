@@ -24,7 +24,7 @@ let config_dir () =
 
 let state_path () = Filename.concat (config_dir ()) "cxu-web.json"
 
-type state = { enabled : bool; port : int }
+type state = { enabled : bool; port : int; token : string option }
 
 let load () =
   try
@@ -48,8 +48,33 @@ let load () =
              match Json.as_int value with
              | Some port when port >= 1 && port <= 65535 -> port
              | _ -> 4096)
-         | None -> 4096) }
-  with _ -> { enabled = false; port = 4096 }
+         | None -> 4096);
+      token =
+        (match Json.find "token" json with
+         | Some (Json.String text) when String.length text >= 16 ->
+             Some text
+         | _ -> None) }
+  with _ -> { enabled = false; port = 4096; token = None }
+
+(* Entry token for the browser URL (user 2026-12-30): the
+   serve this plugin spawns generates a random password into
+   its log, which the browser never sees, so every front-end
+   API call 401'd. /cxu-web on rotates a token into the state
+   file and opens /cxu-web?token=...; core exchanges it for
+   the session cookie. *)
+let fresh_token () =
+  let hex = "0123456789abcdef" in
+  try
+    let ic = open_in_bin "/dev/urandom" in
+    let buf = Bytes.create 16 in
+    really_input ic buf 0 16;
+    close_in ic;
+    String.init 32 (fun i ->
+        let byte = Char.code (Bytes.get buf (i / 2)) in
+        hex.[if i mod 2 = 0 then byte lsr 4 else byte land 15])
+  with _ ->
+    let state = Random.State.make_self_init () in
+    String.init 32 (fun _ -> hex.[Random.State.int state 16])
 
 let save state =
   try
@@ -85,10 +110,14 @@ let save state =
       preserved
       @ [ ("enabled", Json.Bool state.enabled);
           ("port", Json.Number (string_of_int state.port)) ]
+      @ (match state.token with
+         | Some token -> [ ("token", Json.String token) ]
+         | None -> [])
     in
     let oc = open_out_bin (state_path ()) in
     output_string oc (Json.to_string (Json.Object fields));
     close_out oc;
+    (try Unix.chmod (state_path ()) 0o600 with _ -> ());
     Ok ()
   with exn -> Error (Printexc.to_string exn)
 
@@ -252,9 +281,14 @@ let ensure_serve port =
         with exn -> Error (Printexc.to_string exn))
 
 let url port =
-  match Image_web_preview.preview_url ~port ~path:"/cxu-web" with
+  let path =
+    match (load ()).token with
+    | Some token -> "/cxu-web?token=" ^ token
+    | None -> "/cxu-web"
+  in
+  match Image_web_preview.preview_url ~port ~path with
   | Some proxy -> proxy
-  | None -> Printf.sprintf "http://127.0.0.1:%d/cxu-web" port
+  | None -> Printf.sprintf "http://127.0.0.1:%d%s" port path
 
 let open_browser url =
   (* best effort, like the original auth login openUrl *)

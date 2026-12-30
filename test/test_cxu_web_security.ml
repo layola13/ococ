@@ -189,4 +189,27 @@ let () =
   assert_true "off after POST: status 404"
     (handle "GET" "/cxu-web/api/status" "" = None);
 
+  (* ---- entry token (user 2026-12-30 all-401) ---- *)
+  write_file state_path
+    {|{"enabled":true,"port":4096,"token":"0123456789abcdef0123456789abcdef"}|};
+  assert_true "token ok"
+    (Cxu_web.token_ok "0123456789abcdef0123456789abcdef");
+  assert_true "token wrong rejected"
+    (not (Cxu_web.token_ok "deadbeefdeadbeefdeadbeefdeadbeef"));
+  assert_true "settings GET never echoes token"
+    (not
+       (contains
+          (body_of (handle "GET" "/cxu-web/api/settings" ""))
+          "0123456789abcdef"));
+  assert_true "settings POST theme ok"
+    (status_of (post {|{"theme":"codex-dark"}|}) = 200);
+  assert_true "settings POST preserves token on disk"
+    (contains (read_file state_path) "0123456789abcdef");
+  assert_true "token still ok after settings write"
+    (Cxu_web.token_ok "0123456789abcdef0123456789abcdef");
+  write_file state_path
+    {|{"enabled":false,"port":4096,"token":"0123456789abcdef0123456789abcdef"}|};
+  assert_true "token rejected while off"
+    (not (Cxu_web.token_ok "0123456789abcdef0123456789abcdef"));
+
   print_endline "test_cxu_web_security: ok"

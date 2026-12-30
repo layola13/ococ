@@ -107,6 +107,29 @@ let enabled_state () =
 
 let enabled () = enabled_state () = `On
 
+(* One-time entry token written by /cxu-web on into the state
+   file (0600, same trust as the config dir). The URL the
+   plugin opens carries ?token=...; the serve shell route
+   exchanges a valid token for the regular session cookie
+   (Http_server), so the browser never needs the serve
+   password the plugin-spawned serve generated into its log
+   (user 2026-12-30: cxu-web opened to all-401 Disconnected).
+   The token is NOT a settings field: settings_json never
+   echoes it and a settings write preserves it on disk
+   without returning it. Rotated on every /cxu-web on. *)
+let token () =
+  match Json.find "token" (state ()) with
+  | Some (Json.String text) when String.length text >= 16 ->
+      Some text
+  | _ -> None
+
+let token_ok candidate =
+  enabled ()
+  &&
+  match token () with
+  | Some expected -> Server_auth.ct_equal candidate expected
+  | None -> false
+
 let port () =
   match Json.find "port" (state ()) with
   | Some value when valid_settings_field "port" value ->
@@ -335,9 +358,16 @@ let save_settings body =
           try
             let dir = config_dir () in
             (try Unix.mkdir dir 0o755 with _ -> ());
+            let on_disk =
+              match (merged, token ()) with
+              | Json.Object fields, Some token ->
+                  Json.Object (fields @ [ ("token", Json.String token) ])
+              | _ -> merged
+            in
             let oc = open_out_bin (state_path ()) in
-            output_string oc (Json.to_string merged);
+            output_string oc (Json.to_string on_disk);
             close_out oc;
+            (try Unix.chmod (state_path ()) 0o600 with _ -> ());
             (200, merged)
           with exn -> error 500 (Printexc.to_string exn)))
   | Ok _ -> error 400 "settings body must be a JSON object"

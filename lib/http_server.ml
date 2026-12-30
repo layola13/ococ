@@ -1221,6 +1221,27 @@ let web_ui_response ?password request =
     || normalized = "/api" || starts "/api/" || starts "/auth/"
     || normalized = "/openapi.json"
   then None
+  else if
+    normalized = "/"
+    && (request.method_ = "GET" || request.method_ = "HEAD")
+    && Cxu_web.enabled ()
+  then
+    (* cxu-web on: the serve root is the cxu front-end, not
+       the original web shell (user 2026-12-30 opened
+       localhost:<port> and got the original UI + password
+       prompt). A token query rides along so the shell route
+       can exchange it for the session cookie. Off keeps the
+       original root exactly. *)
+    let location =
+      match List.assoc_opt "token" request.query with
+      | Some token -> "/cxu-web?token=" ^ token
+      | None -> "/cxu-web"
+    in
+    Some
+      { status = 302;
+        headers =
+          [ ("location", location); ("cache-control", "no-store") ];
+        body = "" }
   else if normalized = "/cxu-web" || starts "/cxu-web/" then
     (* cxu-web plugin surface on the serve port (user
        2026-12-28): shell before auth like the original web
@@ -1229,6 +1250,62 @@ let web_ui_response ?password request =
     if Cxu_web.is_api_path normalized
        && not (authorized ?password request)
     then Some (unauthorized request)
+    else if
+      (normalized = "/cxu-web" || normalized = "/cxu-web/")
+      && (request.method_ = "GET" || request.method_ = "HEAD")
+      && (match List.assoc_opt "token" request.query with
+          | Some token -> Cxu_web.token_ok token
+          | None -> false)
+    then
+      (* Token entry (user 2026-12-30): /cxu-web on opens
+         /cxu-web?token=...; exchange it for the regular
+         session cookie and redirect to the clean URL so the
+         token leaves the address bar/history. The front-end
+         API calls then ride the cookie, no serve password
+         prompt. Invalid/absent token falls through to the
+         shell exactly as before. *)
+      let cookie_headers =
+        match password with
+        | None | Some "" -> []
+        | Some expected -> (
+            let port =
+              match !server_port with
+              | Some port -> Some port
+              | None -> (
+                  match header request "host" with
+                  | Some host -> (
+                      match String.rindex_opt host ':' with
+                      | Some i ->
+                          int_of_string_opt
+                            (String.sub host (i + 1)
+                               (String.length host - i - 1))
+                      | None -> None)
+                  | None -> None)
+            in
+            match
+              ( port,
+                Server_auth.issue_session
+                  { Server_auth.password = Some expected;
+                    username = "opencode" }
+                  ~now_ms:
+                    (int_of_float (Unix.gettimeofday () *. 1000.)) )
+            with
+            | Some port, Some session ->
+                [ ( "set-cookie",
+                    Printf.sprintf
+                      "opencode_session_%d=%s; Path=/; HttpOnly; \
+                       SameSite=Lax; Max-Age=%d"
+                      port session
+                      Server_auth.session_cookie_seconds ) ]
+            | _ -> [])
+      in
+      Some
+        { status = 302;
+          headers =
+            [ ("location", "/cxu-web");
+              ("cache-control", "no-store") ]
+            @ cookie_headers;
+          body = "" }
     else
       match
         Cxu_web.handle ~method_:request.method_ ~path:normalized
