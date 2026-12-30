@@ -3255,6 +3255,12 @@ fn sh_store_count(wt: &ShTables) -> i64 {
     return n;
 }
 
+fn sh_store_clear_cache(wt: &ShTables) -> i64 {
+    let n: i64 = len(wt.sessions);
+    wt.sessions = Vec::new();
+    return n;
+}
+
 fn sh_store_list(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, filter: &ShListFilter, desc: bool, limit: i64) -> Vec<i64> {
     // G437 list merge: backend rows not cached join the list
     // (cached wins by id).
