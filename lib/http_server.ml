@@ -830,16 +830,53 @@ let sse_headers =
 
 let stream_counter = ref 0
 
-let event_response request =
-  let types =
-    List.filter_map
-      (fun (name, value) -> if name = "types" then Some value else None)
-      request.query
+(* event.subscribe types query decode (protocol/groups/event.ts
+   EventSubscribeQuery): types is optional ArrayEnsure(Union
+   [Literals, rpc. template]), so a repeated plain key is the
+   array form and the bracket forms ParsedSearchParams nests
+   decode the same way as the model.list types / session asset
+   type family -- types[]=v and types[0]=v are array elements
+   in request order, types[foo]=v decodes types as an object
+   and fails query decode. Query keys arrive percent-decoded,
+   so encoded brackets land here too. Returns (element values
+   in request order, object-bracket key count, array form
+   present -- repeated plain or any bracket-array key). *)
+let event_types_query query =
+  let elements, objects, bracket_array =
+    List.fold_left
+      (fun (elements, objects, bracket_array) (name, value) ->
+        if name = "types" then (elements @ [ value ], objects, bracket_array)
+        else if
+          String.length name >= 7
+          && String.sub name 0 6 = "types["
+          && name.[String.length name - 1] = ']'
+        then
+          let inner = String.sub name 6 (String.length name - 7) in
+          if
+            inner = ""
+            || String.for_all (fun c -> c >= '0' && c <= '9') inner
+          then (elements @ [ value ], objects, true)
+          else (elements, objects + 1, bracket_array)
+        else (elements, objects, bracket_array))
+      ([], 0, false) query
   in
+  (elements, objects, bracket_array || List.length elements > 1)
+
+(* Effective value count for the expected-union rendering: the
+   array form renders the shorter union (par149), a lone scalar
+   or object form the longer one. *)
+let event_types_message_count (elements, objects, array_form) =
+  let count = List.length elements + objects in
+  if array_form then max 2 count else count
+
+let event_response request =
+  let decoded = event_types_query request.query in
+  let types, objects, _ = decoded in
   if
-    List.exists
-      (fun type_ -> not (Protocol.is_subscribe_event_type type_))
-      types
+    objects > 0
+    || List.exists
+         (fun type_ -> not (Protocol.is_subscribe_event_type type_))
+         types
   then
     let response =
       json_response ~status:400
@@ -849,7 +886,7 @@ let event_response request =
              ( "message",
                Json.String
                  (Protocol.event_types_expected_message_for
-                    (List.length types)) );
+                    (event_types_message_count decoded)) );
              ("kind", Json.String "Query");
            ])
     in

@@ -268,11 +268,7 @@ let failure sub = sub.failure
 (* --- types query --- *)
 
 let types_of_request (request : Http_server.request) =
-  let types =
-    request.query
-    |> List.filter_map (fun (name, value) ->
-           if name = "types" then Some value else None)
-  in
+  let types, _, _ = Http_server.event_types_query request.query in
   match types with [] -> None | _ -> Some types
 
 let invalid_types types =
@@ -280,13 +276,19 @@ let invalid_types types =
     (fun type_ -> not (Protocol.is_subscribe_event_type type_))
     types
 
+(* Query decode failure for the whole types field: an invalid
+   element value, or the object bracket form (types[foo]=v)
+   even when its value names a real type. *)
+let types_query_invalid (request : Http_server.request) =
+  let types, objects, _ = Http_server.event_types_query request.query in
+  objects > 0 || invalid_types types <> []
+
 (* Effect Schema query decode error for the types enum: the
    message is the truncated expected-union rendering. *)
-let invalid_types_response request =
+let invalid_types_response (request : Http_server.request) =
   let count =
-    match types_of_request request with
-    | Some types -> List.length types
-    | None -> 0
+    Http_server.event_types_message_count
+      (Http_server.event_types_query request.query)
   in
   let response =
     Http_server.json_response ~status:400
@@ -449,7 +451,7 @@ let serve_connection ?(heartbeat = heartbeat_interval) ?should_stop bus fd
     request =
   let types = types_of_request request in
   match types with
-  | Some types when invalid_types types <> [] ->
+  | _ when types_query_invalid request ->
       let response = invalid_types_response request in
       Http_server.write_all fd
         (Http_server.render_response
@@ -575,7 +577,7 @@ let serve_fd ?password ?(heartbeat = heartbeat_interval) ?should_stop ~bus
             in
             if is_event && Http_server.authorized ?password request then
               match types_of_request request with
-              | Some types when invalid_types types <> [] ->
+              | _ when types_query_invalid request ->
                   Http_server.write_all client
                     (Http_server.render_response
                        ~keep_alive:

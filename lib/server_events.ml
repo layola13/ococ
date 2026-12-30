@@ -2488,8 +2488,7 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                    && not (Http_server.request_site_rejected request)
                  then
                    match Server_sse.types_of_request request with
-                   | Some types
-                     when Server_sse.invalid_types types <> [] ->
+                   | _ when Server_sse.types_query_invalid request ->
                        let keep_alive =
                          Http_server.keep_alive_of_request request
                        in
