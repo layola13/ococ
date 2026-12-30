@@ -3364,6 +3364,17 @@ fn sh_exec_is_active(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, 
     return sh_strs_contains(&wt.exec_active, sid);
 }
 
+fn sh_env_get(wt: &ShTables, sid: Str) -> Vec<ShPair> {
+    let i: i64 = 0;
+    while i < len(wt.env_vars) {
+        if str_equal(wt.env_vars[i].session_id, sid) {
+            return wt.env_vars[i].vars;
+        };
+        i = i + 1;
+    }
+    return Vec::new();
+}
+
 fn sh_env_clear(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, sid: Str) {
     let kept: Vec<ShEnvEntry> = Vec::new();
     let i: i64 = 0;
