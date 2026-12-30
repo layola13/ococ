@@ -30,6 +30,11 @@ let json_of response =
   | Ok value -> value
   | Error e -> failwith (Json.error_to_string e)
 
+let contains haystack needle =
+  let h = String.length haystack and n = String.length needle in
+  let rec go i = i + n <= h && (String.sub haystack i n = needle || go (i + 1)) in
+  n = 0 || go 0
+
 let field name json = Json.find name json
 let string_field name json =
   match Json.find name json with Some (Json.String s) -> s | _ -> ""
@@ -200,4 +205,46 @@ let () =
   let location = call state "GET" "/api/location" () in
   assert_eq "location directory" "/work"
     (string_field "directory" (json_of location));
+  (* Blob.ListQuery decode (protocol/groups/blob.ts): limit is
+     NumberFromString -> PositiveInt (JS Number lexing), every
+     field scalar so a repeated key is Expected string, in schema
+     field order sessionID, mime, limit, cursor. *)
+  List.iter
+    (fun query ->
+      let r = call state "GET" ("/api/experimental/blob" ^ query) () in
+      assert_true ("blob limit parses " ^ query) (r.status = 200))
+    [ "?limit=1e1"; "?limit=2.0"; "?limit=%202"; "?limit=0x10";
+      "?limit=1e21" ];
+  List.iter
+    (fun (query, wording) ->
+      let r = call state "GET" ("/api/experimental/blob" ^ query) () in
+      assert_true ("blob limit rejects " ^ query)
+        (r.status = 400 && contains r.body wording
+         && contains r.body "\"kind\":\"Query\""))
+    [
+      ("?limit=1_0", "Expected an integer");
+      ("?limit=Infinity", "Expected an integer");
+      ("?limit=", "greater than 0");
+      ("?limit=0", "greater than 0");
+    ];
+  List.iter
+    (fun (query, field) ->
+      let r = call state "GET" ("/api/experimental/blob" ^ query) () in
+      assert_true ("blob dup " ^ field)
+        (r.status = 400 && contains r.body "Expected string"
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field)))
+    [
+      ("?sessionID=ses_a&sessionID=ses_b", "sessionID");
+      ("?mime=image/&mime=video/", "mime");
+      ("?limit=1&limit=2", "limit");
+      ("?cursor=a&cursor=b", "cursor");
+    ];
+  let r = call state "GET" "/api/experimental/blob?mime=a&mime=b&limit=abc" () in
+  assert_true "blob mime decoded before limit"
+    (r.status = 400 && contains r.body "[\\\"mime\\\"]");
+  let r =
+    call state "GET" "/api/experimental/blob?sessionID=bad&limit=abc" ()
+  in
+  assert_true "blob sessionID decoded before limit"
+    (r.status = 400 && contains r.body "[\\\"sessionID\\\"]");
   print_endline "test_server_gap ok"

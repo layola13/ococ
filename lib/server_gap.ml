@@ -10842,6 +10842,30 @@ let blob_error_response = function
   | Blob_store.Invalid_cursor -> invalid_cursor_error ()
   | Blob_store.Unavailable message -> unavailable "blob" message
 
+(* Blob.ListQuery limit: NumberFromString -> PositiveInt, so JS
+   Number lexing ("1e1", "2.0", " 2", "0x10" parse; "1_0" and
+   "Infinity" are not integers; "" is 0), no upper bound -- clamp
+   only for the OCaml int the store takes. Query decode in
+   pv_validate reports the same errors first; this keeps the
+   handler from re-deciding with int_of_string. *)
+let blob_list_limit request =
+  match Http_server.query_param request "limit" with
+  | None -> Ok 50
+  | Some text -> (
+      match Http_server.js_number_of_string text with
+      | Some value
+        when Float.is_finite value && value = Float.floor value ->
+          if value <= 0. then
+            Error
+              (pv_kind_error_early "Query"
+                 "Expected a value greater than 0\n  at [\"limit\"]")
+          else if value >= float_of_int (max_int / 2) then Ok max_int
+          else Ok (int_of_float value)
+      | _ ->
+          Error
+            (pv_kind_error_early "Query"
+               "Expected an integer\n  at [\"limit\"]"))
+
 (* handlers/blob.ts over Blob_store (core blob-store.ts): every
    operation queries blob_v2 directly; bytes live on disk under
    their hash, never in a resident collection. Without a
@@ -10854,19 +10878,9 @@ let blob_handler state request operation params =
       match operation with
       | "experimental.blob.list" -> (
           (* Query validation runs before the unsupported layer. *)
-          match Http_server.query_param request "limit" with
-          | Some text when int_of_string_opt text = None ->
-              Some
-                (pv_kind_error_early "Query"
-                   "Expected an integer\n  at [\"limit\"]")
-          | Some text
-            when (match int_of_string_opt text with
-                  | Some limit -> limit <= 0
-                  | None -> false) ->
-              Some
-                (pv_kind_error_early "Query"
-                   "Expected a value greater than 0\n  at [\"limit\"]")
-          | _ -> (
+          match blob_list_limit request with
+          | Error response -> Some response
+          | Ok _ -> (
               match Http_server.query_param request "cursor" with
               | Some cursor -> (
                   match Blob_store.anchor_of_cursor cursor with
@@ -10908,21 +10922,7 @@ let blob_handler state request operation params =
       let dir = blob_dir state in
       match operation with
       | "experimental.blob.list" -> (
-          let limit_result =
-            match Http_server.query_param request "limit" with
-            | None -> Ok 50
-            | Some text -> (
-                match int_of_string_opt text with
-                | Some limit when limit > 0 -> Ok limit
-                | Some _ ->
-                    Error
-                      (pv_kind_error_early "Query"
-                         "Expected a value greater than 0\n  at [\"limit\"]")
-                | None ->
-                    Error
-                      (pv_kind_error_early "Query"
-                         "Expected an integer\n  at [\"limit\"]"))
-          in
+          let limit_result = blob_list_limit request in
           match limit_result with
           | Error response -> Some response
           | Ok limit -> (
@@ -13312,8 +13312,32 @@ let pv_validate operation (request : Http_server.request) params =
             pv_opt_enum ~expected:"Machine.UpdateMode" [ "drain"; "force" ]
               p "mode" ])
   | "project.list" -> q_bool "archived"
-  | "experimental.blob.list" | "experimental.automation.list"
-  | "experimental.artifacts.list" -> (
+  | "experimental.blob.list" ->
+      (* Blob.ListQuery (protocol/groups/blob.ts) in schema field
+         order: sessionID, mime, limit, cursor. Every field is a
+         scalar string on the wire (limit is NumberFromString ->
+         PositiveInt, i.e. JS Number lexing), so a repeated key
+         decodes as an array and fails Expected string. *)
+      pv_first
+        [
+          q_dup "sessionID";
+          (match q "sessionID" with
+           | None -> None
+           | Some id
+             when String.length id >= 3 && String.sub id 0 3 = "ses" ->
+               None
+           | Some _ ->
+               Some
+                 (pv_kind_error "Query"
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"));
+          q_dup "mime";
+          q_dup "limit";
+          q_int "limit" ~min:1
+            ~min_message:"Expected a value greater than 0";
+          q_dup "cursor";
+        ]
+  | "experimental.automation.list" | "experimental.artifacts.list" -> (
       match q "sessionID" with
       | None -> None
       | Some id
