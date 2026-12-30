@@ -6296,6 +6296,36 @@ fn sh_snap_capture(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb
 }
 
 fn sh_snap_restore(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, pairs: &Vec<ShPair>) {
+    if wd.real_clock == 1 {
+        let i: i64 = 0;
+        while i < len(pairs) {
+            let file: Str = pairs[i].k;
+            let tree: Str = pairs[i].v;
+            if sh_contains(file, sh_s("../")) || sh_starts_with(file, sh_s("/")) {
+                sh_log(wc, wd, wt, wa, wb, sh_cat(sh_s("Path escapes the project: "), file));
+            } else {
+                let argv: Vec<Str> = Vec::new();
+                argv.push(sh_s("git"));
+                argv.push(sh_s("-C"));
+                argv.push(wd.cwd);
+                argv.push(sh_s("checkout"));
+                argv.push(tree);
+                argv.push(sh_s("--"));
+                argv.push(file);
+                let r: ShExecOut = sh_exec_capture(&argv);
+                if r.rc != 0 || r.code != 0 {
+                    // Absent in tree: remove working copy like oracle.
+                    let argv2: Vec<Str> = Vec::new();
+                    argv2.push(sh_s("rm"));
+                    argv2.push(sh_s("-f"));
+                    argv2.push(sh_cat3(wd.cwd, sh_s("/"), file));
+                    sh_exec_capture(&argv2);
+                };
+            };
+            i = i + 1;
+        }
+        return;
+    };
     let line: Str = sh_s("snapshot_restore");
     let i: i64 = 0;
     while i < len(pairs) {
