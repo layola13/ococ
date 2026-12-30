@@ -1526,6 +1526,9 @@ fn h_part_18(host: &HsHost) {
 fn main() {
     let host: HsHost = hs_host_new();
     host.socket_mode = 0;
+    host.web_assets = Vec::new();
+    host.web_assets.push(hs_pair(hs_s("index.html"), hs_s("STUB-INDEX")));
+    host.web_assets.push(hs_pair(hs_s("app.js"), hs_s("STUB-JS")));
     host.exe_name = hs_s("/hs/oracle/oracle");
     host.argv0 = hs_s("/hs/oracle/oracle");
     host.cwd = hs_s("/hs/oracle");

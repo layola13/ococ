@@ -41,6 +41,7 @@
 @import "../../server_auth/src/server_auth.sla";
 @import "../../float_bits_util/src/float_bits_util.sla";
 @import "sa_std/net.sai";
+@import "../../web_bundle/src/web_bundle.sla";
 
 // ---- small helpers ----
 
@@ -1316,9 +1317,15 @@ struct HsHost {
 }
 
 fn hs_host_new() -> HsHost {
+    // G392: fresh host serves the real embedded Web_bundle.files;
+    // the differential harness resets to the oracle stub bundle.
     let assets: Vec<HsPair> = Vec::new();
-    assets.push(hs_pair(hs_s("index.html"), hs_s("STUB-INDEX")));
-    assets.push(hs_pair(hs_s("app.js"), hs_s("STUB-JS")));
+    let bundle: Vec<WbFile> = wb_files();
+    let bi: i64 = 0;
+    while bi < len(bundle) {
+        assets.push(hs_pair(bundle[bi].path, bundle[bi].content));
+        bi = bi + 1;
+    }
     return HsHost {
         server_port: None,
         stream_counter: 0,
