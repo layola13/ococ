@@ -22464,7 +22464,10 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
           in
           dock
           @ List.map (Tui.pad width) composer_top
-          @ composer @ [ Tui.pad width "" ]
+          @ composer
+          @ List.map (Tui.pad width)
+              (slot_compose state "session.preview" [])
+          @ [ Tui.pad width "" ]
         else if visible_form state <> None then
           List.map (Tui.pad width) composer_top
           @ composer
@@ -22485,6 +22488,12 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
           dock
           @ List.map (Tui.pad width) composer_top
           @ composer @ prompt @ prompt_footer
+          (* session.preview (user 2026-12-30): swarm 4-line
+             preview lives in its coordinator session under
+             the composer, never on home/new conversation;
+             the plugin claim is session-bound *)
+          @ List.map (Tui.pad width)
+              (slot_compose state "session.preview" [])
           @ [ Tui.pad width "" ]
       in
       (* routes/session: height-1 row under the scrollbox,
@@ -29469,14 +29478,14 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                 then Some "plugin.command:cxu-replay"
                                 else None)
                in
-               let home_preview_command =
+               let session_preview_command =
                  if
-                   (not (is_home state)) || state.dialog <> None
+                   is_home state || state.dialog <> None
                    || state.panel <> None
                    || not
                         (List.exists
                            (fun (_, path, text) ->
-                             path = "home.preview" && String.trim text <> "")
+                             path = "session.preview" && String.trim text <> "")
                            state.screens.plugin_slot_texts)
                  then None
                  else
@@ -29500,7 +29509,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    | _ -> None
                in
                match
-                 (match home_preview_command with
+                 (match session_preview_command with
                   | Some _ as c -> c
                   | None -> plugin_sidebar_command)
                with

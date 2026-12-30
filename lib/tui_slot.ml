@@ -214,6 +214,7 @@ let mounted_paths ~home ~sidebar =
   @ (if home then
        [ "home.footer"; "home.footer.status"; "home.preview" ]
      else [])
-  @ (if home then [] else [ "session.composer.top"; "session.panel" ])
+  @ (if home then []
+     else [ "session.composer.top"; "session.panel"; "session.preview" ])
   @ if (not home) && sidebar then [ "sidebar.content"; "sidebar.footer" ]
     else []

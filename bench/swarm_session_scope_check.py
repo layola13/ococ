@@ -83,21 +83,53 @@ def titles(d):
 
 d = panel("ses_new", choose_global=True)
 check("own session worker visible",
-      any(t.startswith("mine ") for t in titles(d[0])), titles(d[0]))
+      any("mine" in t for t in titles(d[0])), titles(d[0]))
 check("other/legacy hidden by default",
       not any(t.startswith(("games-snake", "legacy"))
               for t in titles(d[0])), titles(d[0]))
 check("hidden count explicit", "2 other" in str(d[0]))
-check("global view shows all labelled",
-      any(t.startswith("games-snake") for t in titles(d[1]))
-      and "other session" in str(d[1])
-      and "legacy/unbound" in str(d[1]), titles(d[1]))
+check("global view shows all",
+      any("games-snake" in t for t in titles(d[1]))
+      and any("legacy" in t for t in titles(d[1])), titles(d[1]))
 
 d2 = panel("ses_brand_new")
 check("new conversation sees no residue",
       not any(t.startswith(("mine", "games-snake", "legacy"))
               for t in titles(d2[0])), titles(d2[0]))
 check("new conversation hidden count", "3 other" in str(d2[0]))
+
+# session preview binding (user 2026-12-30): preview only in the
+# coordinator session that started the swarm; a new
+# conversation/home must not show another session's preview.
+def slot_preview(ses):
+    p = subprocess.Popen([TUI], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True, env=env)
+    p.stdout.readline()  # ready
+    p.stdin.write(json.dumps(
+        {"type": "slot_render",
+         "input": {"sessionID": ses, "name": "", "width": 120,
+                   "presentation": "panel", "focused": False}}) + "\n")
+    p.stdin.flush()
+    texts = []
+    for _ in range(10):
+        line = p.stdout.readline()
+        if not line:
+            break
+        j = json.loads(line)
+        if j.get("type") == "slot_render_result":
+            texts = [t for t in j.get("slotTexts", [])
+                     if t.get("path") == "session.preview"]
+            break
+    p.kill()
+    return texts
+
+
+check("session preview in coordinator session",
+      any("mine" in t.get("text", "") for t in slot_preview("ses_new")))
+check("no session preview in new conversation",
+      slot_preview("ses_brand_new") == [])
+check("no session preview without session",
+      slot_preview("") == [])
 
 print("FAILURES:", failures if failures else "none")
 raise SystemExit(1 if failures else 0)

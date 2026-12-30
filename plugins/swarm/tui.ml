@@ -2185,20 +2185,17 @@ let compute_slot_texts () =
             String.concat "\n" (header :: rows) );
         ]
     in
-    (* home preview (user 2026-12-28, agy home): 4 lines
+    (* session preview (user 2026-12-28 4 lines; moved
+       2026-12-30 into the coordinator session, not home):
        under the composer -- coordinator latest post +
        posts count, then 3 worker action/elapsed rows,
        more-fold line after; no swarm, no rows. Rides the
        same cached slot poll, never blocks first frame. *)
-    let preview_visible =
-      if visible <> [] then visible
-      else
-        List.filter
-          (fun (w : S.worker) ->
-            w.state = "running" || w.state = "creating"
-            || w.state = "queued")
-          st.workers
-    in
+    (* preview is bound to the coordinator session like
+       indicator/sidebar: a new conversation / home must
+       not show another session's swarm (user 2026-12-30).
+       No fallback to all running workers. *)
+    let preview_visible = visible in
     let preview =
       if preview_visible = [] then []
       else
@@ -2276,7 +2273,7 @@ let compute_slot_texts () =
         in
         [
           ( "append",
-            "home.preview",
+            "session.preview",
             String.concat "\n" (coord_line :: worker_lines @ more) );
         ]
     in
@@ -2381,7 +2378,7 @@ let () =
           };
         ];
       toasts = [];
-      slots = [ "append:prompt.footer.indicator"; "append:sidebar.content"; "append:home.preview" ];
+      slots = [ "append:prompt.footer.indicator"; "append:sidebar.content"; "append:session.preview" ];
       slot_texts = slot_texts ();
       on_cleanup = (fun () -> ());
     }
