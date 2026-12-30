@@ -6305,6 +6305,17 @@ fn sh_snap_restore(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb
     sh_log(wc, wd, wt, wa, wb, line);
 }
 
+fn sh_parse_i64(s: Str) -> i64 {
+    let v: i64 = 0;
+    let i: i64 = 0;
+    while i < sh_len(s) {
+        let b: i64 = sh_byte(s, i);
+        if b >= 48 && b <= 57 { v = v * 10 + (b - 48); };
+        i = i + 1;
+    }
+    return v;
+}
+
 fn sh_snap_diff(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, from: Str, to_: Str, paths: &Vec<Str>, has_paths: bool, has_context: bool, context: i64) -> ShSnapDiffRes {
     let line: Str = sh_cat4(sh_s("snapshot_diff from="), from, sh_s(" to="), to_);
     if has_context {
@@ -6318,6 +6329,51 @@ fn sh_snap_diff(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &
         i = i + 1;
     }
     sh_log(wc, wd, wt, wa, wb, line);
+    if wd.real_clock == 1 {
+        if has_paths && len(paths) == 0 {
+            return ShSnapDiffRes { ok: true, diffs: Vec::new(), error: str_empty() };
+        };
+        let argv: Vec<Str> = Vec::new();
+        argv.push(sh_s("git"));
+        argv.push(sh_s("-C"));
+        argv.push(wd.cwd);
+        argv.push(sh_s("diff"));
+        argv.push(sh_s("--numstat"));
+        argv.push(from);
+        argv.push(to_);
+        let r: ShExecOut = sh_exec_capture(&argv);
+        if r.rc != 0 || r.code != 0 {
+            return ShSnapDiffRes { ok: false, diffs: Vec::new(), error: sh_s("Project is not a Git repository") };
+        };
+        let diffs: Vec<ShFileDiff> = Vec::new();
+        let lines: Vec<Str> = sh_split_char(r.stdout, 10);
+        let li: i64 = 0;
+        while li < len(lines) {
+            let parts: Vec<Str> = sh_split_char(lines[li], 9);
+            if len(parts) >= 3 {
+                let file: Str = parts[2];
+                let pargv: Vec<Str> = Vec::new();
+                pargv.push(sh_s("git"));
+                pargv.push(sh_s("-C"));
+                pargv.push(wd.cwd);
+                pargv.push(sh_s("diff"));
+                pargv.push(from);
+                pargv.push(to_);
+                pargv.push(sh_s("--"));
+                pargv.push(file);
+                let pr: ShExecOut = sh_exec_capture(&pargv);
+                diffs.push(ShFileDiff {
+                    file: file,
+                    patch: pr.stdout,
+                    additions: sh_parse_i64(parts[0]),
+                    deletions: sh_parse_i64(parts[1]),
+                    status: sh_s("modified"),
+                });
+            };
+            li = li + 1;
+        }
+        return ShSnapDiffRes { ok: true, diffs: diffs, error: str_empty() };
+    };
     if has_paths && len(paths) == 0 {
         return ShSnapDiffRes { ok: true, diffs: Vec::new(), error: str_empty() };
     };
