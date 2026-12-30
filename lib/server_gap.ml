@@ -13193,6 +13193,18 @@ let pv_validate operation (request : Http_server.request) params =
                     || (c >= 'A' && c <= 'Z')
                     || (c >= '0' && c <= '9') || c = '_' || c = '-')
                   name ->
+          (* mcp.client query (protocol/groups/mcp.ts) adds
+             optional ticket String after name; clientToken
+             has no ticket field, so ticket keys there stay
+             unknown and ignored. Ticket is a scalar on the
+             wire, so a repeated or bracket key (ticket[]=,
+             ticket[0]=, ticket[foo]=, plain+bracket mixes)
+             decodes as an array/object and fails Expected
+             string before the handler -- not ignored on
+             bracket-only, no first-value consume on a dup
+             -- same wording as the duplicate-name case
+             (par170). Location (generic layer) and name
+             report first, schema field order. *)
           if operation = "experimental.mcp.client" then
             q_scalar "ticket" "string"
           else None
