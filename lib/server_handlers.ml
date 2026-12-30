@@ -6582,7 +6582,30 @@ let pv_validate operation (request : Http_server.request) =
         q_error "Expected \"true\" | \"false\"\n  at [\"includePrompt\"]"
       else q_bool "includePrompt"
   | "experimental.session.log" ->
-      pv_first [ q_int_range "after" ~min:0 ~max:max_int; q_bool "follow" ]
+      (* Session-log query decode (protocol/groups/session.ts
+         session.log) in schema field order -- after optional
+         NumberFromString to Event.Seq (Int >= 0), follow
+         optional BooleanFromString. Scalar fields reject
+         repeated and bracket keys before the single-value
+         checks (Expected string for the number field, same
+         convention as session.asset limit; Expected
+         "true" | "false" for the boolean field, same as
+         session.asset counts/distinct) and ahead of the
+         handler, so a bad query beats SessionNotFoundError. *)
+      let q_scalar name expected =
+        if query_dup request name || query_bracket request name then
+          q_error (Printf.sprintf "Expected %s\n  at [%S]" expected name)
+        else None
+      in
+      pv_first
+        [
+          (match q_scalar "after" "string" with
+           | Some _ as error -> error
+           | None -> q_int_range "after" ~min:0 ~max:max_int);
+          (match q_scalar "follow" "\"true\" | \"false\"" with
+           | Some _ as error -> error
+           | None -> q_bool "follow");
+        ]
   | "session.diff" ->
       (* Diff query decode (protocol/groups/session.ts
          session.diff) in schema field order -- from/to optional

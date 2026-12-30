@@ -2401,6 +2401,14 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                      when route.operation = "experimental.session.log"
                           && Http_server.query_param request "follow"
                              = Some "true"
+                          (* Query decode runs before the handler in
+                             the original, so a repeated/bracket
+                             after/follow (or any bad query) must
+                             fall through to the handler's Query 400
+                             instead of opening the live tail. *)
+                          && Server_handlers.pv_validate
+                               "experimental.session.log" request
+                             = None
                           && Http_server.authorized ?password request
                           && not (Http_server.request_site_rejected request)
                      ->
