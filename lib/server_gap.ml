@@ -13554,13 +13554,26 @@ let pv_validate operation (request : Http_server.request) params =
   | "experimental.machine.file.ticket"
   | "experimental.machine.file.read"
   | "experimental.machine.file.list" ->
+      (* FileQuery (protocol/groups/machine.ts): path required
+         String; FileReadQuery spreads it then adds ticket
+         optional String, so schema field order is path, then
+         ticket (read only -- ticket is an unknown key on
+         ticket/list and ignored there). Both scalar on the
+         wire, so a repeated or bracket key decodes as an
+         array/object and fails Expected string at its field,
+         before the handler's machines gate / ticket check. A
+         wholly absent path still fails Missing key, ahead of
+         any ticket error. *)
       pv_first
         [
-          q_dup "path";
+          q_scalar "path" "string";
           (match q "path" with
            | None ->
                Some (pv_kind_error "Query" "Missing key\n  at [\"path\"]")
            | Some _ -> None);
+          (if operation = "experimental.machine.file.read" then
+             q_scalar "ticket" "string"
+           else None);
         ]
   | "experimental.machine.update" ->
       with_payload (fun p ->
