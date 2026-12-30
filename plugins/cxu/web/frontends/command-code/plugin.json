@@ -1,0 +1,25 @@
+{
+  "capabilities": {
+    "compaction": false,
+    "fileParts": false,
+    "history": true,
+    "mcp": true,
+    "permissionRoundTrips": false,
+    "skills": true,
+    "slashCommandForwarding": false
+  },
+  "defaultInstalled": false,
+  "displayName": "Command Code",
+  "id": "command-code",
+  "kind": "backend",
+  "presentation": {
+    "icon": "/icons/command-code.svg",
+    "label": "Command Code",
+    "labelKey": "cliBackend.command-code"
+  },
+  "sides": {
+    "server": false,
+    "web": true
+  },
+  "version": "0.1.0"
+}

@@ -1,0 +1,25 @@
+{
+  "capabilities": {
+    "compaction": false,
+    "fileParts": false,
+    "history": true,
+    "mcp": true,
+    "permissionRoundTrips": false,
+    "skills": false,
+    "slashCommandForwarding": false
+  },
+  "defaultInstalled": false,
+  "displayName": "FreeHand",
+  "id": "freehand",
+  "kind": "backend",
+  "presentation": {
+    "icon": "/icons/freehand.svg",
+    "label": "FreeHand",
+    "labelKey": "cliBackend.freehand"
+  },
+  "sides": {
+    "server": false,
+    "web": true
+  },
+  "version": "0.1.0"
+}

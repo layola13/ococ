@@ -1,0 +1,25 @@
+{
+  "capabilities": {
+    "compaction": true,
+    "fileParts": true,
+    "history": true,
+    "mcp": true,
+    "permissionRoundTrips": true,
+    "skills": true,
+    "slashCommandForwarding": true
+  },
+  "defaultInstalled": false,
+  "displayName": "Kilo",
+  "id": "kilo",
+  "kind": "backend",
+  "presentation": {
+    "icon": "/icons/kilo.svg",
+    "label": "Kilo",
+    "labelKey": "cliBackend.kilo"
+  },
+  "sides": {
+    "server": false,
+    "web": true
+  },
+  "version": "0.1.0"
+}

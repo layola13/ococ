@@ -1,0 +1,663 @@
+/*
+ * ChatGPT-themed token layer — reverse-engineered 1:1 from the official Codex Desktop
+ * app.asar tokens (webview/assets/app-c3q5-iHC.css).
+ *
+ * The official app maps every --color-token-* to its --vscode-* equivalent and composes
+ * Tailwind utilities (text-token-text-primary, bg-token-bg-secondary, border-token-border,
+ * text-size-chat, …). codex-react-ui has neither Tailwind nor --vscode-* vars, so this file
+ * reimplements the same token vocabulary as plain CSS variables + utility classes scoped to
+ * the .cgpt-root container. The class names mirror the official Tailwind selectors exactly,
+ * so the className strings used in ChatGptShell.tsx stay byte-identical to the asar bundle.
+ */
+
+/* ------------------------------------------------------------------ *
+ * Token variables — light (chatgpt palette)                          *
+ * ------------------------------------------------------------------ */
+:where(.cgpt-root),
+:where(.cgpt-root) :where(*) {
+  --color-token-foreground: #0d0d0d;
+  --color-token-text-primary: var(--color-token-foreground);
+  --color-token-text-secondary: color-mix(in srgb, var(--color-token-foreground) 65%, transparent);
+  --color-token-text-tertiary: color-mix(in srgb, var(--color-token-foreground) 45%, transparent);
+  --color-token-text-link-foreground: #10a37f;
+  --color-token-link: var(--color-token-text-link-foreground);
+  --color-token-conversation-body: color-mix(in oklab, var(--color-token-foreground) 60%, transparent);
+  --color-token-conversation-header: color-mix(in oklab, var(--color-token-foreground) 30%, transparent);
+  --color-token-conversation-summary-leading: color-mix(in oklab, var(--color-token-description-foreground) 90%, transparent);
+  --color-token-conversation-summary-trailing: color-mix(in oklab, var(--color-token-foreground) 40%, transparent);
+  --color-token-description-foreground: color-mix(in srgb, var(--color-token-foreground) 70%, transparent);
+  --color-token-dropdown-foreground: #0d0d0d;
+
+  --color-token-bg-primary: #ffffff;
+  --color-token-bg-secondary: color-mix(in srgb, var(--color-token-bg-primary) 96%, var(--color-token-foreground));
+  --color-token-bg-tertiary: color-mix(in srgb, var(--color-token-bg-primary) 90%, var(--color-token-foreground));
+  --color-token-main-surface-primary: #ffffff;
+  --color-token-dropdown-background: #ffffff;
+  --color-token-input-background: #ffffff;
+  --color-token-list-hover-background: rgba(0, 0, 0, 0.04);
+  --color-token-side-bar-background: #ffffff;
+  --color-token-button-foreground: #ffffff;
+
+  --color-token-border: color-mix(in oklab, var(--color-token-foreground) 8%, transparent);
+  --color-token-border-default: var(--color-token-border);
+  --color-token-border-light: color-mix(in oklab, var(--color-token-foreground) 5%, transparent);
+  --color-token-border-heavy: color-mix(in oklab, var(--color-token-foreground) 12%, transparent);
+
+  --color-token-focus-border: #10a37f;
+  --color-token-error-foreground: #ef4146;
+  --color-token-input-placeholder-foreground: color-mix(in srgb, var(--color-token-foreground) 40%, transparent);
+  --color-token-charts-red: #ef4146;
+  --color-token-charts-green: #10a37f;
+  --color-token-charts-yellow: #d39e00;
+
+  --codex-chat-font-size: 16px;
+
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
+  --radius-full: 9999px;
+  --spacing: 0.25rem;
+  --spacing-token-button-composer: calc(var(--spacing) * 7); /* 28px - matches official .size-token-button-composer */
+  --spacing-token-button-composer-sm: calc(var(--spacing) * 5);
+  --radius-token-composer-single-line: calc(var(--spacing) * 5.5);
+
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Manrope", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* ------------------------------------------------------------------ *
+ * Token variables — dark scheme (when system or user picks dark)     *
+ * ------------------------------------------------------------------ */
+:where([data-color-scheme="codex-dark"]) :where(.cgpt-root),
+:where([data-color-scheme="codex-dark"]) :where(.cgpt-root) :where(*),
+:where([data-color-scheme="official-black"]) :where(.cgpt-root),
+:where([data-color-scheme="official-black"]) :where(.cgpt-root) :where(*) {
+  --color-token-foreground: #ececec;
+  --color-token-text-primary: var(--color-token-foreground);
+  --color-token-text-secondary: color-mix(in srgb, var(--color-token-foreground) 65%, transparent);
+  --color-token-text-tertiary: color-mix(in srgb, var(--color-token-foreground) 45%, transparent);
+  --color-token-description-foreground: color-mix(in srgb, var(--color-token-foreground) 70%, transparent);
+  --color-token-bg-primary: #212121;
+  --color-token-main-surface-primary: #212121;
+  --color-token-dropdown-background: #2a2a2a;
+  --color-token-input-background: #1c1c1c;
+  --color-token-list-hover-background: rgba(255, 255, 255, 0.06);
+  --color-token-side-bar-background: #171717;
+  --color-token-button-foreground: #171717;
+  --color-token-border: color-mix(in oklab, var(--color-token-foreground) 14%, transparent);
+  --color-token-border-default: var(--color-token-border);
+  --color-token-border-light: color-mix(in oklab, var(--color-token-foreground) 10%, transparent);
+  --color-token-border-heavy: color-mix(in oklab, var(--color-token-foreground) 18%, transparent);
+}
+
+/* conversation text base */
+.chatgpt-conversation-body,
+.chatgpt-text {
+  font-family: var(--font-sans);
+  font-size: var(--codex-chat-font-size);
+  line-height: 1.6;
+}
+
+.text-token-foreground { color: var(--color-token-foreground); }
+.text-token-text-primary { color: var(--color-token-text-primary); }
+.text-token-text-secondary { color: var(--color-token-text-secondary); }
+.text-token-text-tertiary { color: var(--color-token-text-tertiary); }
+.text-token-description-foreground { color: var(--color-token-description-foreground); }
+.text-token-conversation-body { color: var(--color-token-conversation-body); }
+.text-token-conversation-summary-leading { color: var(--color-token-conversation-summary-leading); }
+.text-token-conversation-summary-trailing { color: var(--color-token-conversation-summary-trailing); }
+.text-token-error-foreground { color: var(--color-token-error-foreground); }
+.text-token-link { color: var(--color-token-link); }
+.text-token-input-placeholder-foreground { color: var(--color-token-input-placeholder-foreground); }
+.text-token-charts-red { color: var(--color-token-charts-red); }
+.text-token-charts-green { color: var(--color-token-charts-green); }
+.text-token-charts-yellow { color: var(--color-token-charts-yellow); }
+
+.bg-token-bg-primary { background-color: var(--color-token-bg-primary); }
+.bg-token-bg-secondary { background-color: var(--color-token-bg-secondary); }
+.bg-token-bg-tertiary { background-color: var(--color-token-bg-tertiary); }
+.bg-token-main-surface-primary { background-color: var(--color-token-main-surface-primary); }
+.bg-token-dropdown-background { background-color: var(--color-token-dropdown-background); }
+.bg-token-input-background { background-color: var(--color-token-input-background); }
+.bg-token-list-hover-background { background-color: var(--color-token-list-hover-background); }
+.bg-token-foreground { background-color: var(--color-token-foreground); }
+.bg-token-text-tertiary { background-color: var(--color-token-text-tertiary); }
+
+.border-token-border { border-color: var(--color-token-border); }
+.border-token-border-default { border-color: var(--color-token-border-default); }
+.border-token-border-light { border-color: var(--color-token-border-light); }
+.border-token-border-heavy { border-color: var(--color-token-border-heavy); }
+.border-token-bg-primary { border-color: var(--color-token-bg-primary); }
+
+.decoration-token-link { text-decoration-color: var(--color-token-link); }
+.decoration-token-text-primary { text-decoration-color: var(--color-token-text-primary); }
+.decoration-token-text-tertiary { text-decoration-color: var(--color-token-text-tertiary); }
+.ring-token-focus-border { --tw-ring-color: var(--color-token-focus-border); }
+.focus\:ring-token-focus-border:focus-visible { box-shadow: 0 0 0 2px var(--color-token-focus-border); outline: none; }
+.focus\:ring-2:focus-visible { box-shadow: 0 0 0 2px var(--tw-ring-color, var(--color-token-focus-border)); outline: none; }
+.focus-visible\:ring-token-focus-border:focus-visible { box-shadow: 0 0 0 2px var(--color-token-focus-border); outline: none; }
+
+/* text-size-* — official sizing tokens */
+.text-size-chat { font-size: var(--codex-chat-font-size); }
+.text-size-chat-sm { font-size: calc(var(--codex-chat-font-size) - 2px); }
+.text-size-code-sm { font-size: 12.5px; }
+.text-xs { font-size: 0.75rem; line-height: 1rem; }
+.text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+.text-base { font-size: 1rem; line-height: 1.5rem; }
+
+.font-medium { font-weight: 500; }
+.font-semibold { font-weight: 600; }
+.tracking-wide { letter-spacing: 0.025em; }
+.uppercase { text-transform: uppercase; }
+.whitespace-pre-wrap { white-space: pre-wrap; }
+.whitespace-nowrap { white-space: nowrap; }
+.whitespace-normal { white-space: normal; }
+.break-words { overflow-wrap: break-word; }
+.break-all { word-break: break-all; }
+.line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.line-clamp-5 { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.min-w-0 { min-width: 0; }
+.min-w-\[6rem\] { min-width: 6rem; }
+.shrink-0 { flex-shrink: 0; }
+.flex-1 { flex: 1 1 0%; }
+.basis-\[calc\(\(100\%_-_1rem\)\/2\)\] { flex-basis: calc((100% - 1rem) / 2); }
+
+/* layout helpers used by official chat code */
+.flex { display: flex; }
+.inline-flex { display: inline-flex; }
+.flex-col { flex-direction: column; }
+.items-center { align-items: center; }
+.items-start { align-items: flex-start; }
+.justify-center { justify-content: center; }
+.justify-end { justify-content: flex-end; }
+.gap-0\.5 { gap: 0.125rem; }
+.gap-1 { gap: 0.25rem; }
+.gap-1\.5 { gap: 0.375rem; }
+.gap-2 { gap: 0.5rem; }
+.gap-3 { gap: 0.75rem; }
+.gap-4 { gap: 1rem; }
+.mx-auto { margin-left: auto; margin-right: auto; }
+.mx-1\.5 { margin-left: 0.375rem; margin-right: 0.375rem; }
+.mx-3\.5 { margin-left: 0.875rem; margin-right: 0.875rem; }
+.mb-0 { margin-bottom: 0; }
+.mb-1 { margin-bottom: 0.25rem; }
+.mb-1\.5 { margin-bottom: 0.375rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.mb-3 { margin-bottom: 0.75rem; }
+.mb-4 { margin-bottom: 1rem; }
+.mt-0 { margin-top: 0; }
+.mt-1 { margin-top: 0.25rem; }
+.mt-2 { margin-top: 0.5rem; }
+.mt-3 { margin-top: 0.75rem; }
+.my-3 { margin-top: 0.75rem; margin-bottom: 0.75rem; }
+.mt-\[var\(--padding-row-x\)\] { margin-top: var(--padding-row-x, 0.5rem); }
+.pt-1 { padding-top: 0.25rem; }
+.pb-3 { padding-bottom: 0.75rem; }
+.px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+.px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+.px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+.px-4 { padding-left: 1rem; padding-right: 1rem; }
+.py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+.py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+.py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.py-6 { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+
+.rounded { border-radius: var(--radius-xs); }
+.rounded-sm { border-radius: var(--radius-sm); }
+.rounded-md { border-radius: var(--radius-md); }
+.rounded-lg { border-radius: var(--radius-lg); }
+.rounded-xl { border-radius: var(--radius-xl); }
+.rounded-2xl { border-radius: var(--radius-2xl); }
+.rounded-3xl { border-radius: var(--radius-3xl); }
+.rounded-full { border-radius: var(--radius-full); }
+
+.border { border-width: 1px; border-style: solid; }
+.border-0 { border-width: 0; border-style: solid; }
+.border-t { border-top-width: 1px; }
+.border-b { border-bottom-width: 1px; }
+.border-l { border-left-width: 2px; }
+.backdrop-blur-sm { backdrop-filter: blur(4px); }
+.bg-transparent { background-color: transparent; }
+.text-start { text-align: start; }
+.text-end { text-align: end; }
+.text-center { text-align: center; }
+.relative { position: relative; }
+.absolute { position: absolute; }
+.cursor-default { cursor: default; }
+.cursor-interaction { cursor: pointer; }
+.select-none { user-select: none; }
+.transition-transform { transition-property: transform; transition-duration: 0.15s; } /* legacy: ChatGptShell uses scoped .cgpt-root .transition-transform 300ms */
+.duration-basic { transition-duration: 0.15s; }
+.rotate-0 { transform: rotate(0deg); }
+.rotate-90 { transform: rotate(90deg); }
+.icon-2xs { width: 12px; height: 12px; }
+.icon-xs { width: 14px; height: 14px; }
+.icon-base, .icon-xxs { width: 16px; height: 16px; }
+.size-5 { width: 1.25rem; height: 1.25rem; }
+.size-8 { width: 2rem; height: 2rem; }
+.size-6 { width: 1.5rem; height: 1.5rem; }
+.h-6 { height: 1.5rem; }
+.w-6 { width: 1.5rem; }
+.w-full { width: 100%; }
+.w-fit { width: fit-content; }
+.max-w-full { max-width: 100%; }
+.max-w-\[40rem\] { max-width: 40rem; }
+.max-w-\[36rem\] { max-width: 36rem; }
+.max-w-\[320px\] { max-width: 320px; }
+.min-w-\[2ch\] { min-width: 2ch; }
+.no-drag { -webkit-app-region: no-drag; app-region: no-drag; }
+.electron\:rounded-md { border-radius: var(--radius-md); }
+.electron\:p-1 { padding: 0.25rem; }
+
+/* official composer/turn named classes */
+.chatgpt-conversation { display: flex; flex-direction: column; }
+.chatgpt-conversation-turn { margin-block: 0.5rem; }
+.chatgpt-conversation-turn-id { font-size: 0; }
+.chatgpt-reasoning-group { margin: 0.5rem 0; }
+.chatgpt-reasoning-disclosure-body { font-size: 0.875rem; color: var(--color-token-text-secondary); }
+.chatgpt-writing-block { font-size: var(--codex-chat-font-size); color: var(--color-token-foreground); }
+.chatgpt-citation { font-size: 0.875rem; }
+.chatgpt-subagent-activity { font-size: 0.875rem; color: var(--color-token-text-secondary); }
+.chatgpt-subagent-final-response { color: var(--color-token-text-primary); }
+.chatgpt-tool-approval { background: var(--color-token-bg-secondary); border: 1px solid var(--color-token-border-light); border-radius: var(--radius-lg); }
+.chatgpt-submit { color: var(--color-token-foreground); }
+.chatgpt-content-reference-card { border: 1px solid var(--color-token-border-light); border-radius: var(--radius-lg); background: var(--color-token-bg-secondary); }
+.chatgpt-product-card { border: 1px solid var(--color-token-border-heavy); border-radius: var(--radius-xl); background: var(--color-token-main-surface-primary); }
+.chatgpt-file { font-size: 0.875rem; }
+.chatgpt-nav-list { list-style: none; padding: 0; margin: 0; }
+.chatgpt-entity { font-size: 0.875rem; }
+
+@keyframes retry-error-breathe {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+/* reasoning shimmer (matches thinking-shimmer-B4itvvEe.js visual) */
+@keyframes cgpt-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.chatgpt-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-token-text-secondary) 0%, transparent),
+    color-mix(in srgb, var(--color-token-text-secondary) 35%, transparent),
+    color-mix(in srgb, var(--color-token-text-secondary) 0%, transparent)
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cgpt-shimmer 1.4s ease-in-out infinite;
+}
+
+/* thread-scroll-container — official scroll anchor */
+.thread-scroll-container { scroll-margin-top: 0.5rem; }
+
+/* live blink caret (token streaming indicator) */
+@keyframes cgpt-blink { 50% { opacity: 0; } }
+.cgpt-blink { animation: cgpt-blink 1s steps(2) infinite; }
+
+/* ------------------------------------------------------------------ *
+ * Home hero + composer mode-toggle tokens (1:1 official chat-home-hero / *
+ * home-composer-mode-toggle chunks). Layout-only vars (same in light & dark) *
+ * plus the utility classes those chunks reference verbatim.            *
+ * ------------------------------------------------------------------ */
+:where(.cgpt-root),
+:where(.cgpt-root) :where(*) {
+  --padding-panel-base: calc(var(--spacing) * 5);
+  --padding-panel: var(--padding-panel-base);
+  --thread-content-max-width: 48rem;
+  --text-xl: 28px;
+  --text-xl--line-height: calc(1.75 / 1.25);
+  --text-heading-lg: 28px;
+  --font-weight-medium: 500;
+  --vt-splash-screen-headline: splash-screen-headline;
+  --composer-inline-overhang: calc(var(--spacing) * 3);
+}
+
+/* heading-xl — official large hero headline (font-size var(--text-xl) 28px) */
+.cgpt-root .heading-xl {
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.2;
+}
+
+/* px-panel — official panel horizontal padding */
+.cgpt-root .px-panel { padding-inline: var(--padding-panel); }
+
+/* home-composer-mode-toggle capsule container + sliding indicator (1:1) */
+.cgpt-home-mode-toggle {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  height: 2rem;
+  max-width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  border-radius: 9999px;
+  padding: 0.125rem;
+  user-select: none;
+}
+.cgpt-home-mode-toggle__indicator {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0.125rem;
+  top: 50%;
+  z-index: 0;
+  height: 2rem;
+  transform: translateX(0) translateY(-50%);
+  border-radius: 9999px;
+  background: var(--color-token-input-background);
+  opacity: 0.9;
+  box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  transition: transform 0.3s ease;
+}
+.cgpt-home-mode-toggle.is-work .cgpt-home-mode-toggle__indicator { transform: translateX(100%) translateY(-50%); }
+.cgpt-home-mode-toggle__btn {
+  cursor: pointer;
+  position: relative;
+  z-index: 10;
+  display: inline-flex;
+  height: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  border-radius: 9999px;
+  padding-inline: 1.875rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  border: none;
+  background: transparent;
+}
+.cgpt-home-mode-toggle__btn:disabled { cursor: not-allowed; opacity: 0.4; }
+.cgpt-home-mode-toggle__btn--secondary { color: var(--color-token-text-tertiary); }
+.cgpt-home-mode-toggle__btn--secondary:hover { color: var(--color-token-text-primary); }
+.cgpt-home-mode-toggle__btn--primary { color: var(--color-token-text-primary); }
+
+/* chat-hero fade keyframe (replays on location change) */
+@keyframes cgpt-hero-fade-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+.cgpt-hero-headline-visible { animation: cgpt-hero-fade-in 0.2s ease-in-out; }
+
+/* === utility classes referenced byte-for-byte by ChatHomeHero + HomeComposerModeToggle
+   (1:1 reverse-engineered from __app_main.css, scoped to .cgpt-root so they never leak
+    into the original 12 themes). Codex-react-ui has no Tailwind, so these provide the
+    exact selectors the official chunks emit. === */
+.cgpt-root .invisible { visibility: hidden; }
+.cgpt-root .font-normal { font-weight: var(--font-weight-normal, 400); }
+.cgpt-root .inline-grid { display: inline-grid; }
+.cgpt-root .isolate { isolation: isolate; }
+.cgpt-root .h-8 { height: calc(var(--spacing) * 8); }
+.cgpt-root .h-full { height: 100%; }
+.cgpt-root .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cgpt-root .gap-0 { gap: 0; }
+.cgpt-root .pointer-events-none { pointer-events: none; }
+.cgpt-root .z-0 { z-index: 0; }
+.cgpt-root .z-10 { z-index: 10; }
+.cgpt-root .col-start-1 { grid-column-start: 1; }
+.cgpt-root .col-start-2 { grid-column-start: 2; }
+.cgpt-root .row-start-1 { grid-row-start: 1; }
+.cgpt-root .inset-x-0 { inset-inline: 0; }
+.cgpt-root .inset-x-0\.5 { inset-inline: calc(var(--spacing) * 0.5); }
+.cgpt-root .bottom-0 { bottom: 0; }
+.cgpt-root .shadow-md { box-shadow: 0px 2px 4px -1px rgba(0, 0, 0, 0.08); }
+.cgpt-root .-my-\[3px\] { margin-block: -3px; }
+.cgpt-root .backdrop-blur-lg { backdrop-filter: blur(var(--blur-lg, 16px)); -webkit-backdrop-filter: blur(var(--blur-lg, 16px)); }
+.cgpt-root .ring-token-border { --tw-ring-color: var(--color-token-border); }
+.cgpt-root .ring-\[0\.5px\] {
+  box-shadow: 0 0 0 calc(0.5px + 0px) var(--tw-ring-color, currentColor);
+}
+.cgpt-root .bg-token-input-background\/90 {
+  background-color: var(--color-token-input-background);
+}
+@supports (color: color-mix(in lab, red, red)) {
+  .cgpt-root .bg-token-input-background\/90 {
+    background-color: color-mix(in oklab, var(--color-token-input-background) 90%, transparent);
+  }
+}
+.cgpt-root .bg-token-side-bar-background { background-color: var(--color-token-side-bar-background); }
+.cgpt-root .dark\:brightness-75:where([data-color-scheme="codex-dark"], [data-color-scheme="official-black"]) { filter: brightness(0.75); }
+.cgpt-root .electron\:dark\:bg-token-button-foreground:where([data-color-scheme="codex-dark"], [data-color-scheme="official-black"]) { background-color: var(--color-token-button-foreground, var(--color-token-foreground)); }
+.cgpt-root .electron\:dark\:brightness-100:where([data-color-scheme="codex-dark"], [data-color-scheme="official-black"]) { filter: brightness(1); }
+.cgpt-root .electron\:dark\:bg-token-dropdown-background:where([data-color-scheme="codex-dark"], [data-color-scheme="official-black"]) { background-color: var(--color-token-dropdown-background); }
+.cgpt-root .duration-300 { transition-duration: 0.3s; }
+.cgpt-root .ease-in-out { transition-timing-function: ease-in-out; }
+.cgpt-root .translate-x-full { transform: translateX(100%); }
+.cgpt-root .leading-6 { line-height: calc(var(--spacing) * 6); }
+.cgpt-root .px-7\.5 { padding-inline: calc(var(--spacing) * 7.5); }
+.cgpt-root .extension\:h-7 { height: calc(var(--spacing) * 7); }
+.cgpt-root .extension\:px-2\.5 { padding-inline: calc(var(--spacing) * 2.5); }
+.cgpt-root .disabled\:cursor-not-allowed:disabled { cursor: not-allowed; }
+.cgpt-root .disabled\:opacity-40:disabled { opacity: 0.4; }
+.cgpt-root .hover\:text-token-text-primary:hover { color: var(--color-token-text-primary); }
+.cgpt-root .px-2\.5 { padding-inline: calc(var(--spacing) * 2.5); }
+.cgpt-root .extension\:rounded-md { border-radius: var(--radius-md); }
+.cgpt-root .electron\:rounded-md { border-radius: var(--radius-md); }
+.cgpt-root .cursor-pointer { cursor: pointer; }
+.cgpt-root .bg-token-button-foreground { background-color: var(--color-token-button-foreground, var(--color-token-foreground)); }
+
+/* transition-transform base 300ms (matches official duration-300 + ease-in-out) */
+.cgpt-root .transition-transform { transition-property: transform; transition-duration: 0.3s; transition-timing-function: ease-in-out; }
+
+/* patch: remaining modeToggle+hero helper classes */
+.cgpt-root .p-0\.5 { padding: calc(var(--spacing) * 0.5); }
+.cgpt-root .hover\:text-token-text-primary:hover { color: var(--color-token-text-primary); }
+
+/* Composer Button Tokens - exact 1:1 port from __app_main.css.
+   .size-token-button-composer (in light/dark) equals width/height=var(--spacing-token-button-composer)=28px.
+   Applies to the Send / Stop circle button of the Official Codex desktop composer. */
+.cgpt-root .size-token-button-composer { width: var(--spacing-token-button-composer); height: var(--spacing-token-button-composer); }
+.cgpt-root .h-token-button-composer { height: var(--spacing-token-button-composer); }
+.cgpt-root .size-token-button-composer-sm { width: var(--spacing-token-button-composer-sm); height: var(--spacing-token-button-composer-sm); }
+/* === Portal-popover fallback scoping =========================================
+   MUI <Popper> portals its content into document.body (outside .cgpt-root),
+   so the token CSS variables declared inside :where(.cgpt-root) above never
+   reach the popover's descendants when the ChatGPT theme is active.  Mirror
+   the light-theme token vocabulary once at :where([data-color-scheme="chatgpt"])
+   so portal-rendered popover/cards still inherit the correct values.  These
+   are intentionally scoped to the chatgpt light palette only; dark theme keeps
+   using the .cgpt-root-scoped blocks above and does not portal popovers. */
+:where([data-color-scheme="chatgpt"]) :where(*) {
+  --color-token-foreground: #0d0d0d;
+  --color-token-text-primary: var(--color-token-foreground);
+  --color-token-text-secondary: color-mix(in srgb, var(--color-token-foreground) 65%, transparent);
+  --color-token-text-tertiary: color-mix(in srgb, var(--color-token-foreground) 45%, transparent);
+  --color-token-dropdown-foreground: #0d0d0d;
+  --color-token-bg-primary: #ffffff;
+  --color-token-dropdown-background: #ffffff;
+  --color-token-input-background: #ffffff;
+  --color-token-list-hover-background: rgba(0, 0, 0, 0.04);
+  --color-token-border: color-mix(in oklab, var(--color-token-foreground) 8%, transparent);
+  --color-token-border-heavy: color-mix(in oklab, var(--color-token-foreground) 12%, transparent);
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
+  --radius-full: 9999px;
+  --spacing: 0.25rem;
+  --spacing-token-button-composer: calc(var(--spacing) * 7);
+  --spacing-token-button-composer-sm: calc(var(--spacing) * 5);
+}
+
+/* Portal-aware utility classes applied to popover content rendered outside .cgpt-root. */
+.shadow-lg { box-shadow: 0px 4px 8px -2px rgba(0, 0, 0, 0.1); }
+.pb-1 { padding-bottom: 0.25rem; }
+.min-w-0 { min-width: 0; }
+.hover\:bg-token-list-hover-background:hover { background-color: var(--color-token-list-hover-background); }
+.bg-transparent { background-color: transparent; }
+.text-token-text-secondary { color: var(--color-token-text-secondary); }
+.text-token-foreground { color: var(--color-token-foreground); }
+.text-size-chat-sm { font-size: calc(var(--codex-chat-font-size, 16px) - 2px); }
+
+/* Official conversation waterfall primitives. */
+.cgpt-root .thread-scroll-container {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.cgpt-root .chatgpt-waterfall-content {
+  width: min(100%, var(--thread-content-max-width));
+  padding-inline: var(--padding-panel);
+}
+.cgpt-root .chatgpt-composer-dock {
+  border-top: 0;
+  background: var(--color-token-main-surface-primary);
+  padding: 0 var(--padding-panel) 0.75rem;
+}
+.cgpt-root .chatgpt-writing-block {
+  padding-inline: 0 !important;
+  padding-bottom: 0.75rem !important;
+}
+/* MarkdownMessage sizes itself from --chat-font-size (13px workbench default).
+   The official thread body is --codex-chat-font-size (16px), so scope the var
+   to the conversation instead of letting official prose render 3px small. */
+.cgpt-root .chatgpt-conversation {
+  --chat-font-size: var(--codex-chat-font-size);
+  --chat-line-height: 1.6;
+}
+.cgpt-root .chatgpt-user-message > .MuiPaper-root {
+  border: 0;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--color-token-foreground) 5%, transparent);
+  box-shadow: none;
+  color: var(--color-token-foreground);
+}
+.cgpt-root .chatgpt-user-message .MuiStack-root:first-child,
+.cgpt-root .chatgpt-user-message > .MuiTypography-root {
+  display: none;
+}
+.cgpt-root .chatgpt-assistant-message {
+  margin-inline: 0;
+  padding-inline: 0;
+  background: transparent;
+}
+.cgpt-root .chatgpt-writing-block[data-chat-row-kind="plan"] {
+  color: var(--color-token-text-secondary);
+}
+/* Parallel-agent and sub-agent rows are activity lines in Codex, not cards:
+   one muted line per action, with the agent status list only on expand. */
+.cgpt-root .chatgpt-subagent-activity,
+.cgpt-root .chatgpt-activity-row[data-testid="workbench-item-collabAgentToolCall"] {
+  font-size: calc(var(--codex-chat-font-size, 16px) - 3px);
+}
+.cgpt-root .chatgpt-subagent-activity .MuiTypography-root,
+.cgpt-root .chatgpt-activity-row[data-testid="workbench-item-collabAgentToolCall"] .MuiTypography-root {
+  color: var(--color-token-text-secondary);
+}
+.cgpt-root .chatgpt-subagent-activity .MuiTypography-root:first-of-type,
+.cgpt-root .chatgpt-activity-row[data-testid="workbench-item-collabAgentToolCall"] .MuiTypography-root:first-of-type {
+  color: var(--color-token-foreground);
+  font-weight: 500;
+}
+.cgpt-root .chatgpt-activity-row [data-testid="collab-agent-details"] {
+  margin-top: 0.5rem;
+  padding-left: var(--padding-panel);
+  border-left: 1px solid var(--color-token-border-light);
+}
+.cgpt-root .chatgpt-activity-row .MuiStack-root[role="button"],
+.cgpt-root .chatgpt-command-group > .MuiBox-root:first-child,
+.cgpt-root .chatgpt-activity-group > .MuiBox-root:first-child {
+  border-radius: var(--radius-md);
+  color: var(--color-token-text-secondary);
+}
+.cgpt-root .chatgpt-activity-row .MuiTypography-root,
+.cgpt-root .chatgpt-command-group .MuiTypography-root,
+.cgpt-root .chatgpt-activity-group .MuiTypography-root {
+  color: var(--color-token-text-secondary);
+}
+.cgpt-root .chatgpt-activity-row .MuiTypography-root:first-of-type,
+.cgpt-root .chatgpt-command-group .MuiTypography-root:first-of-type,
+.cgpt-root .chatgpt-activity-group .MuiTypography-root:first-of-type {
+  color: var(--color-token-foreground);
+}
+.cgpt-root .chatgpt-status-row > .MuiPaper-root,
+.cgpt-root .chatgpt-review-row > .MuiPaper-root,
+.cgpt-root .chatgpt-retry-row > .MuiPaper-root {
+  max-width: 100%;
+  border-color: var(--color-token-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  box-shadow: none;
+}
+.cgpt-root .chatgpt-reasoning-group > .MuiPaper-root {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cgpt-root .chatgpt-reasoning-disclosure-body { color: var(--color-token-text-secondary); }
+.cgpt-root .chatgpt-thinking-shimmer,
+.cgpt-root .chatgpt-thinking-shimmer[data-chat-row-expanded="false"],
+.cgpt-root .chatgpt-thinking-shimmer:not([data-chat-row-expanded]) {
+  background: linear-gradient(90deg, var(--color-token-text-tertiary) 25%, var(--color-token-foreground) 50%, var(--color-token-text-tertiary) 75%);
+  background-size: 200% auto;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: chatgpt-thinking-shimmer 1.8s linear infinite;
+}
+@keyframes chatgpt-thinking-shimmer {
+  to { background-position: -200% center; }
+}
+.cgpt-root .chatgpt-file-change-card {
+  max-width: 100%;
+  border-color: var(--color-token-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  box-shadow: none;
+}
+.cgpt-root .chatgpt-file-change-card > .MuiBox-root:first-child {
+  min-height: 48px;
+  padding: 0.5rem 0.75rem;
+}
+.cgpt-root .chatgpt-file-change-card > .MuiBox-root:first-child > .MuiBox-root:first-child {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+}
+.cgpt-root .chatgpt-file-change-card > .MuiStack-root {
+  padding: 0.5rem 0.75rem;
+}
+.cgpt-root .chatgpt-context-compaction {
+  display: flex;
+  justify-content: center;
+  padding-block: 0.75rem;
+  color: var(--color-token-text-tertiary);
+  font-size: calc(var(--codex-chat-font-size, 16px) - 2px);
+}
+.cgpt-root .chatgpt-jump-latest {
+  min-width: 36px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--color-token-bg-primary);
+  color: var(--color-token-foreground);
+  border: 1px solid var(--color-token-border-heavy);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: 0;
+}
+.cgpt-root .chatgpt-jump-latest .MuiButton-startIcon {
+  margin: 0;
+}

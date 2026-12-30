@@ -1,0 +1,25 @@
+{
+  "capabilities": {
+    "compaction": true,
+    "fileParts": true,
+    "history": true,
+    "mcp": true,
+    "permissionRoundTrips": false,
+    "skills": true,
+    "slashCommandForwarding": true
+  },
+  "defaultInstalled": false,
+  "displayName": "Kiro",
+  "id": "kiro",
+  "kind": "backend",
+  "presentation": {
+    "icon": "/icons/kiro.svg",
+    "label": "Kiro",
+    "labelKey": "cliBackend.kiro"
+  },
+  "sides": {
+    "server": false,
+    "web": true
+  },
+  "version": "0.1.0"
+}

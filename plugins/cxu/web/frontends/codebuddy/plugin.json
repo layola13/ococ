@@ -1,0 +1,25 @@
+{
+  "capabilities": {
+    "compaction": true,
+    "fileParts": true,
+    "history": true,
+    "mcp": true,
+    "permissionRoundTrips": true,
+    "skills": true,
+    "slashCommandForwarding": true
+  },
+  "defaultInstalled": false,
+  "displayName": "CodeBuddy Code",
+  "id": "codebuddy",
+  "kind": "backend",
+  "presentation": {
+    "icon": "/icons/codebuddy.svg",
+    "label": "CodeBuddy",
+    "labelKey": "cliBackend.codebuddy"
+  },
+  "sides": {
+    "server": false,
+    "web": true
+  },
+  "version": "0.1.0"
+}

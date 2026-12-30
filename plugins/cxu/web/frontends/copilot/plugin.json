@@ -1,0 +1,25 @@
+{
+  "capabilities": {
+    "compaction": true,
+    "fileParts": false,
+    "history": true,
+    "mcp": true,
+    "permissionRoundTrips": false,
+    "skills": true,
+    "slashCommandForwarding": true
+  },
+  "defaultInstalled": false,
+  "displayName": "GitHub Copilot",
+  "id": "copilot",
+  "kind": "backend",
+  "presentation": {
+    "icon": "/icons/copilot.svg",
+    "label": "GitHub Copilot",
+    "labelKey": "cliBackend.copilot"
+  },
+  "sides": {
+    "server": false,
+    "web": true
+  },
+  "version": "0.1.0"
+}
