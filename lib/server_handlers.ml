@@ -6632,10 +6632,36 @@ let pv_validate operation (request : Http_server.request) =
            | None -> q_int_range "context" ~min:0 ~max:max_int);
         ]
   | "experimental.session.stats" ->
-      (* from/to are Number()-parsed in the handler; a non-number
-         becomes NaN and defects there (500), not a Query rejection. *)
-      q_enum "tools" "\"none\" | \"summary\" | \"detail\""
-        [ "none"; "summary"; "detail" ]
+      (* Stats query (protocol/groups/session.ts) in schema field
+         order: from/to optional NumberFromString, project
+         optional Project.ID, timezone optional String, tools
+         optional SessionStats.ToolMode literals. Every field is
+         a scalar string on the wire, so a repeated or bracket
+         key fails at its field: Expected string for
+         from/to/timezone, Expected Project.ID for project, the
+         literal union for tools, ahead of the tools enum and
+         the handler timezone/range checks. A single non-number
+         from/to still defects in the handler (500), not a Query
+         rejection. *)
+      let q_scalar name expected =
+        if query_dup request name || query_bracket request name then
+          q_error (Printf.sprintf "Expected %s\n  at [%S]" expected name)
+        else None
+      in
+      pv_first
+        [
+          q_scalar "from" "string";
+          q_scalar "to" "string";
+          q_scalar "project" "Project.ID";
+          q_scalar "timezone" "string";
+          (match
+             q_scalar "tools" "\"none\" | \"summary\" | \"detail\""
+           with
+           | Some _ as error -> error
+           | None ->
+               q_enum "tools" "\"none\" | \"summary\" | \"detail\""
+                 [ "none"; "summary"; "detail" ]);
+        ]
   | "plugin.gui" ->
       (* id is a Plugin.ID scalar (required): repeated or
          bracket keys decode as an array/object and fail
