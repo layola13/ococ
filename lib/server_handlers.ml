@@ -6825,18 +6825,58 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
             Some (kind_error "Query" "Expected Vcs.Mode\n  at [\"mode\"]"))
     | _ -> None
   in
-  (* Query schema: location is an object
-     (location[directory]=...); a bare scalar location=...
+  (* Query schema (LocationQuery, protocol/groups/location.ts):
+     location is an optional object whose only field is
+     directory, an optional String. A bare scalar location=...
      fails query decode on every location-bearing operation
      (par195 integration, par196 provider/model/agent/command
-     and the remaining groups dual-serve). Params decode runs
-     first (pty/shell/artifacts id patterns win); the scalar
-     error beats missing-query-key and payload errors.
+     and the remaining groups dual-serve), and so do the bracket
+     forms ParsedSearchParams nests under it: location[]=... /
+     location[0]=... decode location as an array (Expected
+     object at ["location"], same as the scalar), while
+     location[directory][]=... / location[directory][x]=... and
+     plain+bracket mixes decode directory as an array/object
+     (Expected string at ["location"]["directory"]). A repeated
+     plain location[directory] stays first-wins (par127), and
+     unknown subkeys (location[workspaceID]=..., bracket or not)
+     are excess properties the struct ignores. Params decode
+     runs first (pty/shell/artifacts id patterns win); the
+     location error beats missing-query-key and payload errors.
      Operations without a location query (credential, session,
      project, worktree, config.shells/update, location.reload,
      permission.saved, debug.location get, pty.connect, ...)
      ignore it. *)
   let scalar_location_error =
+    (* Outer shape first: a scalar/array location beats a nested
+       directory error, as the struct checks location before its
+       fields. Query keys arrive percent-decoded, so encoded
+       brackets land here too. *)
+    let location_shape key =
+      if key = "location" then `Object
+      else if
+        String.length key > 9
+        && String.sub key 0 9 = "location["
+      then
+        match String.index_from_opt key 9 ']' with
+        | None -> `Ignore
+        | Some close ->
+            let inner = String.sub key 9 (close - 9) in
+            let rest =
+              String.sub key (close + 1) (String.length key - close - 1)
+            in
+            if
+              rest = ""
+              && (inner = ""
+                 || String.for_all (fun c -> c >= '0' && c <= '9') inner)
+            then `Object
+            else if
+              inner = "directory" && String.length rest >= 2
+              && rest.[0] = '['
+              && rest.[String.length rest - 1] = ']'
+            then `Directory
+            else `Ignore
+      else `Ignore
+    in
     if
       List.mem route.operation
         [ "agent.list"; "agent.get";
@@ -6875,10 +6915,23 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
           "vcs.init"; "vcs.get"; "vcs.base"; "vcs.status";
           "vcs.branch.list"; "vcs.diff";
           "websearch.providers"; "websearch.query" ]
-      && List.mem_assoc "location" request.query
     then
-      Some
-        (kind_error "Query" "Expected object\n  at [\"location\"]")
+      if
+        List.exists
+          (fun (key, _) -> location_shape key = `Object)
+          request.query
+      then
+        Some
+          (kind_error "Query" "Expected object\n  at [\"location\"]")
+      else if
+        List.exists
+          (fun (key, _) -> location_shape key = `Directory)
+          request.query
+      then
+        Some
+          (kind_error "Query"
+             "Expected string\n  at [\"location\"][\"directory\"]")
+      else None
     else None
   in
   let pv_error =

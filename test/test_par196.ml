@@ -25,7 +25,20 @@
    errors. Operations without a location query (credential,
    session, project, worktree, config.shells/update,
    location.reload, permission.saved, debug.location get,
-   pty.connect, server.info) ignore it, as before. *)
+   pty.connect, server.info) ignore it, as before.
+   Bracket extension (LocationQuery in
+   protocol/groups/location.ts: location optional struct,
+   directory its only field, optional String): location[] /
+   location[0] decode location as an array and fail Expected
+   object at ["location"]; location[directory][] /
+   location[directory][x] and plain+bracket mixes decode
+   directory as an array/object and fail Expected string at
+   ["location"]["directory"], on every location-bearing
+   operation, after Params and before missing-query-key /
+   later-field errors. Repeated plain location[directory]
+   stays first-wins; unknown subkeys (workspaceID, bracket or
+   not) are excess properties and still pass; operations
+   without a location query ignore the bracket forms too. *)
 
 open Ocaml_opencode_lib
 
@@ -139,4 +152,62 @@ let () =
       "/api/project?location=/tmp" ];
   let reload = call ~body:"{}" "POST" "/api/location/reload?location=/tmp" in
   check "reload scalar ignored" (reload.status = 204);
+  (* bracket forms of the generic location layer *)
+  let rejected wording path =
+    let resp = call "GET" path in
+    check
+      ("bracket location 400 " ^ path)
+      (resp.status = 400 && contains resp.body wording
+      && contains resp.body "\"kind\":\"Query\"")
+  in
+  let object_wording = "Expected object\\n  at [\\\"location\\\"]" in
+  let directory_wording =
+    "Expected string\\n  at [\\\"location\\\"][\\\"directory\\\"]"
+  in
+  List.iter
+    (fun path -> rejected object_wording path)
+    [ "/api/fs/list?location[]=/tmp";
+      "/api/model?location[0]=/tmp";
+      "/api/vcs?location[]=/tmp";
+      "/api/provider?location[1]=/tmp";
+      "/api/location?location[]=/tmp";
+      "/api/config?location[0]=/tmp";
+      (* outer array shape beats the nested directory error *)
+      "/api/fs/list?location[]=/tmp&location[directory][]=/tmp";
+      (* beats missing query key *)
+      "/api/fs/find?location[]=/tmp" ];
+  List.iter
+    (fun path -> rejected directory_wording path)
+    [ "/api/fs/list?location[directory][]=/tmp";
+      "/api/model?location[directory][x]=/tmp";
+      "/api/vcs?location[directory][0]=/tmp";
+      "/api/provider?location[directory]=/tmp&location[directory][]=/etc";
+      "/api/location?location[directory][]=/tmp";
+      "/api/config?location[directory][x]=/tmp";
+      (* encoded brackets decode to the same key *)
+      "/api/fs/list?location%5Bdirectory%5D%5B%5D=/tmp";
+      (* location field order beats the later path field *)
+      "/api/fs/list?location[directory][]=/tmp&path[]=x" ];
+  (* params decode still wins over the bracket location error *)
+  let pty =
+    call "GET" "/api/pty/x-par196?location[directory][]=/tmp"
+  in
+  check "pty params first bracket"
+    (pty.status = 400 && contains pty.body "ptyID"
+    && contains pty.body "\"kind\":\"Params\"");
+  (* plain, repeated-plain and unknown-subkey forms still pass *)
+  List.iter
+    (fun path ->
+      let resp = call "GET" path in
+      check ("bracket location ok " ^ path) (resp.status = 200))
+    [ "/api/fs/list?location[directory]=" ^ dir;
+      "/api/fs/list?location[directory]=" ^ dir
+      ^ "&location[directory]=/etc";
+      "/api/fs/list?location[workspaceID]=ws1";
+      "/api/fs/list?location[workspaceID][]=ws1";
+      "/api/fs/list?location[unknown][x]=1";
+      (* no-location operations ignore bracket forms *)
+      "/api/project?location[directory][]=/tmp";
+      "/api/credential?location[]=/tmp";
+      "/api/info?location[directory][x]=/tmp" ];
   print_endline "test_par196 ok"
