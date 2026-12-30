@@ -549,6 +549,48 @@ let query_int (request : Http_server.request) name =
 let query_dup (request : Http_server.request) name =
   List.length (List.filter (fun (key, _) -> key = name) request.query) > 1
 
+(* Bracket forms ParsedSearchParams nests -- field[]=v,
+   field[0]=v, field[foo]=v, plain+bracket mixes -- decode a
+   scalar field as an array/object and fail its schema the same
+   way a repeated key does (session.list / model.list family).
+   Query keys arrive percent-decoded, so encoded brackets land
+   here too. *)
+let query_bracket (request : Http_server.request) name =
+  let prefix = name ^ "[" in
+  List.exists
+    (fun (key, _) ->
+      String.length key > String.length prefix
+      && String.sub key 0 (String.length prefix) = prefix
+      && key.[String.length key - 1] = ']')
+    request.query
+
+(* ArrayEnsure fields (model.list types, session asset type): a
+   repeated key and the bracket array forms name[]=v / name[0]=v
+   are elements; name[foo]=v decodes the field as an object and
+   fails decode. Returns (element values in request order,
+   object-bracket present). *)
+let query_array_ensure (request : Http_server.request) name =
+  let prefix = name ^ "[" in
+  List.fold_left
+    (fun (values, object_) (key, value) ->
+      if key = name then (values @ [ value ], object_)
+      else if
+        String.length key > String.length prefix
+        && String.sub key 0 (String.length prefix) = prefix
+        && key.[String.length key - 1] = ']'
+      then
+        let inner =
+          String.sub key (String.length prefix)
+            (String.length key - String.length prefix - 1)
+        in
+        if
+          inner = ""
+          || String.for_all (fun c -> c >= '0' && c <= '9') inner
+        then (values @ [ value ], object_)
+        else (values, true)
+      else (values, object_))
+    ([], false) request.query
+
 (* Session.ListCursor (schema/session.ts): base64url of the JSON
    list filter plus anchor; the canonical session list cursor. *)
 type list_cursor = {
@@ -2109,35 +2151,79 @@ let message_cursor_encode message order direction =
 let session_messages ctx request params =
   match param params "sessionID" with
   | None -> Error (invalid_request "sessionID is required")
-  | Some session_id -> (
-      (* Repeated query keys decode as arrays in the original and
-         fail the scalar schema; empty cursor counts as absent. *)
-      let dup_error =
-        if query_dup request "limit" then
-          Some (kind_error "Query" "Expected string\n  at [\"limit\"]")
-        else if query_dup request "cursor" then
-          Some (kind_error "Query" "Expected string\n  at [\"cursor\"]")
-        else if query_dup request "order" then
-          Some
+  | Some session_id ->
+      (* SessionMessagesQuery decode (protocol/groups/message.ts)
+         runs before the handler in schema field order -- limit
+         (NumberFromString, int 1..200), order (asc|desc),
+         cursor (string), type (message-type literals) -- so a
+         schema error beats the handler's cursor-combination /
+         invalid-cursor errors, and a repeated or bracket key
+         decodes as an array/object where a scalar is expected
+         (par125 dup wording kept per field). Empty cursor counts
+         as absent in the handler. *)
+      let q_scalar name expected =
+        if query_dup request name || query_bracket request name then
+          Error
             (kind_error "Query"
-               "Expected \"asc\" | \"desc\"\n  at [\"order\"]")
-        else if query_dup request "type" then
-          Some
-            (kind_error "Query"
-               "Expected \"agent-switched\" | \"model-switched\" | \
-                \"location-switched\" | \"user\" | \"synthetic\" | \
-                \"system\" | \"skill\" | \"shell\" | \"assistant\" | \
-                \"compaction\" | \"idle\"\n  at [\"type\"]")
-        else None
+               (Printf.sprintf "Expected %s\n  at [%S]" expected name))
+        else Ok ()
       in
+      let* () = q_scalar "limit" "string" in
+      let* limit = query_int request "limit" in
+      let limit = Option.value limit ~default:50 in
+      let* () =
+        if limit < 1 || limit > 200 then
+          Error
+            (kind_error "Query"
+               (if limit < 1 then
+                  "Expected a value greater than or equal to 1\n  at \
+                   [\"limit\"]"
+                else
+                  "Expected a value less than or equal to 200\n  at \
+                   [\"limit\"]"))
+        else Ok ()
+      in
+      let order_raw = Http_server.query_param request "order" in
+      let* () = q_scalar "order" "\"asc\" | \"desc\"" in
+      let* () =
+        match order_raw with
+        | None | Some "asc" | Some "desc" -> Ok ()
+        | Some _ ->
+            Error
+              (kind_error "Query"
+                 "Expected \"asc\" | \"desc\"\n  at [\"order\"]")
+      in
+      let* () = q_scalar "cursor" "string" in
       let cursor_raw =
         match Http_server.query_param request "cursor" with
         | Some "" -> None
         | other -> other
       in
-      let order_raw = Http_server.query_param request "order" in
-      if dup_error <> None then Error (Option.get dup_error)
-      else if cursor_raw <> None && order_raw <> None then
+      let type_ = Http_server.query_param request "type" in
+      let type_expected =
+        "\"agent-switched\" | \"model-switched\" | \
+         \"location-switched\" | \"user\" | \"synthetic\" | \
+         \"system\" | \"skill\" | \"shell\" | \"assistant\" | \
+         \"compaction\" | \"idle\""
+      in
+      let* () = q_scalar "type" type_expected in
+      let* () =
+        match type_ with
+        | None -> Ok ()
+        | Some t
+          when List.mem t
+                 [ "agent-switched"; "model-switched";
+                   "location-switched"; "user"; "synthetic"; "system";
+                   "skill"; "shell"; "assistant"; "compaction"; "idle" ]
+          ->
+            Ok ()
+        | Some _ ->
+            Error
+              (kind_error "Query"
+                 (Printf.sprintf "Expected %s\n  at [\"type\"]"
+                    type_expected))
+      in
+      if cursor_raw <> None && order_raw <> None then
         Error (invalid_cursor "Cursor cannot be combined with order")
       else
         let decoded =
@@ -2169,46 +2255,12 @@ let session_messages ctx request params =
           | Some (_, order, _) -> order
           | None -> Option.value order_raw ~default:"desc"
         in
-        if order_name <> "asc" && order_name <> "desc" then
-          Error
-            (kind_error "Query"
-               "Expected \"asc\" | \"desc\"\n  at [\"order\"]")
-        else
-          let* limit = query_int request "limit" in
-          let limit = Option.value limit ~default:50 in
-          if limit < 1 || limit > 200 then
-            Error
-              (kind_error "Query"
-                 (if limit < 1 then
-                    "Expected a value greater than or equal to 1\n  at \
-                     [\"limit\"]"
-                  else
-                    "Expected a value less than or equal to 200\n  at [\"limit\"]"))
-          else
-            let order =
-              if order_name = "asc" then Session_store.Asc
-              else Session_store.Desc
-            in
-            let type_ = Http_server.query_param request "type" in
-            let valid_types =
-              [ "agent-switched"; "model-switched"; "location-switched";
-                "user"; "synthetic"; "system"; "skill"; "shell";
-                "assistant"; "compaction"; "idle" ]
-            in
-            if
-              match type_ with
-              | Some t -> not (List.mem t valid_types)
-              | None -> false
-            then
-              Error
-                (kind_error "Query"
-                   "Expected \"agent-switched\" | \"model-switched\" | \
-                    \"location-switched\" | \"user\" | \"synthetic\" | \
-                    \"system\" | \"skill\" | \"shell\" | \"assistant\" | \
-                    \"compaction\" | \"idle\"\n  at [\"type\"]")
-            else
-            (* Anchor locates by seq in the unfiltered order;
-               type filters after the boundary (store.ts). *)
+        let order =
+          if order_name = "asc" then Session_store.Asc
+          else Session_store.Desc
+        in
+        (* Anchor locates by seq in the unfiltered order;
+           type filters after the boundary (store.ts). *)
             match Session_store.messages ctx.store session_id ~order () with
             | Error (Session_store.Not_found id) ->
                 Error (session_not_found id)
@@ -2291,7 +2343,7 @@ let session_messages ctx request params =
                                               message))))
                                  page) );
                           ("cursor", Json.Object cursor_fields);
-                        ])))
+                        ]))
 
 let session_message ctx params =
   with_session ctx params (fun session_id session ->
@@ -4006,11 +4058,7 @@ let session_asset ctx request params =
               rows
           else rows
         in
-        let types =
-          List.filter_map
-            (fun (name, value) -> if name = "type" then Some value else None)
-            request.Http_server.query
-        in
+        let types = fst (query_array_ensure request "type") in
         let typed =
           match types with
           | [] -> distinct
@@ -6426,45 +6474,79 @@ let pv_validate operation (request : Http_server.request) =
       with_payload (fun p ->
           [ pv_req_string ~expected:"Project.ID" p "projectID" ])
   | "experimental.session.asset" ->
+      (* Asset list query decode (protocol/groups/session.ts
+         session.asset) in schema field order -- type
+         (ArrayEnsure), order, counts, source, messageID,
+         distinct, limit, cursor. Scalar fields reject repeated
+         and bracket keys with their single-value wording
+         (Expected string for string/number fields); type keeps
+         repeated/bracket-array elements and rejects the object
+         bracket form and bad element values. Decode runs before
+         the handler, so a Query 400 beats the flag-off 503. *)
+      let q_scalar name expected =
+        if query_dup request name || query_bracket request name then
+          q_error (Printf.sprintf "Expected %s\n  at [%S]" expected name)
+        else None
+      in
+      let q_scalar_enum name expected values =
+        match q_scalar name expected with
+        | Some _ as error -> error
+        | None -> q_enum name expected values
+      in
+      let q_scalar_bool name =
+        match q_scalar name "\"true\" | \"false\"" with
+        | Some _ as error -> error
+        | None -> q_bool name
+      in
       pv_first
         [
-          (request.query
-           |> List.filter (fun (name, _) -> name = "type")
-           |> List.find_map (fun (_, value) ->
-                  if
-                    List.mem value
-                      [ "image"; "video"; "audio"; "document" ]
-                  then None
-                  else
-                    q_error
-                      "Expected \"image\" | \"video\" | \"audio\" | \
-                       \"document\"\n  at [\"type\"]"));
-          q_enum "order" "\"asc\" | \"desc\"" [ "asc"; "desc" ];
-          q_bool "counts";
-          q_bool "distinct";
-          q_enum "source"
+          (let values, object_ = query_array_ensure request "type" in
+           if
+             object_
+             || List.exists
+                  (fun value ->
+                    not
+                      (List.mem value
+                         [ "image"; "video"; "audio"; "document" ]))
+                  values
+           then
+             q_error
+               "Expected \"image\" | \"video\" | \"audio\" | \
+                \"document\"\n  at [\"type\"]"
+           else None);
+          q_scalar_enum "order" "\"asc\" | \"desc\"" [ "asc"; "desc" ];
+          q_scalar_bool "counts";
+          q_scalar_enum "source"
             "\"user\" | \"tool\" | \"generated\" | \"reply\" | \
              \"written\""
             [ "user"; "tool"; "generated"; "reply"; "written" ];
-          q_prefix "messageID" "msg_";
-          q_int_range "limit" ~min:1 ~max:max_int;
-          (match q "cursor" with
-           | None -> None
-           | Some cursor ->
-               let valid =
-                 match String.split_on_char '.' cursor with
-                 | [ a; b ] ->
-                     a <> "" && b <> ""
-                     && String.for_all
-                          (fun c -> c >= '0' && c <= '9')
-                          (a ^ b)
-                 | _ -> false
-               in
-               if valid then None
-               else
-                 q_error
-                   "Expected a string matching the RegExp ^\\d+\\.\\d+$\n\
-                   \  at [\"cursor\"]");
+          (match q_scalar "messageID" "string" with
+           | Some _ as error -> error
+           | None -> q_prefix "messageID" "msg_");
+          q_scalar_bool "distinct";
+          (match q_scalar "limit" "string" with
+           | Some _ as error -> error
+           | None -> q_int_range "limit" ~min:1 ~max:max_int);
+          (match q_scalar "cursor" "string" with
+           | Some _ as error -> error
+           | None -> (
+               match q "cursor" with
+               | None -> None
+               | Some cursor ->
+                   let valid =
+                     match String.split_on_char '.' cursor with
+                     | [ a; b ] ->
+                         a <> "" && b <> ""
+                         && String.for_all
+                              (fun c -> c >= '0' && c <= '9')
+                              (a ^ b)
+                     | _ -> false
+                   in
+                   if valid then None
+                   else
+                     q_error
+                       "Expected a string matching the RegExp \
+                        ^\\d+\\.\\d+$\n  at [\"cursor\"]"));
         ]
   | "experimental.session.contextUsage" ->
       pv_first

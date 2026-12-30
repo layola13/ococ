@@ -108,4 +108,76 @@ let () =
   check "empty cursor" (response.status = 200);
   let response = get "?cursor=&order=asc" in
   check "empty cursor with order" (response.status = 200);
+  (* bracket keys decode as array/object where a scalar is
+     expected, in SessionMessagesQuery field order (limit, order,
+     cursor, type); schema errors beat handler cursor errors *)
+  let bad query field =
+    let response = get query in
+    check
+      ("messages query " ^ query)
+      (response.status = 400
+      && contains response.body ("at [\\\"" ^ field ^ "\\\"]"))
+  in
+  bad "?limit[]=2" "limit";
+  bad "?limit[0]=2" "limit";
+  bad "?limit[foo]=2" "limit";
+  bad "?limit%5B%5D=2" "limit";
+  bad "?limit=2&limit[]=3" "limit";
+  bad "?order[]=asc" "order";
+  bad "?cursor[foo]=x" "cursor";
+  bad "?type[]=user" "type";
+  bad "?limit=abc&order=sideways" "limit";
+  bad "?order=sideways&cursor=xyz" "order";
+  bad "?type=nope&cursor=xyz" "type";
+  bad "?cursor=a&cursor=b&order=sideways" "order";
+  bad "?type[]=user&limit=abc" "limit";
+  let response = get "?zzz=1&zzz[foo]=2" in
+  check "unknown bracket ignored" (response.status = 200);
+  (* session asset list query: schema order type (ArrayEnsure),
+     order, counts, source, messageID, distinct, limit, cursor;
+     scalar dup/bracket rejected, type repeat/bracket-array legal *)
+  Server_gap.set_flags Server_gap.default_state
+    (Json.Object [ ("session_asset", Json.Bool true) ]);
+  let aget query =
+    call "GET" ("/api/experimental/session/" ^ sid ^ "/asset" ^ query) ()
+  in
+  let abad query field =
+    let response = aget query in
+    check
+      ("asset query " ^ query)
+      (response.status = 400
+      && contains response.body ("at [\\\"" ^ field ^ "\\\"]"))
+  in
+  List.iter
+    (fun query ->
+      let response = aget query in
+      check ("asset legal " ^ query) (response.status = 200))
+    [ ""; "?type=image&type=video"; "?type[]=image&type[1]=video";
+      "?counts=true&distinct=false&order=desc&limit=5&source=user";
+      "?messageID=msg_x&cursor=1.2" ];
+  abad "?type[foo]=image" "type";
+  abad "?type[]=nope" "type";
+  abad "?type[0]=nope" "type";
+  abad "?order=asc&order=desc" "order";
+  abad "?order[]=asc" "order";
+  abad "?counts=true&counts=false" "counts";
+  abad "?counts[foo]=true" "counts";
+  abad "?source=user&source=tool" "source";
+  abad "?source[]=user" "source";
+  abad "?messageID=msg_a&messageID=msg_b" "messageID";
+  abad "?messageID[0]=msg_a" "messageID";
+  abad "?messageID=xyz" "messageID";
+  abad "?distinct=true&distinct=false" "distinct";
+  abad "?distinct[]=true" "distinct";
+  abad "?limit=2&limit=3" "limit";
+  abad "?limit[]=2" "limit";
+  abad "?limit=abc" "limit";
+  abad "?limit=-1" "limit";
+  abad "?cursor=1.2&cursor=3.4" "cursor";
+  abad "?cursor[foo]=1.2" "cursor";
+  abad "?distinct=yes&source=nope" "source";
+  abad "?distinct=yes&messageID=xyz" "messageID";
+  abad "?limit=abc&distinct=yes" "distinct";
+  abad "?limit[]=2&order=sideways" "order";
+  abad "?cursor=1.2&cursor=3.4&counts=yes" "counts";
   print_endline "par125 ok"
