@@ -3753,6 +3753,11 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
     | Some (sidebar : Tui_sidebar.sidebar) -> (
         (* an explicitly configured animations value wins over
            the wiring default (config.animations ?? true) *)
+        let sidebar =
+          if layout.Tui_sidebar.sidebar_locked then
+            { sidebar with Tui_sidebar.locked = true }
+          else sidebar
+        in
         match animations_stored settings_stored with
         | Some animations ->
             { sidebar with Tui_sidebar.animations }
@@ -3766,6 +3771,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
                ~default:true)
           ?directory:
             (if tui.Tui.directory = "" then None else Some tui.Tui.directory)
+          ~locked:layout.Tui_sidebar.sidebar_locked
           ~theme:tui.Tui.theme ~color_enabled:tui.Tui.color_enabled ()
   in
   let tabs =
@@ -13684,6 +13690,12 @@ and dispatch_command state command =
          which made ctrl+x b look dead on home and then popped
          the narrow overlay open on entering a session. *)
       (state, Continue)
+  | "session.sidebar.toggle" when state.sidebar.Tui_sidebar.locked ->
+      ( show_toast state
+          (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+             ~duration_ms:5000
+             "Sidebar locked \u{2014} click the lock in the sidebar to unlock"),
+        Continue )
   | "session.sidebar.toggle" ->
       (* routes/session/sidebar.rs set_shown: showing and hiding
          is layout, kept beside the tabs' widths in layout.json
@@ -27169,6 +27181,46 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         | Some path -> open_file_preview state path
         | None -> (state, Continue)
       else if
+        (* sidebar lock row click (user 2026-12-30): toggles the
+           lock, persisted as sidebarLocked in layout.json *)
+        plain_click && state.dialog = None && state.panel = None
+        && state.connect_view = None && not (is_home state)
+        && state.screens.plugin_panel = None
+        && not state.terminal_active
+        && not (diff_panel_open state)
+        &&
+        let layout = layout_of ~width:w state in
+        match sidebar_geometry ~width:w state layout with
+        | Some (panel_x, panel_w) ->
+            let strip = if layout.tabs_horizontal then 1 else 0 in
+            x >= panel_x && x < panel_x + panel_w
+            && y = strip + Tui_sidebar.lock_row ~width:panel_w state.sidebar
+        | None -> false
+      then
+        let locked = not state.sidebar.Tui_sidebar.locked in
+        ( show_toast
+            {
+              state with
+              sidebar =
+                {
+                  state.sidebar with
+                  Tui_sidebar.locked;
+                  open_ = locked || state.sidebar.Tui_sidebar.open_;
+                  visible = true;
+                };
+              layout_sidebar =
+                (if locked then Some "auto" else state.layout_sidebar);
+            }
+            (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+               ~duration_ms:5000
+               (if locked then
+                  "Sidebar locked \u{2014} it will not auto-hide"
+                else "Sidebar unlocked")),
+          Layout_changed
+            (("sidebarLocked", Json.Bool locked)
+             :: (if locked then [ ("sidebar", Json.String "auto") ]
+                 else [])) )
+      else if
         (* sidebar.rs overlay on_mouse: a click on the scrim,
            outside the panel, closes any sidebar shown over the
            transcript -- a floated one with no layout state
@@ -27178,6 +27230,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         &&
         let layout = layout_of ~width:w state in
         layout.sidebar_overlay
+        && not state.sidebar.Tui_sidebar.locked
         &&
         match sidebar_geometry ~width:w state layout with
         | Some (panel_x, _) -> x < panel_x
@@ -27454,7 +27507,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | Some (start_hidden, _, start_width) ->
                     let wanted = w - x in
                     let hidden_now =
-                      wanted < Tui_sidebar.sidebar_collapse_below
+                      (not state.sidebar.Tui_sidebar.locked)
+                      && wanted < Tui_sidebar.sidebar_collapse_below
                     in
                     {
                       state with
@@ -27484,7 +27538,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
               ~default:(false, false, state.sidebar_custom_width)
           in
           let final_hidden =
-            if moved then hidden_now else not start_hidden
+            if state.sidebar.Tui_sidebar.locked then false
+            else if moved then hidden_now else not start_hidden
           in
           let final_width =
             if final_hidden then start_width
@@ -33543,6 +33598,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             Tui_notty.has_mod mods `Ctrl
                         | _ -> false))
                     && state.input.autocomplete = None
+                    && not state.sidebar.Tui_sidebar.locked
                     && (layout state).sidebar_overlay
                   then
                     (* routes/session/sidebar.rs install_layers:

@@ -216,6 +216,9 @@ type sidebar = {
      wide; an explicit open also shows it narrow, as an overlay.
      [visible] mirrors the last toggle for legacy callers. *)
   open_ : bool;
+  (* user lock (2026-12-30): locked sidebar ignores auto-hide
+     (width threshold, scrim/esc/handle/footer misclicks) *)
+  locked : bool;
   (* config.animations ?? true (sidebar.tsx title_shimmer) *)
   animations : bool;
   title : string;
@@ -254,7 +257,7 @@ type sidebar = {
   color_enabled : bool;
 }
 
-let create_sidebar ?(visible = true) ?(open_ = false) ?(animations = true)
+let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animations = true)
     ?(title = "Untitled session")
     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
     ?(cold_start = false) ?(cost = 0.) ?(subagent_cost = 0.)
@@ -267,6 +270,7 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(animations = true)
   {
     visible;
     open_;
+    locked;
     animations;
     title;
     title_pending;
@@ -301,7 +305,7 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(animations = true)
    an explicit open always shows it (the narrow overlay form),
    and the auto setting shows it only when wide. *)
 let sidebar_shown ~is_child:_ ~config_hide ~wide s =
-  s.open_ || ((not config_hide) && wide)
+  s.locked || s.open_ || ((not config_hide) && wide)
 
 (* util/connected-provider.ts hasConnectedProvider (sidebar
    footer onboarding gate): any integration connection, or a
@@ -861,6 +865,15 @@ let drop_last_cell line =
   | None -> line
   | Some at -> String.sub line 0 at
 
+let lock_label s =
+  if s.locked then "\u{1f512} Sidebar locked \u{00b7} click to unlock"
+  else "\u{1f513} Lock sidebar"
+
+(* row index of the lock line inside render_sidebar output:
+   blank, title rows, lock row *)
+let lock_row ~width s =
+  1 + List.length (wrap_chars (max 1 (width - 7)) s.title)
+
 let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
   let width = max 1 width and height = max 1 height in
   if not s.visible then List.init height (fun _ -> pad width "")
@@ -907,8 +920,14 @@ let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
     in
     (* paddingTop 1, title, paddingBottom 1, content, footer pinned
        to the bottom with paddingTop 1 and paddingBottom 1 *)
+    let lock_line =
+      sidebar_line ?color ~width s
+        (if s.locked then s.theme.text_feedback_success.base
+         else s.theme.text_muted)
+        s.locked (lock_label s)
+    in
     let head =
-      sidebar_blank ?color ~width s :: title
+      sidebar_blank ?color ~width s :: title @ [ lock_line ]
       @ [ sidebar_blank ?color ~width s ]
     in
     let tail =
@@ -1296,6 +1315,7 @@ type stored_layout = {
   tabs_hidden : bool;
   tabs_hidden_hinted : bool;
   sidebar_layout : string option;
+  sidebar_locked : bool;
 }
 
 let empty_layout =
@@ -1306,6 +1326,7 @@ let empty_layout =
     tabs_hidden = false;
     tabs_hidden_hinted = false;
     sidebar_layout = None;
+    sidebar_locked = false;
   }
 
 let layout_file_path () =
@@ -1359,6 +1380,8 @@ let layout_of_json = function
           Json.find "tabsHiddenHinted" json = Some (Json.Bool true);
         sidebar_layout =
           Option.bind (Json.find "sidebar" json) Json.as_string;
+        sidebar_locked =
+          Json.find "sidebarLocked" json = Some (Json.Bool true);
       }
   | _ -> empty_layout
 

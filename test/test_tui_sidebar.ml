@@ -262,4 +262,31 @@ let () =
     (contains
        (join (Tui_sidebar.render_composer ~width:60 empty))
        "No active subagents");
+  (* sidebar lock (user 2026-12-30): locked ignores width/config
+     auto-hide, lock row renders state, layout persists it *)
+  let locked =
+    Tui_sidebar.create_sidebar ~locked:true ~color_enabled:false ()
+  in
+  assert
+    (Tui_sidebar.sidebar_shown ~is_child:false ~config_hide:true
+       ~wide:false locked);
+  assert
+    (contains
+       (join (Tui_sidebar.render_sidebar ~height:20 locked))
+       "Sidebar locked");
+  let unlocked =
+    Tui_sidebar.create_sidebar ~color_enabled:false ()
+  in
+  assert
+    (not
+       (Tui_sidebar.sidebar_shown ~is_child:false ~config_hide:true
+          ~wide:false unlocked));
+  assert
+    (contains
+       (join (Tui_sidebar.render_sidebar ~height:20 unlocked))
+       "Lock sidebar");
+  assert
+    ((Tui_sidebar.layout_of_json
+        (Some (Json.parse_exn "{\"sidebarLocked\":true}")))
+       .Tui_sidebar.sidebar_locked);
   print_endline "test_tui_sidebar ok"
