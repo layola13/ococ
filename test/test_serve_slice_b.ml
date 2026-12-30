@@ -59655,4 +59655,798 @@ let () =
         "Ok[1] Tool_call c1196 f {} native=google={\"thoughtSignature\":\"cs1196\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1196 native=google={\"thoughtSignature\":\"rs1196\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1196\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1197 Ai_core two-hundred-twenty-ninth deep
+     boundary remainder: rotation D1194 Ai_core
+     two-hundred-twenty-eighth/D1195 Provider_openai
+     two-hundred-twenty-eighth/D1196 Provider_gemini
+     two-hundred-twenty-eighth, this Ai_core
+     two-hundred-twenty-ninth, next D1198
+     Provider_openai two-hundred-twenty-ninth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1194-D1196 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred twenty-eight prior faces still has
+     a full remainder (167/256 values differ
+     from D1194 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1194 with
+     1197/2394 values (gen1197 flips 190/190
+     gen572 pairs forward a->b, opposite D1194
+     direction, same as D1191; pair142 reverse
+     per D1194 state, four-tier missing measured,
+     see gen1197.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1197 = Ai_core in
+   let module M1197 = Ai_core.Media in
+   let module C1197 = Ai_core.Cache_policy in
+   let js1197 = Json.to_string in
+   let parse1197 s1197 =
+     match Json.parse s1197 with Ok j1197 -> j1197 | Error _ -> failwith s1197
+   in
+   let b1197 = string_of_bool in
+   let mjs1197 =
+     let rec go1197 = function
+       | Message.Null -> "null"
+       | Message.Bool x1197 -> string_of_bool x1197
+       | Message.Int i1197 -> string_of_int i1197
+       | Message.Float f1197 -> string_of_float f1197
+       | Message.String s1197 -> "\"" ^ s1197 ^ "\""
+       | Message.Array xs1197 ->
+           "[" ^ String.concat "," (List.map go1197 xs1197) ^ "]"
+       | Message.Object fs1197 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1197, v1197) -> "\"" ^ k1197 ^ "\":" ^ go1197 v1197) fs1197)
+           ^ "}"
+     in
+     go1197
+   in
+   let fo1197 = function None -> "None" | Some f1197 -> string_of_float f1197 in
+   let hex1197 s1197 =
+     String.concat ""
+       (List.init (String.length s1197)
+          (fun i1197 -> Printf.sprintf "%02x" (Char.code s1197.[i1197])))
+   in
+   let collected1197 = ref [] in
+   let p1197 _label1197 v1197 = collected1197 := v1197 :: !collected1197 in
+  (
+  (* token *)
+  p1197 "sub zero neg" (fo1197 (A1197.subtract_tokens (Some 0.) (Some (-1197.))));
+  p1197 "sub inf neginf" (fo1197 (A1197.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1197 "sub nan" (fo1197 (A1197.subtract_tokens (Some nan) (Some nan)));
+  p1197 "sub tiny" (fo1197 (A1197.subtract_tokens (Some 2394.) (Some 1197.5)));
+  p1197 "sum frac pair" (fo1197 (A1197.sum_tokens [Some 1197.5; Some (-1197.5); None]));
+  p1197 "sum big" (fo1197 (A1197.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1197 "sum two none" (fo1197 (A1197.sum_tokens [None; None]));
+  p1197 "sum cancel" (fo1197 (A1197.sum_tokens [Some 2.197; Some (-1.197); Some 2394.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1197 "visible neg o" (string_of_float (A1197.visible_output_tokens (usage (Some 2394.) (Some 2394.))));
+  p1197 "visible r half" (string_of_float (A1197.visible_output_tokens (usage (Some (-1197.)) (Some 0.))));
+  p1197 "visible neg pos r" (string_of_float (A1197.visible_output_tokens (usage None None)));
+  p1197 "visible none r" (string_of_float (A1197.visible_output_tokens (usage (Some 1197.) (Some (-2394.)))));
+  (* tool result *)
+  p1197 "trv text type" (js1197 (A1197.tool_result_value ~result_type:"error" (Json.String "e1197")));
+  p1197 "trv default type" (js1197 (A1197.tool_result_value (Json.Array [Json.Number "1197"])));
+  p1197 "trv empty type" (js1197 (A1197.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1197 "trv caps error" (js1197 (A1197.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1197 ("is_trv2 "^s) (b1197 (A1197.is_tool_result_value (parse1197 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1197"}|};
+     {|{"type":"content","value":1197}|}; {|{"type":"content","value":[{"type":"file","uri":"u1197"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1197|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1197 ("san2 "^l) (hex1197 (A1197.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1197");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1197 "sanjson str top" (js1197 (A1197.sanitize_json (Json.String "a1197\xed\xb0\x80")));
+  p1197 "sanjson key surrogate" (js1197 (A1197.sanitize_json (Json.Object [("k1197\xed\xa0\x80",Json.String "v1197")])));
+  p1197 "sanjson nested arr" (js1197 (A1197.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1197",Json.Array [Json.Object [("c1197",Json.String "\xed\xb0\x801197")]])]])])));
+  (* allow *)
+  p1197 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1197.Allow.atom lor A1197.Allow.collection) (A1197.Allow.all land A1197.Allow.special) (A1197.Allow.bool land A1197.Allow.str) (lnot 1197) (A1197.Allow.infinity land A1197.Allow.neg_infinity) (A1197.Allow.arr lor A1197.Allow.obj) (A1197.Allow.num land A1197.Allow.bool) (A1197.Allow.str lor A1197.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1197 ("repair2 "^String.escaped s) (String.escaped (A1197.repair_json s)))
+    [{|{"i":1197,}|}; "{'j':2394}"; {|"\udc00\ud800"|}; {|"\u1197"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1197 (match allow with None -> A1197.parse_partial s | Some a -> A1197.parse_partial ~allow:a s)
+    with A1197.Partial_json m -> "Partial:"^m | A1197.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1197 ("pp2 "^String.escaped s) (pp s))
+    ["0x1197"; "[1197,2394)"; {|{"a":1197)}|}; "\"x1197\"z"; "[1197:2394]"; "null1197"; "true1197"; "false1197";
+     "[.1197]"; "+1197"; "1197e+"; ".1197"; "\"t1197"; "[1197,2394;]"; {|{'a':1197}|};
+     "[1197e999]"; "\t[1197]\r"];
+  p1197 "pp allow num str2" (pp ~allow:A1197.Allow.num "true");
+  p1197 "pp allow str num2" (pp ~allow:A1197.Allow.str "null");
+  p1197 "pp allow arr obj2" (pp ~allow:A1197.Allow.arr "{\"a\":1197}");
+  p1197 "pp allow obj arr2" (pp ~allow:A1197.Allow.obj "\"s1197\"");
+  p1197 "pp allow inf neg2" (pp ~allow:A1197.Allow.infinity "-Infinity");
+  p1197 "pp allow neginf pos2" (pp ~allow:A1197.Allow.neg_infinity "Infinity");
+  p1197 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1197 "pp allow atom arr2" (pp ~allow:A1197.Allow.atom "{\"a\":1197}");
+  (* merge *)
+  p1197 "merge patch scalar over obj" (js1197 (A1197.merge_json (parse1197 {|{"a":1197}|}) (parse1197 {|{"a":{"b":2394}}|})));
+  p1197 "merge arr over arr" (js1197 (A1197.merge_json (parse1197 {|{"a":[1197]}|}) (parse1197 {|{"a":1197}|})));
+  p1197 "merge empty obj patch" (js1197 (A1197.merge_json (parse1197 {|{"a":1197}|}) (parse1197 {|{}|})));
+  p1197 "merge null base" (js1197 (A1197.merge_json Json.Null (parse1197 {|{"a":1197}|})));
+  p1197 "merge deep keep sibling" (js1197 (A1197.merge_json (parse1197 {|{"a":{"b":1197,"c":2394}}|}) (parse1197 {|{"a":{"c":3591}}|})));
+  p1197 "merge when in patch only" (js1197 (A1197.merge_json (parse1197 {|{"when":{"x":1197},"a":1197}|}) (parse1197 {|{"a":2394}|})));
+  p1197 "merge num base obj patch" (js1197 (A1197.merge_json (Json.String "s1197") (parse1197 {|{"a":1197}|})));
+  (* cost_matches *)
+  let cm w facts = match A1197.cost_matches (parse1197 w) facts with None -> "None" | Some v -> b1197 v in
+  p1197 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1197 "cm all both true" (cm {|{"all":[{"x":{"equals":1197}},{"y":{"equals":2394}}]}|} [("x",A1197.Fact_number 1197.);("y",A1197.Fact_number 1197.)]);
+  p1197 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1197}},{"y":{"equals":2394}}]}|} [("y",A1197.Fact_number 2394.)]);
+  p1197 "cm not missing" (cm {|{"not":{"x":{"equals":1197}}}|} [("x",A1197.Fact_number 1197.)]);
+  p1197 "cm not scalar" (cm {|{"not":"x1197"}|} []);
+  p1197 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1197.Fact_number 1197.)]);
+  p1197 "cm equals num vs str" (cm {|{"x":{"equals":1197}}|} [("x",A1197.Fact_string "1197")]);
+  p1197 "cm in nums" (cm {|{"x":{"in":[1197,2394]}}|} [("x",A1197.Fact_number 2394.)]);
+  p1197 "cm lt str bound" (cm {|{"x":{"lt":1197}}|} [("x",A1197.Fact_number 1197.)]);
+  p1197 "cm gte eq bound" (cm {|{"x":{"gte":2394}}|} [("x",A1197.Fact_number 1197.)]);
+  p1197 "cm lte over" (cm {|{"x":{"lte":2394}}|} [("x",A1197.Fact_number 2394.)]);
+  p1197 "cm unknown key cond" (cm {|{"x":{"neq":1197}}|} [("x",A1197.Fact_number 2394.)]);
+  (* override/factor *)
+  p1197 "override overrides null" (js1197 (A1197.cost_override (parse1197 {|{"price":1197,"overrides":null}|}) []));
+  p1197 "override string item" (js1197 (A1197.cost_override (parse1197 {|{"price":1197,"overrides":["x1197"]}|}) []));
+  p1197 "override no when match" (js1197 (A1197.cost_override (parse1197 {|{"price":1197,"overrides":[{"when":{"x":{"equals":1}},"price":2394},{"price":3591}]}|}) []));
+  p1197 "override when missing fact" (js1197 (A1197.cost_override (parse1197 {|{"price":1197,"overrides":[{"when":{"x":{"equals":1197}},"price":2394},{"price":3591}]}|}) []));
+  let cf f path = string_of_float (A1197.cost_factor_at (parse1197 f) path) in
+  p1197 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1197 "cf deep num" (cf {|{"a":{"b":2394}}|} ["a";"b"]);
+  p1197 "cf scalar mid path" (cf {|{"a":1197}|} ["a";"b"]);
+  p1197 "cf numeric string" (cf {|{"a":"x1197"}|} ["a"]);
+  p1197 "cf empty path obj" (cf {|1197|} []);
+  p1197 "cf arr leaf" (cf {|{"a":[1197,2394]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1197.estimate_cost (parse1197 cost) u facts) in
+  let u = A1197.empty_cost_usage in
+  p1197 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2394.; cache_read_input_tokens=Some 2394.} []);
+  p1197 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1197 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1197.; reasoning_tokens=Some 2394.} []);
+  p1197 "est websearch zero" (est {|{"webSearch":{"price":1197}}|} {u with web_searches=Some 2.} []);
+  p1197 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1197}]}|}
+    {u with input_tokens=Some 1197.} [("x",A1197.Fact_number 1.)]);
+  p1197 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1197}}}|} {u with media=[("audio","input",[("seconds",2394.)])]} []);
+  p1197 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1197000.; input_tokens=Some 2394.} []);
+  p1197 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1197.Fact_string s->s|A1197.Fact_number n->string_of_float n|A1197.Fact_bool x->b1197 x))
+    (A1197.cost_facts ~usage:usg ~body:(parse1197 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1197 "facts tier string" (facts {|{"service_tier":"flex1197","speed":"fast1197"}|} Turn.empty_usage None);
+  p1197 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1197 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2394.; cacheReadInputTokens=Some 2394.} None);
+  p1197 "trim no slash" (String.escaped (A1197.trim_base_url "http://h1197/api/"));
+  p1197 "trim empty" (String.escaped (A1197.trim_base_url "/"));
+  p1197 "encode reserved" (A1197.encode_uri_component "a+b=c&d");
+  p1197 "encode tilde bang" (A1197.encode_uri_component "!1197*()");
+  p1197 "encode space pct" (A1197.encode_uri_component "x@y:z1197");
+  List.iter (fun s -> p1197 ("valid2 "^s) (b1197 (A1197.valid_url s)))
+    ["http://h1197:80/x"; "wss://h/x1197"; "https://h/%2"; "http://h1197-";
+     "https://h/p#1197"; "http://[::1]"; "http://h:0"; "http://.h1197"];
+  p1197 "query append second" (A1197.apply_query "http://h/p#frag" [("z",["1197"])]);
+  p1197 "query empty val" (A1197.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1197 "query dup keys list" (A1197.apply_query "http://h/p?a=0" [("a",["1197";"2394"])]);
+  p1197 "query multi vals2" (A1197.apply_query "http://h/p" [("a",[]);("b",["1197"])]);
+  p1197 "render slash path" (match A1197.endpoint_render ~base_url:"http://h/api/" ~path:"v1197" () with Ok s->s|Error e->e);
+  p1197 "render query list" (match A1197.endpoint_render ~base_url:"http://h/" ~path:"/v1197" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1197 "render no base path" (match A1197.endpoint_render ~base_url:"" ~path:"/v1197" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1197.history_message = { role; content } in
+  let call id name ns pe = A1197.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1197.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1197.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1197.History_text t -> "text:"^t | A1197.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1197.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1197 r.result | A1197.History_file j -> "file:"^js1197 j) m.content)^"]") msgs) in
+  let txt v = parse1197 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1197 "norm call result same msg" (show (A1197.normalize_tool_history [msg "assistant" [A1197.History_text "first1197"]; msg "assistant" [call "c1197" "f1197" None false];
+    msg "tool" [res "c1197" "f1197" None false (txt "ok1197")]]));
+  p1197 "norm pe call only" (show (A1197.normalize_tool_history [msg "assistant" [call "1197" "h1197" (Some "ns1197") true]; msg "tool" [res "1197" "h1197" (Some "ns1197") true (txt "ok1197")]]));
+  p1197 "norm dup result" (show (A1197.normalize_tool_history [msg "assistant" [call "1197" "f" None false; call "2394" "g" None true];
+    msg "tool" [res "1197" "f" None false (txt "a1197"); res "2394" "g" None true (txt "dup1197")]]));
+  p1197 "norm system only" (show (A1197.normalize_tool_history [msg "system" [A1197.History_text "dev1197"]]));
+  p1197 "norm file part" (show (A1197.normalize_tool_history [msg "user" [A1197.History_file (parse1197 {|{"uri":"u1197.png","mime":"image/png"}|})]]));
+  p1197 "norm ns mismatch" (show (A1197.normalize_tool_history [msg "assistant" [call "1197" "f" (Some "a1197") false];
+    msg "tool" [res "1197" "f" None false (txt "x1197")]]));
+  p1197 "norm assistant mid" (show (A1197.normalize_tool_history [msg "assistant" [A1197.History_text "mid1197"]; msg "tool" [res "1197" "f" None false (txt "x1197")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1197.Fold_text t -> "T:"^t.text | A1197.Fold_reasoning r -> "R:"^r.text
+    | A1197.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1197.Fold_tool_result r -> "Res:"^r.id
+    | A1197.Fold_compaction c -> "Comp:"^c.provider) (A1197.fold_content st)) in
+  let fold evs = let st = A1197.fold_empty () in List.iter (fun e -> ignore (A1197.fold_reduce st e)) evs; st in
+  p1197 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1197";text="a1197";native=None};
+    Turn.Reasoning_delta{id="2394";text="r1197";native=None}; Turn.Text_delta{id="1197";text="b1197";native=None}]));
+  p1197 "fold complete stop" (match A1197.fold_complete (fold [Turn.Text_delta{id="1";text="yo1197";native=None};
+    Turn.Text_delta{id="1";text="more1197";native=None}]) with Some _ -> "some" | None -> "none");
+  p1197 "fold partial reasoning" (match A1197.partial_of_fold (fold [Turn.Reasoning_delta{id="1197";text="part1197";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1197 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1197a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1197b";name="g1197";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1197.fold_tool_call) -> c.id) (A1197.fold_tool_calls st)));
+  p1197 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1197 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1197";native=None}]));
+  p1197 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1197 = A1197.Auth in
+  p1197 "secret placeholder2" (b1197 (A1197.Secret.is_placeholder (A1197.Secret.make "placeholder1197")) ^ b1197 (A1197.Secret.is_placeholder (A1197.Secret.make ""))
+    ^ A1197.Secret.to_string (A1197.Secret.make "sk-1197") ^ js1197 (A1197.Secret.to_json (A1197.Secret.make "sk-1197")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1197.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1197 "auth get header exact" (match Au1197.get_header [("X-A","1197");("x-a","2394")] "x-a" with Some v -> v | None -> "none");
+  p1197 "auth set replace dup" (hdrs (Au1197.set_header [("X-A","1197");("x-a","2394")] "X-A" "3591"));
+  p1197 "auth remove exact" (hdrs (Au1197.remove_header [("X-A","1197");("X-B","2394")] "x-b"));
+  p1197 "auth bearer value" (apply (Au1197.bearer "tok1197") []);
+  p1197 "auth header empty name" (apply (Au1197.header "X-1197" "") []);
+  p1197 "auth api_key env first" (apply (Au1197.from_authentication ~env:(fun n -> if n="K2" then Some "v1197" else None) (Au1197.api_key ["K1";"K2"]) None) []);
+  p1197 "auth api_key env none" (apply (Au1197.from_authentication ~env:(fun _ -> Some "env1197") (Au1197.api_key ["K1197"]) None) []);
+  p1197 "auth api_key explicit none" (apply (Au1197.from_authentication ~env:(fun _ -> Some "env1197") (Au1197.api_key ["K"]) (Some (Some "tok1197"))) []);
+  p1197 "auth custom error" (apply (Au1197.custom (fun hs -> Ok hs)) [("a1197","b1197")]);
+  p1197 "auth and_then both ok" (apply (Au1197.and_then (Au1197.header "a" "1197") (Au1197.header "a" "2394")) []);
+  p1197 "auth or_else second" (apply (Au1197.or_else (Au1197.custom (fun _ -> Error (Au1197.missing "x1197"))) (Au1197.header "c" "2394")) []);
+  p1197 "auth to_ai_error named" (let (t,m) = Au1197.to_ai_error (Au1197.missing "K1197") in t^":"^m);
+  p1197 "auth config env set" (apply (Au1197.credential_bearer (Au1197.config ~env:(fun _ -> Some "env1197") "K1197")) []);
+  (* media *)
+  p1197 "kind forms4" (String.concat "," (List.map M1197.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1197 ("detect2 "^l) (match M1197.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1197","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1197 ("ext2 "^s) (match M1197.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1197 "filetype upper ext" (match M1197.file_media_type "junk1197" "photo1197.PNG" with Some t -> t | None -> "none");
+  p1197 "filetype dotfile" (match M1197.file_media_type "junk1197" "noext1197" with Some t -> t | None -> "none");
+  let asset a = a.M1197.media_type ^ "|" ^ (match a.M1197.source with M1197.Bytes r -> "bytes:"^hex1197 r.data | M1197.Base64 r -> "b64:"^r.data | M1197.Url r -> "url:"^r.url | M1197.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1197.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1197 ("dataurl4 "^s) (tryasset (fun () -> M1197.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1197 "parse data url b64" (match M1197.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1197 ("isb64d "^String.escaped s) (b1197 (M1197.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1197 ("decodeheadd "^String.escaped s) (hex1197 (M1197.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1197 "b64 encode3" (String.concat "," (List.map M1197.base64_encode [""; "a"; "ab"; "\x00\x01"; "2394"]));
+  p1197 "make string url" (tryasset (fun () -> M1197.make (M1197.String_input "https://h/x1197.jpg")));
+  p1197 "make bytes png" (tryasset (fun () -> M1197.make (M1197.Bytes_input "GIF89a1197")));
+  p1197 "image data url" (tryasset (fun () -> M1197.image (M1197.String_input "https://h/x1197.mp4")));
+  p1197 "inline bytes2" (match M1197.inline (M1197.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1197 "inline url" (match M1197.inline (M1197.url ~media_type:"video/mp4" "https://h/i1197.mp4") with Some _ -> "some" | None -> "none");
+  p1197 "is_image forms2" (String.concat "," (List.map (fun mt -> b1197 (M1197.is_image_asset (M1197.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1197 "source b64 json" (js1197 (M1197.source_to_json (M1197.Base64 {data="QQ==";media_type="image/gif"})));
+  p1197 "source ref json" (js1197 (M1197.source_to_json (M1197.Ref {provider="openai";id="f1197";media_type=Some "image/png"})));
+  p1197 "source of json ref" (match M1197.source_of_json (parse1197 {|{"type":"url","url":"https://h/z1197.png"}|}) with Some s -> js1197 (M1197.source_to_json s) | None -> "none");
+  p1197 "asset json plain" (js1197 (M1197.asset_to_json (M1197.bytes ~media_type:"image/gif" "GIF89a")));
+  p1197 "local https ok" (match M1197.local_file_rejection (M1197.url "file:///tmp/x1197.png") with Some m -> m | None -> "none");
+  p1197 "expires set" (fo1197 (M1197.expires_at (M1197.url ~expires_at:1197. "https://h/x")));
+  p1197 "from tool file https" (asset (M1197.from_tool_file ~uri:"https://h/t1197.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1197.No_explicit -> "none" | C1197.Explicit_all -> "all" | C1197.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1197 ("gateway4 "^s) (expl (C1197.gateway_cache s)))
+    ["anthropic/claude-1197"; "azure/gpt-1197"; "vertex/gemini-1197"; "cohere/x1197"; "xai/x1197"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1197.r_tools r.C1197.r_system
+    (match r.C1197.r_messages with None -> "none" | Some C1197.Latest_user_message -> "user" | Some C1197.Latest_assistant -> "asst" | Some (C1197.Tail n) -> "tail"^string_of_int n) in
+  p1197 "resolve object tail" (resolved (C1197.resolve (Some (C1197.Object {tools=Some true;system=Some true;messages=Some (Some (C1197.Tail 0));ttl=Some "1h"}))));
+  p1197 "resolve object none-msg" (resolved (C1197.resolve (Some (C1197.Object {tools=Some true;system=Some true;messages=Some (Some C1197.Latest_assistant);ttl=Some "24h"}))));
+  p1197 "resolve absent" (resolved (C1197.resolve None));
+  p1197 "select no-explicit auto" (resolved (C1197.select_policy C1197.No_explicit None));
+  p1197 "select targets auto2" (resolved (C1197.select_policy (C1197.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1197.part = { kind; cache } in
+  let hint ttl : C1197.hint = { ttl } in
+  let req tools system messages cache explicit : C1197.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1197:C1197.part) = p1197.kind^(match p1197.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1197.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1197.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1197.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1197.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1197.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1197.messages)^"]" in
+  let msgc role kinds : C1197.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1197 "cache auto tools sys" (showreq (C1197.apply (req [C1197.Tool{name="b1197";cache=None};C1197.Namespace{name="ns1197";tools=[C1197.Tool{name="a1197";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1197.Auto) C1197.Explicit_all)));
+  p1197 "cache manual tool hint2" (showreq (C1197.with_manual (req [C1197.Tool{name="t1197";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1197.Explicit_all)
+    {C1197.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1197 "cache manual mixed oob" (showreq (C1197.with_manual (req [] [] [] None C1197.Explicit_all)
+    {C1197.tool_hints=[(-1,hint None)];system_hints=[(1197,hint None)];message_hints=[((0,1197),hint None)]}));
+  p1197 "breakpoints cap0" (let bp = C1197.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1197.max_breakpoints);
+  p1197 "cache control hint5m" (let bp = C1197.new_breakpoints () in
+    match C1197.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1197 j | None -> "none");
+  p1197 "cache control drain" (let bp = C1197.new_breakpoints ~cap:2 () in
+    let first = C1197.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1197.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1197 "places none policy" (b1197 (C1197.places_markers (req [] [] [] None C1197.No_explicit)));
+  p1197 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1197 v) (C1197.openai_ttl_fields C1197.Explicit_all (Some (C1197.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1197 "manual of applied2" (let r = C1197.apply (req [C1197.Tool{name="t1197";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1197.Auto) C1197.Explicit_all) in
+    let m = C1197.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1197 "partial to json2" (js1197 (A1197.partial_to_json {A1197.text=""}));
+  p1197 "partial of json text" (match A1197.partial_of_json (parse1197 {|{"text":"hi1197"}|}) with Some x -> x.text | None -> "none");
+  p1197 "partial of json scalar" (match A1197.partial_of_json (parse1197 {|{"text":1197}|}) with Some x -> x.text | None -> "none");
+  p1197 "with partial set" (let e = {A1197.reason_tag="Y1197";message="m1197";partial=None} in
+    match (A1197.with_partial e (Some {A1197.text=""})).partial with Some x -> x.text | None -> "none");
+  p1197 "with partial keep" (let e = {A1197.reason_tag="Y1197";message="m1197";partial=Some {A1197.text=""}} in
+    match (A1197.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1197 = A1197.Extraction in
+  p1197 "ext consts2" (E1197.provider ^ "|" ^ E1197.route_name ^ "|" ^ string_of_int (List.length E1197.answer_types));
+  p1197 "ext endpoint plain" (E1197.endpoint_path "/a/b1197/" ^ "|" ^ E1197.endpoint_path "");
+  p1197 "ext body plain" (js1197 (E1197.body ~model_id:"m1197" ~input:"" ~fields:[] ()));
+  p1197 "ext validate bogus" (match E1197.validate_fields [("f1197", parse1197 {|{"type":"bogus1197"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1197 "ext is answer3" (String.concat "," (List.map (fun t -> b1197 (E1197.is_answer_type t)) ["boolean";"estimate";"bogus1197";""]));
+  let dec t s = match E1197.decode_answer t (parse1197 s) with Ok j -> js1197 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1197 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1197}|}); ("number",{|{"value":"1197"}|});
+     ("date",{|{"value":1197}|}); ("list",{|{"value":"x1197"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1197.decode_response ~fields (parse1197 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1197 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1197 u.inputTokens^"/"^fo1197 u.outputTokens^"/"^fo1197 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1197 "ext resp two fields" (resp [("f",parse1197 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1197"}}}}|});
+  p1197 "ext resp extra answer" (resp [("f",parse1197 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1197}}}}|});
+  p1197 "ext resp empty env" (resp [("f",parse1197 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1197 = A1197.Compaction in
+  p1197 "comp part full" (match Cp1197.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1197");("encrypted",Message.String "enc1197")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1197 "comp part summary only2" (match Cp1197.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1197")]) with
+    Some c -> c.provider | None -> "none");
+  p1197 "comp part null" (match Cp1197.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1197 "comp resp with usage" (match Cp1197.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1197 (u <> None) | None -> "none");
+  p1197 "comp resp scalar" (match Cp1197.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1197 "comp can forms2" (String.concat "," (List.map (fun m -> b1197 (Cp1197.can_compact ?mechanism:m Cp1197.no_compact_api))
+    [Some "endpoint"; Some "trigger1197"; Some ""]));
+  p1197 "comp unsupported trigger2" (match Cp1197.unsupported_compaction ~provider:"p1197" ~route:"r1197" ~mechanism:"endpoint1197" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1197 "comp unsupported endpoint2" (match Cp1197.unsupported_compaction ~provider:"p1197" ~route:"r1197" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1197 = A1197.Request_encoding in
+  p1197 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1197.of_string s with Some e -> Re1197.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1197 "enc threshold2" (string_of_int (Re1197.fast_gzip_threshold / 1197));
+  p1197 "enc headers gzip" (let (hs, body) = Re1197.headers ~encoding:Re1197.Zstd "hi1197" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1197 "enc compress small" (match Re1197.compress "x1197" (Some Re1197.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1197 "enc compress none enc" (match Re1197.compress "x1197" (Some Re1197.None_encoding) with Some _ -> "some" | None -> "none");
+  p1197 "enc decompress plain" (match Re1197.decompress Re1197.Gzip "not-gzip1197" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1197 = A1197.Route_adapter in
+  let proto : (Json.t, string, int) R1197.protocol = { id="p1197";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1197.http ~name:"n1197" ~kind:"k1197" ~protocol:proto ~path:"v1197" in
+  let model = { R1197.id="m1197"; provider="prov1197"; api } in
+  let reqh = R1197.request ~model:{model with api=R1197.with_base_url api "http://h/base1197/"} ~prompt:"hi1197" in
+  p1197 "route compile slash" (match R1197.compile reqh with Ok pr -> pr.url ^ " " ^ js1197 pr.body | Error e -> e.message);
+  p1197 "route terminal ok" (match R1197.require_terminal ~route:"r1197"
+      [Turn.Text_delta{id="1";text="hi1197";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1197 "route terminal no finish" (match R1197.require_terminal ~route:"r1197"
+      [Turn.Text_delta{id="1";text="hi1197";native=None}; Turn.Text_delta{id="2";text="more1197";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1197 "route stream empty" (match R1197.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1197 "route generate finish2" (match R1197.generate ~send:(fun ~url:_ ~body:_ -> "a1197\nb1197\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1197 = List.rev !collected1197 in
+   let slice1197 a1197 b1197 =
+     List.filteri (fun i1197 _ -> i1197 >= a1197 && i1197 < b1197) all1197
+   in
+   check "D1197 1 token sub sum"
+     (slice1197 0 8 =
+      [
+        "1197.";
+        "0.";
+        "nan";
+        "1196.5";
+        "0.";
+        "-inf";
+        "None";
+        "2395." ])
+   ;
+   check "D1197 2 visible tool-result"
+     (slice1197 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3591.";
+        "{\"type\":\"error\",\"value\":\"e1197\"}";
+        "{\"type\":\"json\",\"value\":[1197]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1197 3 is-value sanitize"
+     (slice1197 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1197 4 sanitize json allow repair"
+     (slice1197 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1197 5 repair parse-partial"
+     (slice1197 32 40 =
+      [
+        "780d0a7931313937";
+        "0b1b";
+        "e29da4";
+        "\"a1197\239\191\189\"";
+        "{\"k1197\239\191\189\":\"v1197\"}";
+        "{\"a\":[{\"b1197\":[{\"c1197\":\"\239\191\1891197\"}]}]}";
+        "511 496 0 -1198 0 12 0 13";
+        "{\\\"i\\\":1197,}" ])
+   ;
+   check "D1197 6 parse-partial shapes"
+     (slice1197 40 48 =
+      [
+        "{'j':2394}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1197\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1197]";
+        "{}" ])
+   ;
+   check "D1197 7 parse-partial allow merge"
+     (slice1197 48 56 =
+      [
+        "\"x1197\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1197" ])
+   ;
+   check "D1197 8 merge cost-matches"
+     (slice1197 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1197\"";
+        "[1197]";
+        "{}";
+        "[1197e999]";
+        "[1197]";
+        "true";
+        "null" ])
+   ;
+   check "D1197 9 cost-matches ops"
+     (slice1197 64 72 =
+      [
+        "{\"a\":1197}";
+        "\"s1197\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1197}";
+        "{\"a\":{\"b\":2394}}";
+        "{\"a\":1197}" ])
+   ;
+   check "D1197 10 override factor"
+     (slice1197 72 80 =
+      [
+        "{\"a\":1197}";
+        "{\"a\":1197}";
+        "{\"a\":{\"b\":1197,\"c\":3591}}";
+        "{\"when\":{\"x\":1197},\"a\":2394}";
+        "{\"a\":1197}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1197 11 factor estimate"
+     (slice1197 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1197 12 estimate facts trim encode"
+     (slice1197 88 96 =
+      [
+        "false";
+        "{\"price\":1197,\"overrides\":null}";
+        "{\"price\":1197,\"overrides\":[\"x1197\"]}";
+        "{\"price\":1197,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2394},{\"price\":3591}]}";
+        "{\"price\":1197,\"overrides\":[{\"when\":{\"x\":{\"equals\":1197}},\"price\":2394},{\"price\":3591}]}";
+        "1.";
+        "2394.";
+        "1197." ])
+   ;
+   check "D1197 13 encode valid-url"
+     (slice1197 96 104 =
+      [
+        "1.";
+        "1197.";
+        "1.";
+        "0.";
+        "0.";
+        "2394.";
+        "2.394";
+        "2394." ])
+   ;
+   check "D1197 14 valid-url query endpoint"
+     (slice1197 104 112 =
+      [
+        "2865618.";
+        "1197.";
+        "inf";
+        "serviceTier=flex1197,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2394.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1197/api";
+        "" ])
+   ;
+   check "D1197 15 endpoint normalize"
+     (slice1197 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1197*()";
+        "x%40y%3Az1197";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1197 16 normalize fold"
+     (slice1197 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1197";
+        "http://h/p?b=";
+        "http://h/p?a=1197&a=2394";
+        "http://h/p?b=1197";
+        "http://h/apiv1197" ])
+   ;
+   check "D1197 17 fold secret auth"
+     (slice1197 128 136 =
+      [
+        "http://h/v1197?";
+        "InvalidRequest: Invalid request URL: /v1197";
+        "assistant:[text:first1197] | assistant:[call:c1197/f1197] | tool:[res:c1197/f1197={\"type\":\"text\",\"value\":\"ok1197\"}]";
+        "assistant:[call:1197/h1197] | tool:[res:1197/h1197={\"type\":\"text\",\"value\":\"ok1197\"}]";
+        "assistant:[call:1197/f,call:2394/g] | tool:[res:1197/f={\"type\":\"text\",\"value\":\"a1197\"},res:2394/g={\"type\":\"text\",\"value\":\"dup1197\"}]";
+        "system:[text:dev1197]";
+        "user:[file:{\"uri\":\"u1197.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1197/f] | tool:[res:1197/f={\"type\":\"text\",\"value\":\"x1197\"}]" ])
+   ;
+   check "D1197 18 auth headers api-key"
+     (slice1197 136 144 =
+      [
+        "assistant:[text:mid1197] | tool:[res:1197/f={\"type\":\"text\",\"value\":\"x1197\"}]";
+        "T:a1197b1197,R:r1197";
+        "none";
+        "None";
+        "t1197a,t1197b";
+        "";
+        "T:ab1197";
+        "R:r" ])
+   ;
+   check "D1197 19 auth custom media kind"
+     (slice1197 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1197";
+        "x-a=3591";
+        "X-A=1197";
+        "Ok authorization=Bearer tok1197";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1197";
+        "Ok authorization=Bearer env1197" ])
+   ;
+   check "D1197 20 media detect extension"
+     (slice1197 152 160 =
+      [
+        "Ok authorization=Bearer tok1197";
+        "Ok a1197=b1197";
+        "Ok a=2394";
+        "Ok c=2394";
+        "Authentication:Missing auth credential: K1197";
+        "Ok authorization=Bearer env1197";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1197 21 media data-url base64"
+     (slice1197 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1197 22 base64 make inline"
+     (slice1197 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1197 23 inline source asset"
+     (slice1197 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1197 24 asset gateway resolve"
+     (slice1197 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjM5NA==";
+        "application/octet-stream|url:https://h/x1197.jpg";
+        "image/gif|bytes:47494638396131313937";
+        "application/octet-stream|url:https://h/x1197.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1197 25 resolve select cache"
+     (slice1197 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1197\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1197.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1197.";
+        "audio/mpeg|url:https://h/t1197.mp3";
+        "all" ])
+   ;
+   check "D1197 26 cache manual breakpoints"
+     (slice1197 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1197 27 breakpoints places partial"
+     (slice1197 208 216 =
+      [
+        "false true none";
+        "tools[b1197,ns1197(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1197] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1197 28 partial extraction"
+     (slice1197 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1197";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1197 29 extraction decode response"
+     (slice1197 224 232 =
+      [
+        "//a/b1197/|/";
+        "{\"model\":\"m1197\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1197 30 compaction encoding"
+     (slice1197 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1197\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1197/-";
+        "none";
+        "none" ])
+   ;
+   check "D1197 31 encoding route"
+     (slice1197 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1197";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1752";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1197 32 route terminal stream"
+     (slice1197 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1197/v1197 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
