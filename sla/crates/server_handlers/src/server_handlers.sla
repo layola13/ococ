@@ -3206,6 +3206,19 @@ fn sh_store_mark_persisted(wt: &ShTables, sid: Str) -> bool {
     return false;
 }
 
+fn sh_store_delete_backend(wt: &ShTables, sid: Str) -> bool {
+    let kept: Vec<ShSession> = Vec::new();
+    let found: bool = false;
+    let i: i64 = 0;
+    while i < len(wt.be_sessions) {
+        if str_equal(wt.be_sessions[i].id, sid) { found = true; }
+        else { kept.push(wt.be_sessions[i]); };
+        i = i + 1;
+    }
+    wt.be_sessions = kept;
+    return found;
+}
+
 fn sh_store_list(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, filter: &ShListFilter, desc: bool, limit: i64) -> Vec<i64> {
     // G437 list merge: backend rows not cached join the list
     // (cached wins by id).
