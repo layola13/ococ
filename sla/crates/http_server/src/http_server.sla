@@ -44,6 +44,7 @@
 @import "../../web_bundle/src/web_bundle.sla";
 @import "../../openapi/src/openapi.sla";
 @import "../../env_util/src/env_util.sla";
+@import "../../which_util/src/which_util.sla";
 
 // ---- small helpers ----
 
@@ -1344,6 +1345,10 @@ fn hs_host_new() -> HsHost {
     let oa_env: Vec<EnvPair> = hs_real_env();
     let oa_doc: OaTextOut = oa_document_text(oa_cache_empty(), oa_env);
     let oa_shell: OaTextOut = oa_web_shell_text(oa_doc.cache, oa_env);
+    let gzip_found: i64 = match which_which(Some(oa_env), None, hs_s("gzip")) {
+        Some(_) => { 1 },
+        None => { 0 }
+    };
     return HsHost {
         server_port: None,
         stream_counter: 0,
@@ -1361,7 +1366,7 @@ fn hs_host_new() -> HsHost {
         openapi_shell: oa_shell.text,
         cors_origins: Vec::new(),
         date_now: hs_s("Wed, 01 Jan 2025 00:00:00 GMT"),
-        gzip_mode: 0,
+        gzip_mode: gzip_found,
         gzip_log: Vec::new(),
         handler_rules: Vec::new(),
         handler_log: Vec::new(),

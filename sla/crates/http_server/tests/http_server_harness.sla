@@ -784,6 +784,7 @@ fn h_part_7(host: &HsHost) {
     h_show_web_sha(host, hs_s("web5_favicon"), h_req("GET", "/favicon.ico", h_no_pairs(), h_no_pairs(), ""));
     h_show_web(host, hs_s("web5_spa"), h_req("GET", "/deep/route", h_no_pairs(), h_no_pairs(), ""));
     host.openapi_shell = None;
+    host.gzip_mode = 0;
 }
 
 fn h_part_8(host: &HsHost) {
