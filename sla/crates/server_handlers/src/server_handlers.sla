@@ -9178,6 +9178,70 @@ fn sh_split_path(path: Str) -> Vec<Str> {
 // scan_pattern over the scripted filesystem (TODO(G439)):
 // world.scan_files lists every file path; directories derive
 // from world.fs.
+fn sh_readdir_names(dir: Str) -> Vec<Str> {
+    let names: Vec<Str> = Vec::new();
+    let r = sa_fs_read_dir_json(dir.ptr as ptr, dir.len, 100000);
+    if !r.is_ok() { return names; };
+    let h: u64 = r.unwrap();
+    let text: Str = Str { ptr: sa_fs_dir_buffer_data(h) as u64, len: sa_fs_dir_buffer_len(h) };
+    let parsed: JsonT = match jsonm_parse(text) { Some(v) => { v }, None => { JsonT::JNull } };
+    match parsed {
+        JsonT::JObject(fields) => {
+            let i: i64 = 0;
+            while i < fields.len() as i64 {
+                if str_equal(fields[i].key, sh_s("entries")) {
+                    match fields[i].value {
+                        JsonT::JArray(entries) => {
+                            let j: i64 = 0;
+                            while j < entries.len() as i64 {
+                                match entries[j] {
+                                    JsonT::JObject(ef) => {
+                                        let k: i64 = 0;
+                                        while k < ef.len() as i64 {
+                                            if str_equal(ef[k].key, sh_s("name")) {
+                                                match ef[k].value {
+                                                    JsonT::JString(nm) => { names.push(nm); },
+                                                    _ => {}
+                                                };
+                                            };
+                                            k = k + 1;
+                                        }
+                                    },
+                                    _ => {}
+                                };
+                                j = j + 1;
+                            }
+                        },
+                        _ => {}
+                    };
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+    return names;
+}
+
+fn sh_scan_walk(dir: Str, root: Str, rest: &Vec<Str>, depth: i64, out: &Vec<Str>) {
+    if depth > 32 { return; };
+    let names: Vec<Str> = sh_readdir_names(dir);
+    let i: i64 = 0;
+    while i < len(names) {
+        let child: Str = sh_cat3(dir, sh_s("/"), names[i]);
+        if fs_path_is_dir(child) {
+            sh_scan_walk(child, root, rest, depth + 1, out);
+        } else {
+            let relative: Str = sh_sub(child, sh_len(root) + 1, sh_len(child) - sh_len(root) - 1);
+            let rel_parts: Vec<Str> = sh_split_path(relative);
+            if len(rel_parts) <= 33 && sh_path_match(rest, &rel_parts) {
+                out.push(child);
+            };
+        };
+        i = i + 1;
+    }
+}
+
 fn sh_scan_pattern(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, base: Str, pattern: Str) -> Vec<Str> {
     let segments: Vec<Str> = sh_split_path(pattern);
     let prefix: Vec<Str> = Vec::new();
@@ -9207,6 +9271,10 @@ fn sh_scan_pattern(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb
         return out;
     };
     if !sh_is_directory(wc, wd, wt, wa, wb, root) { return out; };
+    if wd.real_clock == 1 {
+        sh_scan_walk(root, root, &rest, 0, &out);
+        return sh_sort_strs(out);
+    };
     // walk: every scan file under root, depth <= 32 relative
     // segments, visited directories collapse (paths unique).
     i = 0;
