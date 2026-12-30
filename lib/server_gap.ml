@@ -13508,7 +13508,16 @@ let pv_validate operation (request : Http_server.request) params =
               Some
                 (pv_kind_error "Query"
                    "Expected Vcs.Mode\n  at [\"mode\"]")))
-  | "experimental.job.cancel" -> q_bool "quiet"
+  | "experimental.job.cancel" ->
+      (* quiet is a BooleanFromString scalar, so a repeated or
+         bracket key decodes as an array/object and fails the
+         literal union before the handler, same wording as the
+         repeated-key case q_bool reports. *)
+      pv_first
+        [
+          q_scalar "quiet" "\"true\" | \"false\"";
+          q_enum "quiet" "\"true\" | \"false\"" [ "true"; "false" ];
+        ]
   | "experimental.job.list" ->
       (* Job.ListQuery (protocol/groups/job.ts) in schema field
          order: sessionID optional Session.ID
