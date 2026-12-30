@@ -29,6 +29,7 @@
 //   machinery): %g via gn_format_g, %.0f/%.1f and %.12g via
 //   local bignum rounding, float_of_string_opt via
 //   gn_float_of_string.
+@import "sa_std/time.sai";
 @import "../../str_util/src/str_util.sla";
 @import "../../json/src/json.sla";
 @import "../../message/src/message.sla";
@@ -2006,6 +2007,7 @@ struct ShCore {
 struct ShCoreB {
     now_counter: i64,
     now_step: i64,
+    real_clock: i64,
     id_counter: i64,
     wall_now: i64,
     pid: i64,
@@ -2195,6 +2197,7 @@ fn sh_core_b_new() -> ShCoreB {
     return ShCoreB {
         now_counter: 1700000000000,
         now_step: 1000,
+        real_clock: 0,
         id_counter: 1,
         wall_now: 1700000000000,
         pid: 4242,
@@ -2620,7 +2623,14 @@ fn sh_pool_get(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &S
 
 // ---------- clock / ids (scripted, TODO(G432)) ----------
 
+fn sh_core_b_new_real() -> ShCoreB {
+    let wd: ShCoreB = sh_core_b_new();
+    wd.real_clock = 1;
+    return wd;
+}
+
 fn sh_now_ms(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB) -> i64 {
+    if wd.real_clock == 1 { return sa_time_unix_ms(); };
     let v: i64 = wd.now_counter;
     wd.now_counter = v + wd.now_step;
     return v;
