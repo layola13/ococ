@@ -3186,6 +3186,26 @@ fn sh_store_refill(wt: &ShTables, cap: i64) {
     }
 }
 
+fn sh_store_mark_persisted(wt: &ShTables, sid: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(wt.sessions) {
+        if str_equal(wt.sessions[i].id, sid) {
+            let j: i64 = 0;
+            while j < len(wt.be_sessions) {
+                if str_equal(wt.be_sessions[j].id, sid) {
+                    wt.be_sessions[j] = wt.sessions[i];
+                    return true;
+                };
+                j = j + 1;
+            }
+            wt.be_sessions.push(wt.sessions[i]);
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
 fn sh_store_list(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, filter: &ShListFilter, desc: bool, limit: i64) -> Vec<i64> {
     // G437 list merge: backend rows not cached join the list
     // (cached wins by id).
