@@ -133928,4 +133928,818 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1288\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1288\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1288\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1289 Provider_gemini two-hundred-fifty-ninth
+     deep boundary remainder: rotation
+     D1286 gemini two-hundred-fifty-eighth/D1287 ai_core
+     two-hundred-fifty-ninth/D1288 openai
+     two-hundred-fifty-ninth, this gemini
+     two-hundred-fifty-ninth, next D1290 Ai_core
+     two-hundred-sixtieth; self-take continuation
+     into slice_b (muse 107947 ruling (a),
+     slice_a frozen at D1122),
+     D1286-D1288 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with two hundred fifty-eight prior
+     faces still has a full remainder (181/256
+     values differ from D1286 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     two-hundred-fifty-ninth is taken. Pins flipped
+     spellings/shapes (1289/2578 numerics, gen1289
+     flips 215/215 gen574 pairs forward a->b,
+     same as D1283 direction, opposite D1286,
+     measured forward missing 0
+     reverse missing 212,
+     four-tier forward+single best 0 pair89
+     reverse+single best 211 pair0,
+     no-exception zero tier forward,
+     no exception:
+     invariant gemini-2.050 present
+     x1 in body1286, forward flip removes it and
+     reintroduces gemini-2.055; 16384/16383/
+     65536/65537 present, forward flip
+     reintroduces 32768/32767/131072/131073;
+     invariant gemini-2.500 placeholder-protected,
+     trailing-zero gemini-2.5.12860 form likewise
+     restored as gemini-2.5.12890;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1286.1286
+     form placeholder-guarded in ren,
+     numeric-derived ren, see gen1289.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1286 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1289 = struct
+   module G1289 = Provider_gemini let js1289 = Provider_openai.json_to_string let obj1289 f1289 = Message.Object f1289
+   let str1289 s1289 = Message.String s1289 let b1289 = string_of_bool
+   let asset1289 source1289 media_type1289 : Ai_core.Media.asset = { source = source1289; media_type = media_type1289 }
+   let url1289 url media_type1289 = asset1289 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1289 let ref1289 provider id media_type1289 =
+   asset1289 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1289 let b64_1289 data media_type1289 =
+   asset1289 (Ai_core.Media.Base64 { data; media_type = media_type1289 }) media_type1289
+   let bytes1289 data media_type1289 = asset1289 (Ai_core.Media.Bytes { data; media_type = media_type1289 })
+   media_type1289 let try1289 f1289 = try js1289 (f1289 ()) with Failure m1289 -> "Failure: " ^ m1289
+   let req1289 ?(model1289 = "gemini-3-pro") msgs1289 =
+   G1289.default_request ~provider:"google" ~model:model1289 msgs1289 let contents1289 ?model1289 msgs1289 =
+   js1289 (Message.Array (G1289.lower_contents (req1289 ?model1289 msgs1289))) let call1289 id1289 name1289 ?signature1289
+   ?(input1289 = obj1289 [ ("a", Message.Int 1) ]) () : G1289.tool_call =
+   { id = id1289; name = name1289; input = input1289; signature = signature1289 }
+   let asst1289 ?(text1289 = "") ?text_signature1289 ?reasoning1289 ?reasoning_signature1289 ?(tool_calls1289 = []) () =
+   G1289.Assistant { text = text1289; text_signature = text_signature1289;
+   reasoning = reasoning1289; reasoning_signature = reasoning_signature1289; tool_calls = tool_calls1289 }
+   let mcp1289 asset1289 = Ai_core.Content_part.Media { asset = asset1289; filename = None; native = None }
+   let tcp1289 t1289 = Ai_core.Content_part.Text t1289 let tool1289 name1289 : G1289.tool =
+   Provider_openai.make_tool ~name:name1289 ~description:("d-" ^ name1289)
+   ~input_schema:(obj1289 [ ("type", str1289 "object") ]) () let err1289 (e1289 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1289.problem e1289.message
+   (match e1289.status with None -> "-" | Some i1289 -> string_of_int i1289) (Option.value e1289.code ~default:"-")
+   (Option.value e1289.body ~default:"-") (Option.value e1289.cause ~default:"-") let native1289 = function
+   | None -> "None" | Some l1289 -> String.concat "," (List.map (fun (k1289, v1289) -> k1289 ^ "=" ^ js1289 v1289) l1289)
+   let usage1289 = function | None -> "None" | Some u1289 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1289.Turn.inputTokens with
+   | None -> "-" | Some f1289 -> string_of_float f1289) (match u1289.outputTokens with
+   | None -> "-" | Some f1289 -> string_of_float f1289) (match u1289.nonCachedInputTokens with
+   | None -> "-" | Some f1289 -> string_of_float f1289) (match u1289.cacheReadInputTokens with
+   | None -> "-" | Some f1289 -> string_of_float f1289) (match u1289.reasoningTokens with
+   | None -> "-" | Some f1289 -> string_of_float f1289) (match u1289.totalTokens with
+   | None -> "-" | Some f1289 -> string_of_float f1289) (match u1289.cost_usd with
+   | None -> "-" | Some f1289 -> string_of_float f1289) (Option.value u1289.cost_source ~default:"-")
+   let norm_id1289 id1289 = if String.length id1289 > 5 && String.sub id1289 0 5 = "tool_" then "tool_GEN" else id1289
+   let ev1289 = function | Turn.Text_start t1289 -> "Text_start " ^ t1289.id | Turn.Text_delta t1289 ->
+   "Text_delta " ^ t1289.id ^ " " ^ t1289.text ^ " native=" ^ native1289 t1289.native
+   | Turn.Text_end t1289 -> "Text_end " ^ t1289.id ^ " native=" ^ native1289 t1289.native
+   | Turn.Reasoning_start t1289 -> "Reasoning_start " ^ t1289.id | Turn.Reasoning_delta t1289 ->
+   "Reasoning_delta " ^ t1289.id ^ " " ^ t1289.text ^ " native=" ^ native1289 t1289.native | Turn.Reasoning_end t1289 ->
+   "Reasoning_end " ^ t1289.id ^ " native=" ^ native1289 t1289.native | Turn.Tool_call t1289 ->
+   "Tool_call " ^ norm_id1289 t1289.id ^ " " ^ t1289.name ^ " " ^ js1289 t1289.input
+   ^ " native=" ^ native1289 t1289.native | Turn.Finish t1289 ->
+   "Finish " ^ Turn.finish_reason_to_string t1289.finish.reason
+   ^ " raw=" ^ Option.value t1289.finish.raw ~default:"-" ^ " usage=" ^ usage1289 t1289.usage
+   ^ " native=" ^ native1289 t1289.native | Turn.Raw r1289 -> "Raw " ^ js1289 r1289 | _ -> "Other" let evs1289 = function
+   | Error e1289 -> "Error " ^ err1289 e1289 | Ok es1289 -> Printf.sprintf "Ok[%d] %s" (List.length es1289)
+   (String.concat " | " (List.map ev1289 es1289))
+   let step1_1289 payload1289 = evs1289 (G1289.step (G1289.create_parser ()) payload1289) let seq1289 payloads1289 =
+   let parser1289 = G1289.create_parser () in
+   let steps1289 = List.map (fun p1289 -> evs1289 (G1289.step parser1289 p1289)) payloads1289 in
+   String.concat " ;; " steps1289 ^ " ;; finish: " ^ evs1289 (Ok (G1289.finish_events parser1289))
+   let seqnr1289 items1289 = let parser1289 = G1289.create_parser () in let steps1289 = List.map (fun item1289 ->
+   match item1289 with | `S s1289 -> evs1289 (G1289.step parser1289 s1289)
+   | `N -> "next:" ^ evs1289 (Ok (G1289.next_request parser1289))) items1289 in String.concat " ;; " steps1289
+   ^ " ;; finish: " ^ evs1289 (Ok (G1289.finish_events parser1289)) let cand1289 parts1289 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1289 let gen1289 r1289 =
+   js1289 (Option.value (G1289.generation_config r1289) ~default:Message.Null)
+   let body1289 r1289 = js1289 (G1289.body r1289) let contains1289 needle1289 hay1289 =
+   let n1289 = String.length needle1289 and h1289 = String.length hay1289 in let rec go1289 i1289 = i1289 + n1289 <= h1289
+   && (String.sub hay1289 i1289 n1289 = needle1289 || go1289 (i1289 + 1)) in go1289 0 let collected1289 = ref []
+   let p1289 _label1289 value1289 = let buf1289 = Buffer.create (String.length value1289) in String.iter (function
+   | '\n' -> Buffer.add_string buf1289 "\\n" | '\t' -> Buffer.add_string buf1289 "\\t"
+   | '\r' -> Buffer.add_string buf1289 "\\r" | c1289 -> Buffer.add_char buf1289 c1289) value1289;
+   collected1289 := Buffer.contents buf1289 :: !collected1289
+   let () =
+   (* A path consts (8) *)
+   p1289 "path slash" (G1289.path "m1289;x"); p1289 "path paren" (G1289.path "m1289(y)");
+   p1289 "path star" (G1289.path "m1289&x"); p1289 "path dquote" (G1289.path "m1289%q");
+   p1289 "path models nested" (G1289.path "models//m1289");
+   p1289 "consts base sentinel min" (G1289.skip_thought_signature_validator ^ "|" ^ string_of_int (G1289.min_thinking_budget + 2578)
+   ^ "|" ^ G1289.default_base_url);
+   p1289 "native keys order" (String.concat ";" (List.rev G1289.native_keys));
+   p1289 "lower starts edges" (G1289.lower "GeMiNi1289" ^ " " ^ b1289 (G1289.starts_with "gemini-1289" "gemini")
+   ^ " " ^ b1289 (G1289.starts_with "" "") ^ " " ^ b1289 (G1289.starts_with "g1289" "g1289x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1289 ("routes " ^ m) (b1289 (G1289.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1289"; "gemini-2.5-pro-1289x"; "gemini-2.5-flash_1289"; "gemini-2.5;1289";
+   "gemini-2.5,1289"; "gemini-2.5(1289)"; "gemini-2.5[1289]"; "gemini-2.5<1289>";
+   "gemini-2.5.12891"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1289"; "gemini-live1289-2.5"; "Gemini-2.5-Pro1289"; "gemini-2.5\t1289" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1289 ("omits " ^ m) (b1289 (G1289.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1289x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1289-pro"; "gemma-6"; "gemini-2578"; "gemini-1289 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1289"; "gemini-live-3-pro-1289" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1289 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1289.fit_thinking_budget b m)))
+   [ (2578, Some 1289); (1289, Some 2578); (1289, Some 576); (1289, Some 566);
+   (32768, None); (32767, None); (-1289, Some 1289); (5, Some 1289);
+   (1289, Some (-2578)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1289 "escape quotes" (G1289.escape_system_update_text "\"1289\"&<>");
+   p1289 "escape double amp" (G1289.escape_system_update_text "&quot;1289&quot;");
+   p1289 "wrap space only" (String.escaped (G1289.wrap_system_update " \t "));
+   p1289 "wrap crlf" (String.escaped (G1289.wrap_system_update "\ra1289\nb1289"));
+   p1289 "text part sig empty" (js1289 (G1289.text_part ~signature:" " "v1289 "));
+   p1289 "text part empty sig" (js1289 (G1289.text_part ~signature:"s1289" ""));
+   p1289 "lower tool schema string" (js1289 (G1289.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1289 "1289" ]) ())));
+   p1289 "lower tool schema null" (js1289 (G1289.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1289 "lower tool schema float" (js1289 (G1289.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1289 "1289") ())));
+   p1289 "tool config required" (js1289 (G1289.lower_tool_config (G1289.Function "f1289 ")));
+   p1289 "tool config none" (js1289 (G1289.lower_tool_config G1289.Auto));
+   p1289 "tool config function spaces" (js1289 (G1289.lower_tool_config (G1289.Function " f1289")));
+   p1289 "escape unicode lt" (G1289.escape_system_update_text "\240\159\152\128&1289");
+   p1289 "wrap nested tags" (G1289.wrap_system_update "<<1289>>");
+   p1289 "lower tool desc empty" (js1289 (G1289.lower_tool
+   (Provider_openai.make_tool ~name:"f1289" ~description:"" ~input_schema:(obj1289 [ ("type", str1289 "string1289") ]) ())));
+   p1289 "lower content part text" (js1289 (G1289.lower_content_part (tcp1289 " ")));
+   (* F media part (16) *)
+   p1289 "media video Gs mixed" (try1289 (fun () -> G1289.media_part (url1289 "gs://b1289/v1289.avi" "video/x-msvideo")));
+   p1289 "media image https url" (try1289 (fun () -> G1289.media_part (url1289 "https://h1289/i1289.gif?x=1289" "image/gif")));
+   p1289 "media pdf http url" (try1289 (fun () -> G1289.media_part (url1289 "http://h1289/a1289.wav" "audio/wav")));
+   p1289 "media data uri video" (try1289 (fun () -> G1289.media_part (url1289 "data:audio/mpeg;base64,AA1289" "audio/mpeg")));
+   p1289 "media ref google video" (try1289 (fun () -> G1289.media_part (ref1289 "google" "files/1289" "image/png")));
+   p1289 "media bytes wav" (try1289 (fun () -> G1289.media_part (bytes1289 "\137PNG1289" "image/png")));
+   p1289 "media b64 pdf" (try1289 (fun () -> G1289.media_part (b64_1289 "AA1289" "application/json")));
+   p1289 "media url audio mp3" (try1289 (fun () -> G1289.media_part (url1289 "gs://b1289/a1289.mp3" "audio/mpeg")));
+   p1289 "media type svg" (try1289 (fun () -> G1289.media_part (b64_1289 "AA1289" "image/bmp")));
+   p1289 "media type empty" (try1289 (fun () -> G1289.media_part (b64_1289 "====" "image/png")));
+   p1289 "media type slash only" (try1289 (fun () -> G1289.media_part (b64_1289 "AA1289" "/png")));
+   p1289 "media bytes empty video" (try1289 (fun () -> G1289.media_part (bytes1289 "" "audio/ogg")));
+   p1289 "media ref other provider" (try1289 (fun () -> G1289.media_part (ref1289 "anthropic" "file-1289" "application/pdf")));
+   p1289 "media gs pdf url" (try1289 (fun () -> G1289.media_part (url1289 "gs://b1289/d1289.csv" "text/csv")));
+   p1289 "media b64 webp" (try1289 (fun () -> G1289.media_part (b64_1289 "AA1289" "image/x-icon")));
+   p1289 "media video gs query" (try1289 (fun () -> G1289.media_part (url1289 "gs://b1289/v1289.mp4?x=1289#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1289 "contents system only" (contents1289 [ G1289.System "s1289"; G1289.System "t1289"; G1289.System "u1289" ]);
+   p1289 "contents user assistant" (contents1289 [ G1289.User "u1289"; G1289.User "v1289" ]);
+   p1289 "contents reasoning sig" (contents1289 [ asst1289 ~reasoning1289:"r1289" () ]);
+   p1289 "contents text sig reasoning sig" (contents1289 [ asst1289 ~text1289:"t1289" ~reasoning1289:"r1289" () ]);
+   p1289 "contents user content media only" (contents1289
+   [ G1289.User_content [ mcp1289 (b64_1289 "AA1289" "image/png"); tcp1289 "x1289" ] ]);
+   p1289 "contents assistant content text only" ((try contents1289 [ G1289.Assistant_content [ mcp1289 (b64_1289 "AA1289" "image/png") ] ] with Failure m1289 -> "Failure: " ^ m1289));
+   p1289 "contents result then assistant" (contents1289
+   [ G1289.Tool_result { id = "c1289"; name = "f"; content = "r1289" }; asst1289 ~text1289:"a1289" () ]);
+   p1289 "contents system user system user" (contents1289
+   [ G1289.System "s1289"; asst1289 ~text1289:"a1289" (); G1289.System "t1289" ]);
+   p1289 "contents reasoning sig only empty" (contents1289 [ asst1289 ~text_signature1289:"ts1289" ~reasoning_signature1289:"rs1289" () ]);
+   p1289 "contents empty assistant" (contents1289 [ G1289.User "" ]);
+   p1289 "contents user spaces" (contents1289 [ G1289.System "" ]);
+   p1289 "contents system tab merge" (contents1289 [ G1289.User "\r1289\t" ]);
+   p1289 "contents two results diff" (contents1289
+   [ G1289.Tool_result { id = "c1"; name = "f"; content = "r1289" };
+   G1289.Tool_result { id = "c2"; name = "f"; content = "s1289" } ]);
+   p1289 "contents user content empty" (contents1289 [ G1289.User_content [] ]);
+   p1289 "contents assistant content empty" (contents1289 [ G1289.Assistant_content [] ]);
+   p1289 "contents live3 call keep" (contents1289 ~model1289:"gemini-4-pro"
+   [ asst1289 ~tool_calls1289:[ call1289 "id1289" "f" () ] () ]);
+   p1289 "contents gemini2 call omit" (contents1289 ~model1289:"gemini-2-flash"
+   [ asst1289 ~tool_calls1289:[ call1289 "id1289" "f" () ] () ]);
+   p1289 "contents user emoji" (contents1289 [ G1289.System "\240\159\152\1281289 & \"q\"" ]);
+   p1289 "contents system tags" (contents1289 [ G1289.User " 1289 " ]);
+   p1289 "contents assistant text spaces" (contents1289 [ asst1289 ~reasoning1289:"\n1289\t" () ]);
+   (* H calls results tool content (24) *)
+   p1289 "calls four unsigned" (contents1289 [ asst1289 ~tool_calls1289:
+   [ call1289 "c1" "a" ~signature1289:"s1" (); call1289 "c2" "b" ~signature1289:"s2" () ] () ]);
+   p1289 "calls signed first only" (contents1289 [ asst1289 ~tool_calls1289:
+   [ call1289 "c1" "a" (); call1289 "c2" "b" (); call1289 "c3" "c" ~signature1289:"s1289" () ] () ]);
+   p1289 "calls signed last only" (contents1289 [ asst1289 ~tool_calls1289:
+   [ call1289 "c1" "a" ~signature1289:" " (); call1289 "c2" "b" ~signature1289:"\t" () ] () ]);
+   p1289 "call input string" (contents1289 [ asst1289 ~tool_calls1289:[ call1289 "c1289" "f" ~input1289:(str1289 "1289") () ] () ]);
+   p1289 "call input int" (contents1289 [ asst1289 ~tool_calls1289:[ call1289 "c1289" "f" ~input1289:(Message.Int 1289) () ] () ]);
+   p1289 "call input bool" (contents1289 [ asst1289 ~tool_calls1289:[ call1289 "c1289" "f" ~input1289:(Message.Bool true) () ] () ]);
+   p1289 "call input nested array" (contents1289 [ asst1289 ~tool_calls1289:[ call1289 "c1289" "f"
+   ~input1289:(Message.Array [ Message.Int 1289; str1289 "x1289" ]) () ] () ]);
+   p1289 "result spaces content" (contents1289 [ G1289.Tool_result { id = "c1289"; name = "f"; content = " " } ]);
+   p1289 "result json like" (contents1289 [ G1289.Tool_result { id = "c1289"; name = "f"; content = "{\"x\":1289}" } ]);
+   p1289 "results same id diff name" (contents1289
+   [ G1289.Tool_result { id = "c1289"; name = "f"; content = "r1289" };
+   G1289.Tool_result { id = "c1289"; name = "g"; content = "r1289" } ]);
+   p1289 "tool content media only modern" (contents1289 [ G1289.Tool_result_content { id = "c1289"; name = "f";
+   content = [ mcp1289 (b64_1289 "AA1289" "image/png") ] } ]);
+   p1289 "tool content legacy text only" (contents1289 ~model1289:"gemini-2.5-pro"
+   [ G1289.Tool_result_content { id = "c1289"; name = "f"; content = [ tcp1289 "a1289"; mcp1289 (b64_1289 "AA1289" "image/png") ] } ]);
+   p1289 "pending flush by user" ((try contents1289 [ G1289.Tool_result_content { id = "c1289"; name = "f";
+   content = [ mcp1289 (url1289 "gs://b1289/v1289.mp4" "video/mp4") ] }; asst1289 ~text1289:"next1289" () ] with Failure m1289 -> "Failure: " ^ m1289));
+   p1289 "pending flush by result" (contents1289 [ G1289.Tool_result_content { id = "c1289"; name = "f";
+   content = [ mcp1289 (b64_1289 "AA1289" "image/png") ] };
+   G1289.User "u1289" ]);
+   p1289 "result omit gemini2" (contents1289 ~model1289:"gemini-2.5-flash"
+   [ G1289.Tool_result { id = "c1289"; name = "f"; content = "r1289" } ]);
+   p1289 "result keep gemini3" (contents1289 ~model1289:"gemini-4-pro"
+   [ G1289.Tool_result { id = "c1289"; name = "f"; content = "r1289" } ]);
+   p1289 "call name unicode" (contents1289 [ asst1289 ~tool_calls1289:[ call1289 "c1289" "f1289/g" () ] () ]);
+   p1289 "call id spaces" (contents1289 [ asst1289 ~tool_calls1289:[ call1289 " c1289 " "f1289" () ] () ]);
+   p1289 "result name empty" (contents1289 [ G1289.Tool_result { id = "c1289"; name = ""; content = "r1289" } ]);
+   p1289 "tool content three texts" (contents1289 [ G1289.Tool_result_content { id = "c1289"; name = "f";
+   content = [ mcp1289 (b64_1289 "AA1289" "image/png"); mcp1289 (b64_1289 "BB1289" "image/jpeg") ] } ]);
+   p1289 "tool content media text media" (contents1289 [ G1289.Tool_result_content { id = "c1289"; name = "f";
+   content = [ tcp1289 "pre1289"; mcp1289 (b64_1289 "AA1289" "image/png") ] } ]);
+   p1289 "tool content legacy bytes text" ((try contents1289 ~model1289:"gemini-2.5-flash"
+   [ G1289.Tool_result_content { id = "c1289"; name = "f"; content =
+   [ tcp1289 "head1289"; mcp1289 (url1289 "gs://b1289/a1289.mp3" "audio/mpeg") ] } ] with Failure m1289 -> "Failure: " ^ m1289));
+   p1289 "tool content modern ref inline" ((try contents1289 [ G1289.Tool_result_content { id = "c1289"; name = "f";
+   content = [ mcp1289 (ref1289 "google" "files/1289" "image/png"); tcp1289 "cap1289" ] } ] with Failure m1289 -> "Failure: " ^ m1289));
+   p1289 "calls text reasoning calls" (contents1289 [ asst1289 ~text1289:"t1289"
+   ~tool_calls1289:[ call1289 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1289 [ G1289.User "hi1289" ] in
+   p1289 "gen temp zero" (gen1289 { req0 with temperature = Some 1.289 });
+   p1289 "gen temp negative" (gen1289 { req0 with temperature = Some (-1.) });
+   p1289 "gen top p one" (gen1289 { req0 with top_p = Some 1. });
+   p1289 "gen top k zero" (gen1289 { req0 with top_k = Some 0 });
+   p1289 "gen seed negative" (gen1289 { req0 with seed = Some (-1289) });
+   p1289 "gen max zero" (gen1289 { req0 with max_tokens = Some 0 });
+   p1289 "gen penalties zero" (gen1289 { req0 with frequency_penalty = Some (-1.289); presence_penalty = Some 1.289 });
+   p1289 "gen stop empty list" (gen1289 { req0 with stop = Some [ ""; "" ] });
+   p1289 "gen stop one empty" (gen1289 { req0 with stop = Some [ "a1289"; "a1289"; "b1289" ] });
+   p1289 "gen budget zero" (gen1289 { req0 with options = { G1289.default_options with thinking_config =
+   Some { G1289.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1289 "gen budget negative" (gen1289 { req0 with options = { G1289.default_options with thinking_config =
+   Some { G1289.thinking_budget = Some (-1289); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1289 "gen include false" (gen1289 { req0 with options = { G1289.default_options with thinking_config =
+   Some { G1289.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1289 "gen level high" (gen1289 { req0 with options = { G1289.default_options with thinking_config =
+   Some { G1289.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1289" } } });
+   p1289 "gen level High caps" (gen1289 { req0 with options = { G1289.default_options with thinking_config =
+   Some { G1289.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1289 "gen level empty" (gen1289 { req0 with options = { G1289.default_options with thinking_config =
+   Some { G1289.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1289 "body cached spaces" (body1289 { req0 with options = { G1289.default_options with cached_content = Some "cachedContents/abc1289" } });
+   p1289 "body tier flex" (body1289 { req0 with options = { G1289.default_options with service_tier = Some "flex1289" } });
+   p1289 "body tier unknown" (body1289 { req0 with options = { G1289.default_options with service_tier = Some "priority" } });
+   p1289 "body labels empty key val" (body1289 { req0 with options = { G1289.default_options with
+   labels = [ ("", "v1289"); ("k1289", "") ] } });
+   p1289 "body safety array" (body1289 { req0 with options = { G1289.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1289 "body safety null" (body1289 { req0 with options = { G1289.default_options with
+   safety_settings = Some Message.Null } });
+   p1289 "body safety int" (body1289 { req0 with options = { G1289.default_options with
+   safety_settings = Some (Message.Int 1289) } });
+   p1289 "body system one empty" (body1289 { req0 with system = [ ""; "" ] });
+   p1289 "body tools two" (body1289 { req0 with tools = [ tool1289 "f1289"; tool1289 "g1289" ] });
+   p1289 "body choice required no tools" (body1289 { req0 with tool_choice = Some G1289.Auto });
+   p1289 "body choice auto tools" (body1289 { req0 with tools = [ tool1289 "f1289" ]; tool_choice = Some (G1289.Function "f1289") });
+   p1289 "body model legacy" (body1289 (req1289 ~model1289:"gemini-2.0-flash" [ G1289.User "hi1289" ]));
+   p1289 "gen all fields" (gen1289 { req0 with max_tokens = Some 2578; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1289; stop = Some [ "x1289" ] });
+   (* J error of event (16) *)
+   let eoe s = err1289 (G1289.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1289 "err code 400 plain" (eoe {|{"error":{"message":"ia1289","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1289 "err code 401" (eoe {|{"error":{"message":"ua1289","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1289 "err code 403 plain" (eoe {|{"error":{"message":"pd1289","code":403}}|});
+   p1289 "err code 429 plain" (eoe {|{"error":{"message":"rl1289","code":429}}|});
+   p1289 "err code 500 plain" (eoe {|{"error":{"message":"int1289","code":500}}|});
+   p1289 "err code 502" (eoe {|{"error":{"message":"bg1289","code":502}}|});
+   p1289 "err code 503 no status" (eoe {|{"error":{"message":"de1289","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1289 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1289","code":499}}|});
+   p1289 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1289 "err code string numeric" (eoe {|{"error":{"message":"m1289","code":"429"}}|});
+   p1289 "err code float" (eoe {|{"error":{"message":"m1289","code":400.5}}|});
+   p1289 "err null fields" (eoe {|{"error":[]}|});
+   p1289 "err empty object" (eoe {|{"error":1289}|});
+   p1289 "err details message" (eoe {|{"error":{"message":"m1289","code":400,"details":[{"x":1289}]}}|});
+   p1289 "err status lowercase" (eoe {|{"error":{"message":"m1289","code":400,"status":"invalid_argument"}}|});
+   p1289 "err top level string" (eoe {|"e1289"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1289.map_finish_reason r tc) in
+   p1289 "fin stop no tools" (fin (Some "STOP") false);
+   p1289 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1289 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1289 "fin recitation" (fin (Some "RECITATION") false);
+   p1289 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1289 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1289 "fin spii" (fin (Some "SPII") false);
+   p1289 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1289 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1289 "fin other" (fin (Some "OTHER") false);
+   p1289 "fin unspecified no tools" (fin None false);
+   p1289 "terminal stop" (match G1289.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1289 "terminal max tokens" (match G1289.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1289 "terminal other" (match G1289.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1289 "terminal none" (match G1289.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1289 "filtered recitation" (b1289 (G1289.content_filtered (Some "IMAGE_SAFETY")));
+   p1289 "filtered blocklist" (b1289 (G1289.content_filtered (Some "SPII")));
+   p1289 "filtered spii" (b1289 (G1289.content_filtered (Some "BLOCKLIST")));
+   p1289 "filtered none" (b1289 (G1289.content_filtered (Some "MAX_TOKENS")));
+   p1289 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1289.content_filter_reasons)
+   (List.length G1289.error_finish_reasons) (List.length G1289.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1289 (G1289.map_usage (Stream.Json.parse_opt s)) in
+   p1289 "usage prompt only" (mu {|{"promptTokenCount":2578,"candidatesTokenCount":1289}|});
+   p1289 "usage candidates only" (mu {|{"candidatesTokenCount":2578,"thoughtsTokenCount":1289}|});
+   p1289 "usage total only" (mu {|{"totalTokenCount":2578,"promptTokenCount":1289}|});
+   p1289 "usage thoughts only" (mu {|{"promptTokenCount":1289,"cachedContentTokenCount":2578,"thoughtsTokenCount":1289}|});
+   p1289 "usage cached only" (mu {|{"toolUsePromptTokenCount":1289,"thoughtsTokenCount":1289,"candidatesTokenCount":1289}|});
+   p1289 "usage tooluse only" (mu {|{"promptTokenCount":-1289,"candidatesTokenCount":1289}|});
+   p1289 "usage negative prompt" (mu {|{"totalTokenCount":1289.9,"promptTokenCount":2578.5}|});
+   p1289 "usage float counts" (mu {|{"promptTokenCount":1289,"cost":1289}|});
+   p1289 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1289","promptTokenCount":1289}|});
+   p1289 "usage empty object" (mu {|null|});
+   p1289 "usage null json" (mu {|{"promptTokenCount":1289,"candidatesTokenCount":1289,"totalTokenCount":2578,"cachedContentTokenCount":1289,"thoughtsTokenCount":1289,"toolUsePromptTokenCount":1289,"cost":1.289}|});
+   p1289 "usage extra fields" (mu {|{"candidatesTokenCount":1289,"totalTokenCount":1289}|});
+   let cont ss = usage1289 (G1289.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1289 "continued empty" (cont [ {|{"candidatesTokenCount":1289,"cost":2.289}|} ]);
+   p1289 "continued single" (cont [ {|{"promptTokenCount":1289,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2578,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1289,"candidatesTokenCount":7}|} ]);
+   p1289 "continued three cost" (cont
+   [ {|{"promptTokenCount":1289,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1289 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1289,"totalTokenCount":2578}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1289}|} ]);
+   p1289 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1289,"cost":1.289}|}; {|{"promptTokenCount":2578,"cost":0.444}|} ]);
+   p1289 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1289}|}; {|{"candidatesTokenCount":2578}|} ]);
+   p1289 "sum tokens empty" (match G1289.sum_tokens [ Some 2578.; Some (-1289.) ] with None -> "none" | Some f -> string_of_float f);
+   p1289 "sum tokens single neg" (match G1289.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1289 "step text finish same" (seq1289
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1289","thought":true}]}}]}|} ]);
+   p1289 "step call finish same" (seq1289
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1289"},{"functionCall":{"id":"c1289","name":"f","args":{"x":1289}}}]}}]}|} ]);
+   p1289 "step reasoning only frame" (step1_1289 (cand1289 {|{"thoughtSignature":"ts1289"}|}));
+   p1289 "step two calls same frame" (step1_1289 (cand1289
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1289}}}|}));
+   p1289 "step thought sig only part" (step1_1289 (cand1289 {|{"text":"t1289","thought":true,"thoughtSignature":"sig1289"}|}));
+   p1289 "step text empty no thought" (seq1289 [ cand1289 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1289 "step call args string" (step1_1289 (cand1289 {|{"functionCall":{"id":"c1289","name":"f","args":"1289"}}|}));
+   p1289 "step call args int" (step1_1289 (cand1289 {|{"functionCall":{"id":"c1289","name":"f","args":[1289]}}|}));
+   p1289 "step call args null" (step1_1289 (cand1289 {|{"functionCall":{"id":"c1289","name":"f","args":null}}|}));
+   p1289 "step call args array" (step1_1289 (cand1289 {|{"functionCall":{"id":1289,"name":"f","args":{}}}|}));
+   p1289 "step call id numeric" (step1_1289 (cand1289 {|{"functionCall":{"id":"c1289","name":1289,"args":{}}}|}));
+   p1289 "step call name numeric" (step1_1289 (cand1289 {|{"functionCall":{"id":"c1289","name":"f"}}|}));
+   p1289 "step executable code part" (step1_1289 (cand1289 {|{"executableCode":{"language":"PYTHON","code":"x=1289"}}|}));
+   p1289 "step inline missing mime" (step1_1289 (cand1289 {|{"inlineData":{"data":"AA1289"}}|}));
+   p1289 "step inline missing data" (step1_1289 (cand1289 {|{"inlineData":{"mimeType":"image/png","data":1289}}|}));
+   p1289 "step file data part" (step1_1289 (cand1289 {|{"fileData":{"fileUri":"gs://b1289/v1289.mp4"}}|}));
+   p1289 "step candidate index" (step1_1289
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1289 "step finish numeric" (seq1289 [ {|{"candidates":[{"finishReason":1289}]}|} ]);
+   p1289 "step usage only frame" (seq1289 [ {|{"usageMetadata":"u1289"}|} ]);
+   p1289 "step feedback other" (seq1289 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1289 "step error code string" (step1_1289 {|{"error":{"message":"m1289","code":503,"status":"UNAVAILABLE"}}|});
+   p1289 "step candidates empty" (seq1289 [ {|{"candidates":[{}]}|} ]);
+   p1289 "step candidates null" (seq1289 [ {|{"candidates":[1289]}|} ]);
+   p1289 "step top array" (step1_1289 {|[]|});
+   p1289 "step top number" (step1_1289 {|1289|});
+   p1289 "step role MODEL caps" (step1_1289 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1289"}]}}]}|});
+   p1289 "step text thought false" (step1_1289 (cand1289 {|{"text":"hi1289","thought":"true"}|}));
+   p1289 "step text thought string" (step1_1289 (cand1289 {|{"text":"hi1289"},{"functionCall":{"id":"c1289","name":"f","args":{}},"thoughtSignature":"cs1289"}|}));
+   (* N seq finish next sse (16) *)
+   p1289 "seq text then error" (seq1289 [ cand1289 {|{"text":"hi1289","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1289 "seq call finish max" (seq1289 [ cand1289 {|{"functionCall":{"id":"c1289","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1289","code":500}}|} ]);
+   p1289 "seq next before any" (seqnr1289 [ `N; `S {|{"text":"hi1289"}|}; `N ]);
+   p1289 "seq next after finish" (seqnr1289 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1289"}|} ]);
+   p1289 "sse crlf" (evs1289 (G1289.parse_sse ("data: " ^ cand1289 {|{"text":"hi1289"}|} ^ "\r\n\r\n")));
+   p1289 "sse multiline data" (evs1289 (G1289.parse_sse ("event: message1289\ndata: " ^ cand1289 {|{"text":"hi1289"}|} ^ "\n\n")));
+   p1289 "sse done marker" (evs1289 (G1289.parse_sse "data: [DONE] \n\n"));
+   p1289 "sse empty body" (evs1289 (G1289.parse_sse ": only1289\n\n"));
+   p1289 "sse include raw error" (evs1289 (G1289.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1289\",\"code\":503}}\n\n"));
+   p1289 "seq two finishes" (seq1289 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1289 "seq feedback then finish" (seq1289 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1289 "seq usage twice finish" (seq1289
+   [ {|{"usageMetadata":{"promptTokenCount":1289,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":2578,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1289 "sse custom route valid" (evs1289 (G1289.parse_sse ~route:"vertex/generate1289"
+   ("data: " ^ cand1289 {|{"text":"hi1289"}|} ^ "\n\n")));
+   p1289 "sse custom metadata key" (evs1289 (G1289.parse_sse ~metadata_key:"vertex1289"
+   ("data: " ^ cand1289 {|{"text":"hi1289"}|} ^ "\n\n")));
+   p1289 "seq reasoning call sig" (seq1289 [ cand1289 {|{"text":"r1289","thought":true,"thoughtSignature":"rs1289"}|};
+   cand1289 {|{"functionCall":{"id":"c1289","name":"f","args":{}},"thoughtSignature":"cs1289"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1289 "finish events empty parser" (evs1289 (Ok (G1289.finish_events (G1289.create_parser ()))))
+   end in
+   let all1289 = List.rev !M1289.collected1289 in
+   let slice1289 a1289 b1289 =
+     List.filteri (fun i1289 _ -> i1289 >= a1289 && i1289 < b1289) all1289
+   in
+   check "D1289 1 path consts"
+     (slice1289 0 8 =
+      [
+        "/models/m1289;x:streamGenerateContent?alt=sse";
+        "/models/m1289(y):streamGenerateContent?alt=sse";
+        "/models/m1289&x:streamGenerateContent?alt=sse";
+        "/models/m1289%q:streamGenerateContent?alt=sse";
+        "/models/models//m1289:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|3090|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1289 false true true" ])
+   ;
+   check "D1289 2 legacy suffix punct"
+     (slice1289 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1289 3 legacy version caps"
+     (slice1289 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1289 4 omits majors"
+     (slice1289 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1289 5 omits live gemma"
+     (slice1289 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1289 6 fit escape wrap"
+     (slice1289 40 48 =
+      [
+        "644";
+        "1289";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1289";
+        "5" ])
+   ;
+   check "D1289 7 escape tool schema"
+     (slice1289 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1289\"&amp;&lt;&gt;";
+        "&amp;quot;1289&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1289\\nb1289\\n</system-update>" ])
+   ;
+   check "D1289 8 tool config media"
+     (slice1289 56 64 =
+      [
+        "{\"text\":\"v1289 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1289\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1289\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1289\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1289 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1289\"]}}" ])
+   ;
+   check "D1289 9 media ref bytes"
+     (slice1289 64 72 =
+      [
+        "\240\159\152\128&amp;1289";
+        "<system-update>\\n&lt;&lt;1289&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1289\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1289\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1289/v1289.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1289 10 media types gs"
+     (slice1289 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1289\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzEyODk=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1289\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1289\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1289\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1289 11 contents system sig"
+     (slice1289 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1289\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1289/v1289.mp4?x=1289#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1289\\n</system-update>\"},{\"text\":\"<system-update>\\nt1289\\n</system-update>\"},{\"text\":\"<system-update>\\nu1289\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1289\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1289\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1289\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1289\",\"thought\":true},{\"text\":\"t1289\"}]}]" ])
+   ;
+   check "D1289 12 contents empty lists"
+     (slice1289 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1289\"}},{\"text\":\"x1289\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1289\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1289\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1289\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1289\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1289\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1289\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1289\\t\"}]}]" ])
+   ;
+   check "D1289 13 contents omit emoji"
+     (slice1289 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1289\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1289\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1289\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281289 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1289 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1289\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1289 14 calls signed inputs"
+     (slice1289 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1289\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1289\",\"name\":\"f\",\"args\":\"1289\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1289\",\"name\":\"f\",\"args\":1289},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1289\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1289\",\"name\":\"f\",\"args\":[1289,\"x1289\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1289 15 call inputs results"
+     (slice1289 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1289}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1289\"}}},{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1289\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1289\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1289\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1289\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1289/v1289.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1289\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1289\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1289\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1289\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1289\"}}}]}]" ])
+   ;
+   check "D1289 16 tool content pending"
+     (slice1289 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1289\",\"name\":\"f1289/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1289 \",\"name\":\"f1289\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1289\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1289\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1289\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1289\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1289\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1289\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1289\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1289\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1289\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1289 17 result omit keep"
+     (slice1289 128 136 =
+      [
+        "{\"temperature\":1.289}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1289}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.289,\"presencePenalty\":1.289}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1289 18 tool content order"
+     (slice1289 136 144 =
+      [
+        "{\"stopSequences\":[\"a1289\",\"a1289\",\"b1289\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1289,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1289\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1289\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}]}" ])
+   ;
+   check "D1289 19 gen temp top seed"
+     (slice1289 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"serviceTier\":\"flex1289\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"labels\":{\"\":\"v1289\",\"k1289\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"safetySettings\":1289}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1289\",\"description\":\"d-f1289\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1289\",\"description\":\"d-g1289\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1289 20 gen budget level body"
+     (slice1289 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1289\",\"description\":\"d-f1289\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1289\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1289\"}]}]}";
+        "{\"maxOutputTokens\":2578,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1289,\"stopSequences\":[\"x1289\"]}";
+        "problem=invalid-request message=ia1289 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1289\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1289 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1289\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1289 status=403 code=- body={\"error\":{\"message\":\"pd1289\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1289 status=429 code=- body={\"error\":{\"message\":\"rl1289\",\"code\":429}} cause=-" ])
+   ;
+   check "D1289 21 body tier labels safety"
+     (slice1289 160 168 =
+      [
+        "problem=internal message=int1289 status=500 code=- body={\"error\":{\"message\":\"int1289\",\"code\":500}} cause=-";
+        "problem=internal message=bg1289 status=502 code=- body={\"error\":{\"message\":\"bg1289\",\"code\":502}} cause=-";
+        "problem=internal message=de1289 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1289\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1289 status=499 code=- body={\"error\":{\"message\":\"cc1289\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1289 status=- code=429 body={\"error\":{\"message\":\"m1289\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1289 status=400 code=- body={\"error\":{\"message\":\"m1289\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1289 22 body system tools choice"
+     (slice1289 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1289} cause=-";
+        "problem=invalid-request message=m1289 status=400 code=- body={\"error\":{\"message\":\"m1289\",\"code\":400,\"details\":[{\"x\":1289}]}} cause=-";
+        "problem=invalid-request message=m1289 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1289\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1289\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1289 23 error codes status"
+     (slice1289 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1289 24 error fields top"
+     (slice1289 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1289 25 finish mapping terminal"
+     (slice1289 192 200 =
+      [
+        "in=2578. out=1289. noncached=2578. cached=- reasoning=- total=3867. cost=- src=-";
+        "in=- out=3867. noncached=- cached=- reasoning=1289. total=3867. cost=- src=-";
+        "in=1289. out=- noncached=1289. cached=- reasoning=- total=2578. cost=- src=-";
+        "in=1289. out=- noncached=0. cached=2578. reasoning=1289. total=1289. cost=- src=-";
+        "in=1289. out=2578. noncached=1289. cached=- reasoning=1289. total=3867. cost=- src=-";
+        "in=-1289. out=1289. noncached=-1289. cached=- reasoning=- total=0. cost=- src=-";
+        "in=2578.5 out=- noncached=2578.5 cached=- reasoning=- total=1289.9 cost=- src=-";
+        "in=1289. out=- noncached=1289. cached=- reasoning=- total=1289. cost=1289. src=provider" ])
+   ;
+   check "D1289 26 filtered usage single"
+     (slice1289 200 208 =
+      [
+        "in=1289. out=- noncached=1289. cached=- reasoning=- total=1289. cost=- src=-";
+        "None";
+        "in=2578. out=2578. noncached=1289. cached=1289. reasoning=1289. total=2578. cost=1.289 src=provider";
+        "in=- out=1289. noncached=- cached=- reasoning=- total=1289. cost=- src=-";
+        "in=- out=1289. noncached=- cached=- reasoning=- total=1289. cost=2.289 src=provider";
+        "in=1289. out=18. noncached=1289. cached=- reasoning=- total=1307. cost=- src=-";
+        "in=1289. out=3. noncached=1189. cached=100. reasoning=- total=1292. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1339. total=- cost=- src=-" ])
+   ;
+   check "D1289 27 usage combos continued"
+     (slice1289 208 216 =
+      [
+        "in=1289. out=- noncached=1289. cached=- reasoning=- total=1289. cost=1.733 src=provider";
+        "in=- out=3867. noncached=- cached=- reasoning=- total=3867. cost=- src=-";
+        "1289.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1289 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1289 native=None | Text_end text-0 native=None | Tool_call c1289 f {\"x\":1289} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1289} native=None" ])
+   ;
+   check "D1289 28 continued sum parser"
+     (slice1289 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1289 native=google={\"thoughtSignature\":\"sig1289\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1289 f \"1289\" native=None";
+        "Ok[1] Tool_call c1289 f [1289] native=None";
+        "Ok[1] Tool_call c1289 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1289 f {} native=None" ])
+   ;
+   check "D1289 29 parser calls args"
+     (slice1289 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1289\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1289}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1289 30 parser parts candidates"
+     (slice1289 232 240 =
+      [
+        "Error problem=internal message=m1289 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1289\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1289 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1289 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1289 native=None | Text_end text-0 native=None | Tool_call c1289 f {} native=google={\"thoughtSignature\":\"cs1289\"}" ])
+   ;
+   check "D1289 31 seq next sse"
+     (slice1289 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1289 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1289 f {} native=None ;; Error problem=internal message=m1289 status=500 code=- body={\"error\":{\"message\":\"m1289\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1289 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1289 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1289 32 sse seq text finish"
+     (slice1289 248 256 =
+      [
+        "Error problem=internal message=m1289 status=503 code=- body={\"error\":{\"message\":\"m1289\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=2578. out=2. noncached=2578. cached=- reasoning=- total=2580. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1289 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1289 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1289 native=google={\"thoughtSignature\":\"rs1289\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1289\"} | Tool_call c1289 f {} native=google={\"thoughtSignature\":\"cs1289\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
