@@ -1233,7 +1233,7 @@ fn h_new_fd(host: &HsHost) -> i64 {
     host.fds.push(HsFd {
         id: fd, events: Vec::new(), next_event: 0, now_ms: 0,
         writes: Vec::new(), write_fail: false, closed: false,
-        port: 0, is_listener: false
+        port: 0, is_listener: false, real_handle: 0
     });
     return fd;
 }
@@ -1525,6 +1525,7 @@ fn h_part_18(host: &HsHost) {
 
 fn main() {
     let host: HsHost = hs_host_new();
+    host.socket_mode = 0;
     host.exe_name = hs_s("/hs/oracle/oracle");
     host.argv0 = hs_s("/hs/oracle/oracle");
     host.cwd = hs_s("/hs/oracle");

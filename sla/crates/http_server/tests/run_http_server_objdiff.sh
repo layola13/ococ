@@ -89,7 +89,7 @@ step "build-asm whole"
 timeout 120 "$SA" build-asm "$WORK/harness.sa" -o "$WORK/harness.s" 2> "$EVIDENCE/harness_build.err" \
   || { echo "BUILD FAILED"; tail -10 "$EVIDENCE/harness_build.err"; exit 1; }
 sed -i -E 's/SA_HEAP_BYTES,[[:space:]]*[0-9]+/SA_HEAP_BYTES, 2100000000/' "$WORK/harness.s"
-timeout 120 as -o "$WORK/harness.o" "$WORK/harness.s" && timeout 120 ld -o "$WORK/harness" "$WORK/harness.o" \
+timeout 120 as -o "$WORK/harness.o" "$WORK/harness.s" && timeout 120 ld -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o "$WORK/harness" "$WORK/harness.o" "$HOME/.sa/std/libsa_std.a" -lc -lm -lpthread -ldl \
   || { echo "LINK FAILED"; exit 1; }
 step "native run"
 (ulimit -s unlimited; timeout 120 "$WORK/harness" > "$EVIDENCE/sla.out" 2> "$EVIDENCE/sla.err") \

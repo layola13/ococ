@@ -40,6 +40,7 @@
 @import "../../server9/src/server9.sla";
 @import "../../server_auth/src/server_auth.sla";
 @import "../../float_bits_util/src/float_bits_util.sla";
+@import "sa_std/net.sai";
 
 // ---- small helpers ----
 
@@ -1256,6 +1257,7 @@ struct HsFd {
     closed: bool,
     port: i64,
     is_listener: bool,
+    real_handle: u64, // sa_std net handle, 0 = scripted fd
 }
 
 struct HsLeftover {
@@ -1306,6 +1308,7 @@ struct HsHost {
     fds: Vec<HsFd>,
     leftover: Vec<HsLeftover>,
     listen_rules: Vec<HsListenRule>,
+    socket_mode: i64, // 1 = real sockets (fresh-host default), 0 = scripted harness
     accept_queue: Vec<i64>,
     next_fd_id: i64,
     routes: Vec<PtRoute>,
@@ -1342,6 +1345,7 @@ fn hs_host_new() -> HsHost {
         fds: Vec::new(),
         leftover: Vec::new(),
         listen_rules: Vec::new(),
+        socket_mode: 1,
         accept_queue: Vec::new(),
         next_fd_id: 1,
         routes: Vec::new(),
@@ -3730,12 +3734,33 @@ fn hs_listen(host: &HsHost, host_name: Str, port: i64) -> HsListenResult {
             host.fds.push(HsFd {
                 id: fd, events: Vec::new(), next_event: 0, now_ms: 0,
                 writes: Vec::new(), write_fail: false, closed: false,
-                port: bound_port, is_listener: true
+                port: bound_port, is_listener: true, real_handle: 0
             });
             return HsListenResult { ok: true, fd: fd, failwith: false, message: hs_s("") };
         };
         i = i + 1;
     }
+    if host.socket_mode == 1 {
+        let handle: u64 = 0;
+        let bound: u32 = 0;
+        let status: i32 = sa_std_net_tcp_listen(name.ptr as ptr, name.len, port as u32, &handle, &bound);
+        if status == 0 {
+            let fd: i64 = host.next_fd_id;
+            host.next_fd_id = fd + 1;
+            host.fds.push(HsFd {
+                id: fd, events: Vec::new(), next_event: 0, now_ms: 0,
+                writes: Vec::new(), write_fail: false, closed: false,
+                port: bound as i64, is_listener: true, real_handle: handle
+            });
+            return HsListenResult { ok: true, fd: fd, failwith: false, message: hs_s("") };
+        };
+        if port != 0 {
+            return HsListenResult {
+                ok: false, fd: -1, failwith: false,
+                message: hs_s("Address already in use")
+            };
+        };
+    };
     return HsListenResult {
         ok: false, fd: -1, failwith: true,
         message: str_cat(hs_s("cannot resolve host: "), name)
