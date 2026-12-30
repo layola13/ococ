@@ -132314,4 +132314,798 @@ let () =
         "Ok[1] Tool_call c1286 f {} native=google={\"thoughtSignature\":\"cs1286\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1286 native=google={\"thoughtSignature\":\"rs1286\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1286\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1287 Ai_core two-hundred-fifty-ninth
+     deep boundary remainder: rotation D1284
+     Ai_core two-hundred-fifty-eighth/D1285
+     Provider_openai two-hundred-fifty-eighth/D1286
+     Provider_gemini two-hundred-fifty-eighth, this
+     Ai_core two-hundred-fifty-ninth, next D1288
+     Provider_openai two-hundred-fifty-ninth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1284-D1286 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred fifty-eight prior faces still has
+     a full remainder (167/256 values differ
+     from D1284 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1284 with
+     1287/2574 values (gen1287 flips 190/190
+     gen572 pairs forward a->b, same direction
+     as D1281, opposite D1284; pair142 reverse
+     per D1284 state, four-tier missing measured,
+     see gen1287.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1287 = Ai_core in
+   let module M1287 = Ai_core.Media in
+   let module C1287 = Ai_core.Cache_policy in
+   let js1287 = Json.to_string in
+   let parse1287 s1287 =
+     match Json.parse s1287 with Ok j1287 -> j1287 | Error _ -> failwith s1287
+   in
+   let b1287 = string_of_bool in
+   let mjs1287 =
+     let rec go1287 = function
+       | Message.Null -> "null"
+       | Message.Bool x1287 -> string_of_bool x1287
+       | Message.Int i1287 -> string_of_int i1287
+       | Message.Float f1287 -> string_of_float f1287
+       | Message.String s1287 -> "\"" ^ s1287 ^ "\""
+       | Message.Array xs1287 ->
+           "[" ^ String.concat "," (List.map go1287 xs1287) ^ "]"
+       | Message.Object fs1287 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1287, v1287) -> "\"" ^ k1287 ^ "\":" ^ go1287 v1287) fs1287)
+           ^ "}"
+     in
+     go1287
+   in
+   let fo1287 = function None -> "None" | Some f1287 -> string_of_float f1287 in
+   let hex1287 s1287 =
+     String.concat ""
+       (List.init (String.length s1287)
+          (fun i1287 -> Printf.sprintf "%02x" (Char.code s1287.[i1287])))
+   in
+   let collected1287 = ref [] in
+   let p1287 _label1287 v1287 = collected1287 := v1287 :: !collected1287 in
+  (
+  (* token *)
+  p1287 "sub zero neg" (fo1287 (A1287.subtract_tokens (Some 0.) (Some (-1287.))));
+  p1287 "sub inf neginf" (fo1287 (A1287.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1287 "sub nan" (fo1287 (A1287.subtract_tokens (Some nan) (Some nan)));
+  p1287 "sub tiny" (fo1287 (A1287.subtract_tokens (Some 2574.) (Some 1287.5)));
+  p1287 "sum frac pair" (fo1287 (A1287.sum_tokens [Some 1287.5; Some (-1287.5); None]));
+  p1287 "sum big" (fo1287 (A1287.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1287 "sum two none" (fo1287 (A1287.sum_tokens [None; None]));
+  p1287 "sum cancel" (fo1287 (A1287.sum_tokens [Some 2.287; Some (-1.287); Some 2574.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1287 "visible neg o" (string_of_float (A1287.visible_output_tokens (usage (Some 2574.) (Some 2574.))));
+  p1287 "visible r half" (string_of_float (A1287.visible_output_tokens (usage (Some (-1287.)) (Some 0.))));
+  p1287 "visible neg pos r" (string_of_float (A1287.visible_output_tokens (usage None None)));
+  p1287 "visible none r" (string_of_float (A1287.visible_output_tokens (usage (Some 1287.) (Some (-2574.)))));
+  (* tool result *)
+  p1287 "trv text type" (js1287 (A1287.tool_result_value ~result_type:"error" (Json.String "e1287")));
+  p1287 "trv default type" (js1287 (A1287.tool_result_value (Json.Array [Json.Number "1287"])));
+  p1287 "trv empty type" (js1287 (A1287.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1287 "trv caps error" (js1287 (A1287.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1287 ("is_trv2 "^s) (b1287 (A1287.is_tool_result_value (parse1287 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1287"}|};
+     {|{"type":"content","value":1287}|}; {|{"type":"content","value":[{"type":"file","uri":"u1287"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1287|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1287 ("san2 "^l) (hex1287 (A1287.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1287");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1287 "sanjson str top" (js1287 (A1287.sanitize_json (Json.String "a1287\xed\xb0\x80")));
+  p1287 "sanjson key surrogate" (js1287 (A1287.sanitize_json (Json.Object [("k1287\xed\xa0\x80",Json.String "v1287")])));
+  p1287 "sanjson nested arr" (js1287 (A1287.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1287",Json.Array [Json.Object [("c1287",Json.String "\xed\xb0\x801287")]])]])])));
+  (* allow *)
+  p1287 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1287.Allow.atom lor A1287.Allow.collection) (A1287.Allow.all land A1287.Allow.special) (A1287.Allow.bool land A1287.Allow.str) (lnot 1287) (A1287.Allow.infinity land A1287.Allow.neg_infinity) (A1287.Allow.arr lor A1287.Allow.obj) (A1287.Allow.num land A1287.Allow.bool) (A1287.Allow.str lor A1287.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1287 ("repair2 "^String.escaped s) (String.escaped (A1287.repair_json s)))
+    [{|{"i":1287,}|}; "{'j':2574}"; {|"\udc00\ud800"|}; {|"\u1287"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1287 (match allow with None -> A1287.parse_partial s | Some a -> A1287.parse_partial ~allow:a s)
+    with A1287.Partial_json m -> "Partial:"^m | A1287.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1287 ("pp2 "^String.escaped s) (pp s))
+    ["0x1287"; "[1287,2574)"; {|{"a":1287)}|}; "\"x1287\"z"; "[1287:2574]"; "null1287"; "true1287"; "false1287";
+     "[.1287]"; "+1287"; "1287e+"; ".1287"; "\"t1287"; "[1287,2574;]"; {|{'a':1287}|};
+     "[1287e999]"; "\t[1287]\r"];
+  p1287 "pp allow num str2" (pp ~allow:A1287.Allow.num "true");
+  p1287 "pp allow str num2" (pp ~allow:A1287.Allow.str "null");
+  p1287 "pp allow arr obj2" (pp ~allow:A1287.Allow.arr "{\"a\":1287}");
+  p1287 "pp allow obj arr2" (pp ~allow:A1287.Allow.obj "\"s1287\"");
+  p1287 "pp allow inf neg2" (pp ~allow:A1287.Allow.infinity "-Infinity");
+  p1287 "pp allow neginf pos2" (pp ~allow:A1287.Allow.neg_infinity "Infinity");
+  p1287 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1287 "pp allow atom arr2" (pp ~allow:A1287.Allow.atom "{\"a\":1287}");
+  (* merge *)
+  p1287 "merge patch scalar over obj" (js1287 (A1287.merge_json (parse1287 {|{"a":1287}|}) (parse1287 {|{"a":{"b":2574}}|})));
+  p1287 "merge arr over arr" (js1287 (A1287.merge_json (parse1287 {|{"a":[1287]}|}) (parse1287 {|{"a":1287}|})));
+  p1287 "merge empty obj patch" (js1287 (A1287.merge_json (parse1287 {|{"a":1287}|}) (parse1287 {|{}|})));
+  p1287 "merge null base" (js1287 (A1287.merge_json Json.Null (parse1287 {|{"a":1287}|})));
+  p1287 "merge deep keep sibling" (js1287 (A1287.merge_json (parse1287 {|{"a":{"b":1287,"c":2574}}|}) (parse1287 {|{"a":{"c":3861}}|})));
+  p1287 "merge when in patch only" (js1287 (A1287.merge_json (parse1287 {|{"when":{"x":1287},"a":1287}|}) (parse1287 {|{"a":2574}|})));
+  p1287 "merge num base obj patch" (js1287 (A1287.merge_json (Json.String "s1287") (parse1287 {|{"a":1287}|})));
+  (* cost_matches *)
+  let cm w facts = match A1287.cost_matches (parse1287 w) facts with None -> "None" | Some v -> b1287 v in
+  p1287 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1287 "cm all both true" (cm {|{"all":[{"x":{"equals":1287}},{"y":{"equals":2574}}]}|} [("x",A1287.Fact_number 1287.);("y",A1287.Fact_number 1287.)]);
+  p1287 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1287}},{"y":{"equals":2574}}]}|} [("y",A1287.Fact_number 2574.)]);
+  p1287 "cm not missing" (cm {|{"not":{"x":{"equals":1287}}}|} [("x",A1287.Fact_number 1287.)]);
+  p1287 "cm not scalar" (cm {|{"not":"x1287"}|} []);
+  p1287 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1287.Fact_number 1287.)]);
+  p1287 "cm equals num vs str" (cm {|{"x":{"equals":1287}}|} [("x",A1287.Fact_string "1287")]);
+  p1287 "cm in nums" (cm {|{"x":{"in":[1287,2574]}}|} [("x",A1287.Fact_number 2574.)]);
+  p1287 "cm lt str bound" (cm {|{"x":{"lt":1287}}|} [("x",A1287.Fact_number 1287.)]);
+  p1287 "cm gte eq bound" (cm {|{"x":{"gte":2574}}|} [("x",A1287.Fact_number 1287.)]);
+  p1287 "cm lte over" (cm {|{"x":{"lte":2574}}|} [("x",A1287.Fact_number 2574.)]);
+  p1287 "cm unknown key cond" (cm {|{"x":{"neq":1287}}|} [("x",A1287.Fact_number 2574.)]);
+  (* override/factor *)
+  p1287 "override overrides null" (js1287 (A1287.cost_override (parse1287 {|{"price":1287,"overrides":null}|}) []));
+  p1287 "override string item" (js1287 (A1287.cost_override (parse1287 {|{"price":1287,"overrides":["x1287"]}|}) []));
+  p1287 "override no when match" (js1287 (A1287.cost_override (parse1287 {|{"price":1287,"overrides":[{"when":{"x":{"equals":1}},"price":2574},{"price":3861}]}|}) []));
+  p1287 "override when missing fact" (js1287 (A1287.cost_override (parse1287 {|{"price":1287,"overrides":[{"when":{"x":{"equals":1287}},"price":2574},{"price":3861}]}|}) []));
+  let cf f path = string_of_float (A1287.cost_factor_at (parse1287 f) path) in
+  p1287 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1287 "cf deep num" (cf {|{"a":{"b":2574}}|} ["a";"b"]);
+  p1287 "cf scalar mid path" (cf {|{"a":1287}|} ["a";"b"]);
+  p1287 "cf numeric string" (cf {|{"a":"x1287"}|} ["a"]);
+  p1287 "cf empty path obj" (cf {|1287|} []);
+  p1287 "cf arr leaf" (cf {|{"a":[1287,2574]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1287.estimate_cost (parse1287 cost) u facts) in
+  let u = A1287.empty_cost_usage in
+  p1287 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2574.; cache_read_input_tokens=Some 2574.} []);
+  p1287 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1287 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1287.; reasoning_tokens=Some 2574.} []);
+  p1287 "est websearch zero" (est {|{"webSearch":{"price":1287}}|} {u with web_searches=Some 2.} []);
+  p1287 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1287}]}|}
+    {u with input_tokens=Some 1287.} [("x",A1287.Fact_number 1.)]);
+  p1287 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1287}}}|} {u with media=[("audio","input",[("seconds",2574.)])]} []);
+  p1287 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1287000.; input_tokens=Some 2574.} []);
+  p1287 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1287.Fact_string s->s|A1287.Fact_number n->string_of_float n|A1287.Fact_bool x->b1287 x))
+    (A1287.cost_facts ~usage:usg ~body:(parse1287 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1287 "facts tier string" (facts {|{"service_tier":"flex1287","speed":"fast1287"}|} Turn.empty_usage None);
+  p1287 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1287 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2574.; cacheReadInputTokens=Some 2574.} None);
+  p1287 "trim no slash" (String.escaped (A1287.trim_base_url "http://h1287/api/"));
+  p1287 "trim empty" (String.escaped (A1287.trim_base_url "/"));
+  p1287 "encode reserved" (A1287.encode_uri_component "a+b=c&d");
+  p1287 "encode tilde bang" (A1287.encode_uri_component "!1287*()");
+  p1287 "encode space pct" (A1287.encode_uri_component "x@y:z1287");
+  List.iter (fun s -> p1287 ("valid2 "^s) (b1287 (A1287.valid_url s)))
+    ["http://h1287:80/x"; "wss://h/x1287"; "https://h/%2"; "http://h1287-";
+     "https://h/p#1287"; "http://[::1]"; "http://h:0"; "http://.h1287"];
+  p1287 "query append second" (A1287.apply_query "http://h/p#frag" [("z",["1287"])]);
+  p1287 "query empty val" (A1287.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1287 "query dup keys list" (A1287.apply_query "http://h/p?a=0" [("a",["1287";"2574"])]);
+  p1287 "query multi vals2" (A1287.apply_query "http://h/p" [("a",[]);("b",["1287"])]);
+  p1287 "render slash path" (match A1287.endpoint_render ~base_url:"http://h/api/" ~path:"v1287" () with Ok s->s|Error e->e);
+  p1287 "render query list" (match A1287.endpoint_render ~base_url:"http://h/" ~path:"/v1287" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1287 "render no base path" (match A1287.endpoint_render ~base_url:"" ~path:"/v1287" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1287.history_message = { role; content } in
+  let call id name ns pe = A1287.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1287.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1287.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1287.History_text t -> "text:"^t | A1287.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1287.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1287 r.result | A1287.History_file j -> "file:"^js1287 j) m.content)^"]") msgs) in
+  let txt v = parse1287 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1287 "norm call result same msg" (show (A1287.normalize_tool_history [msg "assistant" [A1287.History_text "first1287"]; msg "assistant" [call "c1287" "f1287" None false];
+    msg "tool" [res "c1287" "f1287" None false (txt "ok1287")]]));
+  p1287 "norm pe call only" (show (A1287.normalize_tool_history [msg "assistant" [call "1287" "h1287" (Some "ns1287") true]; msg "tool" [res "1287" "h1287" (Some "ns1287") true (txt "ok1287")]]));
+  p1287 "norm dup result" (show (A1287.normalize_tool_history [msg "assistant" [call "1287" "f" None false; call "2574" "g" None true];
+    msg "tool" [res "1287" "f" None false (txt "a1287"); res "2574" "g" None true (txt "dup1287")]]));
+  p1287 "norm system only" (show (A1287.normalize_tool_history [msg "system" [A1287.History_text "dev1287"]]));
+  p1287 "norm file part" (show (A1287.normalize_tool_history [msg "user" [A1287.History_file (parse1287 {|{"uri":"u1287.png","mime":"image/png"}|})]]));
+  p1287 "norm ns mismatch" (show (A1287.normalize_tool_history [msg "assistant" [call "1287" "f" (Some "a1287") false];
+    msg "tool" [res "1287" "f" None false (txt "x1287")]]));
+  p1287 "norm assistant mid" (show (A1287.normalize_tool_history [msg "assistant" [A1287.History_text "mid1287"]; msg "tool" [res "1287" "f" None false (txt "x1287")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1287.Fold_text t -> "T:"^t.text | A1287.Fold_reasoning r -> "R:"^r.text
+    | A1287.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1287.Fold_tool_result r -> "Res:"^r.id
+    | A1287.Fold_compaction c -> "Comp:"^c.provider) (A1287.fold_content st)) in
+  let fold evs = let st = A1287.fold_empty () in List.iter (fun e -> ignore (A1287.fold_reduce st e)) evs; st in
+  p1287 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1287";text="a1287";native=None};
+    Turn.Reasoning_delta{id="2574";text="r1287";native=None}; Turn.Text_delta{id="1287";text="b1287";native=None}]));
+  p1287 "fold complete stop" (match A1287.fold_complete (fold [Turn.Text_delta{id="1";text="yo1287";native=None};
+    Turn.Text_delta{id="1";text="more1287";native=None}]) with Some _ -> "some" | None -> "none");
+  p1287 "fold partial reasoning" (match A1287.partial_of_fold (fold [Turn.Reasoning_delta{id="1287";text="part1287";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1287 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1287a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1287b";name="g1287";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1287.fold_tool_call) -> c.id) (A1287.fold_tool_calls st)));
+  p1287 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1287 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1287";native=None}]));
+  p1287 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1287 = A1287.Auth in
+  p1287 "secret placeholder2" (b1287 (A1287.Secret.is_placeholder (A1287.Secret.make "placeholder1287")) ^ b1287 (A1287.Secret.is_placeholder (A1287.Secret.make ""))
+    ^ A1287.Secret.to_string (A1287.Secret.make "sk-1287") ^ js1287 (A1287.Secret.to_json (A1287.Secret.make "sk-1287")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1287.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1287 "auth get header exact" (match Au1287.get_header [("X-A","1287");("x-a","2574")] "x-a" with Some v -> v | None -> "none");
+  p1287 "auth set replace dup" (hdrs (Au1287.set_header [("X-A","1287");("x-a","2574")] "X-A" "3861"));
+  p1287 "auth remove exact" (hdrs (Au1287.remove_header [("X-A","1287");("X-B","2574")] "x-b"));
+  p1287 "auth bearer value" (apply (Au1287.bearer "tok1287") []);
+  p1287 "auth header empty name" (apply (Au1287.header "X-1287" "") []);
+  p1287 "auth api_key env first" (apply (Au1287.from_authentication ~env:(fun n -> if n="K2" then Some "v1287" else None) (Au1287.api_key ["K1";"K2"]) None) []);
+  p1287 "auth api_key env none" (apply (Au1287.from_authentication ~env:(fun _ -> Some "env1287") (Au1287.api_key ["K1287"]) None) []);
+  p1287 "auth api_key explicit none" (apply (Au1287.from_authentication ~env:(fun _ -> Some "env1287") (Au1287.api_key ["K"]) (Some (Some "tok1287"))) []);
+  p1287 "auth custom error" (apply (Au1287.custom (fun hs -> Ok hs)) [("a1287","b1287")]);
+  p1287 "auth and_then both ok" (apply (Au1287.and_then (Au1287.header "a" "1287") (Au1287.header "a" "2574")) []);
+  p1287 "auth or_else second" (apply (Au1287.or_else (Au1287.custom (fun _ -> Error (Au1287.missing "x1287"))) (Au1287.header "c" "2574")) []);
+  p1287 "auth to_ai_error named" (let (t,m) = Au1287.to_ai_error (Au1287.missing "K1287") in t^":"^m);
+  p1287 "auth config env set" (apply (Au1287.credential_bearer (Au1287.config ~env:(fun _ -> Some "env1287") "K1287")) []);
+  (* media *)
+  p1287 "kind forms4" (String.concat "," (List.map M1287.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1287 ("detect2 "^l) (match M1287.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1287","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1287 ("ext2 "^s) (match M1287.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1287 "filetype upper ext" (match M1287.file_media_type "junk1287" "photo1287.PNG" with Some t -> t | None -> "none");
+  p1287 "filetype dotfile" (match M1287.file_media_type "junk1287" "noext1287" with Some t -> t | None -> "none");
+  let asset a = a.M1287.media_type ^ "|" ^ (match a.M1287.source with M1287.Bytes r -> "bytes:"^hex1287 r.data | M1287.Base64 r -> "b64:"^r.data | M1287.Url r -> "url:"^r.url | M1287.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1287.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1287 ("dataurl4 "^s) (tryasset (fun () -> M1287.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1287 "parse data url b64" (match M1287.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1287 ("isb64d "^String.escaped s) (b1287 (M1287.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1287 ("decodeheadd "^String.escaped s) (hex1287 (M1287.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1287 "b64 encode3" (String.concat "," (List.map M1287.base64_encode [""; "a"; "ab"; "\x00\x01"; "2574"]));
+  p1287 "make string url" (tryasset (fun () -> M1287.make (M1287.String_input "https://h/x1287.jpg")));
+  p1287 "make bytes png" (tryasset (fun () -> M1287.make (M1287.Bytes_input "GIF89a1287")));
+  p1287 "image data url" (tryasset (fun () -> M1287.image (M1287.String_input "https://h/x1287.mp4")));
+  p1287 "inline bytes2" (match M1287.inline (M1287.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1287 "inline url" (match M1287.inline (M1287.url ~media_type:"video/mp4" "https://h/i1287.mp4") with Some _ -> "some" | None -> "none");
+  p1287 "is_image forms2" (String.concat "," (List.map (fun mt -> b1287 (M1287.is_image_asset (M1287.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1287 "source b64 json" (js1287 (M1287.source_to_json (M1287.Base64 {data="QQ==";media_type="image/gif"})));
+  p1287 "source ref json" (js1287 (M1287.source_to_json (M1287.Ref {provider="openai";id="f1287";media_type=Some "image/png"})));
+  p1287 "source of json ref" (match M1287.source_of_json (parse1287 {|{"type":"url","url":"https://h/z1287.png"}|}) with Some s -> js1287 (M1287.source_to_json s) | None -> "none");
+  p1287 "asset json plain" (js1287 (M1287.asset_to_json (M1287.bytes ~media_type:"image/gif" "GIF89a")));
+  p1287 "local https ok" (match M1287.local_file_rejection (M1287.url "file:///tmp/x1287.png") with Some m -> m | None -> "none");
+  p1287 "expires set" (fo1287 (M1287.expires_at (M1287.url ~expires_at:1287. "https://h/x")));
+  p1287 "from tool file https" (asset (M1287.from_tool_file ~uri:"https://h/t1287.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1287.No_explicit -> "none" | C1287.Explicit_all -> "all" | C1287.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1287 ("gateway4 "^s) (expl (C1287.gateway_cache s)))
+    ["anthropic/claude-1287"; "azure/gpt-1287"; "vertex/gemini-1287"; "cohere/x1287"; "xai/x1287"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1287.r_tools r.C1287.r_system
+    (match r.C1287.r_messages with None -> "none" | Some C1287.Latest_user_message -> "user" | Some C1287.Latest_assistant -> "asst" | Some (C1287.Tail n) -> "tail"^string_of_int n) in
+  p1287 "resolve object tail" (resolved (C1287.resolve (Some (C1287.Object {tools=Some true;system=Some true;messages=Some (Some (C1287.Tail 0));ttl=Some "1h"}))));
+  p1287 "resolve object none-msg" (resolved (C1287.resolve (Some (C1287.Object {tools=Some true;system=Some true;messages=Some (Some C1287.Latest_assistant);ttl=Some "24h"}))));
+  p1287 "resolve absent" (resolved (C1287.resolve None));
+  p1287 "select no-explicit auto" (resolved (C1287.select_policy C1287.No_explicit None));
+  p1287 "select targets auto2" (resolved (C1287.select_policy (C1287.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1287.part = { kind; cache } in
+  let hint ttl : C1287.hint = { ttl } in
+  let req tools system messages cache explicit : C1287.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1287:C1287.part) = p1287.kind^(match p1287.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1287.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1287.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1287.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1287.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1287.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1287.messages)^"]" in
+  let msgc role kinds : C1287.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1287 "cache auto tools sys" (showreq (C1287.apply (req [C1287.Tool{name="b1287";cache=None};C1287.Namespace{name="ns1287";tools=[C1287.Tool{name="a1287";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1287.Auto) C1287.Explicit_all)));
+  p1287 "cache manual tool hint2" (showreq (C1287.with_manual (req [C1287.Tool{name="t1287";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1287.Explicit_all)
+    {C1287.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1287 "cache manual mixed oob" (showreq (C1287.with_manual (req [] [] [] None C1287.Explicit_all)
+    {C1287.tool_hints=[(-1,hint None)];system_hints=[(1287,hint None)];message_hints=[((0,1287),hint None)]}));
+  p1287 "breakpoints cap0" (let bp = C1287.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1287.max_breakpoints);
+  p1287 "cache control hint5m" (let bp = C1287.new_breakpoints () in
+    match C1287.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1287 j | None -> "none");
+  p1287 "cache control drain" (let bp = C1287.new_breakpoints ~cap:2 () in
+    let first = C1287.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1287.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1287 "places none policy" (b1287 (C1287.places_markers (req [] [] [] None C1287.No_explicit)));
+  p1287 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1287 v) (C1287.openai_ttl_fields C1287.Explicit_all (Some (C1287.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1287 "manual of applied2" (let r = C1287.apply (req [C1287.Tool{name="t1287";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1287.Auto) C1287.Explicit_all) in
+    let m = C1287.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1287 "partial to json2" (js1287 (A1287.partial_to_json {A1287.text=""}));
+  p1287 "partial of json text" (match A1287.partial_of_json (parse1287 {|{"text":"hi1287"}|}) with Some x -> x.text | None -> "none");
+  p1287 "partial of json scalar" (match A1287.partial_of_json (parse1287 {|{"text":1287}|}) with Some x -> x.text | None -> "none");
+  p1287 "with partial set" (let e = {A1287.reason_tag="Y1287";message="m1287";partial=None} in
+    match (A1287.with_partial e (Some {A1287.text=""})).partial with Some x -> x.text | None -> "none");
+  p1287 "with partial keep" (let e = {A1287.reason_tag="Y1287";message="m1287";partial=Some {A1287.text=""}} in
+    match (A1287.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1287 = A1287.Extraction in
+  p1287 "ext consts2" (E1287.provider ^ "|" ^ E1287.route_name ^ "|" ^ string_of_int (List.length E1287.answer_types));
+  p1287 "ext endpoint plain" (E1287.endpoint_path "/a/b1287/" ^ "|" ^ E1287.endpoint_path "");
+  p1287 "ext body plain" (js1287 (E1287.body ~model_id:"m1287" ~input:"" ~fields:[] ()));
+  p1287 "ext validate bogus" (match E1287.validate_fields [("f1287", parse1287 {|{"type":"bogus1287"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1287 "ext is answer3" (String.concat "," (List.map (fun t -> b1287 (E1287.is_answer_type t)) ["boolean";"estimate";"bogus1287";""]));
+  let dec t s = match E1287.decode_answer t (parse1287 s) with Ok j -> js1287 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1287 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1287}|}); ("number",{|{"value":"1287"}|});
+     ("date",{|{"value":1287}|}); ("list",{|{"value":"x1287"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1287.decode_response ~fields (parse1287 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1287 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1287 u.inputTokens^"/"^fo1287 u.outputTokens^"/"^fo1287 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1287 "ext resp two fields" (resp [("f",parse1287 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1287"}}}}|});
+  p1287 "ext resp extra answer" (resp [("f",parse1287 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1287}}}}|});
+  p1287 "ext resp empty env" (resp [("f",parse1287 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1287 = A1287.Compaction in
+  p1287 "comp part full" (match Cp1287.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1287");("encrypted",Message.String "enc1287")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1287 "comp part summary only2" (match Cp1287.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1287")]) with
+    Some c -> c.provider | None -> "none");
+  p1287 "comp part null" (match Cp1287.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1287 "comp resp with usage" (match Cp1287.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1287 (u <> None) | None -> "none");
+  p1287 "comp resp scalar" (match Cp1287.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1287 "comp can forms2" (String.concat "," (List.map (fun m -> b1287 (Cp1287.can_compact ?mechanism:m Cp1287.no_compact_api))
+    [Some "endpoint"; Some "trigger1287"; Some ""]));
+  p1287 "comp unsupported trigger2" (match Cp1287.unsupported_compaction ~provider:"p1287" ~route:"r1287" ~mechanism:"endpoint1287" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1287 "comp unsupported endpoint2" (match Cp1287.unsupported_compaction ~provider:"p1287" ~route:"r1287" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1287 = A1287.Request_encoding in
+  p1287 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1287.of_string s with Some e -> Re1287.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1287 "enc threshold2" (string_of_int (Re1287.fast_gzip_threshold / 1287));
+  p1287 "enc headers gzip" (let (hs, body) = Re1287.headers ~encoding:Re1287.Zstd "hi1287" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1287 "enc compress small" (match Re1287.compress "x1287" (Some Re1287.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1287 "enc compress none enc" (match Re1287.compress "x1287" (Some Re1287.None_encoding) with Some _ -> "some" | None -> "none");
+  p1287 "enc decompress plain" (match Re1287.decompress Re1287.Gzip "not-gzip1287" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1287 = A1287.Route_adapter in
+  let proto : (Json.t, string, int) R1287.protocol = { id="p1287";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1287.http ~name:"n1287" ~kind:"k1287" ~protocol:proto ~path:"v1287" in
+  let model = { R1287.id="m1287"; provider="prov1287"; api } in
+  let reqh = R1287.request ~model:{model with api=R1287.with_base_url api "http://h/base1287/"} ~prompt:"hi1287" in
+  p1287 "route compile slash" (match R1287.compile reqh with Ok pr -> pr.url ^ " " ^ js1287 pr.body | Error e -> e.message);
+  p1287 "route terminal ok" (match R1287.require_terminal ~route:"r1287"
+      [Turn.Text_delta{id="1";text="hi1287";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1287 "route terminal no finish" (match R1287.require_terminal ~route:"r1287"
+      [Turn.Text_delta{id="1";text="hi1287";native=None}; Turn.Text_delta{id="2";text="more1287";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1287 "route stream empty" (match R1287.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1287 "route generate finish2" (match R1287.generate ~send:(fun ~url:_ ~body:_ -> "a1287\nb1287\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1287 = List.rev !collected1287 in
+   let slice1287 a1287 b1287 =
+     List.filteri (fun i1287 _ -> i1287 >= a1287 && i1287 < b1287) all1287
+   in
+   check "D1287 1 token sub sum"
+     (slice1287 0 8 =
+      [
+        "1287.";
+        "0.";
+        "nan";
+        "1286.5";
+        "0.";
+        "-inf";
+        "None";
+        "2575." ])
+   ;
+   check "D1287 2 visible tool-result"
+     (slice1287 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3861.";
+        "{\"type\":\"error\",\"value\":\"e1287\"}";
+        "{\"type\":\"json\",\"value\":[1287]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1287 3 is-value sanitize"
+     (slice1287 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1287 4 sanitize json allow repair"
+     (slice1287 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1287 5 repair parse-partial"
+     (slice1287 32 40 =
+      [
+        "780d0a7931323837";
+        "0b1b";
+        "e29da4";
+        "\"a1287\239\191\189\"";
+        "{\"k1287\239\191\189\":\"v1287\"}";
+        "{\"a\":[{\"b1287\":[{\"c1287\":\"\239\191\1891287\"}]}]}";
+        "511 496 0 -1288 0 12 0 13";
+        "{\\\"i\\\":1287,}" ])
+   ;
+   check "D1287 6 parse-partial shapes"
+     (slice1287 40 48 =
+      [
+        "{'j':2574}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1287\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1287]";
+        "{}" ])
+   ;
+   check "D1287 7 parse-partial allow merge"
+     (slice1287 48 56 =
+      [
+        "\"x1287\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1287" ])
+   ;
+   check "D1287 8 merge cost-matches"
+     (slice1287 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1287\"";
+        "[1287]";
+        "{}";
+        "[1287e999]";
+        "[1287]";
+        "true";
+        "null" ])
+   ;
+   check "D1287 9 cost-matches ops"
+     (slice1287 64 72 =
+      [
+        "{\"a\":1287}";
+        "\"s1287\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1287}";
+        "{\"a\":{\"b\":2574}}";
+        "{\"a\":1287}" ])
+   ;
+   check "D1287 10 override factor"
+     (slice1287 72 80 =
+      [
+        "{\"a\":1287}";
+        "{\"a\":1287}";
+        "{\"a\":{\"b\":1287,\"c\":3861}}";
+        "{\"when\":{\"x\":1287},\"a\":2574}";
+        "{\"a\":1287}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1287 11 factor estimate"
+     (slice1287 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1287 12 estimate facts trim encode"
+     (slice1287 88 96 =
+      [
+        "false";
+        "{\"price\":1287,\"overrides\":null}";
+        "{\"price\":1287,\"overrides\":[\"x1287\"]}";
+        "{\"price\":1287,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2574},{\"price\":3861}]}";
+        "{\"price\":1287,\"overrides\":[{\"when\":{\"x\":{\"equals\":1287}},\"price\":2574},{\"price\":3861}]}";
+        "1.";
+        "2574.";
+        "1287." ])
+   ;
+   check "D1287 13 encode valid-url"
+     (slice1287 96 104 =
+      [
+        "1.";
+        "1287.";
+        "1.";
+        "0.";
+        "0.";
+        "2574.";
+        "2.574";
+        "2574." ])
+   ;
+   check "D1287 14 valid-url query endpoint"
+     (slice1287 104 112 =
+      [
+        "3312738.";
+        "1287.";
+        "inf";
+        "serviceTier=flex1287,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2574.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1287/api";
+        "" ])
+   ;
+   check "D1287 15 endpoint normalize"
+     (slice1287 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1287*()";
+        "x%40y%3Az1287";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1287 16 normalize fold"
+     (slice1287 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1287";
+        "http://h/p?b=";
+        "http://h/p?a=1287&a=2574";
+        "http://h/p?b=1287";
+        "http://h/apiv1287" ])
+   ;
+   check "D1287 17 fold secret auth"
+     (slice1287 128 136 =
+      [
+        "http://h/v1287?";
+        "InvalidRequest: Invalid request URL: /v1287";
+        "assistant:[text:first1287] | assistant:[call:c1287/f1287] | tool:[res:c1287/f1287={\"type\":\"text\",\"value\":\"ok1287\"}]";
+        "assistant:[call:1287/h1287] | tool:[res:1287/h1287={\"type\":\"text\",\"value\":\"ok1287\"}]";
+        "assistant:[call:1287/f,call:2574/g] | tool:[res:1287/f={\"type\":\"text\",\"value\":\"a1287\"},res:2574/g={\"type\":\"text\",\"value\":\"dup1287\"}]";
+        "system:[text:dev1287]";
+        "user:[file:{\"uri\":\"u1287.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1287/f] | tool:[res:1287/f={\"type\":\"text\",\"value\":\"x1287\"}]" ])
+   ;
+   check "D1287 18 auth headers api-key"
+     (slice1287 136 144 =
+      [
+        "assistant:[text:mid1287] | tool:[res:1287/f={\"type\":\"text\",\"value\":\"x1287\"}]";
+        "T:a1287b1287,R:r1287";
+        "none";
+        "None";
+        "t1287a,t1287b";
+        "";
+        "T:ab1287";
+        "R:r" ])
+   ;
+   check "D1287 19 auth custom media kind"
+     (slice1287 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1287";
+        "x-a=3861";
+        "X-A=1287";
+        "Ok authorization=Bearer tok1287";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1287";
+        "Ok authorization=Bearer env1287" ])
+   ;
+   check "D1287 20 media detect extension"
+     (slice1287 152 160 =
+      [
+        "Ok authorization=Bearer tok1287";
+        "Ok a1287=b1287";
+        "Ok a=2574";
+        "Ok c=2574";
+        "Authentication:Missing auth credential: K1287";
+        "Ok authorization=Bearer env1287";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1287 21 media data-url base64"
+     (slice1287 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1287 22 base64 make inline"
+     (slice1287 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1287 23 inline source asset"
+     (slice1287 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1287 24 asset gateway resolve"
+     (slice1287 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjU3NA==";
+        "application/octet-stream|url:https://h/x1287.jpg";
+        "image/gif|bytes:47494638396131323837";
+        "application/octet-stream|url:https://h/x1287.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1287 25 resolve select cache"
+     (slice1287 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1287\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1287.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1287.";
+        "audio/mpeg|url:https://h/t1287.mp3";
+        "all" ])
+   ;
+   check "D1287 26 cache manual breakpoints"
+     (slice1287 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1287 27 breakpoints places partial"
+     (slice1287 208 216 =
+      [
+        "false true none";
+        "tools[b1287,ns1287(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1287] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1287 28 partial extraction"
+     (slice1287 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1287";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1287 29 extraction decode response"
+     (slice1287 224 232 =
+      [
+        "//a/b1287/|/";
+        "{\"model\":\"m1287\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1287 30 compaction encoding"
+     (slice1287 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1287\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1287/-";
+        "none";
+        "none" ])
+   ;
+   check "D1287 31 encoding route"
+     (slice1287 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1287";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1629";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1287 32 route terminal stream"
+     (slice1287 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1287/v1287 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
