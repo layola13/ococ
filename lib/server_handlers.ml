@@ -6621,7 +6621,17 @@ let pv_validate operation (request : Http_server.request) =
       if List.length (List.filter (fun (n, _) -> n = "mode") request.query) > 1
       then q_error "Expected Vcs.Mode\n  at [\"mode\"]"
       else None
-  | "debug.heapDump" -> q_dup "directory"
+  | "debug.heapDump" ->
+      (* HeapDump query (protocol/groups/debug.ts): the only field
+         is optional directory String. It is a scalar on the wire,
+         so a repeated or bracket key (directory[]=, directory[0]=,
+         directory[foo]=, plain+bracket mixes) decodes as an
+         array/object and fails Expected string before the
+         handler's absolute-path check, same wording as the
+         duplicate-key case (fs.list family). *)
+      if query_dup request "directory" || query_bracket request "directory"
+      then q_error "Expected string\n  at [\"directory\"]"
+      else None
   | "vcs.init" -> q_dup "provider"
   | _ -> None
 

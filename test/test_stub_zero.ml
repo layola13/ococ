@@ -274,4 +274,78 @@ let () =
    | Some response ->
        assert_eq "heap relative status" "400" (string_of_int response.status)
    | None -> failwith "heap handler missing");
+  (* debug.heapDump query decode (protocol/groups/debug.ts: the
+     only query field is optional directory String) through the
+     full handler chain: directory is a scalar on the wire, so a
+     repeated or bracket key decodes as an array/object and fails
+     Query decode -- Expected string at ["directory"] -- before
+     the handler's absolute-path check and before any snapshot is
+     written. A single relative/empty directory still reaches the
+     handler and fails there; unknown keys are ignored. *)
+  let contains haystack needle =
+    let hl = String.length haystack and nl = String.length needle in
+    let rec go i =
+      i + nl <= hl && (String.sub haystack i nl = needle || go (i + 1))
+    in
+    nl = 0 || go 0
+  in
+  let ctx =
+    Server_handlers.make_context ~directory:home ~project_id:"proj_1"
+      ~version:"2.5.1" (Session_store.create_store ())
+  in
+  let heap_call query =
+    let request =
+      match
+        Http_server.parse_request
+          (Printf.sprintf
+             "POST /api/debug/heap-dump%s HTTP/1.1\r\nhost: localhost\r\n\
+              content-length: 0\r\n\r\n"
+             query)
+      with
+      | Ok request -> request
+      | Error message -> failwith message
+    in
+    Http_server.handle ~handler:(Server_handlers.handler ctx) request
+  in
+  let expect_query_error name query =
+    let response = heap_call query in
+    assert_eq (name ^ " status") "400" (string_of_int response.status);
+    assert (contains response.body "Expected string\\n  at [\\\"directory\\\"]");
+    assert (contains response.body "\"kind\":\"Query\"")
+  in
+  let legal_dir = Filename.concat home "dumps-legal" in
+  let response = heap_call ("?directory=" ^ legal_dir ^ "&bogus=1") in
+  assert_eq "heap legal unknown key" "200" (string_of_int response.status);
+  expect_query_error "heap directory dup"
+    ("?directory=" ^ dump_dir ^ "&directory=" ^ dump_dir);
+  expect_query_error "heap directory dup beats handler"
+    ("?directory=relative&directory=" ^ dump_dir);
+  List.iter
+    (fun (name, suffix) ->
+      let target = Filename.concat home ("dumps-" ^ name) in
+      expect_query_error ("heap directory " ^ name)
+        (Printf.sprintf "?directory%s=%s" suffix target);
+      assert (not (Sys.file_exists target)))
+    [ ("bracket-empty", "[]"); ("bracket-index", "[0]");
+      ("bracket-object", "[foo]"); ("bracket-nested", "[a][b]") ];
+  let mix_dir = Filename.concat home "dumps-mix" in
+  expect_query_error "heap directory plain+bracket"
+    ("?directory=" ^ mix_dir ^ "&directory[]=" ^ mix_dir);
+  assert (not (Sys.file_exists mix_dir));
+  expect_query_error "heap directory bracket+plain"
+    ("?directory[]=" ^ mix_dir ^ "&directory=" ^ mix_dir);
+  assert (not (Sys.file_exists mix_dir));
+  expect_query_error "heap directory repeated bracket"
+    ("?directory[]=" ^ mix_dir ^ "&directory[]=" ^ mix_dir);
+  expect_query_error "heap directory encoded bracket"
+    ("?directory%5B%5D=" ^ mix_dir);
+  assert (not (Sys.file_exists mix_dir));
+  let response = heap_call "?directory=relative" in
+  assert_eq "heap relative full-chain status" "400"
+    (string_of_int response.status);
+  assert (contains response.body "directory must be an absolute path");
+  let response = heap_call "?directory=" in
+  assert_eq "heap empty full-chain status" "400"
+    (string_of_int response.status);
+  assert (contains response.body "directory must be an absolute path");
   print_endline "test_stub_zero ok"
