@@ -630758,5 +630758,797 @@ finish") reqh with
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1097 native=google={\"thoughtSignature\":\"rs1097\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1097\"} | Tool_call c1097 f {} native=google={\"thoughtSignature\":\"cs1097\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1098 Ai_core hundred-ninety-sixth deep
+     boundary remainder: rotation D1095 Ai_core
+     hundred-ninety-fifth/D1096 Provider_openai
+     hundred-ninety-fifth/D1097 Provider_gemini
+     hundred-ninety-fifth, next Ai_core
+     hundred-ninety-sixth, next D1099
+     Provider_openai hundred-ninety-sixth;
+     self-take continuation, D1095-D1097 delivered
+     awaiting muse booking, no pause.
+     explore measured Ai_core 3060 lines with one
+     hundred ninety-five prior faces still has
+     a full remainder (167/256 values differ
+     from D1095 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1095 with
+     1098/2196 values (gen1098 flips 190/190
+     gen572 pairs reverse b->a, same as D1092,
+     opposite D1095 direction; pair142 forward
+     per D1095 state, see gen1098.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1098 = Ai_core in
+   let module M1098 = Ai_core.Media in
+   let module C1098 = Ai_core.Cache_policy in
+   let js1098 = Json.to_string in
+   let parse1098 s1098 =
+     match Json.parse s1098 with Ok j1098 -> j1098 | Error _ -> failwith s1098
+   in
+   let b1098 = string_of_bool in
+   let mjs1098 =
+     let rec go1098 = function
+       | Message.Null -> "null"
+       | Message.Bool x1098 -> string_of_bool x1098
+       | Message.Int i1098 -> string_of_int i1098
+       | Message.Float f1098 -> string_of_float f1098
+       | Message.String s1098 -> "\"" ^ s1098 ^ "\""
+       | Message.Array xs1098 ->
+           "[" ^ String.concat "," (List.map go1098 xs1098) ^ "]"
+       | Message.Object fs1098 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1098, v1098) -> "\"" ^ k1098 ^ "\":" ^ go1098 v1098) fs1098)
+           ^ "}"
+     in
+     go1098
+   in
+   let fo1098 = function None -> "None" | Some f1098 -> string_of_float f1098 in
+   let hex1098 s1098 =
+     String.concat ""
+       (List.init (String.length s1098)
+          (fun i1098 -> Printf.sprintf "%02x" (Char.code s1098.[i1098])))
+   in
+   let collected1098 = ref [] in
+   let p1098 _label1098 v1098 = collected1098 := v1098 :: !collected1098 in
+  (
+  (* token *)
+  p1098 "sub zero neg" (fo1098 (A1098.subtract_tokens (Some (-1098.)) (Some 1098.)));
+  p1098 "sub inf neginf" (fo1098 (A1098.subtract_tokens (Some infinity) (Some infinity)));
+  p1098 "sub nan" (fo1098 (A1098.subtract_tokens (Some 1098.) (Some nan)));
+  p1098 "sub tiny" (fo1098 (A1098.subtract_tokens (Some 1098.5) (Some 2196.)));
+  p1098 "sum frac pair" (fo1098 (A1098.sum_tokens [Some 1.098; Some 0.431; Some (-1.)]));
+  p1098 "sum big" (fo1098 (A1098.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1098 "sum two none" (fo1098 (A1098.sum_tokens [None; Some 1098.; None]));
+  p1098 "sum cancel" (fo1098 (A1098.sum_tokens [Some (-1098.); Some 1098.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1098 "visible neg o" (string_of_float (A1098.visible_output_tokens (usage (Some 3294.) (Some 1098.))));
+  p1098 "visible r half" (string_of_float (A1098.visible_output_tokens (usage (Some 0.) (Some (-1098.)))));
+  p1098 "visible neg pos r" (string_of_float (A1098.visible_output_tokens (usage None (Some 1098.))));
+  p1098 "visible none r" (string_of_float (A1098.visible_output_tokens (usage (Some (-2196.)) (Some (-1098.)))));
+  (* tool result *)
+  p1098 "trv text type" (js1098 (A1098.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1098 "trv default type" (js1098 (A1098.tool_result_value (Json.Object [("a1098", Json.Bool true)])));
+  p1098 "trv empty type" (js1098 (A1098.tool_result_value ~result_type:"content" (Json.String "x1098")));
+  p1098 "trv caps error" (js1098 (A1098.tool_result_value ~result_type:"Error" (Json.Number "1098")));
+  List.iter (fun s -> p1098 ("is_trv2 "^s) (b1098 (A1098.is_tool_result_value (parse1098 s))))
+    [{|{"type":"error","value":1098}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1098"}|}; {|{"type":"content","value":[{"type":"file","id":"f1098"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1098}]}|};
+     {|{"type":1098,"value":"x"}|};
+     {|[]|}; {|"x1098"|}; {|{"value":1098}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1098 ("san2 "^l) (hex1098 (A1098.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1098\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1098 "sanjson str top" (js1098 (A1098.sanitize_json (Json.String "\xed\xa0\x80b1098")));
+  p1098 "sanjson key surrogate" (js1098 (A1098.sanitize_json (Json.Object [("\xed\xb0\x80k1098",Json.Number "2196")])));
+  p1098 "sanjson nested arr" (js1098 (A1098.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1098",Json.Array [Json.Object [("c1098",Json.String "1098\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1098 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1098.Allow.all land lnot A1098.Allow.atom) (A1098.Allow.atom land A1098.Allow.collection) (A1098.Allow.special lor A1098.Allow.bool) 1098 (A1098.Allow.neg_infinity lor A1098.Allow.infinity) (A1098.Allow.obj land A1098.Allow.arr) (A1098.Allow.str land A1098.Allow.bool) (A1098.Allow.num lor A1098.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1098 ("repair2 "^String.escaped s) (String.escaped (A1098.repair_json s)))
+    [{|{"j":[1098,],}|}; "{'k':2196}"; {|"\ud800\udc00"|}; {|"\u1098x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1098 (match allow with None -> A1098.parse_partial s | Some a -> A1098.parse_partial ~allow:a s)
+    with A1098.Partial_json m -> "Partial:"^m | A1098.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1098 ("pp2 "^String.escaped s) (pp s))
+    ["0b1098"; "[1098,2196}"; {|{"a":1098]|}; "\"x1098\"y"; "[1098;2196]"; "nul1098"; "tru1098"; "fals1098";
+     "[1098.]"; "-.1098"; "1098e-"; "1098."; "\"s1098"; "[1098,2196,]"; {|{a:1098}|};
+     "[1098e-999]"; "\n [ 1098 ] \n"];
+  p1098 "pp allow num str2" (pp ~allow:A1098.Allow.num "\"s1098\"");
+  p1098 "pp allow str num2" (pp ~allow:A1098.Allow.str "1098");
+  p1098 "pp allow arr obj2" (pp ~allow:A1098.Allow.arr "true");
+  p1098 "pp allow obj arr2" (pp ~allow:A1098.Allow.obj "[1098]");
+  p1098 "pp allow inf neg2" (pp ~allow:A1098.Allow.infinity "Infinity");
+  p1098 "pp allow neginf pos2" (pp ~allow:A1098.Allow.neg_infinity "-Infinity");
+  p1098 "pp allow zero arr2" (pp ~allow:0 "1098");
+  p1098 "pp allow atom arr2" (pp ~allow:A1098.Allow.atom "[1098]");
+  (* merge *)
+  p1098 "merge patch scalar over obj" (js1098 (A1098.merge_json (parse1098 {|{"a":{"b":1098,"c":2196}}|}) (parse1098 {|{"a":2196}|})));
+  p1098 "merge arr over arr" (js1098 (A1098.merge_json (parse1098 {|{"a":[1098,2196]}|}) (parse1098 {|{"a":[2196]}|})));
+  p1098 "merge empty obj patch" (js1098 (A1098.merge_json (parse1098 {|{"a":1098,"b":2196}|}) (parse1098 {|{"c":3294}|})));
+  p1098 "merge null base" (js1098 (A1098.merge_json (Json.Array [Json.Number "1098"]) (parse1098 {|{"a":1098}|})));
+  p1098 "merge deep keep sibling" (js1098 (A1098.merge_json (parse1098 {|{"a":{"b":{"d":1098},"c":2196}}|}) (parse1098 {|{"a":{"b":{"d":2196}}}|})));
+  p1098 "merge when in patch only" (js1098 (A1098.merge_json (parse1098 {|{"a":1098}|}) (parse1098 {|{"when":{"x":1098},"a":2196}|})));
+  p1098 "merge num base obj patch" (js1098 (A1098.merge_json (Json.Number "1098") (parse1098 {|{"a":1098}|})));
+  (* cost_matches *)
+  let cm w facts = match A1098.cost_matches (parse1098 w) facts with None -> "None" | Some v -> b1098 v in
+  p1098 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1098 "cm all both true" (cm {|{"all":[{"x":{"equals":1098}},{"y":{"equals":2196}}]}|} [("x",A1098.Fact_number 1098.);("y",A1098.Fact_number 2196.)]);
+  p1098 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1098}},{"y":{"equals":2196}}]}|} [("x",A1098.Fact_number 1098.)]);
+  p1098 "cm not missing" (cm {|{"not":{"x":{"equals":1098}}}|} []);
+  p1098 "cm not scalar" (cm {|{"not":1098}|} []);
+  p1098 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1098.Fact_number 1098.)]);
+  p1098 "cm equals num vs str" (cm {|{"x":{"equals":"s1098"}}|} [("x",A1098.Fact_number 1098.)]);
+  p1098 "cm in nums" (cm {|{"x":{"in":["a1098","b1098"]}}|} [("x",A1098.Fact_string "c1098")]);
+  p1098 "cm lt str bound" (cm {|{"x":{"lt":"2196"}}|} [("x",A1098.Fact_number 1098.)]);
+  p1098 "cm gte eq bound" (cm {|{"x":{"gte":2196}}|} [("x",A1098.Fact_number 2196.)]);
+  p1098 "cm lte over" (cm {|{"x":{"lte":1098}}|} [("x",A1098.Fact_number 2196.)]);
+  p1098 "cm unknown key cond" (cm {|{"x":{"between":1098}}|} [("x",A1098.Fact_number 2196.)]);
+  (* override/factor *)
+  p1098 "override overrides null" (js1098 (A1098.cost_override (parse1098 {|{"price":1098,"overrides":"x1098"}|}) []));
+  p1098 "override string item" (js1098 (A1098.cost_override (parse1098 {|{"price":1098,"overrides":[1098]}|}) []));
+  p1098 "override no when match" (js1098 (A1098.cost_override (parse1098 {|{"price":1098,"overrides":[{"price":2196},{"when":{},"price":3294}]}|}) []));
+  p1098 "override when missing fact" (js1098 (A1098.cost_override (parse1098 {|{"price":1098,"overrides":[{"when":{"x":{"equals":1098}},"price":2196},{"price":3294}]}|}) [("x",A1098.Fact_number 1098.)]));
+  let cf f path = string_of_float (A1098.cost_factor_at (parse1098 f) path) in
+  p1098 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1098 "cf deep num" (cf {|{"a":{"b":2196}}|} ["a";"b";"c"]);
+  p1098 "cf scalar mid path" (cf {|{"a":[1098]}|} ["a";"b"]);
+  p1098 "cf numeric string" (cf {|{"a":"1098.5x"}|} ["a"]);
+  p1098 "cf empty path obj" (cf {|{"a":1098}|} []);
+  p1098 "cf arr leaf" (cf {|{"a":[1098,2196]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1098.estimate_cost (parse1098 cost) u facts) in
+  let u = A1098.empty_cost_usage in
+  p1098 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2196.; cache_read_input_tokens=Some 1098.} []);
+  p1098 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1098.)} []);
+  p1098 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2196.; reasoning_tokens=Some 1098.} []);
+  p1098 "est websearch zero" (est {|{"webSearch":{"price":1098}}|} {u with web_searches=Some 0.} []);
+  p1098 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1098}]}|}
+    {u with input_tokens=Some 1098.} [("x",A1098.Fact_number 2.)]);
+  p1098 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1098}}}|} {u with media=[("audio","input",[("minutes",2196.)])]} []);
+  p1098 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2196000.; input_tokens=Some 2196.} []);
+  p1098 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1098.Fact_string s->s|A1098.Fact_number n->string_of_float n|A1098.Fact_bool x->b1098 x))
+    (A1098.cost_facts ~usage:usg ~body:(parse1098 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1098 "facts tier string" (facts {|{"service_tier":"priority1098","speed":"slow1098"}|} Turn.empty_usage None);
+  p1098 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1098h"));
+  p1098 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2196.; cacheReadInputTokens=Some 1098.} None);
+  p1098 "trim no slash" (String.escaped (A1098.trim_base_url "http://h1098/api"));
+  p1098 "trim empty" (String.escaped (A1098.trim_base_url ""));
+  p1098 "encode reserved" (A1098.encode_uri_component "a/b?c#d");
+  p1098 "encode tilde bang" (A1098.encode_uri_component "~1098._-");
+  p1098 "encode space pct" (A1098.encode_uri_component "x y%z1098");
+  List.iter (fun s -> p1098 ("valid2 "^s) (b1098 (A1098.valid_url s)))
+    ["https://h1098:443/x"; "ws://h/x1098"; "http://h/%zz"; "http://-h1098";
+     "https://h/p?1098"; "http://[::1]:1098"; "http://h:1098x"; "http://h..1098"];
+  p1098 "query append second" (A1098.apply_query "http://h/p?x=1098#frag" [("z",[""])]);
+  p1098 "query empty val" (A1098.apply_query "http://h/p" [("b",["v1098"])]);
+  p1098 "query dup keys list" (A1098.apply_query "http://h/p?a=0&a=1" [("a",["1098"]);("b",["2196"])]);
+  p1098 "query multi vals2" (A1098.apply_query "http://h/p" [("a",["1098";"2196"]);("b",[])]);
+  p1098 "render slash path" (match A1098.endpoint_render ~base_url:"http://h/api" ~path:"/v1098" () with Ok s->s|Error e->e);
+  p1098 "render query list" (match A1098.endpoint_render ~base_url:"http://h" ~path:"/v1098/" ~query:[("a",["1098";"2196"])] () with Ok s->s|Error e->e);
+  p1098 "render no base path" (match A1098.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1098.history_message = { role; content } in
+  let call id name ns pe = A1098.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1098.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1098.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1098.History_text t -> "text:"^t | A1098.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1098.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1098 r.result | A1098.History_file j -> "file:"^js1098 j) m.content)^"]") msgs) in
+  let txt v = parse1098 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1098 "norm call result same msg" (show (A1098.normalize_tool_history [msg "user" [A1098.History_text "first1098"]; msg "assistant" [call "c1098" "f1098" None false];
+    msg "tool" [res "c1098" "f1098" None false (txt "ok1098")]]));
+  p1098 "norm pe call only" (show (A1098.normalize_tool_history [msg "assistant" [call "1098" "h1098" None true]; msg "tool" [res "1098" "h1098" None true (txt "ok1098")]]));
+  p1098 "norm dup result" (show (A1098.normalize_tool_history [msg "assistant" [call "1098" "f" None false; call "2196" "g" None false];
+    msg "tool" [res "1098" "f" None false (txt "a1098"); res "2196" "g" None false (txt "dup1098")]]));
+  p1098 "norm system only" (show (A1098.normalize_tool_history [msg "developer" [A1098.History_text "dev1098"]]));
+  p1098 "norm file part" (show (A1098.normalize_tool_history [msg "user" [A1098.History_file (parse1098 {|{"uri":"u1098.pdf","mime":"application/pdf"}|})]]));
+  p1098 "norm ns mismatch" (show (A1098.normalize_tool_history [msg "assistant" [call "1098" "f" (Some "a1098") false];
+    msg "tool" [res "1098" "f" (Some "b1098") false (txt "x1098")]]));
+  p1098 "norm assistant mid" (show (A1098.normalize_tool_history [msg "user" [A1098.History_text "mid1098"]; msg "tool" [res "1098" "f" None false (txt "x1098")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1098.Fold_text t -> "T:"^t.text | A1098.Fold_reasoning r -> "R:"^r.text
+    | A1098.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1098.Fold_tool_result r -> "Res:"^r.id
+    | A1098.Fold_compaction c -> "Comp:"^c.provider) (A1098.fold_content st)) in
+  let fold evs = let st = A1098.fold_empty () in List.iter (fun e -> ignore (A1098.fold_reduce st e)) evs; st in
+  p1098 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1098";text="a1098";native=None};
+    Turn.Reasoning_delta{id="1098";text="r1098";native=None}; Turn.Text_delta{id="1098";text="b1098";native=None}]));
+  p1098 "fold complete stop" (match A1098.fold_complete (fold [Turn.Text_delta{id="1";text="yo1098";native=None};
+    Turn.Text_delta{id="2";text="more1098";native=None}]) with Some _ -> "some" | None -> "none");
+  p1098 "fold partial reasoning" (match A1098.partial_of_fold (fold [Turn.Text_delta{id="1098";text="part1098";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1098 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1098a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1098a";name="g1098";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1098.fold_tool_call) -> c.id) (A1098.fold_tool_calls st)));
+  p1098 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1098";native=None}]));
+  p1098 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1098";native=None}; Turn.Text_delta{id="1";text="b1098";native=None}]));
+  p1098 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1098";native=None}]));
+  (* secret/auth *)
+  let module Au1098 = A1098.Auth in
+  p1098 "secret placeholder2" (b1098 (A1098.Secret.is_placeholder (A1098.Secret.make "changeme1098")) ^ b1098 (A1098.Secret.is_placeholder (A1098.Secret.make "1098"))
+    ^ A1098.Secret.to_string (A1098.Secret.make "sk-real") ^ js1098 (A1098.Secret.to_json (A1098.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1098.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1098 "auth get header exact" (match Au1098.get_header [("X-A","1098");("x-a","2196")] "X-A" with Some v -> v | None -> "none");
+  p1098 "auth set replace dup" (hdrs (Au1098.set_header [("X-A","1098");("x-a","2196")] "X-C" "3294"));
+  p1098 "auth remove exact" (hdrs (Au1098.remove_header [("X-A","1098");("X-B","2196")] "X-A"));
+  p1098 "auth bearer value" (apply (Au1098.bearer " ") []);
+  p1098 "auth header empty name" (apply (Au1098.header "" "v1098") []);
+  p1098 "auth api_key env first" (apply (Au1098.from_authentication ~env:(fun n -> if n="K1" then Some "v1098" else None) (Au1098.api_key ["K1";"K2"]) None) []);
+  p1098 "auth api_key env none" (apply (Au1098.from_authentication ~env:(fun _ -> Some "env1098") (Au1098.api_key ["K1098"]) (Some None)) []);
+  p1098 "auth api_key explicit none" (apply (Au1098.from_authentication ~env:(fun _ -> Some "env1098") (Au1098.api_key ["K"]) (Some (Some ""))) []);
+  p1098 "auth custom error" (apply (Au1098.custom (fun _ -> Error (Au1098.missing ""))) [("a1098","b1098")]);
+  p1098 "auth and_then both ok" (apply (Au1098.and_then (Au1098.header "a" "1098") (Au1098.header "b" "2196")) []);
+  p1098 "auth or_else second" (apply (Au1098.or_else (Au1098.header "b" "1098") (Au1098.header "c" "2196")) []);
+  p1098 "auth to_ai_error named" (let (t,m) = Au1098.to_ai_error (Au1098.missing "") in t^":"^m);
+  p1098 "auth config env set" (apply (Au1098.credential_bearer (Au1098.config ~env:(fun _ -> None) "K1098")) []);
+  (* media *)
+  p1098 "kind forms4" (String.concat "," (List.map M1098.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1098 ("detect2 "^l) (match M1098.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1098","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1098 ("ext2 "^s) (match M1098.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1098 "filetype upper ext" (match M1098.file_media_type "junk1098" "photo1098.JPG" with Some t -> t | None -> "none");
+  p1098 "filetype dotfile" (match M1098.file_media_type "junk1098" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1098.media_type ^ "|" ^ (match a.M1098.source with M1098.Bytes r -> "bytes:"^hex1098 r.data | M1098.Base64 r -> "b64:"^r.data | M1098.Url r -> "url:"^r.url | M1098.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1098.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1098 ("dataurl4 "^s) (tryasset (fun () -> M1098.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1098"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1098"];
+  p1098 "parse data url b64" (match M1098.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1098 ("isb64d "^String.escaped s) (b1098 (M1098.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1098 ("decodeheadd "^String.escaped s) (hex1098 (M1098.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1098 "b64 encode3" (String.concat "," (List.map M1098.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1098"]));
+  p1098 "make string url" (tryasset (fun () -> M1098.make (M1098.String_input "https://h/x1098.png")));
+  p1098 "make bytes png" (tryasset (fun () -> M1098.make (M1098.Bytes_input "\x89PNG1098")));
+  p1098 "image data url" (tryasset (fun () -> M1098.image (M1098.String_input "https://h/x1098.gif")));
+  p1098 "inline bytes2" (match M1098.inline (M1098.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1098 "inline url" (match M1098.inline (M1098.url ~media_type:"image/png" "https://h/i1098.png") with Some _ -> "some" | None -> "none");
+  p1098 "is_image forms2" (String.concat "," (List.map (fun mt -> b1098 (M1098.is_image_asset (M1098.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1098 "source b64 json" (js1098 (M1098.source_to_json (M1098.Bytes {data="";media_type="image/png"})));
+  p1098 "source ref json" (js1098 (M1098.source_to_json (M1098.Url {url="https://h/y1098.png";media_type=None;expires_at=None})));
+  p1098 "source of json ref" (match M1098.source_of_json (parse1098 {|{"type":"ref","provider":"google","id":"f1098"}|}) with Some s -> js1098 (M1098.source_to_json s) | None -> "none");
+  p1098 "asset json plain" (js1098 (M1098.asset_to_json (M1098.url ~media_type:"image/png" "https://h/a1098.png")));
+  p1098 "local https ok" (match M1098.local_file_rejection (M1098.url "https://h/x1098.png") with Some m -> m | None -> "none");
+  p1098 "expires set" (fo1098 (M1098.expires_at (M1098.url "https://h/x")));
+  p1098 "from tool file https" (asset (M1098.from_tool_file ~uri:"https://h/t1098.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1098.No_explicit -> "none" | C1098.Explicit_all -> "all" | C1098.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1098 ("gateway4 "^s) (expl (C1098.gateway_cache s)))
+    ["anthropic/claude-1098"; "openai/gpt-1098"; "google/gemini-1098"; "mistral/x1098"; "groq/x1098"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1098.r_tools r.C1098.r_system
+    (match r.C1098.r_messages with None -> "none" | Some C1098.Latest_user_message -> "user" | Some C1098.Latest_assistant -> "asst" | Some (C1098.Tail n) -> "tail"^string_of_int n) in
+  p1098 "resolve object tail" (resolved (C1098.resolve (Some (C1098.Object {tools=Some true;system=Some true;messages=Some (Some (C1098.Tail 3));ttl=Some "5m"}))));
+  p1098 "resolve object none-msg" (resolved (C1098.resolve (Some (C1098.Object {tools=Some true;system=Some true;messages=Some (Some C1098.Latest_user_message);ttl=Some "1h"}))));
+  p1098 "resolve absent" (resolved (C1098.resolve (Some (C1098.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1098 "select no-explicit auto" (resolved (C1098.select_policy C1098.Explicit_all None));
+  p1098 "select targets auto2" (resolved (C1098.select_policy (C1098.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1098.part = { kind; cache } in
+  let hint ttl : C1098.hint = { ttl } in
+  let req tools system messages cache explicit : C1098.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1098:C1098.part) = p1098.kind^(match p1098.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1098.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1098.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1098.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1098.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1098.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1098.messages)^"]" in
+  let msgc role kinds : C1098.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1098 "cache auto tools sys" (showreq (C1098.apply (req [C1098.Namespace{name="ns1098";tools=[C1098.Tool{name="a1098";cache=None}]};C1098.Tool{name="b1098";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1098.Auto) C1098.Explicit_all)));
+  p1098 "cache manual tool hint2" (showreq (C1098.with_manual (req [C1098.Tool{name="t1098";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1098.Explicit_all)
+    {C1098.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1098 "cache manual mixed oob" (showreq (C1098.with_manual (req [] [] [] None C1098.Explicit_all)
+    {C1098.tool_hints=[(1098,hint None)];system_hints=[(-1,hint None)];message_hints=[((1098,0),hint None)]}));
+  p1098 "breakpoints cap0" (let bp = C1098.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1098.max_breakpoints);
+  p1098 "cache control hint5m" (let bp = C1098.new_breakpoints () in
+    match C1098.cache_control bp (Some (hint None)) with Some j -> mjs1098 j | None -> "none");
+  p1098 "cache control drain" (let bp = C1098.new_breakpoints ~cap:1 () in
+    let first = C1098.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1098.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1098 "places none policy" (b1098 (C1098.places_markers (req [] [] [] (Some C1098.Auto) C1098.Explicit_all)));
+  p1098 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1098 v) (C1098.openai_ttl_fields C1098.Explicit_all (Some (C1098.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1098 "manual of applied2" (let r = C1098.apply (req [C1098.Tool{name="t1098";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1098.Auto) C1098.Explicit_all) in
+    let m = C1098.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1098 "partial to json2" (js1098 (A1098.partial_to_json {A1098.text="hi1098"}));
+  p1098 "partial of json text" (match A1098.partial_of_json (parse1098 {|{"text":"","extra":1098}|}) with Some x -> x.text | None -> "none");
+  p1098 "partial of json scalar" (match A1098.partial_of_json (parse1098 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1098 "with partial set" (let e = {A1098.reason_tag="Y1098";message="m1098";partial=None} in
+    match (A1098.with_partial e (Some {A1098.text="new1098"})).partial with Some x -> x.text | None -> "none");
+  p1098 "with partial keep" (let e = {A1098.reason_tag="Y1098";message="m1098";partial=Some {A1098.text="old1098"}} in
+    match (A1098.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1098 = A1098.Extraction in
+  p1098 "ext consts2" (E1098.provider ^ "|" ^ E1098.route_name ^ "|" ^ string_of_int (List.length E1098.answer_types));
+  p1098 "ext endpoint plain" (E1098.endpoint_path "a/b/c1098" ^ "|" ^ E1098.endpoint_path "/");
+  p1098 "ext body plain" (js1098 (E1098.body ~model_id:"m1098" ~input:"input1098" ~fields:[("h1098", parse1098 {|{"type":"text"}|});("i1098", parse1098 {|{"type":"list"}|})] ()));
+  p1098 "ext validate bogus" (match E1098.validate_fields [("f1098", parse1098 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1098 "ext is answer3" (String.concat "," (List.map (fun t -> b1098 (E1098.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1098.decode_answer t (parse1098 s) with Ok j -> js1098 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1098 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1098"}|}); ("number",{|{"value":1098.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1098]}|});
+     ("estimate",{|{"value":1098}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1098.decode_response ~fields (parse1098 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1098 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1098 u.inputTokens^"/"^fo1098 u.outputTokens^"/"^fo1098 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1098 "ext resp two fields" (resp [("f",parse1098 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1098"}},"usage":{"inputTokens":1098,"outputTokens":2196,"totalTokens":3294}}}|});
+  p1098 "ext resp extra answer" (resp [("f",parse1098 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1098"}}}}|});
+  p1098 "ext resp empty env" (resp [("f",parse1098 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1098 = A1098.Compaction in
+  p1098 "comp part full" (match Cp1098.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1098");("id",Message.String "i1098");("encrypted",Message.String "enc1098")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1098 "comp part summary only2" (match Cp1098.part_of_json (Message.Object [("provider",Message.String "p1098")]) with
+    Some c -> c.provider | None -> "none");
+  p1098 "comp part null" (match Cp1098.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1098 "comp resp with usage" (match Cp1098.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2196)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1098 (u <> None) | None -> "none");
+  p1098 "comp resp scalar" (match Cp1098.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1098 "comp can forms2" (String.concat "," (List.map (fun m -> b1098 (Cp1098.can_compact ?mechanism:m Cp1098.no_compact_api))
+    [Some "trigger"; Some "auto1098"; None]));
+  p1098 "comp unsupported trigger2" (match Cp1098.unsupported_compaction ~provider:"p1098" ~route:"r1098" ~mechanism:"trigger1098" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1098 "comp unsupported endpoint2" (match Cp1098.unsupported_compaction ~provider:"p1098" ~route:"r1098" ~mechanism:"auto1098" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1098 = A1098.Request_encoding in
+  p1098 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1098.of_string s with Some e -> Re1098.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1098"]));
+  p1098 "enc threshold2" (string_of_int (Re1098.fast_gzip_threshold mod 1098));
+  p1098 "enc headers gzip" (let (hs, body) = Re1098.headers ~encoding:Re1098.Gzip "hi1098" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1098 "enc compress small" (match Re1098.compress "x1098" (Some Re1098.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1098 "enc compress none enc" (match Re1098.compress "" (Some Re1098.None_encoding) with Some _ -> "some" | None -> "none");
+  p1098 "enc decompress plain" (match Re1098.decompress Re1098.Zstd "not-zstd1098" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1098 = A1098.Route_adapter in
+  let proto : (Json.t, string, int) R1098.protocol = { id="p2196";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1098.http ~name:"n1098" ~kind:"k1098" ~protocol:proto ~path:"/v1098/" in
+  let model = { R1098.id="m1098"; provider="prov1098"; api } in
+  let reqh = R1098.request ~model:{model with api=R1098.with_base_url api "http://h"} ~prompt:"yo1098" in
+  p1098 "route compile slash" (match R1098.compile reqh with Ok pr -> pr.url ^ " " ^ js1098 pr.body | Error e -> e.message);
+  p1098 "route terminal ok" (match R1098.require_terminal ~route:"r1098"
+      [Turn.Text_delta{id="1";text="only1098";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1098 "route terminal no finish" (match R1098.require_terminal ~route:"r1098"
+      [Turn.Text_delta{id="1";text="hi1098";native=None}; Turn.Text_delta{id="2";text="more1098";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1098 "route stream empty" (match R1098.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1098 "route generate finish2" (match R1098.generate ~send:(fun ~url:_ ~body:_ -> "x1098\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1098 = List.rev !collected1098 in
+   let slice1098 a1098 b1098 =
+     List.filteri (fun i1098 _ -> i1098 >= a1098 && i1098 < b1098) all1098
+   in
+   check "D1098 1 token sub sum"
+     (slice1098 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.529";
+        "0.";
+        "1098.";
+        "0.5" ])
+   ;
+   check "D1098 2 visible tool-result"
+     (slice1098 8 16 =
+      [
+        "2196.";
+        "1098.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1098\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1098\"}";
+        "{\"type\":\"Error\",\"value\":1098}" ])
+   ;
+   check "D1098 3 is-value sanitize"
+     (slice1098 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1098 4 sanitize json allow repair"
+     (slice1098 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1098 5 repair parse-partial"
+     (slice1098 32 40 =
+      [
+        "7931303938090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1098\"";
+        "{\"\239\191\189k1098\":2196}";
+        "{\"a\":[{\"b1098\":[{\"c1098\":\"1098\239\191\189\"}]}]}";
+        "12 0 496 1098 384 0 0 10";
+        "{\\\"j\\\":[1098,],}" ])
+   ;
+   check "D1098 6 parse-partial shapes"
+     (slice1098 40 48 =
+      [
+        "{'k':2196}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1098x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1098,2196]";
+        "{\"a\":1098}" ])
+   ;
+   check "D1098 7 parse-partial allow merge"
+     (slice1098 48 56 =
+      [
+        "\"x1098\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1098" ])
+   ;
+   check "D1098 8 merge cost-matches"
+     (slice1098 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1098\"";
+        "[1098,2196]";
+        "{}";
+        "[1098e-999]";
+        "[1098]";
+        "\"s1098\"";
+        "1098" ])
+   ;
+   check "D1098 9 cost-matches ops"
+     (slice1098 64 72 =
+      [
+        "true";
+        "[1098]";
+        "Infinity";
+        "-Infinity";
+        "1098";
+        "[1098]";
+        "{\"a\":2196}";
+        "{\"a\":[2196]}" ])
+   ;
+   check "D1098 10 override factor"
+     (slice1098 72 80 =
+      [
+        "{\"a\":1098,\"b\":2196,\"c\":3294}";
+        "{\"a\":1098}";
+        "{\"a\":{\"b\":{\"d\":2196},\"c\":2196}}";
+        "{\"a\":2196,\"when\":{\"x\":1098}}";
+        "{\"a\":1098}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1098 11 factor estimate"
+     (slice1098 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1098 12 estimate facts trim encode"
+     (slice1098 88 96 =
+      [
+        "false";
+        "{\"price\":1098,\"overrides\":\"x1098\"}";
+        "{\"price\":1098,\"overrides\":[1098]}";
+        "{\"price\":3294,\"overrides\":[{\"price\":2196},{\"when\":{},\"price\":3294}],\"when\":{}}";
+        "{\"price\":2196,\"overrides\":[{\"when\":{\"x\":{\"equals\":1098}},\"price\":2196},{\"price\":3294}],\"when\":{\"x\":{\"equals\":1098}}}";
+        "1.";
+        "2196.";
+        "1." ])
+   ;
+   check "D1098 13 encode valid-url"
+     (slice1098 96 104 =
+      [
+        "1.";
+        "1098.";
+        "1.";
+        "1098.";
+        "0.";
+        "2196.";
+        "0.";
+        "1098." ])
+   ;
+   check "D1098 14 valid-url query endpoint"
+     (slice1098 104 112 =
+      [
+        "0.";
+        "2196.";
+        "nan";
+        "serviceTier=priority1098,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1098h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2196.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1098/api";
+        "" ])
+   ;
+   check "D1098 15 endpoint normalize"
+     (slice1098 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1098._-";
+        "x%20y%25z1098";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1098 16 normalize fold"
+     (slice1098 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1098#frag&z=";
+        "http://h/p?b=v1098";
+        "http://h/p?a=1098&b=2196";
+        "http://h/p?a=1098&a=2196";
+        "http://h/api/v1098" ])
+   ;
+   check "D1098 17 fold secret auth"
+     (slice1098 128 136 =
+      [
+        "http://h/v1098/?a=1098&a=2196";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1098] | assistant:[call:c1098/f1098] | tool:[res:c1098/f1098={\"type\":\"text\",\"value\":\"ok1098\"}]";
+        "assistant:[call:1098/h1098] | tool:[res:1098/h1098={\"type\":\"text\",\"value\":\"ok1098\"}]";
+        "assistant:[call:1098/f,call:2196/g] | tool:[res:1098/f={\"type\":\"text\",\"value\":\"a1098\"},res:2196/g={\"type\":\"text\",\"value\":\"dup1098\"}]";
+        "developer:[text:dev1098]";
+        "user:[file:{\"uri\":\"u1098.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1098/f] | tool:[res:1098/f={\"type\":\"text\",\"value\":\"x1098\"}]" ])
+   ;
+   check "D1098 18 auth headers api-key"
+     (slice1098 136 144 =
+      [
+        "user:[text:mid1098] | tool:[res:1098/f={\"type\":\"text\",\"value\":\"x1098\"}]";
+        "T:a1098b1098,R:r1098";
+        "none";
+        "Some:part1098";
+        "t1098a,t1098a";
+        "T:ghost1098";
+        "T:fin1098b1098";
+        "R:r1098" ])
+   ;
+   check "D1098 19 auth custom media kind"
+     (slice1098 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1098";
+        "X-A=1098,x-a=2196,x-c=3294";
+        "X-B=2196";
+        "Ok authorization=Bearer  ";
+        "Ok =v1098";
+        "Ok authorization=Bearer v1098";
+        "Ok " ])
+   ;
+   check "D1098 20 media detect extension"
+     (slice1098 152 160 =
+      [
+        "Ok authorization=Bearer env1098";
+        "Err :Missing auth credential: ";
+        "Ok a=1098,b=2196";
+        "Ok b=1098";
+        "Authentication:Missing auth credential: ";
+        "Err K1098:K1098 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1098 21 media data-url base64"
+     (slice1098 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1098 22 base64 make inline"
+     (slice1098 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1098";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1098 23 inline source asset"
+     (slice1098 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1098 24 asset gateway resolve"
+     (slice1098 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTA5OA==";
+        "application/octet-stream|url:https://h/x1098.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1098.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1098 25 resolve select cache"
+     (slice1098 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1098.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1098\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1098.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1098.png";
+        "all" ])
+   ;
+   check "D1098 26 cache manual breakpoints"
+     (slice1098 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1098 27 breakpoints places partial"
+     (slice1098 208 216 =
+      [
+        "true false none";
+        "tools[ns1098(1),b1098*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1098*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1098 28 partial extraction"
+     (slice1098 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1098\"}";
+        "";
+        "none";
+        "new1098";
+        "old1098";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1098 29 extraction decode response"
+     (slice1098 224 232 =
+      [
+        "/a/b/c1098|//";
+        "{\"model\":\"m1098\",\"state\":\"input1098\",\"fields\":{\"h1098\":{\"type\":\"text\"},\"i1098\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1098\"}";
+        "{\"value\":1098.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1098]}" ])
+   ;
+   check "D1098 30 compaction encoding"
+     (slice1098 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1098\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1098/i1098";
+        "none";
+        "none" ])
+   ;
+   check "D1098 31 encoding route"
+     (slice1098 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1098";
+        "Unknown compaction mechanism: auto1098";
+        "gzip,zstd,none,none";
+        "1070";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1098 32 route terminal stream"
+     (slice1098 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1098/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
