@@ -11261,10 +11261,21 @@ let plugins_dialog state ?filter ?selected () =
              this row is (config vs discovered duplicates are
              merged, the kept copy must be identifiable) *)
           ?description:
-            (if entry.local && entry.id <> None then
-               Some (plugin_display_target entry)
-             else None)
-          ~category:(match entry.runtime with `Tui -> "TUI" | `Server -> "Server")
+            (match (entry.version, entry.local && entry.id <> None) with
+             | Some version, true ->
+                 Some
+                   ("v" ^ Tui_feature.display_version version ^ " · "
+                   ^ plugin_display_target entry)
+             | Some version, false ->
+                 Some ("v" ^ Tui_feature.display_version version)
+             | None, true -> Some (plugin_display_target entry)
+             | None, false -> None)
+          ~category:
+            ((match entry.runtime with
+              | `Tui -> "TUI"
+              | `Server -> "Server")
+             ^ if entry.status = "failed" then " · Failed"
+               else " · Available")
           ~search_text:(plugin_display_target entry)
           ?footer:
             (if entry.updating then Some "updating"
@@ -22206,7 +22217,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
       let version =
         (if state.screens.highlights_version = "" then "2.6.6"
          else state.screens.highlights_version)
-        ^ " \194\183 0.1.223"
+        ^ " \194\183 0.1.224"
       in
       let home_footer =
         if terminal_height >= 14 && terminal_width >= 44 then

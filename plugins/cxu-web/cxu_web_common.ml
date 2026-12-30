@@ -143,8 +143,10 @@ let find_binary () =
     @ [ "./opencode-fast"; "./opencode" ]
     @ (match Sys.getenv_opt "HOME" with
        | Some home ->
-           [ Filename.concat home ".local/bin/opencode-fast" ]
+           [ Filename.concat home ".local/bin/opencode";
+             Filename.concat home ".local/bin/opencode-fast" ]
        | None -> [])
+    @ [ "/usr/local/bin/opencode"; "/usr/local/bin/opencode-fast" ]
     @ [ "opencode-fast"; "opencode" ]
   in
   List.find_opt

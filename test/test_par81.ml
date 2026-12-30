@@ -63,7 +63,7 @@ let () =
        assert (dialog.Tui_dialog.footer_secondary = 1);
        (match dialog.Tui_dialog.options with
         | [ item ] ->
-            assert (item.Tui_dialog.category = Some "Server");
+            assert (item.Tui_dialog.category = Some "Server \u{b7} Failed");
             assert (
               item.Tui_dialog.title
               = "~/.config/opencode/plugins/claude-mem.js");
@@ -75,7 +75,8 @@ let () =
   let text = lines_text state in
   assert (contains text "Plugins");
   assert (contains text "Search");
-  assert (contains text "Server");
+  assert (contains text "Server \u{b7} Failed");
+  assert (contains text "Available" || contains text "Failed");
   assert (contains text "~/.config/opencode/plugins/claude-mem.js");
   assert (contains text "failed, local");
   assert (contains text "view error");
@@ -160,9 +161,11 @@ let () =
   assert (contains text "~/.config/opencode/plugins/cxu-web");
   assert (contains text "failed, local");
   (* space on failed TUI row: readable error + cleanup hint *)
-  let state, _ = step state (`Key (`ASCII 'c', [])) in
-  let state, _ = step state (`Key (`ASCII 'o', [])) in
-  let state, _ = step state (`Key (`ASCII 'd', [])) in
+  (* Available section first, Failed second: down lands on
+     the failed TUI row *)
+  assert (contains text "TUI \u{b7} Available");
+  assert (contains text "TUI \u{b7} Failed");
+  let state, _ = step state (`Key (`Arrow `Down, [])) in
   let state, _ = step state (`Key (`ASCII ' ', [])) in
   let text = lines_text state in
   assert (contains text "TUI plugin error");

@@ -431,6 +431,58 @@ and number_panel ~title ~description ~current ~apply =
           panel ())
   | None -> panel ()
 
+and choose_model () =
+  (* /priten-rule on with no model yet goes straight to the
+     picker: landing on the panel whose first row reads
+     "Status: off" read as "on did nothing" (user 2026-12-30) *)
+  let mirror = current_mirror () in
+(* List first (user 2026-12-29), same picker as
+   /cxu-save: existing models grouped by provider with
+   filter search; custom entry is the first row. *)
+let candidates = model_candidates () in
+match
+  dialog_select
+    ~title:(Priten_common.tr "chooseTitle" "priten auto · choose model")
+    ~placeholder:(Priten_common.tr "filter" "filter models")
+    (opt
+       ~category:(Priten_common.tr "customCategory" "Custom")
+       ~description:
+         (Priten_common.tr "customDesc"
+            "any provider/model, unrestricted name")
+       (Priten_common.tr "custom" "✎ Custom provider/model…")
+     :: List.map
+          (fun (model, source, category) ->
+            opt ~category ~description:source model)
+          candidates)
+with
+| Some 0 -> (
+    match
+      dialog_prompt ~title:"Custom provider/model"
+        ~description:
+          "Any provider/model for generating the follow-up \
+           question (cheap model recommended). The provider \
+           must exist in opencode.json or the host \
+           catalog/config; the model name is unrestricted. \
+           Enabling probes it first. The main model answers."
+        ~placeholder:"provider/model" ?value:mirror.model ()
+      |> Option.map String.trim
+    with
+    | Some text when text <> "" -> (
+        match Priten_common.parse_model text with
+        | Some _ -> model_actions text
+        | None ->
+            dialog_alert ~title:"priten auto"
+              ~message:
+                ("expected provider/model (got '" ^ text ^ "')")
+              ();
+            panel ())
+    | _ -> panel ())
+| Some index ->
+    model_actions
+      (let model, _, _ = List.nth candidates (index - 1) in
+       model)
+| None -> panel ()
+
 and panel () =
   sync ~force:true ();
   let mirror = current_mirror () in
@@ -483,53 +535,7 @@ and panel () =
         opt (Priten_common.tr "about" "About auto follow-up");
       ]
   with
-  | Some 0 | Some 1 -> (
-      (* List first (user 2026-12-29), same picker as
-         /cxu-save: existing models grouped by provider with
-         filter search; custom entry is the first row. *)
-      let candidates = model_candidates () in
-      match
-        dialog_select
-          ~title:(Priten_common.tr "chooseTitle" "priten auto · choose model")
-          ~placeholder:(Priten_common.tr "filter" "filter models")
-          (opt
-             ~category:(Priten_common.tr "customCategory" "Custom")
-             ~description:
-               (Priten_common.tr "customDesc"
-                  "any provider/model, unrestricted name")
-             (Priten_common.tr "custom" "✎ Custom provider/model…")
-           :: List.map
-                (fun (model, source, category) ->
-                  opt ~category ~description:source model)
-                candidates)
-      with
-      | Some 0 -> (
-          match
-            dialog_prompt ~title:"Custom provider/model"
-              ~description:
-                "Any provider/model for generating the follow-up \
-                 question (cheap model recommended). The provider \
-                 must exist in opencode.json or the host \
-                 catalog/config; the model name is unrestricted. \
-                 Enabling probes it first. The main model answers."
-              ~placeholder:"provider/model" ?value:mirror.model ()
-            |> Option.map String.trim
-          with
-          | Some text when text <> "" -> (
-              match Priten_common.parse_model text with
-              | Some _ -> model_actions text
-              | None ->
-                  dialog_alert ~title:"priten auto"
-                    ~message:
-                      ("expected provider/model (got '" ^ text ^ "')")
-                    ();
-                  panel ())
-          | _ -> panel ())
-      | Some index ->
-          model_actions
-            (let model, _, _ = List.nth candidates (index - 1) in
-             model)
-      | None -> panel ())
+  | Some 0 | Some 1 -> choose_model ()
   | Some 2 -> (
       match mirror.model with
       | Some model ->
@@ -575,10 +581,7 @@ let command input =
       sync ~force:true ();
       match (current_mirror ()).model with
       | Some model -> enable model
-      | None ->
-          dialog_toast ~variant:"info"
-            "priten auto: choose a generation model first, then Test & enable";
-          panel ())
+      | None -> choose_model ())
   | "on" -> enable rest
   | "off" -> disable ()
   | "status" -> Ok [ status_text () ]

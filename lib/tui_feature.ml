@@ -1170,9 +1170,19 @@ let sort_plugin_entries entries =
   let by_label a b =
     Fuzzy.locale_compare (plugin_label a) (plugin_label b)
   in
-  let tui = List.filter (fun e -> e.runtime = `Tui) entries in
-  let server = List.filter (fun e -> e.runtime = `Server) entries in
-  List.stable_sort by_label tui @ List.stable_sort by_label server
+  (* user 2026-12-30: available and failed in separate
+     sections, so a broken old plugin (codex-skin etc.)
+     never mixes into the usable list. Order matches the
+     dialog categories TUI Available / TUI Failed /
+     Server Available / Server Failed. *)
+  let group runtime failed =
+    entries
+    |> List.filter (fun e ->
+           e.runtime = runtime && (e.status = "failed") = failed)
+    |> List.stable_sort by_label
+  in
+  group `Tui false @ group `Tui true @ group `Server false
+  @ group `Server true
 
 let visible_plugin_entries ~show_internal entries =
   List.filter
@@ -1195,7 +1205,16 @@ let plugin_entries_of_infos (infos : Plugin.info list) =
            match info.source with
            | Plugin.Package { target; version; outdated; updating } ->
                (target, version, outdated, updating, Some target, false)
-           | Plugin.Local path -> (path, None, false, false, None, true)
+           | Plugin.Local path ->
+               (* release tarballs carry VERSION/manifest.json:
+                  show the installed version so an update is
+                  verifiable in the panel (user 2026-12-30) *)
+               ( path,
+                 Plugin_ocaml.read_version path,
+                 false,
+                 false,
+                 None,
+                 true )
            | Plugin.Builtin -> ("builtin", None, false, false, None, false)
            | Plugin.Sdk -> ("sdk", None, false, false, None, false)
          in
@@ -1229,7 +1248,6 @@ let plugin_entries_of_infos (infos : Plugin.info list) =
                 key = "tui:" ^ label;
                 runtime = `Tui;
                 error_ref = None;
-                version = None;
                 outdated = false;
                 updating = false;
                 package_target = None;

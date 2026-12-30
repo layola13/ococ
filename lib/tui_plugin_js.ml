@@ -801,7 +801,15 @@ let load ?(version = "2.6.6") ?on_reverse entry =
       let stderr_read, stderr_write = Unix.pipe ~cloexec:true () in
       let pid =
         Platform.Process.create_process_env runtime argv
-          (Unix.environment ()) stdin_read stdout_write stderr_write
+          (* hand plugins the host binary path: a plugin that
+             spawns serve (cxu-web on) must not guess from PATH
+             or a fixed install name -- install.sh puts the
+             binary at ~/.local/bin/opencode, which may not be
+             on PATH at all (user 2026-12-30: /cxu-web on
+             silently rolled back to off) *)
+          (Array.append (Unix.environment ())
+             [| "OCOC_BIN=" ^ Sys.executable_name |])
+          stdin_read stdout_write stderr_write
       in
       List.iter Unix.close [ stdin_read; stdout_write; stderr_write ];
       let ic = Unix.in_channel_of_descr stdout_read in
