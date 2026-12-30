@@ -2066,7 +2066,7 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
   (* ask for a window covering the whole body height from the
      history, then merge the (small) live tail and re-slice:
      total = 1 pad + history_total + live_len *)
-  let hist_total, _, hist_window =
+  let hist_total, hist_offset, hist_window =
     Tui_message.render_messages_window ~color ~theme:tui.theme ~agent_colors:tui.agent_colors
       ~session_agent:(Option.value tui.session.agent ~default:"build")
       ~new_designs:tui.new_designs ~animations:(animations_of tui)
@@ -2116,12 +2116,18 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
   let drop =
     if offset = 0 then 0
     else
-      (* hist_window may start before offset-1 when clamped at
-         the history bottom (live tail pushes total past it) *)
-      let hist_start =
-        min (max 0 (offset - 1)) (max 0 (hist_total - (height + List.length live)))
-      in
-      offset - 1 - hist_start
+      (* hist_window starts at hist_offset in history rows
+         (render_messages_window's clamped offset). The old
+         formula recomputed that start with the shadowed
+         [live] length (live tail + revert + pending/slack),
+         while the window was requested with height + live
+         tail only: drop came out short by the pending row
+         count P, visible rows shrank to height-P and the
+         rest padded blank -- P >= height (big steer paste,
+         revert panel, navigation slack) painted a black
+         waterfall with only composer/sidebar alive (user
+         screenshot 2026-12-30). *)
+      max 0 (offset - 1 - hist_offset)
   in
   let visible =
     assembled

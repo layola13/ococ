@@ -691,7 +691,15 @@ let take_focus_repaint () =
    session.view ack (only when === true) *)
 let terminal_focused_value () = !terminal_focused
 
-let note_terminal_focus focused = terminal_focused := Some focused
+let note_terminal_focus focused =
+  (* Focus proven by key/mouse/paste after focus-out (or never
+     reported) must repaint in full like CSI I does: a terminal
+     that remounted/cleared while unfocused otherwise keeps a
+     black transcript with only changed composer rows painting
+     (diff prev_rows still claims the waterfall is on screen). *)
+  if focused && !terminal_focused <> Some true then
+    focus_repaint_pending := true;
+  terminal_focused := Some focused
 
 (* A fresh term (startup, crash-screen restart) starts with
    unknown focus: the terminal only reports CSI I/O on a

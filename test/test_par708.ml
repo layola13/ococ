@@ -117,3 +117,44 @@ let () =
     (!Tui_message.dbg_miss = miss_before)
 
 let () = print_endline "test_par708 ok"
+
+(* Black waterfall regression: pending_lines (steer queue,
+   compaction divider, navigation slack) must not shrink the
+   visible history slice. Long history, sticky bottom, pending
+   taller than the body: the last pending row and history rows
+   above it must both paint, no blank pad rows. *)
+let () =
+  let session = Session.create_new ~title:"par708pending" () in
+  for i = 1 to 60 do
+    Session.add_user session (Printf.sprintf "histline%02d" i)
+  done;
+  let tui =
+    Tui.create ~model:"mod708" ~provider:"prov708"
+      ~directory:"/tmp/proj708" ~session_verbosity:"medium" session
+  in
+  let live = (Tui_app.create ~width:100 ~height:40 tui).Tui_app.live in
+  let pending =
+    List.init 25 (fun i -> Printf.sprintf "pendingrow%02d" i)
+  in
+  let rows =
+    Tui_live.transcript_body_window ~color:false ~width:80 ~height:20
+      ~offset:None ~pending_lines:pending live
+  in
+  check "pending body height" (List.length rows = 20);
+  let joined = String.concat "\n" rows in
+  check "pending tail paints" (contains joined "pendingrow24");
+  check "pending head of window paints" (contains joined "pendingrow05");
+  let blanks =
+    List.length
+      (List.filter (fun r -> String.trim r = "") rows)
+  in
+  check "no blank pad rows under pending" (blanks = 0);
+  (* small pending: history tail still paints above it *)
+  let rows2 =
+    Tui_live.transcript_body_window ~color:false ~width:80 ~height:20
+      ~offset:None ~pending_lines:[ "queuedrowA"; "queuedrowB" ] live
+  in
+  let joined2 = String.concat "\n" rows2 in
+  check "queued rows paint" (contains joined2 "queuedrowB");
+  check "history paints above queued"
+    (contains joined2 "histline60");
