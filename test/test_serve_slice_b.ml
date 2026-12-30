@@ -62073,4 +62073,799 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1199 native=google={\"thoughtSignature\":\"rs1199\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1199\"} | Tool_call c1199 f {} native=google={\"thoughtSignature\":\"cs1199\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1200 Ai_core two-hundred-thirtieth deep
+     boundary remainder: rotation D1197 Ai_core
+     two-hundred-twenty-ninth/D1198 Provider_openai
+     two-hundred-twenty-ninth/D1199 Provider_gemini
+     two-hundred-twenty-ninth, this Ai_core
+     two-hundred-thirtieth, next D1201
+     Provider_openai two-hundred-thirtieth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1197-D1199 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred twenty-nine prior faces still has
+     a full remainder (167/256 values differ
+     from D1197 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1197 with
+     1200/2400 values (gen1200 flips 190/190
+     gen572 pairs reverse b->a, opposite D1197
+     direction, same as D1194; pair142 forward
+     per D1197 state, four-tier missing measured,
+     see gen1200.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1200 = Ai_core in
+   let module M1200 = Ai_core.Media in
+   let module C1200 = Ai_core.Cache_policy in
+   let js1200 = Json.to_string in
+   let parse1200 s1200 =
+     match Json.parse s1200 with Ok j1200 -> j1200 | Error _ -> failwith s1200
+   in
+   let b1200 = string_of_bool in
+   let mjs1200 =
+     let rec go1200 = function
+       | Message.Null -> "null"
+       | Message.Bool x1200 -> string_of_bool x1200
+       | Message.Int i1200 -> string_of_int i1200
+       | Message.Float f1200 -> string_of_float f1200
+       | Message.String s1200 -> "\"" ^ s1200 ^ "\""
+       | Message.Array xs1200 ->
+           "[" ^ String.concat "," (List.map go1200 xs1200) ^ "]"
+       | Message.Object fs1200 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1200, v1200) -> "\"" ^ k1200 ^ "\":" ^ go1200 v1200) fs1200)
+           ^ "}"
+     in
+     go1200
+   in
+   let fo1200 = function None -> "None" | Some f1200 -> string_of_float f1200 in
+   let hex1200 s1200 =
+     String.concat ""
+       (List.init (String.length s1200)
+          (fun i1200 -> Printf.sprintf "%02x" (Char.code s1200.[i1200])))
+   in
+   let collected1200 = ref [] in
+   let p1200 _label1200 v1200 = collected1200 := v1200 :: !collected1200 in
+  (
+  (* token *)
+  p1200 "sub zero neg" (fo1200 (A1200.subtract_tokens (Some (-1200.)) (Some 1200.)));
+  p1200 "sub inf neginf" (fo1200 (A1200.subtract_tokens (Some infinity) (Some infinity)));
+  p1200 "sub nan" (fo1200 (A1200.subtract_tokens (Some 1200.) (Some nan)));
+  p1200 "sub tiny" (fo1200 (A1200.subtract_tokens (Some 1200.5) (Some 2400.)));
+  p1200 "sum frac pair" (fo1200 (A1200.sum_tokens [Some 1.200; Some 0.431; Some (-1.)]));
+  p1200 "sum big" (fo1200 (A1200.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1200 "sum two none" (fo1200 (A1200.sum_tokens [None; Some 1200.; None]));
+  p1200 "sum cancel" (fo1200 (A1200.sum_tokens [Some (-1200.); Some 1200.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1200 "visible neg o" (string_of_float (A1200.visible_output_tokens (usage (Some 3600.) (Some 1200.))));
+  p1200 "visible r half" (string_of_float (A1200.visible_output_tokens (usage (Some 0.) (Some (-1200.)))));
+  p1200 "visible neg pos r" (string_of_float (A1200.visible_output_tokens (usage None (Some 1200.))));
+  p1200 "visible none r" (string_of_float (A1200.visible_output_tokens (usage (Some (-2400.)) (Some (-1200.)))));
+  (* tool result *)
+  p1200 "trv text type" (js1200 (A1200.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1200 "trv default type" (js1200 (A1200.tool_result_value (Json.Object [("a1200", Json.Bool true)])));
+  p1200 "trv empty type" (js1200 (A1200.tool_result_value ~result_type:"content" (Json.String "x1200")));
+  p1200 "trv caps error" (js1200 (A1200.tool_result_value ~result_type:"Error" (Json.Number "1200")));
+  List.iter (fun s -> p1200 ("is_trv2 "^s) (b1200 (A1200.is_tool_result_value (parse1200 s))))
+    [{|{"type":"error","value":1200}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1200"}|}; {|{"type":"content","value":[{"type":"file","id":"f1200"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1200}]}|};
+     {|{"type":1200,"value":"x"}|};
+     {|[]|}; {|"x1200"|}; {|{"value":1200}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1200 ("san2 "^l) (hex1200 (A1200.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1200\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1200 "sanjson str top" (js1200 (A1200.sanitize_json (Json.String "\xed\xa0\x80b1200")));
+  p1200 "sanjson key surrogate" (js1200 (A1200.sanitize_json (Json.Object [("\xed\xb0\x80k1200",Json.Number "2400")])));
+  p1200 "sanjson nested arr" (js1200 (A1200.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1200",Json.Array [Json.Object [("c1200",Json.String "1200\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1200 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1200.Allow.all land lnot A1200.Allow.atom) (A1200.Allow.atom land A1200.Allow.collection) (A1200.Allow.special lor A1200.Allow.bool) 1200 (A1200.Allow.neg_infinity lor A1200.Allow.infinity) (A1200.Allow.obj land A1200.Allow.arr) (A1200.Allow.str land A1200.Allow.bool) (A1200.Allow.num lor A1200.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1200 ("repair2 "^String.escaped s) (String.escaped (A1200.repair_json s)))
+    [{|{"j":[1200,],}|}; "{'k':2400}"; {|"\ud800\udc00"|}; {|"\u1200x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1200 (match allow with None -> A1200.parse_partial s | Some a -> A1200.parse_partial ~allow:a s)
+    with A1200.Partial_json m -> "Partial:"^m | A1200.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1200 ("pp2 "^String.escaped s) (pp s))
+    ["0b1200"; "[1200,2400}"; {|{"a":1200]|}; "\"x1200\"y"; "[1200;2400]"; "nul1200"; "tru1200"; "fals1200";
+     "[1200.]"; "-.1200"; "1200e-"; "1200."; "\"s1200"; "[1200,2400,]"; {|{a:1200}|};
+     "[1200e-999]"; "\n [ 1200 ] \n"];
+  p1200 "pp allow num str2" (pp ~allow:A1200.Allow.num "\"s1200\"");
+  p1200 "pp allow str num2" (pp ~allow:A1200.Allow.str "1200");
+  p1200 "pp allow arr obj2" (pp ~allow:A1200.Allow.arr "true");
+  p1200 "pp allow obj arr2" (pp ~allow:A1200.Allow.obj "[1200]");
+  p1200 "pp allow inf neg2" (pp ~allow:A1200.Allow.infinity "Infinity");
+  p1200 "pp allow neginf pos2" (pp ~allow:A1200.Allow.neg_infinity "-Infinity");
+  p1200 "pp allow zero arr2" (pp ~allow:0 "1200");
+  p1200 "pp allow atom arr2" (pp ~allow:A1200.Allow.atom "[1200]");
+  (* merge *)
+  p1200 "merge patch scalar over obj" (js1200 (A1200.merge_json (parse1200 {|{"a":{"b":1200,"c":2400}}|}) (parse1200 {|{"a":2400}|})));
+  p1200 "merge arr over arr" (js1200 (A1200.merge_json (parse1200 {|{"a":[1200,2400]}|}) (parse1200 {|{"a":[2400]}|})));
+  p1200 "merge empty obj patch" (js1200 (A1200.merge_json (parse1200 {|{"a":1200,"b":2400}|}) (parse1200 {|{"c":3600}|})));
+  p1200 "merge null base" (js1200 (A1200.merge_json (Json.Array [Json.Number "1200"]) (parse1200 {|{"a":1200}|})));
+  p1200 "merge deep keep sibling" (js1200 (A1200.merge_json (parse1200 {|{"a":{"b":{"d":1200},"c":2400}}|}) (parse1200 {|{"a":{"b":{"d":2400}}}|})));
+  p1200 "merge when in patch only" (js1200 (A1200.merge_json (parse1200 {|{"a":1200}|}) (parse1200 {|{"when":{"x":1200},"a":2400}|})));
+  p1200 "merge num base obj patch" (js1200 (A1200.merge_json (Json.Number "1200") (parse1200 {|{"a":1200}|})));
+  (* cost_matches *)
+  let cm w facts = match A1200.cost_matches (parse1200 w) facts with None -> "None" | Some v -> b1200 v in
+  p1200 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1200 "cm all both true" (cm {|{"all":[{"x":{"equals":1200}},{"y":{"equals":2400}}]}|} [("x",A1200.Fact_number 1200.);("y",A1200.Fact_number 2400.)]);
+  p1200 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1200}},{"y":{"equals":2400}}]}|} [("x",A1200.Fact_number 1200.)]);
+  p1200 "cm not missing" (cm {|{"not":{"x":{"equals":1200}}}|} []);
+  p1200 "cm not scalar" (cm {|{"not":1200}|} []);
+  p1200 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1200.Fact_number 1200.)]);
+  p1200 "cm equals num vs str" (cm {|{"x":{"equals":"s1200"}}|} [("x",A1200.Fact_number 1200.)]);
+  p1200 "cm in nums" (cm {|{"x":{"in":["a1200","b1200"]}}|} [("x",A1200.Fact_string "c1200")]);
+  p1200 "cm lt str bound" (cm {|{"x":{"lt":"2400"}}|} [("x",A1200.Fact_number 1200.)]);
+  p1200 "cm gte eq bound" (cm {|{"x":{"gte":2400}}|} [("x",A1200.Fact_number 2400.)]);
+  p1200 "cm lte over" (cm {|{"x":{"lte":1200}}|} [("x",A1200.Fact_number 2400.)]);
+  p1200 "cm unknown key cond" (cm {|{"x":{"between":1200}}|} [("x",A1200.Fact_number 2400.)]);
+  (* override/factor *)
+  p1200 "override overrides null" (js1200 (A1200.cost_override (parse1200 {|{"price":1200,"overrides":"x1200"}|}) []));
+  p1200 "override string item" (js1200 (A1200.cost_override (parse1200 {|{"price":1200,"overrides":[1200]}|}) []));
+  p1200 "override no when match" (js1200 (A1200.cost_override (parse1200 {|{"price":1200,"overrides":[{"price":2400},{"when":{},"price":3600}]}|}) []));
+  p1200 "override when missing fact" (js1200 (A1200.cost_override (parse1200 {|{"price":1200,"overrides":[{"when":{"x":{"equals":1200}},"price":2400},{"price":3600}]}|}) [("x",A1200.Fact_number 1200.)]));
+  let cf f path = string_of_float (A1200.cost_factor_at (parse1200 f) path) in
+  p1200 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1200 "cf deep num" (cf {|{"a":{"b":2400}}|} ["a";"b";"c"]);
+  p1200 "cf scalar mid path" (cf {|{"a":[1200]}|} ["a";"b"]);
+  p1200 "cf numeric string" (cf {|{"a":"1200.5x"}|} ["a"]);
+  p1200 "cf empty path obj" (cf {|{"a":1200}|} []);
+  p1200 "cf arr leaf" (cf {|{"a":[1200,2400]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1200.estimate_cost (parse1200 cost) u facts) in
+  let u = A1200.empty_cost_usage in
+  p1200 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2400.; cache_read_input_tokens=Some 1200.} []);
+  p1200 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1200.)} []);
+  p1200 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2400.; reasoning_tokens=Some 1200.} []);
+  p1200 "est websearch zero" (est {|{"webSearch":{"price":1200}}|} {u with web_searches=Some 0.} []);
+  p1200 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1200}]}|}
+    {u with input_tokens=Some 1200.} [("x",A1200.Fact_number 2.)]);
+  p1200 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1200}}}|} {u with media=[("audio","input",[("minutes",2400.)])]} []);
+  p1200 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2400000.; input_tokens=Some 2400.} []);
+  p1200 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1200.Fact_string s->s|A1200.Fact_number n->string_of_float n|A1200.Fact_bool x->b1200 x))
+    (A1200.cost_facts ~usage:usg ~body:(parse1200 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1200 "facts tier string" (facts {|{"service_tier":"priority1200","speed":"slow1200"}|} Turn.empty_usage None);
+  p1200 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1200h"));
+  p1200 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2400.; cacheReadInputTokens=Some 1200.} None);
+  p1200 "trim no slash" (String.escaped (A1200.trim_base_url "http://h1200/api"));
+  p1200 "trim empty" (String.escaped (A1200.trim_base_url ""));
+  p1200 "encode reserved" (A1200.encode_uri_component "a/b?c#d");
+  p1200 "encode tilde bang" (A1200.encode_uri_component "~1200._-");
+  p1200 "encode space pct" (A1200.encode_uri_component "x y%z1200");
+  List.iter (fun s -> p1200 ("valid2 "^s) (b1200 (A1200.valid_url s)))
+    ["https://h1200:443/x"; "ws://h/x1200"; "http://h/%zz"; "http://-h1200";
+     "https://h/p?1200"; "http://[::1]:1200"; "http://h:1200x"; "http://h..1200"];
+  p1200 "query append second" (A1200.apply_query "http://h/p?x=1200#frag" [("z",[""])]);
+  p1200 "query empty val" (A1200.apply_query "http://h/p" [("b",["v1200"])]);
+  p1200 "query dup keys list" (A1200.apply_query "http://h/p?a=0&a=1" [("a",["1200"]);("b",["2400"])]);
+  p1200 "query multi vals2" (A1200.apply_query "http://h/p" [("a",["1200";"2400"]);("b",[])]);
+  p1200 "render slash path" (match A1200.endpoint_render ~base_url:"http://h/api" ~path:"/v1200" () with Ok s->s|Error e->e);
+  p1200 "render query list" (match A1200.endpoint_render ~base_url:"http://h" ~path:"/v1200/" ~query:[("a",["1200";"2400"])] () with Ok s->s|Error e->e);
+  p1200 "render no base path" (match A1200.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1200.history_message = { role; content } in
+  let call id name ns pe = A1200.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1200.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1200.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1200.History_text t -> "text:"^t | A1200.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1200.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1200 r.result | A1200.History_file j -> "file:"^js1200 j) m.content)^"]") msgs) in
+  let txt v = parse1200 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1200 "norm call result same msg" (show (A1200.normalize_tool_history [msg "user" [A1200.History_text "first1200"]; msg "assistant" [call "c1200" "f1200" None false];
+    msg "tool" [res "c1200" "f1200" None false (txt "ok1200")]]));
+  p1200 "norm pe call only" (show (A1200.normalize_tool_history [msg "assistant" [call "1200" "h1200" None true]; msg "tool" [res "1200" "h1200" None true (txt "ok1200")]]));
+  p1200 "norm dup result" (show (A1200.normalize_tool_history [msg "assistant" [call "1200" "f" None false; call "2400" "g" None false];
+    msg "tool" [res "1200" "f" None false (txt "a1200"); res "2400" "g" None false (txt "dup1200")]]));
+  p1200 "norm system only" (show (A1200.normalize_tool_history [msg "developer" [A1200.History_text "dev1200"]]));
+  p1200 "norm file part" (show (A1200.normalize_tool_history [msg "user" [A1200.History_file (parse1200 {|{"uri":"u1200.pdf","mime":"application/pdf"}|})]]));
+  p1200 "norm ns mismatch" (show (A1200.normalize_tool_history [msg "assistant" [call "1200" "f" (Some "a1200") false];
+    msg "tool" [res "1200" "f" (Some "b1200") false (txt "x1200")]]));
+  p1200 "norm assistant mid" (show (A1200.normalize_tool_history [msg "user" [A1200.History_text "mid1200"]; msg "tool" [res "1200" "f" None false (txt "x1200")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1200.Fold_text t -> "T:"^t.text | A1200.Fold_reasoning r -> "R:"^r.text
+    | A1200.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1200.Fold_tool_result r -> "Res:"^r.id
+    | A1200.Fold_compaction c -> "Comp:"^c.provider) (A1200.fold_content st)) in
+  let fold evs = let st = A1200.fold_empty () in List.iter (fun e -> ignore (A1200.fold_reduce st e)) evs; st in
+  p1200 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1200";text="a1200";native=None};
+    Turn.Reasoning_delta{id="1200";text="r1200";native=None}; Turn.Text_delta{id="1200";text="b1200";native=None}]));
+  p1200 "fold complete stop" (match A1200.fold_complete (fold [Turn.Text_delta{id="1";text="yo1200";native=None};
+    Turn.Text_delta{id="2";text="more1200";native=None}]) with Some _ -> "some" | None -> "none");
+  p1200 "fold partial reasoning" (match A1200.partial_of_fold (fold [Turn.Text_delta{id="1200";text="part1200";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1200 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1200a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1200a";name="g1200";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1200.fold_tool_call) -> c.id) (A1200.fold_tool_calls st)));
+  p1200 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1200";native=None}]));
+  p1200 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1200";native=None}; Turn.Text_delta{id="1";text="b1200";native=None}]));
+  p1200 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1200";native=None}]));
+  (* secret/auth *)
+  let module Au1200 = A1200.Auth in
+  p1200 "secret placeholder2" (b1200 (A1200.Secret.is_placeholder (A1200.Secret.make "changeme1200")) ^ b1200 (A1200.Secret.is_placeholder (A1200.Secret.make "1200"))
+    ^ A1200.Secret.to_string (A1200.Secret.make "sk-real") ^ js1200 (A1200.Secret.to_json (A1200.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1200.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1200 "auth get header exact" (match Au1200.get_header [("X-A","1200");("x-a","2400")] "X-A" with Some v -> v | None -> "none");
+  p1200 "auth set replace dup" (hdrs (Au1200.set_header [("X-A","1200");("x-a","2400")] "X-C" "3600"));
+  p1200 "auth remove exact" (hdrs (Au1200.remove_header [("X-A","1200");("X-B","2400")] "X-A"));
+  p1200 "auth bearer value" (apply (Au1200.bearer " ") []);
+  p1200 "auth header empty name" (apply (Au1200.header "" "v1200") []);
+  p1200 "auth api_key env first" (apply (Au1200.from_authentication ~env:(fun n -> if n="K1" then Some "v1200" else None) (Au1200.api_key ["K1";"K2"]) None) []);
+  p1200 "auth api_key env none" (apply (Au1200.from_authentication ~env:(fun _ -> Some "env1200") (Au1200.api_key ["K1200"]) (Some None)) []);
+  p1200 "auth api_key explicit none" (apply (Au1200.from_authentication ~env:(fun _ -> Some "env1200") (Au1200.api_key ["K"]) (Some (Some ""))) []);
+  p1200 "auth custom error" (apply (Au1200.custom (fun _ -> Error (Au1200.missing ""))) [("a1200","b1200")]);
+  p1200 "auth and_then both ok" (apply (Au1200.and_then (Au1200.header "a" "1200") (Au1200.header "b" "2400")) []);
+  p1200 "auth or_else second" (apply (Au1200.or_else (Au1200.header "b" "1200") (Au1200.header "c" "2400")) []);
+  p1200 "auth to_ai_error named" (let (t,m) = Au1200.to_ai_error (Au1200.missing "") in t^":"^m);
+  p1200 "auth config env set" (apply (Au1200.credential_bearer (Au1200.config ~env:(fun _ -> None) "K1200")) []);
+  (* media *)
+  p1200 "kind forms4" (String.concat "," (List.map M1200.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1200 ("detect2 "^l) (match M1200.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1200","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1200 ("ext2 "^s) (match M1200.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1200 "filetype upper ext" (match M1200.file_media_type "junk1200" "photo1200.JPG" with Some t -> t | None -> "none");
+  p1200 "filetype dotfile" (match M1200.file_media_type "junk1200" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1200.media_type ^ "|" ^ (match a.M1200.source with M1200.Bytes r -> "bytes:"^hex1200 r.data | M1200.Base64 r -> "b64:"^r.data | M1200.Url r -> "url:"^r.url | M1200.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1200.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1200 ("dataurl4 "^s) (tryasset (fun () -> M1200.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1200"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1200"];
+  p1200 "parse data url b64" (match M1200.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1200 ("isb64d "^String.escaped s) (b1200 (M1200.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1200 ("decodeheadd "^String.escaped s) (hex1200 (M1200.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1200 "b64 encode3" (String.concat "," (List.map M1200.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1200"]));
+  p1200 "make string url" (tryasset (fun () -> M1200.make (M1200.String_input "https://h/x1200.png")));
+  p1200 "make bytes png" (tryasset (fun () -> M1200.make (M1200.Bytes_input "\x89PNG1200")));
+  p1200 "image data url" (tryasset (fun () -> M1200.image (M1200.String_input "https://h/x1200.gif")));
+  p1200 "inline bytes2" (match M1200.inline (M1200.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1200 "inline url" (match M1200.inline (M1200.url ~media_type:"image/png" "https://h/i1200.png") with Some _ -> "some" | None -> "none");
+  p1200 "is_image forms2" (String.concat "," (List.map (fun mt -> b1200 (M1200.is_image_asset (M1200.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1200 "source b64 json" (js1200 (M1200.source_to_json (M1200.Bytes {data="";media_type="image/png"})));
+  p1200 "source ref json" (js1200 (M1200.source_to_json (M1200.Url {url="https://h/y1200.png";media_type=None;expires_at=None})));
+  p1200 "source of json ref" (match M1200.source_of_json (parse1200 {|{"type":"ref","provider":"google","id":"f1200"}|}) with Some s -> js1200 (M1200.source_to_json s) | None -> "none");
+  p1200 "asset json plain" (js1200 (M1200.asset_to_json (M1200.url ~media_type:"image/png" "https://h/a1200.png")));
+  p1200 "local https ok" (match M1200.local_file_rejection (M1200.url "https://h/x1200.png") with Some m -> m | None -> "none");
+  p1200 "expires set" (fo1200 (M1200.expires_at (M1200.url "https://h/x")));
+  p1200 "from tool file https" (asset (M1200.from_tool_file ~uri:"https://h/t1200.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1200.No_explicit -> "none" | C1200.Explicit_all -> "all" | C1200.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1200 ("gateway4 "^s) (expl (C1200.gateway_cache s)))
+    ["anthropic/claude-1200"; "openai/gpt-1200"; "google/gemini-1200"; "mistral/x1200"; "groq/x1200"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1200.r_tools r.C1200.r_system
+    (match r.C1200.r_messages with None -> "none" | Some C1200.Latest_user_message -> "user" | Some C1200.Latest_assistant -> "asst" | Some (C1200.Tail n) -> "tail"^string_of_int n) in
+  p1200 "resolve object tail" (resolved (C1200.resolve (Some (C1200.Object {tools=Some true;system=Some true;messages=Some (Some (C1200.Tail 3));ttl=Some "5m"}))));
+  p1200 "resolve object none-msg" (resolved (C1200.resolve (Some (C1200.Object {tools=Some true;system=Some true;messages=Some (Some C1200.Latest_user_message);ttl=Some "1h"}))));
+  p1200 "resolve absent" (resolved (C1200.resolve (Some (C1200.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1200 "select no-explicit auto" (resolved (C1200.select_policy C1200.Explicit_all None));
+  p1200 "select targets auto2" (resolved (C1200.select_policy (C1200.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1200.part = { kind; cache } in
+  let hint ttl : C1200.hint = { ttl } in
+  let req tools system messages cache explicit : C1200.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1200:C1200.part) = p1200.kind^(match p1200.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1200.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1200.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1200.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1200.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1200.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1200.messages)^"]" in
+  let msgc role kinds : C1200.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1200 "cache auto tools sys" (showreq (C1200.apply (req [C1200.Namespace{name="ns1200";tools=[C1200.Tool{name="a1200";cache=None}]};C1200.Tool{name="b1200";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1200.Auto) C1200.Explicit_all)));
+  p1200 "cache manual tool hint2" (showreq (C1200.with_manual (req [C1200.Tool{name="t1200";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1200.Explicit_all)
+    {C1200.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1200 "cache manual mixed oob" (showreq (C1200.with_manual (req [] [] [] None C1200.Explicit_all)
+    {C1200.tool_hints=[(1200,hint None)];system_hints=[(-1,hint None)];message_hints=[((1200,0),hint None)]}));
+  p1200 "breakpoints cap0" (let bp = C1200.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1200.max_breakpoints);
+  p1200 "cache control hint5m" (let bp = C1200.new_breakpoints () in
+    match C1200.cache_control bp (Some (hint None)) with Some j -> mjs1200 j | None -> "none");
+  p1200 "cache control drain" (let bp = C1200.new_breakpoints ~cap:1 () in
+    let first = C1200.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1200.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1200 "places none policy" (b1200 (C1200.places_markers (req [] [] [] (Some C1200.Auto) C1200.Explicit_all)));
+  p1200 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1200 v) (C1200.openai_ttl_fields C1200.Explicit_all (Some (C1200.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1200 "manual of applied2" (let r = C1200.apply (req [C1200.Tool{name="t1200";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1200.Auto) C1200.Explicit_all) in
+    let m = C1200.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1200 "partial to json2" (js1200 (A1200.partial_to_json {A1200.text="hi1200"}));
+  p1200 "partial of json text" (match A1200.partial_of_json (parse1200 {|{"text":"","extra":1200}|}) with Some x -> x.text | None -> "none");
+  p1200 "partial of json scalar" (match A1200.partial_of_json (parse1200 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1200 "with partial set" (let e = {A1200.reason_tag="Y1200";message="m1200";partial=None} in
+    match (A1200.with_partial e (Some {A1200.text="new1200"})).partial with Some x -> x.text | None -> "none");
+  p1200 "with partial keep" (let e = {A1200.reason_tag="Y1200";message="m1200";partial=Some {A1200.text="old1200"}} in
+    match (A1200.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1200 = A1200.Extraction in
+  p1200 "ext consts2" (E1200.provider ^ "|" ^ E1200.route_name ^ "|" ^ string_of_int (List.length E1200.answer_types));
+  p1200 "ext endpoint plain" (E1200.endpoint_path "a/b/c1200" ^ "|" ^ E1200.endpoint_path "/");
+  p1200 "ext body plain" (js1200 (E1200.body ~model_id:"m1200" ~input:"input1200" ~fields:[("h1200", parse1200 {|{"type":"text"}|});("i1200", parse1200 {|{"type":"list"}|})] ()));
+  p1200 "ext validate bogus" (match E1200.validate_fields [("f1200", parse1200 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1200 "ext is answer3" (String.concat "," (List.map (fun t -> b1200 (E1200.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1200.decode_answer t (parse1200 s) with Ok j -> js1200 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1200 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1200"}|}); ("number",{|{"value":1200.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1200]}|});
+     ("estimate",{|{"value":1200}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1200.decode_response ~fields (parse1200 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1200 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1200 u.inputTokens^"/"^fo1200 u.outputTokens^"/"^fo1200 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1200 "ext resp two fields" (resp [("f",parse1200 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1200"}},"usage":{"inputTokens":1200,"outputTokens":2400,"totalTokens":3600}}}|});
+  p1200 "ext resp extra answer" (resp [("f",parse1200 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1200"}}}}|});
+  p1200 "ext resp empty env" (resp [("f",parse1200 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1200 = A1200.Compaction in
+  p1200 "comp part full" (match Cp1200.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1200");("id",Message.String "i1200");("encrypted",Message.String "enc1200")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1200 "comp part summary only2" (match Cp1200.part_of_json (Message.Object [("provider",Message.String "p1200")]) with
+    Some c -> c.provider | None -> "none");
+  p1200 "comp part null" (match Cp1200.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1200 "comp resp with usage" (match Cp1200.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2400)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1200 (u <> None) | None -> "none");
+  p1200 "comp resp scalar" (match Cp1200.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1200 "comp can forms2" (String.concat "," (List.map (fun m -> b1200 (Cp1200.can_compact ?mechanism:m Cp1200.no_compact_api))
+    [Some "trigger"; Some "auto1200"; None]));
+  p1200 "comp unsupported trigger2" (match Cp1200.unsupported_compaction ~provider:"p1200" ~route:"r1200" ~mechanism:"trigger1200" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1200 "comp unsupported endpoint2" (match Cp1200.unsupported_compaction ~provider:"p1200" ~route:"r1200" ~mechanism:"auto1200" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1200 = A1200.Request_encoding in
+  p1200 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1200.of_string s with Some e -> Re1200.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1200"]));
+  p1200 "enc threshold2" (string_of_int (Re1200.fast_gzip_threshold mod 1200));
+  p1200 "enc headers gzip" (let (hs, body) = Re1200.headers ~encoding:Re1200.Gzip "hi1200" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1200 "enc compress small" (match Re1200.compress "x1200" (Some Re1200.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1200 "enc compress none enc" (match Re1200.compress "" (Some Re1200.None_encoding) with Some _ -> "some" | None -> "none");
+  p1200 "enc decompress plain" (match Re1200.decompress Re1200.Zstd "not-zstd1200" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1200 = A1200.Route_adapter in
+  let proto : (Json.t, string, int) R1200.protocol = { id="p2400";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1200.http ~name:"n1200" ~kind:"k1200" ~protocol:proto ~path:"/v1200/" in
+  let model = { R1200.id="m1200"; provider="prov1200"; api } in
+  let reqh = R1200.request ~model:{model with api=R1200.with_base_url api "http://h"} ~prompt:"yo1200" in
+  p1200 "route compile slash" (match R1200.compile reqh with Ok pr -> pr.url ^ " " ^ js1200 pr.body | Error e -> e.message);
+  p1200 "route terminal ok" (match R1200.require_terminal ~route:"r1200"
+      [Turn.Text_delta{id="1";text="only1200";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1200 "route terminal no finish" (match R1200.require_terminal ~route:"r1200"
+      [Turn.Text_delta{id="1";text="hi1200";native=None}; Turn.Text_delta{id="2";text="more1200";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1200 "route stream empty" (match R1200.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1200 "route generate finish2" (match R1200.generate ~send:(fun ~url:_ ~body:_ -> "x1200\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1200 = List.rev !collected1200 in
+   let slice1200 a1200 b1200 =
+     List.filteri (fun i1200 _ -> i1200 >= a1200 && i1200 < b1200) all1200
+   in
+   check "D1200 1 token sub sum"
+     (slice1200 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.631";
+        "0.";
+        "1200.";
+        "0.5" ])
+   ;
+   check "D1200 2 visible tool-result"
+     (slice1200 8 16 =
+      [
+        "2400.";
+        "1200.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1200\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1200\"}";
+        "{\"type\":\"Error\",\"value\":1200}" ])
+   ;
+   check "D1200 3 is-value sanitize"
+     (slice1200 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1200 4 sanitize json allow repair"
+     (slice1200 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1200 5 repair parse-partial"
+     (slice1200 32 40 =
+      [
+        "7931323030090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1200\"";
+        "{\"\239\191\189k1200\":2400}";
+        "{\"a\":[{\"b1200\":[{\"c1200\":\"1200\239\191\189\"}]}]}";
+        "12 0 496 1200 384 0 0 10";
+        "{\\\"j\\\":[1200,],}" ])
+   ;
+   check "D1200 6 parse-partial shapes"
+     (slice1200 40 48 =
+      [
+        "{'k':2400}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1200x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1200,2400]";
+        "{\"a\":1200}" ])
+   ;
+   check "D1200 7 parse-partial allow merge"
+     (slice1200 48 56 =
+      [
+        "\"x1200\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1200" ])
+   ;
+   check "D1200 8 merge cost-matches"
+     (slice1200 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1200\"";
+        "[1200,2400]";
+        "{}";
+        "[1200e-999]";
+        "[1200]";
+        "\"s1200\"";
+        "1200" ])
+   ;
+   check "D1200 9 cost-matches ops"
+     (slice1200 64 72 =
+      [
+        "true";
+        "[1200]";
+        "Infinity";
+        "-Infinity";
+        "1200";
+        "[1200]";
+        "{\"a\":2400}";
+        "{\"a\":[2400]}" ])
+   ;
+   check "D1200 10 override factor"
+     (slice1200 72 80 =
+      [
+        "{\"a\":1200,\"b\":2400,\"c\":3600}";
+        "{\"a\":1200}";
+        "{\"a\":{\"b\":{\"d\":2400},\"c\":2400}}";
+        "{\"a\":2400,\"when\":{\"x\":1200}}";
+        "{\"a\":1200}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1200 11 factor estimate"
+     (slice1200 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1200 12 estimate facts trim encode"
+     (slice1200 88 96 =
+      [
+        "false";
+        "{\"price\":1200,\"overrides\":\"x1200\"}";
+        "{\"price\":1200,\"overrides\":[1200]}";
+        "{\"price\":3600,\"overrides\":[{\"price\":2400},{\"when\":{},\"price\":3600}],\"when\":{}}";
+        "{\"price\":2400,\"overrides\":[{\"when\":{\"x\":{\"equals\":1200}},\"price\":2400},{\"price\":3600}],\"when\":{\"x\":{\"equals\":1200}}}";
+        "1.";
+        "2400.";
+        "1." ])
+   ;
+   check "D1200 13 encode valid-url"
+     (slice1200 96 104 =
+      [
+        "1.";
+        "1200.";
+        "1.";
+        "1200.";
+        "0.";
+        "2400.";
+        "0.";
+        "1200." ])
+   ;
+   check "D1200 14 valid-url query endpoint"
+     (slice1200 104 112 =
+      [
+        "0.";
+        "2400.";
+        "nan";
+        "serviceTier=priority1200,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1200h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2400.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1200/api";
+        "" ])
+   ;
+   check "D1200 15 endpoint normalize"
+     (slice1200 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1200._-";
+        "x%20y%25z1200";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1200 16 normalize fold"
+     (slice1200 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1200#frag&z=";
+        "http://h/p?b=v1200";
+        "http://h/p?a=1200&b=2400";
+        "http://h/p?a=1200&a=2400";
+        "http://h/api/v1200" ])
+   ;
+   check "D1200 17 fold secret auth"
+     (slice1200 128 136 =
+      [
+        "http://h/v1200/?a=1200&a=2400";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1200] | assistant:[call:c1200/f1200] | tool:[res:c1200/f1200={\"type\":\"text\",\"value\":\"ok1200\"}]";
+        "assistant:[call:1200/h1200] | tool:[res:1200/h1200={\"type\":\"text\",\"value\":\"ok1200\"}]";
+        "assistant:[call:1200/f,call:2400/g] | tool:[res:1200/f={\"type\":\"text\",\"value\":\"a1200\"},res:2400/g={\"type\":\"text\",\"value\":\"dup1200\"}]";
+        "developer:[text:dev1200]";
+        "user:[file:{\"uri\":\"u1200.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1200/f] | tool:[res:1200/f={\"type\":\"text\",\"value\":\"x1200\"}]" ])
+   ;
+   check "D1200 18 auth headers api-key"
+     (slice1200 136 144 =
+      [
+        "user:[text:mid1200] | tool:[res:1200/f={\"type\":\"text\",\"value\":\"x1200\"}]";
+        "T:a1200b1200,R:r1200";
+        "none";
+        "Some:part1200";
+        "t1200a,t1200a";
+        "T:ghost1200";
+        "T:fin1200b1200";
+        "R:r1200" ])
+   ;
+   check "D1200 19 auth custom media kind"
+     (slice1200 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1200";
+        "X-A=1200,x-a=2400,x-c=3600";
+        "X-B=2400";
+        "Ok authorization=Bearer  ";
+        "Ok =v1200";
+        "Ok authorization=Bearer v1200";
+        "Ok " ])
+   ;
+   check "D1200 20 media detect extension"
+     (slice1200 152 160 =
+      [
+        "Ok authorization=Bearer env1200";
+        "Err :Missing auth credential: ";
+        "Ok a=1200,b=2400";
+        "Ok b=1200";
+        "Authentication:Missing auth credential: ";
+        "Err K1200:K1200 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1200 21 media data-url base64"
+     (slice1200 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1200 22 base64 make inline"
+     (slice1200 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1200";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1200 23 inline source asset"
+     (slice1200 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1200 24 asset gateway resolve"
+     (slice1200 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTIwMA==";
+        "application/octet-stream|url:https://h/x1200.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1200.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1200 25 resolve select cache"
+     (slice1200 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1200.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1200\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1200.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1200.png";
+        "all" ])
+   ;
+   check "D1200 26 cache manual breakpoints"
+     (slice1200 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1200 27 breakpoints places partial"
+     (slice1200 208 216 =
+      [
+        "true false none";
+        "tools[ns1200(1),b1200*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1200*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1200 28 partial extraction"
+     (slice1200 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1200\"}";
+        "";
+        "none";
+        "new1200";
+        "old1200";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1200 29 extraction decode response"
+     (slice1200 224 232 =
+      [
+        "/a/b/c1200|//";
+        "{\"model\":\"m1200\",\"state\":\"input1200\",\"fields\":{\"h1200\":{\"type\":\"text\"},\"i1200\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1200\"}";
+        "{\"value\":1200.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1200]}" ])
+   ;
+   check "D1200 30 compaction encoding"
+     (slice1200 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1200\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1200/i1200";
+        "none";
+        "none" ])
+   ;
+   check "D1200 31 encoding route"
+     (slice1200 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1200";
+        "Unknown compaction mechanism: auto1200";
+        "gzip,zstd,none,none";
+        "752";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1200 32 route terminal stream"
+     (slice1200 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1200/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
