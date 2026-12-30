@@ -6603,7 +6603,20 @@ let pv_validate operation (request : Http_server.request) =
   (* fs.find query decode (duplicate query/type/limit in schema
      field order) lives in Server_gap.pv_validate; a duplicate
      limit pre-check here would beat earlier query/type errors. *)
-  | "experimental.fs.write" -> q_dup "path"
+  | "experimental.fs.write" ->
+      (* WriteQuery (protocol/groups/fs.ts) in schema field order:
+         location (LocationQuery, generic scalar-location layer
+         in the handler ahead of this, repeated
+         location[directory] first-wins), then path required
+         String. Path is a scalar on the wire, so a repeated or
+         bracket key (path[]=, path[0]=, path[foo]=, plain+bracket
+         mixes) decodes as an array/object and fails Expected
+         string before the handler -- not Missing key, and ahead
+         of the payload content-type 415. A wholly absent path
+         still fails Missing key in Server_gap.pv_validate. *)
+      if query_dup request "path" || query_bracket request "path" then
+        q_error "Expected string\n  at [\"path\"]"
+      else None
   | "vcs.diff" ->
       if List.length (List.filter (fun (n, _) -> n = "mode") request.query) > 1
       then q_error "Expected Vcs.Mode\n  at [\"mode\"]"

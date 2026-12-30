@@ -50,6 +50,7 @@ let () =
   let oc = open_out (Filename.concat dir "a.txt") in
   output_string oc "hello\n";
   close_out oc;
+  Server_gap.default_state.Server_gap.directory <- dir;
   let store = Session_store.create_store () in
   let ctx =
     Server_handlers.make_context ~directory:dir ~project_id:"proj_1"
@@ -123,4 +124,93 @@ let () =
   check "list location+path ok" (r.Http_server.status = 200);
   let r = call "GET" "/api/fs/list?foo[]=bar" () in
   check "list unknown bracket ok" (r.Http_server.status = 200);
+  (* fs.write WriteQuery decode: location (optional object) then
+     path required String scalar, so bracket keys fail Expected
+     string at ["path"] like a repeated key -- not Missing key,
+     and plain+bracket mixes must not write the plain path. A
+     scalar location error (earlier field) beats the path error,
+     and query decode beats the payload content-type 415. Legal
+     single path, location[directory] and unknown keys write. *)
+  List.iter
+    (fun path ->
+      let r =
+        call "POST" path ~body:"data"
+          ~content_type:"application/octet-stream" ()
+      in
+      check ("write bracket path status " ^ path)
+        (r.Http_server.status = 400);
+      check ("write bracket path body " ^ path)
+        (contains r.Http_server.body
+           "Expected string\\n  at [\\\"path\\\"]"))
+    [ "/api/experimental/fs/write?path[]=x.txt";
+      "/api/experimental/fs/write?path[0]=x.txt";
+      "/api/experimental/fs/write?path[foo]=x.txt";
+      "/api/experimental/fs/write?path=plain.txt&path[]=x.txt";
+      "/api/experimental/fs/write?path[]=x.txt&path=plain.txt";
+      "/api/experimental/fs/write?path%5B%5D=x.txt";
+      "/api/experimental/fs/write?path%5Bfoo%5D=x.txt";
+      "/api/experimental/fs/write?path[a][b]=x.txt";
+      "/api/experimental/fs/write?path[]=a.txt&path[]=b.txt" ];
+  check "write bracket no plain file"
+    (not (Sys.file_exists (Filename.concat dir "plain.txt")));
+  check "write bracket no bracket file"
+    (not (Sys.file_exists (Filename.concat dir "x.txt")));
+  let r =
+    call "POST" "/api/experimental/fs/write?location=/tmp&path[]=x.txt"
+      ~body:"data" ~content_type:"application/octet-stream" ()
+  in
+  check "write location beats path status" (r.Http_server.status = 400);
+  check "write location beats path body"
+    (contains r.Http_server.body "Expected object\\n  at [\\\"location\\\"]");
+  let r =
+    call "POST" "/api/experimental/fs/write?location=/tmp" ~body:"data"
+      ~content_type:"application/octet-stream" ()
+  in
+  check "write location beats missing status" (r.Http_server.status = 400);
+  check "write location beats missing body"
+    (contains r.Http_server.body "Expected object\\n  at [\\\"location\\\"]");
+  let r =
+    call "POST" "/api/experimental/fs/write" ~body:"data"
+      ~content_type:"application/octet-stream" ()
+  in
+  check "write missing path status" (r.Http_server.status = 400);
+  check "write missing path body"
+    (contains r.Http_server.body "Missing key\\n  at [\\\"path\\\"]");
+  let r =
+    call "POST" "/api/experimental/fs/write" ~body:"data"
+      ~content_type:"text/plain" ()
+  in
+  check "write missing beats 415 status" (r.Http_server.status = 400);
+  check "write missing beats 415 body"
+    (contains r.Http_server.body "Missing key\\n  at [\\\"path\\\"]");
+  let r =
+    call "POST" "/api/experimental/fs/write?path[]=x.txt" ~body:"data"
+      ~content_type:"text/plain" ()
+  in
+  check "write bracket beats 415 status" (r.Http_server.status = 400);
+  check "write bracket beats 415 body"
+    (contains r.Http_server.body "Expected string\\n  at [\\\"path\\\"]");
+  let r =
+    call "POST" "/api/experimental/fs/write?path=ok.txt" ~body:"data"
+      ~content_type:"application/octet-stream" ()
+  in
+  check "write single path ok" (r.Http_server.status = 200);
+  check "write single path written"
+    (Sys.file_exists (Filename.concat dir "ok.txt"));
+  let r =
+    call "POST"
+      ("/api/experimental/fs/write?location[directory]=" ^ dir
+     ^ "&path=loc.txt")
+      ~body:"data" ~content_type:"application/octet-stream" ()
+  in
+  check "write location+path ok" (r.Http_server.status = 200);
+  check "write location+path written"
+    (Sys.file_exists (Filename.concat dir "loc.txt"));
+  let r =
+    call "POST" "/api/experimental/fs/write?foo[]=bar&path=unk.txt"
+      ~body:"data" ~content_type:"application/octet-stream" ()
+  in
+  check "write unknown bracket ok" (r.Http_server.status = 200);
+  check "write unknown bracket written"
+    (Sys.file_exists (Filename.concat dir "unk.txt"));
   print_endline "par154 ok"
