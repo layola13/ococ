@@ -1777,3 +1777,100 @@ components/{ChatPanel,RightWorkspacePanel}.tsx、chatTypography.ts）。
   （现用通用 8 与通用语义色）。
 - 浏览器真机未验（本轮仅 web-src test 1512 passed + build；
   抽屉/浮动框架/气泡布局需真机截图复核）。
+
+## 10. 阶段2：cxu 前端复制后端适配（2026-12-30）
+
+阶段1 把 cxu 前端复制进 `plugins/cxu/web` 并构建单文件
+`web/assets/index.html`。阶段2（本节）做 boot+聊天最小真对接，
+适配层 `lib/cxu_web_api.ml`，不假按钮：无真后端支撑的面板面
+回空形状并在下表标注 stub，不编造数据。
+
+### 10.1 资产与入口
+
+- serve 优先 `~/.config/opencode/plugins/cxu/web/assets/index.html`，
+  fallback 旧 `plugins/cxu-web/assets/index.html`（旧前端保留不删）。
+- cxu 插件 `package.sh` 包含 `web/assets/index.html`（缺失即打包
+  失败）；`build.sh` 校验资产存在并提示。
+- `/cxu-web on/off/status`、token 入口换 cookie、root 302 保留；
+  shell 对已授权浏览器（或无密码 serve）另下发 `cxu_web_token`
+  cookie 作为 cxu 凭证。
+
+### 10.2 HTTP boot 面（真对接）
+
+仅当 cxu-web enabled **且**请求带 cxu 凭证（`x-codex-ui-token`
+头 / `cxu_web_token` cookie / `?token=`）时接管下列根路径；
+否则原版行为不变（含 `GET /api/session` 仍是 session 列表）。
+
+| 端点 | 形状/来源 |
+|---|---|
+| `GET /api/session` | cxu AuthSession：authenticated/token/user:null/websocket{path:/cxu-web/ws,heartbeat…}/legalConsent.required=false |
+| `POST /api/engine/start` | `{phase:"ready",transport:"ococ",codexVersion}` |
+| `GET /api/providers` | relay store 脱敏投影（keys 恒 `[]`，补 nativeModels/modelAliases/groups/createdAt/updatedAt） |
+| `GET\|PATCH /api/preferences` | 适配层文件 `cxu-web-preferences.json`，PATCH 浅合并持久化 |
+| `GET /api/workspace/roots` | 真值 platform/home/cwd/roots |
+| `GET /api/codex/settings/<slug>` | opencode-cli enabled=true，其余外部 CLI false（stub） |
+| `GET /api/system/metrics` | 既有 Host_metrics 真采样（cxu 形状） |
+| `GET /api/version` | ococ `/api/info` version |
+| `GET\|PUT\|PATCH /api/thread-runtime` | 适配层文件回显+createdAt/updatedAt（PUT 发送关键路径恒成功） |
+| `GET /api/codex/relays` | relay store 目录投影（composer 选择器） |
+| `GET /api/codex/capabilities` | version/miniVersion 真值，其余字段缺席（stub） |
+| `GET /api/auth/config` | 全 false（session 恒 authenticated，不触发登录屏） |
+
+### 10.3 WS 信封与 RPC（真对接）
+
+`GET /cxu-web/ws?token=`（亦接受原版拼写 `/ws`，同凭证门）：
+信封 `rpc/thread.watch/thread.unwatch/provider.activate/
+heartbeat.ping|pong/serverResponse`；下行 `rpc.result/rpc.error/
+codex.notification/engine.status/provider.activated/
+heartbeat.ping|pong/server.error`。未知 RPC 回 `rpc.error`
+明确报错，不断连。`dynamicTools/developerInstructions/
+vmPolicy/collaborationMode` 一律吞掉，绝不注入系统提示词。
+
+RPC 映射：`config/read`（投影，默认空 config）、`account/read`
+→null、`model/list`（投影 `/api/model`，id=`provider/model`）、
+`thread/list|read|resume|turns/list`（session+message 投影，
+turn id=user message id）、`thread/start`→`POST /api/session`
+（cwd→location，providerId+groupId+model→relay entry
+`cxu-<len>-<provider>-<group>`，catalog 模型 `provider/model`
+拆分，effort→variant）、`turn/start|steer`→prompt（适配层自铸
+turn id 并预登记）、`turn/interrupt`、`thread/archive|delete|
+name/set|compact/start`。通知翻译 ococ bus 事件→
+`turn/started`、`item/started|completed`（agentMessage/reasoning/
+commandExecution/fileChange/toolCall/contextCompaction）、
+`item/agentMessage/delta`、`item/reasoning/summaryTextDelta`、
+`turn/completed`（带 completedAt）/`turn/interrupted`/`error`
+（willRetry）、`thread/started|name/updated|archived|deleted`、
+`thread/tokenUsage/updated`。
+
+### 10.4 Stub 清单（空形状，非真功能，明列）
+
+- HTTP 面板类 GET 回 `{data:[]}`：`/api/projects`、`/api/members`、
+  `/api/usage/*`、`/api/gateway/*`、`/api/admin/*`、`/api/totp/*`、
+  `/api/codex/egress|forward-settings|relay-settings|connectors|
+  free-model-access|freebuff|cline|orchestration|command-center`、
+  `/api/launch-adapters`、`/api/scheduled-tasks`、
+  `/api/service-accounts`、`/api/plugins`、`/api/audit/*`、
+  `/api/pricing`、`/api/image-history`、`/api/thread-usage`。
+- `POST /api/workspace/sa-vm-skill`、`GET /api/workspace/sa-vm-status`
+  回 disabled 空形状；sa-vm 技能注入未接。
+- tooling RPC 空形状：`mcpServerStatus/list`、`skills/list`、
+  `hooks/list`、`plugin/list`、`plugin/installed`、`app/list`
+  （ococ 有对应数据面，投影属下一批）。
+- `provider.activate` 只回执 activation，真路由由 thread/turn
+  的 providerId/groupId/model 落实，无全局激活状态。
+- permission/form 审批未接 `codex.serverRequest`（工具审批在
+  web 面会等待，TUI 仍可批）；`serverResponse` 接受丢弃。
+- turn/start 的 skill input 元素不映射 prompt skills（未知
+  skill id 会整轮失败）；mention 转 `@path` 文本；localImage
+  转 file:// 附件。附件 multipart 上传端点未接（粘贴图片走
+  既有 terminal upload 面）。
+- sandbox/approvalPolicy 不映射 ococ permission 规则，仅随
+  thread-runtime 存储。
+- 其余未列 HTTP/RPC：404 JSON / `rpc.error` 明确报错。
+
+### 10.5 验证口径
+
+单测 `test/test_cxu_web_api.ml`（mock dispatch：凭证门、boot
+形状、providers 脱敏、RPC 映射、developerInstructions 吞掉、
+事件翻译、stub 空形状）+ 隔离 HOME serve 活体 curl boot 链与
+WS 客户端 thread/start→turn/start。浏览器真机未验。

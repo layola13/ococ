@@ -31,6 +31,16 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/cxu/locales"
 cp locales/*.json "$stage/cxu/locales/"
+# cxu web front-end single-file asset (stage 1 copy, served
+# by ococ at /cxu-web from plugins/cxu/web/assets/). The
+# asset is prebuilt and committed; packaging without it
+# would ship a broken /cxu-web, so fail instead.
+if [ ! -f web/assets/index.html ]; then
+  echo "package.sh: web/assets/index.html missing; build the cxu web front-end first (web/build.mjs)" >&2
+  exit 1
+fi
+mkdir -p "$stage/cxu/web/assets"
+cp web/assets/index.html "$stage/cxu/web/assets/"
 cp "server$EXE" "tui$EXE" "frontend$EXE" "cxu$EXE" README.md build.sh package.sh \
    cxu_console.ml cxu_common.ml cxu_share_common.ml cxu_git_common.ml \
    explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml \

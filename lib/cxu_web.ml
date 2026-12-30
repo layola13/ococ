@@ -136,12 +136,71 @@ let port () =
       Option.value (Json.as_int value) ~default:4096
   | _ -> 4096
 
-let asset_path () =
+(* Stage 2 (user 2026-12-30): the copied cxu front-end ships
+   inside the cxu plugin package at plugins/cxu/web/assets/;
+   the old self-made cxu-web plugin asset stays as fallback
+   for installs that only carry that package. Serve prefers
+   the new asset when both exist. *)
+let asset_candidates () =
   match Sys.getenv_opt "CXU_WEB_ASSET" with
-  | Some path when path <> "" -> path
+  | Some path when path <> "" -> [ path ]
   | _ ->
-      Filename.concat (config_dir ())
-        "plugins/cxu-web/assets/index.html"
+      [ Filename.concat (config_dir ())
+          "plugins/cxu/web/assets/index.html";
+        Filename.concat (config_dir ())
+          "plugins/cxu-web/assets/index.html" ]
+
+let asset_path () =
+  match
+    List.find_opt Sys.file_exists (asset_candidates ())
+  with
+  | Some path -> path
+  | None -> List.hd (asset_candidates ())
+
+(* The cxu front-end boot chain needs a session token even
+   when the state file was enabled without /cxu-web on
+   writing one (settings POST, hand edit). Generate and
+   persist one (0600, other state fields preserved) so
+   /api/session + WS ?token= have a stable credential for
+   this enablement; /cxu-web on still rotates it. *)
+let ensure_token () =
+  match token () with
+  | Some _ as existing -> existing
+  | None ->
+      if not (enabled ()) then None
+      else
+        let bytes = Bytes.create 24 in
+        (try
+           let ic = open_in_bin "/dev/urandom" in
+           really_input ic bytes 0 24;
+           close_in ic
+         with _ ->
+           Random.self_init ();
+           for i = 0 to 23 do
+             Bytes.set bytes i (Char.chr (Random.int 256))
+           done);
+        let hex = Buffer.create 48 in
+        Bytes.iter
+          (fun c -> Printf.bprintf hex "%02x" (Char.code c))
+          bytes;
+        let fresh = Buffer.contents hex in
+        (try
+           let dir = config_dir () in
+           (try Unix.mkdir dir 0o755 with _ -> ());
+           let fields =
+             List.filter
+               (fun (name, _) -> name <> "token")
+               (state_fields ())
+           in
+           let oc = open_out_bin (state_path ()) in
+           output_string oc
+             (Json.to_string
+                (Json.Object
+                   (fields @ [ ("token", Json.String fresh) ])));
+           close_out oc;
+           (try Unix.chmod (state_path ()) 0o600 with _ -> ())
+         with _ -> ());
+        Some fresh
 
 (* Strip secret-bearing fields recursively before the relay
    store leaves the process. Field names are normalized
@@ -694,6 +753,179 @@ let system_metrics_json () =
             ("processCount", Json.Number "1");
             ("includesCodexCli", Json.Bool false) ] ) ]
 
+(* --- cxu front-end adapter stores (stage 2) ---
+   The copied cxu front-end persists UI preferences and
+   per-thread runtime selections server-side
+   (GET|PATCH /api/preferences, GET|PUT|PATCH
+   /api/thread-runtime). Adapter-owned files beside the
+   state file, 0600; never ococ config. Preferences PATCH
+   is the original's shallow merge of the snapshot object. *)
+let adapter_store_path name = Filename.concat (config_dir ()) name
+
+let read_adapter_store name =
+  match read_file (adapter_store_path name) with
+  | Some text -> (
+      match Json.parse text with
+      | Ok (Json.Object _ as json) -> json
+      | _ -> Json.Object [])
+  | None -> Json.Object []
+
+let write_adapter_store name json =
+  try
+    let dir = config_dir () in
+    (try Unix.mkdir dir 0o755 with _ -> ());
+    let path = adapter_store_path name in
+    let oc = open_out_bin path in
+    output_string oc (Json.to_string json);
+    close_out oc;
+    (try Unix.chmod path 0o600 with _ -> ());
+    true
+  with _ -> false
+
+let preferences_json () =
+  read_adapter_store "cxu-web-preferences.json"
+
+let patch_preferences body =
+  match Json.parse body with
+  | Ok (Json.Object incoming) ->
+      let current =
+        match preferences_json () with
+        | Json.Object fields -> fields
+        | _ -> []
+      in
+      let merged =
+        Json.Object
+          (List.filter
+             (fun (name, _) -> not (List.mem_assoc name incoming))
+             current
+          @ incoming)
+      in
+      ignore
+        (write_adapter_store "cxu-web-preferences.json" merged);
+      (200, merged)
+  | _ ->
+      ( 400,
+        Json.Object
+          [ ("error", Json.String "preferences body must be a JSON object") ] )
+
+let thread_runtime_store () =
+  read_adapter_store "cxu-web-thread-runtime.json"
+
+let thread_runtime_get thread_id =
+  Json.find thread_id (thread_runtime_store ())
+
+(* PUT is on the send critical path: it must succeed and
+   echo the stored selection with createdAt/updatedAt
+   (seconds, cxu shape). PATCH merges the cwd fields into
+   the existing entry (or a fresh one). *)
+let thread_runtime_put ~merge body =
+  match Json.parse body with
+  | Ok (Json.Object fields) -> (
+      match Json.find "threadId" (Json.Object fields) with
+      | Some (Json.String thread_id) when thread_id <> "" ->
+          let now =
+            Json.Number
+              (Printf.sprintf "%.0f" (Unix.gettimeofday ()))
+          in
+          let existing =
+            match thread_runtime_get thread_id with
+            | Some (Json.Object fields) -> fields
+            | _ -> []
+          in
+          let base = if merge then existing else [] in
+          let merged =
+            List.filter
+              (fun (name, _) -> not (List.mem_assoc name fields))
+              base
+            @ fields
+          in
+          let created =
+            match List.assoc_opt "createdAt" existing with
+            | Some value -> value
+            | None -> now
+          in
+          let entry =
+            Json.Object
+              (List.filter
+                 (fun (name, _) ->
+                   name <> "createdAt" && name <> "updatedAt")
+                 merged
+              @ [ ("createdAt", created); ("updatedAt", now) ])
+          in
+          let store_fields =
+            match thread_runtime_store () with
+            | Json.Object fields -> fields
+            | _ -> []
+          in
+          ignore
+            (write_adapter_store "cxu-web-thread-runtime.json"
+               (Json.Object
+                  (List.filter
+                     (fun (name, _) -> name <> thread_id)
+                     store_fields
+                  @ [ (thread_id, entry) ])));
+          (200, entry)
+      | _ ->
+          ( 400,
+            Json.Object
+              [ ("error", Json.String "threadId is required") ] ))
+  | _ ->
+      ( 400,
+        Json.Object
+          [ ("error", Json.String "thread-runtime body must be a JSON object") ] )
+
+(* GET /api/providers projection: the sanitized relay store
+   already carries the cxu ProviderConfig shape (the cxu
+   plugin store is the same store the original web UI
+   edits), minus credential fields the sanitizer stripped.
+   Fill the fields the front-end types require so a store
+   written by older plugin versions still boots:
+   keys:[] (never real keys), nativeModels/modelAliases,
+   createdAt/updatedAt, group keys:[]/groupRatio. *)
+let providers_json () =
+  let ensure fields defaults =
+    fields
+    @ List.filter
+        (fun (name, _) -> not (List.mem_assoc name fields))
+        defaults
+  in
+  let project_group = function
+    | Json.Object fields ->
+        Json.Object
+          (ensure fields
+             [ ("keys", Json.Array []);
+               ("groupRatio", Json.Number "1");
+               ("models", Json.Array []) ])
+    | other -> other
+  in
+  let project_provider = function
+    | Json.Object fields ->
+        let fields =
+          List.map
+            (fun (name, value) ->
+              if name = "groups" then
+                match value with
+                | Json.Array groups ->
+                    (name, Json.Array (List.map project_group groups))
+                | _ -> (name, Json.Array [])
+              else (name, value))
+            fields
+        in
+        Json.Object
+          (ensure fields
+             [ ("kind", Json.String "responsesRelay");
+               ("nativeModels", Json.Array []);
+               ("modelAliases", Json.Array []);
+               ("groups", Json.Array []);
+               ("createdAt", Json.Number "0");
+               ("updatedAt", Json.Number "0") ])
+    | other -> other
+  in
+  match Json.find "providers" (relay_json ()) with
+  | Some (Json.Array providers) ->
+      Json.Array (List.map project_provider providers)
+  | _ -> Json.Array []
+
 let status_json ~enabled ~recovery =
   Json.Object
     [ ("enabled", Json.Bool enabled);
@@ -733,8 +965,8 @@ let handle ~method_ ~path ~query ~body =
           ( 404,
             "text/plain; charset=utf-8",
             "cxu-web front-end asset not installed: install \
-             cxu-web-plugin-*.tgz into \
-             ~/.config/opencode/plugins/cxu-web" )
+             cxu-plugin-*.tgz into \
+             ~/.config/opencode/plugins/cxu (web/assets/index.html)" )
   else if path = "/cxu-web/api/relay" && method_ = "GET" then
     Some (200, "application/json", Json.to_string (relay_json ()))
   else if path = "/cxu-web/api/git/status" && method_ = "GET" then

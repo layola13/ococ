@@ -1304,7 +1304,13 @@ let web_ui_response ?password request =
           headers =
             [ ("location", "/cxu-web");
               ("cache-control", "no-store") ]
-            @ cookie_headers;
+            @ cookie_headers
+            @ (match List.assoc_opt "token" request.query with
+               | Some token ->
+                   [ ( "set-cookie",
+                       "cxu_web_token=" ^ token
+                       ^ "; Path=/; HttpOnly; SameSite=Lax" ) ]
+               | None -> []);
           body = "" }
     else
       match
@@ -1312,11 +1318,32 @@ let web_ui_response ?password request =
           ~query:request.query ~body:request.body
       with
       | Some (status, content_type, body) ->
+          (* Shell for an authorized browser (or a
+             passwordless serve) also plants the cxu
+             credential cookie, so the front-end boot
+             GET /api/session is recognized as cxu traffic
+             instead of falling into the native session
+             list. Unauthenticated shell views get no
+             cookie and boot stays on the login path. *)
+          let cxu_cookie =
+            if
+              (normalized = "/cxu-web" || normalized = "/cxu-web/")
+              && status = 200 && authorized ?password request
+            then
+              match Cxu_web.ensure_token () with
+              | Some token ->
+                  [ ( "set-cookie",
+                      "cxu_web_token=" ^ token
+                      ^ "; Path=/; HttpOnly; SameSite=Lax" ) ]
+              | None -> []
+            else []
+          in
           Some
             { status;
               headers =
                 [ ("content-type", content_type);
-                  ("cache-control", "no-store") ];
+                  ("cache-control", "no-store") ]
+                @ cxu_cookie;
               body }
       | None -> Some { status = 404; headers = []; body = "" }
   else if raw_starts "/file-preview/" then
@@ -1764,6 +1791,26 @@ let unsupported_content_type request route =
             body = "Unsupported content-type: " ^ media;
           }
 
+(* Adapter dispatch: invoke an ococ protocol operation
+   in-process (auth already settled by the caller) and
+   hand back (status, parsed JSON body). *)
+let cxu_dispatch (handler : handler) ~method_ ~path ~query ~body =
+  match Protocol.match_route ~method_ ~path with
+  | None -> None
+  | Some (route, params) -> (
+      let request =
+        { method_; path; query; headers = []; body }
+      in
+      match handler request route params with
+      | Some response ->
+          let json =
+            match Json.parse response.body with
+            | Ok json -> json
+            | Error _ -> Json.Null
+          in
+          Some (response.status, json)
+      | None -> None)
+
 let rec handle_inner ?password ~(handler : handler) request =
   (* protocol/groups/server.ts isPairingConnectURL:
      ^/auth/connect/[^/]+$ exactly for the auth exemption.
@@ -1813,6 +1860,31 @@ let rec handle_inner ?password ~(handler : handler) request =
   else handle_inner_dispatch ?password ~handler request
 
 and handle_inner_dispatch ?password ~(handler : handler) request =
+  (* cxu front-end adapter (stage 2): root paths the copied
+     cxu web UI owns (/api/session boot shape, /api/providers,
+     preferences, thread-runtime, panel stubs). Taken over
+     ONLY while cxu-web is enabled AND the request carries
+     the cxu credential (x-codex-ui-token header, cxu cookie,
+     or token query); otherwise native opencode routing --
+     including GET /api/session as the session list -- is
+     byte-for-byte unchanged. The adapter reaches ococ
+     handlers through cxu_dispatch, never self-HTTP. *)
+  if
+    Cxu_web.enabled ()
+    && Cxu_web_api.is_cxu_http_path ~method_:request.method_
+         ~path:request.path
+    && Cxu_web_api.credential_ok ~headers:request.headers
+         ~query:request.query
+    && not (request_site_rejected request)
+  then
+    match
+      Cxu_web_api.handle_http (cxu_dispatch handler)
+        ~method_:request.method_ ~path:request.path
+        ~query:request.query ~body:request.body
+    with
+    | Some (status, json) -> json_response ~status json
+    | None -> { status = 404; headers = []; body = "" }
+  else
   (* Web UI before authentication, but API routes win: a path
      the protocol knows is never the shell. Leading duplicate
      slashes collapse in segment matching, as in the original

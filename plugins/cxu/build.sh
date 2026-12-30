@@ -25,4 +25,12 @@ done
 (cd "$stage" && ocamlopt -thread -o "$OLDPWD/frontend$EXE" unix.cmxa threads.cmxa \
   json.ml plugin_sdk.ml split_common.ml frontend.ml)
 chmod +x "frontend$EXE" "cxu$EXE"
+# The cxu web front-end asset is prebuilt (web/build.mjs,
+# bun) and committed; the OCaml build only verifies it is
+# present so package.sh can ship it under web/assets/.
+if [ -f web/assets/index.html ]; then
+  echo "web asset: web/assets/index.html present"
+else
+  echo "build.sh: WARNING web/assets/index.html missing; /cxu-web will 404 until the front-end is built" >&2
+fi
 echo "built: server$EXE tui$EXE frontend$EXE cxu$EXE"
