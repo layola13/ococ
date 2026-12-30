@@ -98,6 +98,11 @@ jobs:
           d=$(mktemp -d)
           tar -xzf release-assets/opencode-linux-x64.tar.gz -C "$d"
           python3 bench/stabcheck.py "$d/opencode" "$d"
+      - name: cxu-web browser boot gate (real serve, DOM render)
+        run: |
+          d=$(mktemp -d)
+          tar -xzf release-assets/opencode-linux-x64.tar.gz -C "$d"
+          python3 bench/cxu_web_boot_check.py "$d/opencode"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x64-release-${{ steps.ver.outputs.version }}

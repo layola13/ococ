@@ -863,6 +863,10 @@ let is_cxu_http_path ~method_ ~path =
   | ("GET" | "PUT" | "PATCH"), "/api/thread-runtime" -> true
   | "GET", "/api/auth/config" -> true
   | "GET", "/api/codex/capabilities" -> true
+  | "GET", "/api/cli/installations" -> true
+  | "GET", "/api/codex/cli-update/status" -> true
+  | "POST", "/api/workspace/git" -> true
+  | "POST", "/api/workspace/code-workspace/read" -> true
   | "GET", "/api/codex/relays" -> true
   | "GET", "/api/projects" -> true
   | "GET", "/api/members" -> true
@@ -1093,6 +1097,53 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                    obj
                      [ ( "enabled",
                          Json.Bool (slug = "opencode-cli") ) ] ) ]) )
+  | "GET", "/api/cli/installations" ->
+      let kind =
+        obj
+          [ ("installations", Json.Array []);
+            ("preferredPath", Json.Null);
+            ("effectivePath", s "") ]
+      in
+      Some
+        ( 200,
+          data
+            (obj
+               [ ("codex", kind); ("claude", kind);
+                 ("opencode", kind) ]) )
+  | "GET", "/api/codex/cli-update/status" ->
+      Some
+        ( 200,
+          data
+            (obj
+               [ ("currentVersion", Json.Null);
+                 ("latestVersion", Json.Null);
+                 ("updateAvailable", Json.Bool false);
+                 ("installCommand", s "");
+                 ("checkedAt", Json.Number "0") ]) )
+  | "POST", "/api/workspace/git" ->
+      Some (200, data (obj []))
+  | "POST", "/api/workspace/code-workspace/read" ->
+      Some
+        ( 200,
+          data
+            (obj
+               [ ("path", s ""); ("cwd", s (Sys.getcwd ()));
+                 ("additionalRoots", Json.Array []) ]) )
+  | "GET", "/api/codex/command-center/group" ->
+      (* boot shape (user 2026-12-30 browser crash): the
+         front-end reconciles snapshot.messages/members on
+         mount; a bare [] made messages undefined and the
+         whole workbench died in render (.map of undefined) *)
+      Some
+        ( 200,
+          data
+            (obj
+               [ ("members", Json.Array []);
+                 ("messages", Json.Array []);
+                 ("latestSequence", Json.Number "0");
+                 ("latestUpdatedAt", Json.Number "0");
+                 ("oldestSequence", Json.Number "0");
+                 ("hasMore", Json.Bool false) ]) )
   | "GET", _ ->
       (* panel stubs: empty shapes, never 500 (docs list) *)
       Some (200, data (Json.Array []))
