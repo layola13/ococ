@@ -642798,5 +642798,796 @@ finish") reqh with
         "Ok[1] Tool_call c1112 f {} native=google={\"thoughtSignature\":\"cs1112\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1112 native=google={\"thoughtSignature\":\"rs1112\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1112\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1113 Ai_core two-hundred-first deep
+     boundary remainder: rotation D1110 Ai_core
+     two-hundredth/D1111 Provider_openai
+     two-hundredth/D1112 Provider_gemini
+     two-hundredth, next Ai_core
+     two-hundred-first, next D1114
+     Provider_openai two-hundred-first;
+     self-take continuation, D1110-D1112 delivered
+     awaiting muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred prior faces still has
+     a full remainder (167/256 values differ
+     from D1110 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1110 with
+     1113/2226 values (gen1113 flips 190/190
+     gen572 pairs forward a->b, same as D1107,
+     opposite D1110 direction; pair142 reverse
+     per D1110 state, see gen1113.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1113 = Ai_core in
+   let module M1113 = Ai_core.Media in
+   let module C1113 = Ai_core.Cache_policy in
+   let js1113 = Json.to_string in
+   let parse1113 s1113 =
+     match Json.parse s1113 with Ok j1113 -> j1113 | Error _ -> failwith s1113
+   in
+   let b1113 = string_of_bool in
+   let mjs1113 =
+     let rec go1113 = function
+       | Message.Null -> "null"
+       | Message.Bool x1113 -> string_of_bool x1113
+       | Message.Int i1113 -> string_of_int i1113
+       | Message.Float f1113 -> string_of_float f1113
+       | Message.String s1113 -> "\"" ^ s1113 ^ "\""
+       | Message.Array xs1113 ->
+           "[" ^ String.concat "," (List.map go1113 xs1113) ^ "]"
+       | Message.Object fs1113 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1113, v1113) -> "\"" ^ k1113 ^ "\":" ^ go1113 v1113) fs1113)
+           ^ "}"
+     in
+     go1113
+   in
+   let fo1113 = function None -> "None" | Some f1113 -> string_of_float f1113 in
+   let hex1113 s1113 =
+     String.concat ""
+       (List.init (String.length s1113)
+          (fun i1113 -> Printf.sprintf "%02x" (Char.code s1113.[i1113])))
+   in
+   let collected1113 = ref [] in
+   let p1113 _label1113 v1113 = collected1113 := v1113 :: !collected1113 in
+  (
+  (* token *)
+  p1113 "sub zero neg" (fo1113 (A1113.subtract_tokens (Some 0.) (Some (-1113.))));
+  p1113 "sub inf neginf" (fo1113 (A1113.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1113 "sub nan" (fo1113 (A1113.subtract_tokens (Some nan) (Some nan)));
+  p1113 "sub tiny" (fo1113 (A1113.subtract_tokens (Some 2226.) (Some 1113.5)));
+  p1113 "sum frac pair" (fo1113 (A1113.sum_tokens [Some 1113.5; Some (-1113.5); None]));
+  p1113 "sum big" (fo1113 (A1113.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1113 "sum two none" (fo1113 (A1113.sum_tokens [None; None]));
+  p1113 "sum cancel" (fo1113 (A1113.sum_tokens [Some 2.113; Some (-1.113); Some 2226.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1113 "visible neg o" (string_of_float (A1113.visible_output_tokens (usage (Some 2226.) (Some 2226.))));
+  p1113 "visible r half" (string_of_float (A1113.visible_output_tokens (usage (Some (-1113.)) (Some 0.))));
+  p1113 "visible neg pos r" (string_of_float (A1113.visible_output_tokens (usage None None)));
+  p1113 "visible none r" (string_of_float (A1113.visible_output_tokens (usage (Some 1113.) (Some (-2226.)))));
+  (* tool result *)
+  p1113 "trv text type" (js1113 (A1113.tool_result_value ~result_type:"error" (Json.String "e1113")));
+  p1113 "trv default type" (js1113 (A1113.tool_result_value (Json.Array [Json.Number "1113"])));
+  p1113 "trv empty type" (js1113 (A1113.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1113 "trv caps error" (js1113 (A1113.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1113 ("is_trv2 "^s) (b1113 (A1113.is_tool_result_value (parse1113 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1113"}|};
+     {|{"type":"content","value":1113}|}; {|{"type":"content","value":[{"type":"file","uri":"u1113"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1113|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1113 ("san2 "^l) (hex1113 (A1113.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1113");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1113 "sanjson str top" (js1113 (A1113.sanitize_json (Json.String "a1113\xed\xb0\x80")));
+  p1113 "sanjson key surrogate" (js1113 (A1113.sanitize_json (Json.Object [("k1113\xed\xa0\x80",Json.String "v1113")])));
+  p1113 "sanjson nested arr" (js1113 (A1113.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1113",Json.Array [Json.Object [("c1113",Json.String "\xed\xb0\x801113")]])]])])));
+  (* allow *)
+  p1113 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1113.Allow.atom lor A1113.Allow.collection) (A1113.Allow.all land A1113.Allow.special) (A1113.Allow.bool land A1113.Allow.str) (lnot 1113) (A1113.Allow.infinity land A1113.Allow.neg_infinity) (A1113.Allow.arr lor A1113.Allow.obj) (A1113.Allow.num land A1113.Allow.bool) (A1113.Allow.str lor A1113.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1113 ("repair2 "^String.escaped s) (String.escaped (A1113.repair_json s)))
+    [{|{"i":1113,}|}; "{'j':2226}"; {|"\udc00\ud800"|}; {|"\u1113"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1113 (match allow with None -> A1113.parse_partial s | Some a -> A1113.parse_partial ~allow:a s)
+    with A1113.Partial_json m -> "Partial:"^m | A1113.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1113 ("pp2 "^String.escaped s) (pp s))
+    ["0x1113"; "[1113,2226)"; {|{"a":1113)}|}; "\"x1113\"z"; "[1113:2226]"; "null1113"; "true1113"; "false1113";
+     "[.1113]"; "+1113"; "1113e+"; ".1113"; "\"t1113"; "[1113,2226;]"; {|{'a':1113}|};
+     "[1113e999]"; "\t[1113]\r"];
+  p1113 "pp allow num str2" (pp ~allow:A1113.Allow.num "true");
+  p1113 "pp allow str num2" (pp ~allow:A1113.Allow.str "null");
+  p1113 "pp allow arr obj2" (pp ~allow:A1113.Allow.arr "{\"a\":1113}");
+  p1113 "pp allow obj arr2" (pp ~allow:A1113.Allow.obj "\"s1113\"");
+  p1113 "pp allow inf neg2" (pp ~allow:A1113.Allow.infinity "-Infinity");
+  p1113 "pp allow neginf pos2" (pp ~allow:A1113.Allow.neg_infinity "Infinity");
+  p1113 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1113 "pp allow atom arr2" (pp ~allow:A1113.Allow.atom "{\"a\":1113}");
+  (* merge *)
+  p1113 "merge patch scalar over obj" (js1113 (A1113.merge_json (parse1113 {|{"a":1113}|}) (parse1113 {|{"a":{"b":2226}}|})));
+  p1113 "merge arr over arr" (js1113 (A1113.merge_json (parse1113 {|{"a":[1113]}|}) (parse1113 {|{"a":1113}|})));
+  p1113 "merge empty obj patch" (js1113 (A1113.merge_json (parse1113 {|{"a":1113}|}) (parse1113 {|{}|})));
+  p1113 "merge null base" (js1113 (A1113.merge_json Json.Null (parse1113 {|{"a":1113}|})));
+  p1113 "merge deep keep sibling" (js1113 (A1113.merge_json (parse1113 {|{"a":{"b":1113,"c":2226}}|}) (parse1113 {|{"a":{"c":3339}}|})));
+  p1113 "merge when in patch only" (js1113 (A1113.merge_json (parse1113 {|{"when":{"x":1113},"a":1113}|}) (parse1113 {|{"a":2226}|})));
+  p1113 "merge num base obj patch" (js1113 (A1113.merge_json (Json.String "s1113") (parse1113 {|{"a":1113}|})));
+  (* cost_matches *)
+  let cm w facts = match A1113.cost_matches (parse1113 w) facts with None -> "None" | Some v -> b1113 v in
+  p1113 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1113 "cm all both true" (cm {|{"all":[{"x":{"equals":1113}},{"y":{"equals":2226}}]}|} [("x",A1113.Fact_number 1113.);("y",A1113.Fact_number 1113.)]);
+  p1113 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1113}},{"y":{"equals":2226}}]}|} [("y",A1113.Fact_number 2226.)]);
+  p1113 "cm not missing" (cm {|{"not":{"x":{"equals":1113}}}|} [("x",A1113.Fact_number 1113.)]);
+  p1113 "cm not scalar" (cm {|{"not":"x1113"}|} []);
+  p1113 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1113.Fact_number 1113.)]);
+  p1113 "cm equals num vs str" (cm {|{"x":{"equals":1113}}|} [("x",A1113.Fact_string "1113")]);
+  p1113 "cm in nums" (cm {|{"x":{"in":[1113,2226]}}|} [("x",A1113.Fact_number 2226.)]);
+  p1113 "cm lt str bound" (cm {|{"x":{"lt":1113}}|} [("x",A1113.Fact_number 1113.)]);
+  p1113 "cm gte eq bound" (cm {|{"x":{"gte":2226}}|} [("x",A1113.Fact_number 1113.)]);
+  p1113 "cm lte over" (cm {|{"x":{"lte":2226}}|} [("x",A1113.Fact_number 2226.)]);
+  p1113 "cm unknown key cond" (cm {|{"x":{"neq":1113}}|} [("x",A1113.Fact_number 2226.)]);
+  (* override/factor *)
+  p1113 "override overrides null" (js1113 (A1113.cost_override (parse1113 {|{"price":1113,"overrides":null}|}) []));
+  p1113 "override string item" (js1113 (A1113.cost_override (parse1113 {|{"price":1113,"overrides":["x1113"]}|}) []));
+  p1113 "override no when match" (js1113 (A1113.cost_override (parse1113 {|{"price":1113,"overrides":[{"when":{"x":{"equals":1}},"price":2226},{"price":3339}]}|}) []));
+  p1113 "override when missing fact" (js1113 (A1113.cost_override (parse1113 {|{"price":1113,"overrides":[{"when":{"x":{"equals":1113}},"price":2226},{"price":3339}]}|}) []));
+  let cf f path = string_of_float (A1113.cost_factor_at (parse1113 f) path) in
+  p1113 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1113 "cf deep num" (cf {|{"a":{"b":2226}}|} ["a";"b"]);
+  p1113 "cf scalar mid path" (cf {|{"a":1113}|} ["a";"b"]);
+  p1113 "cf numeric string" (cf {|{"a":"x1113"}|} ["a"]);
+  p1113 "cf empty path obj" (cf {|1113|} []);
+  p1113 "cf arr leaf" (cf {|{"a":[1113,2226]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1113.estimate_cost (parse1113 cost) u facts) in
+  let u = A1113.empty_cost_usage in
+  p1113 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2226.; cache_read_input_tokens=Some 2226.} []);
+  p1113 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1113 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1113.; reasoning_tokens=Some 2226.} []);
+  p1113 "est websearch zero" (est {|{"webSearch":{"price":1113}}|} {u with web_searches=Some 2.} []);
+  p1113 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1113}]}|}
+    {u with input_tokens=Some 1113.} [("x",A1113.Fact_number 1.)]);
+  p1113 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1113}}}|} {u with media=[("audio","input",[("seconds",2226.)])]} []);
+  p1113 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1113000.; input_tokens=Some 2226.} []);
+  p1113 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1113.Fact_string s->s|A1113.Fact_number n->string_of_float n|A1113.Fact_bool x->b1113 x))
+    (A1113.cost_facts ~usage:usg ~body:(parse1113 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1113 "facts tier string" (facts {|{"service_tier":"flex1113","speed":"fast1113"}|} Turn.empty_usage None);
+  p1113 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1113 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2226.; cacheReadInputTokens=Some 2226.} None);
+  p1113 "trim no slash" (String.escaped (A1113.trim_base_url "http://h1113/api/"));
+  p1113 "trim empty" (String.escaped (A1113.trim_base_url "/"));
+  p1113 "encode reserved" (A1113.encode_uri_component "a+b=c&d");
+  p1113 "encode tilde bang" (A1113.encode_uri_component "!1113*()");
+  p1113 "encode space pct" (A1113.encode_uri_component "x@y:z1113");
+  List.iter (fun s -> p1113 ("valid2 "^s) (b1113 (A1113.valid_url s)))
+    ["http://h1113:80/x"; "wss://h/x1113"; "https://h/%2"; "http://h1113-";
+     "https://h/p#1113"; "http://[::1]"; "http://h:0"; "http://.h1113"];
+  p1113 "query append second" (A1113.apply_query "http://h/p#frag" [("z",["1113"])]);
+  p1113 "query empty val" (A1113.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1113 "query dup keys list" (A1113.apply_query "http://h/p?a=0" [("a",["1113";"2226"])]);
+  p1113 "query multi vals2" (A1113.apply_query "http://h/p" [("a",[]);("b",["1113"])]);
+  p1113 "render slash path" (match A1113.endpoint_render ~base_url:"http://h/api/" ~path:"v1113" () with Ok s->s|Error e->e);
+  p1113 "render query list" (match A1113.endpoint_render ~base_url:"http://h/" ~path:"/v1113" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1113 "render no base path" (match A1113.endpoint_render ~base_url:"" ~path:"/v1113" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1113.history_message = { role; content } in
+  let call id name ns pe = A1113.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1113.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1113.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1113.History_text t -> "text:"^t | A1113.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1113.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1113 r.result | A1113.History_file j -> "file:"^js1113 j) m.content)^"]") msgs) in
+  let txt v = parse1113 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1113 "norm call result same msg" (show (A1113.normalize_tool_history [msg "assistant" [A1113.History_text "first1113"]; msg "assistant" [call "c1113" "f1113" None false];
+    msg "tool" [res "c1113" "f1113" None false (txt "ok1113")]]));
+  p1113 "norm pe call only" (show (A1113.normalize_tool_history [msg "assistant" [call "1113" "h1113" (Some "ns1113") true]; msg "tool" [res "1113" "h1113" (Some "ns1113") true (txt "ok1113")]]));
+  p1113 "norm dup result" (show (A1113.normalize_tool_history [msg "assistant" [call "1113" "f" None false; call "2226" "g" None true];
+    msg "tool" [res "1113" "f" None false (txt "a1113"); res "2226" "g" None true (txt "dup1113")]]));
+  p1113 "norm system only" (show (A1113.normalize_tool_history [msg "system" [A1113.History_text "dev1113"]]));
+  p1113 "norm file part" (show (A1113.normalize_tool_history [msg "user" [A1113.History_file (parse1113 {|{"uri":"u1113.png","mime":"image/png"}|})]]));
+  p1113 "norm ns mismatch" (show (A1113.normalize_tool_history [msg "assistant" [call "1113" "f" (Some "a1113") false];
+    msg "tool" [res "1113" "f" None false (txt "x1113")]]));
+  p1113 "norm assistant mid" (show (A1113.normalize_tool_history [msg "assistant" [A1113.History_text "mid1113"]; msg "tool" [res "1113" "f" None false (txt "x1113")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1113.Fold_text t -> "T:"^t.text | A1113.Fold_reasoning r -> "R:"^r.text
+    | A1113.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1113.Fold_tool_result r -> "Res:"^r.id
+    | A1113.Fold_compaction c -> "Comp:"^c.provider) (A1113.fold_content st)) in
+  let fold evs = let st = A1113.fold_empty () in List.iter (fun e -> ignore (A1113.fold_reduce st e)) evs; st in
+  p1113 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1113";text="a1113";native=None};
+    Turn.Reasoning_delta{id="2226";text="r1113";native=None}; Turn.Text_delta{id="1113";text="b1113";native=None}]));
+  p1113 "fold complete stop" (match A1113.fold_complete (fold [Turn.Text_delta{id="1";text="yo1113";native=None};
+    Turn.Text_delta{id="1";text="more1113";native=None}]) with Some _ -> "some" | None -> "none");
+  p1113 "fold partial reasoning" (match A1113.partial_of_fold (fold [Turn.Reasoning_delta{id="1113";text="part1113";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1113 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1113a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1113b";name="g1113";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1113.fold_tool_call) -> c.id) (A1113.fold_tool_calls st)));
+  p1113 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1113 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1113";native=None}]));
+  p1113 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1113 = A1113.Auth in
+  p1113 "secret placeholder2" (b1113 (A1113.Secret.is_placeholder (A1113.Secret.make "placeholder1113")) ^ b1113 (A1113.Secret.is_placeholder (A1113.Secret.make ""))
+    ^ A1113.Secret.to_string (A1113.Secret.make "sk-1113") ^ js1113 (A1113.Secret.to_json (A1113.Secret.make "sk-1113")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1113.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1113 "auth get header exact" (match Au1113.get_header [("X-A","1113");("x-a","2226")] "x-a" with Some v -> v | None -> "none");
+  p1113 "auth set replace dup" (hdrs (Au1113.set_header [("X-A","1113");("x-a","2226")] "X-A" "3339"));
+  p1113 "auth remove exact" (hdrs (Au1113.remove_header [("X-A","1113");("X-B","2226")] "x-b"));
+  p1113 "auth bearer value" (apply (Au1113.bearer "tok1113") []);
+  p1113 "auth header empty name" (apply (Au1113.header "X-1113" "") []);
+  p1113 "auth api_key env first" (apply (Au1113.from_authentication ~env:(fun n -> if n="K2" then Some "v1113" else None) (Au1113.api_key ["K1";"K2"]) None) []);
+  p1113 "auth api_key env none" (apply (Au1113.from_authentication ~env:(fun _ -> Some "env1113") (Au1113.api_key ["K1113"]) None) []);
+  p1113 "auth api_key explicit none" (apply (Au1113.from_authentication ~env:(fun _ -> Some "env1113") (Au1113.api_key ["K"]) (Some (Some "tok1113"))) []);
+  p1113 "auth custom error" (apply (Au1113.custom (fun hs -> Ok hs)) [("a1113","b1113")]);
+  p1113 "auth and_then both ok" (apply (Au1113.and_then (Au1113.header "a" "1113") (Au1113.header "a" "2226")) []);
+  p1113 "auth or_else second" (apply (Au1113.or_else (Au1113.custom (fun _ -> Error (Au1113.missing "x1113"))) (Au1113.header "c" "2226")) []);
+  p1113 "auth to_ai_error named" (let (t,m) = Au1113.to_ai_error (Au1113.missing "K1113") in t^":"^m);
+  p1113 "auth config env set" (apply (Au1113.credential_bearer (Au1113.config ~env:(fun _ -> Some "env1113") "K1113")) []);
+  (* media *)
+  p1113 "kind forms4" (String.concat "," (List.map M1113.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1113 ("detect2 "^l) (match M1113.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1113","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1113 ("ext2 "^s) (match M1113.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1113 "filetype upper ext" (match M1113.file_media_type "junk1113" "photo1113.PNG" with Some t -> t | None -> "none");
+  p1113 "filetype dotfile" (match M1113.file_media_type "junk1113" "noext1113" with Some t -> t | None -> "none");
+  let asset a = a.M1113.media_type ^ "|" ^ (match a.M1113.source with M1113.Bytes r -> "bytes:"^hex1113 r.data | M1113.Base64 r -> "b64:"^r.data | M1113.Url r -> "url:"^r.url | M1113.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1113.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1113 ("dataurl4 "^s) (tryasset (fun () -> M1113.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1113 "parse data url b64" (match M1113.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1113 ("isb64d "^String.escaped s) (b1113 (M1113.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1113 ("decodeheadd "^String.escaped s) (hex1113 (M1113.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1113 "b64 encode3" (String.concat "," (List.map M1113.base64_encode [""; "a"; "ab"; "\x00\x01"; "2226"]));
+  p1113 "make string url" (tryasset (fun () -> M1113.make (M1113.String_input "https://h/x1113.jpg")));
+  p1113 "make bytes png" (tryasset (fun () -> M1113.make (M1113.Bytes_input "GIF89a1113")));
+  p1113 "image data url" (tryasset (fun () -> M1113.image (M1113.String_input "https://h/x1113.mp4")));
+  p1113 "inline bytes2" (match M1113.inline (M1113.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1113 "inline url" (match M1113.inline (M1113.url ~media_type:"video/mp4" "https://h/i1113.mp4") with Some _ -> "some" | None -> "none");
+  p1113 "is_image forms2" (String.concat "," (List.map (fun mt -> b1113 (M1113.is_image_asset (M1113.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1113 "source b64 json" (js1113 (M1113.source_to_json (M1113.Base64 {data="QQ==";media_type="image/gif"})));
+  p1113 "source ref json" (js1113 (M1113.source_to_json (M1113.Ref {provider="openai";id="f1113";media_type=Some "image/png"})));
+  p1113 "source of json ref" (match M1113.source_of_json (parse1113 {|{"type":"url","url":"https://h/z1113.png"}|}) with Some s -> js1113 (M1113.source_to_json s) | None -> "none");
+  p1113 "asset json plain" (js1113 (M1113.asset_to_json (M1113.bytes ~media_type:"image/gif" "GIF89a")));
+  p1113 "local https ok" (match M1113.local_file_rejection (M1113.url "file:///tmp/x1113.png") with Some m -> m | None -> "none");
+  p1113 "expires set" (fo1113 (M1113.expires_at (M1113.url ~expires_at:1113. "https://h/x")));
+  p1113 "from tool file https" (asset (M1113.from_tool_file ~uri:"https://h/t1113.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1113.No_explicit -> "none" | C1113.Explicit_all -> "all" | C1113.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1113 ("gateway4 "^s) (expl (C1113.gateway_cache s)))
+    ["anthropic/claude-1113"; "azure/gpt-1113"; "vertex/gemini-1113"; "cohere/x1113"; "xai/x1113"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1113.r_tools r.C1113.r_system
+    (match r.C1113.r_messages with None -> "none" | Some C1113.Latest_user_message -> "user" | Some C1113.Latest_assistant -> "asst" | Some (C1113.Tail n) -> "tail"^string_of_int n) in
+  p1113 "resolve object tail" (resolved (C1113.resolve (Some (C1113.Object {tools=Some true;system=Some true;messages=Some (Some (C1113.Tail 0));ttl=Some "1h"}))));
+  p1113 "resolve object none-msg" (resolved (C1113.resolve (Some (C1113.Object {tools=Some true;system=Some true;messages=Some (Some C1113.Latest_assistant);ttl=Some "24h"}))));
+  p1113 "resolve absent" (resolved (C1113.resolve None));
+  p1113 "select no-explicit auto" (resolved (C1113.select_policy C1113.No_explicit None));
+  p1113 "select targets auto2" (resolved (C1113.select_policy (C1113.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1113.part = { kind; cache } in
+  let hint ttl : C1113.hint = { ttl } in
+  let req tools system messages cache explicit : C1113.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1113:C1113.part) = p1113.kind^(match p1113.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1113.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1113.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1113.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1113.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1113.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1113.messages)^"]" in
+  let msgc role kinds : C1113.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1113 "cache auto tools sys" (showreq (C1113.apply (req [C1113.Tool{name="b1113";cache=None};C1113.Namespace{name="ns1113";tools=[C1113.Tool{name="a1113";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1113.Auto) C1113.Explicit_all)));
+  p1113 "cache manual tool hint2" (showreq (C1113.with_manual (req [C1113.Tool{name="t1113";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1113.Explicit_all)
+    {C1113.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1113 "cache manual mixed oob" (showreq (C1113.with_manual (req [] [] [] None C1113.Explicit_all)
+    {C1113.tool_hints=[(-1,hint None)];system_hints=[(1113,hint None)];message_hints=[((0,1113),hint None)]}));
+  p1113 "breakpoints cap0" (let bp = C1113.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1113.max_breakpoints);
+  p1113 "cache control hint5m" (let bp = C1113.new_breakpoints () in
+    match C1113.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1113 j | None -> "none");
+  p1113 "cache control drain" (let bp = C1113.new_breakpoints ~cap:2 () in
+    let first = C1113.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1113.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1113 "places none policy" (b1113 (C1113.places_markers (req [] [] [] None C1113.No_explicit)));
+  p1113 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1113 v) (C1113.openai_ttl_fields C1113.Explicit_all (Some (C1113.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1113 "manual of applied2" (let r = C1113.apply (req [C1113.Tool{name="t1113";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1113.Auto) C1113.Explicit_all) in
+    let m = C1113.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1113 "partial to json2" (js1113 (A1113.partial_to_json {A1113.text=""}));
+  p1113 "partial of json text" (match A1113.partial_of_json (parse1113 {|{"text":"hi1113"}|}) with Some x -> x.text | None -> "none");
+  p1113 "partial of json scalar" (match A1113.partial_of_json (parse1113 {|{"text":1113}|}) with Some x -> x.text | None -> "none");
+  p1113 "with partial set" (let e = {A1113.reason_tag="Y1113";message="m1113";partial=None} in
+    match (A1113.with_partial e (Some {A1113.text=""})).partial with Some x -> x.text | None -> "none");
+  p1113 "with partial keep" (let e = {A1113.reason_tag="Y1113";message="m1113";partial=Some {A1113.text=""}} in
+    match (A1113.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1113 = A1113.Extraction in
+  p1113 "ext consts2" (E1113.provider ^ "|" ^ E1113.route_name ^ "|" ^ string_of_int (List.length E1113.answer_types));
+  p1113 "ext endpoint plain" (E1113.endpoint_path "/a/b1113/" ^ "|" ^ E1113.endpoint_path "");
+  p1113 "ext body plain" (js1113 (E1113.body ~model_id:"m1113" ~input:"" ~fields:[] ()));
+  p1113 "ext validate bogus" (match E1113.validate_fields [("f1113", parse1113 {|{"type":"bogus1113"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1113 "ext is answer3" (String.concat "," (List.map (fun t -> b1113 (E1113.is_answer_type t)) ["boolean";"estimate";"bogus1113";""]));
+  let dec t s = match E1113.decode_answer t (parse1113 s) with Ok j -> js1113 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1113 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1113}|}); ("number",{|{"value":"1113"}|});
+     ("date",{|{"value":1113}|}); ("list",{|{"value":"x1113"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1113.decode_response ~fields (parse1113 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1113 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1113 u.inputTokens^"/"^fo1113 u.outputTokens^"/"^fo1113 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1113 "ext resp two fields" (resp [("f",parse1113 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1113"}}}}|});
+  p1113 "ext resp extra answer" (resp [("f",parse1113 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1113}}}}|});
+  p1113 "ext resp empty env" (resp [("f",parse1113 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1113 = A1113.Compaction in
+  p1113 "comp part full" (match Cp1113.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1113");("encrypted",Message.String "enc1113")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1113 "comp part summary only2" (match Cp1113.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1113")]) with
+    Some c -> c.provider | None -> "none");
+  p1113 "comp part null" (match Cp1113.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1113 "comp resp with usage" (match Cp1113.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1113 (u <> None) | None -> "none");
+  p1113 "comp resp scalar" (match Cp1113.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1113 "comp can forms2" (String.concat "," (List.map (fun m -> b1113 (Cp1113.can_compact ?mechanism:m Cp1113.no_compact_api))
+    [Some "endpoint"; Some "trigger1113"; Some ""]));
+  p1113 "comp unsupported trigger2" (match Cp1113.unsupported_compaction ~provider:"p1113" ~route:"r1113" ~mechanism:"endpoint1113" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1113 "comp unsupported endpoint2" (match Cp1113.unsupported_compaction ~provider:"p1113" ~route:"r1113" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1113 = A1113.Request_encoding in
+  p1113 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1113.of_string s with Some e -> Re1113.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1113 "enc threshold2" (string_of_int (Re1113.fast_gzip_threshold / 1113));
+  p1113 "enc headers gzip" (let (hs, body) = Re1113.headers ~encoding:Re1113.Zstd "hi1113" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1113 "enc compress small" (match Re1113.compress "x1113" (Some Re1113.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1113 "enc compress none enc" (match Re1113.compress "x1113" (Some Re1113.None_encoding) with Some _ -> "some" | None -> "none");
+  p1113 "enc decompress plain" (match Re1113.decompress Re1113.Gzip "not-gzip1113" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1113 = A1113.Route_adapter in
+  let proto : (Json.t, string, int) R1113.protocol = { id="p1113";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1113.http ~name:"n1113" ~kind:"k1113" ~protocol:proto ~path:"v1113" in
+  let model = { R1113.id="m1113"; provider="prov1113"; api } in
+  let reqh = R1113.request ~model:{model with api=R1113.with_base_url api "http://h/base1113/"} ~prompt:"hi1113" in
+  p1113 "route compile slash" (match R1113.compile reqh with Ok pr -> pr.url ^ " " ^ js1113 pr.body | Error e -> e.message);
+  p1113 "route terminal ok" (match R1113.require_terminal ~route:"r1113"
+      [Turn.Text_delta{id="1";text="hi1113";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1113 "route terminal no finish" (match R1113.require_terminal ~route:"r1113"
+      [Turn.Text_delta{id="1";text="hi1113";native=None}; Turn.Text_delta{id="2";text="more1113";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1113 "route stream empty" (match R1113.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1113 "route generate finish2" (match R1113.generate ~send:(fun ~url:_ ~body:_ -> "a1113\nb1113\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1113 = List.rev !collected1113 in
+   let slice1113 a1113 b1113 =
+     List.filteri (fun i1113 _ -> i1113 >= a1113 && i1113 < b1113) all1113
+   in
+   check "D1113 1 token sub sum"
+     (slice1113 0 8 =
+      [
+        "1113.";
+        "0.";
+        "nan";
+        "1112.5";
+        "0.";
+        "-inf";
+        "None";
+        "2227." ])
+   ;
+   check "D1113 2 visible tool-result"
+     (slice1113 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3339.";
+        "{\"type\":\"error\",\"value\":\"e1113\"}";
+        "{\"type\":\"json\",\"value\":[1113]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1113 3 is-value sanitize"
+     (slice1113 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1113 4 sanitize json allow repair"
+     (slice1113 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1113 5 repair parse-partial"
+     (slice1113 32 40 =
+      [
+        "780d0a7931313133";
+        "0b1b";
+        "e29da4";
+        "\"a1113\239\191\189\"";
+        "{\"k1113\239\191\189\":\"v1113\"}";
+        "{\"a\":[{\"b1113\":[{\"c1113\":\"\239\191\1891113\"}]}]}";
+        "511 496 0 -1114 0 12 0 13";
+        "{\\\"i\\\":1113,}" ])
+   ;
+   check "D1113 6 parse-partial shapes"
+     (slice1113 40 48 =
+      [
+        "{'j':2226}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1113\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1113]";
+        "{}" ])
+   ;
+   check "D1113 7 parse-partial allow merge"
+     (slice1113 48 56 =
+      [
+        "\"x1113\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1113" ])
+   ;
+   check "D1113 8 merge cost-matches"
+     (slice1113 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1113\"";
+        "[1113]";
+        "{}";
+        "[1113e999]";
+        "[1113]";
+        "true";
+        "null" ])
+   ;
+   check "D1113 9 cost-matches ops"
+     (slice1113 64 72 =
+      [
+        "{\"a\":1113}";
+        "\"s1113\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1113}";
+        "{\"a\":{\"b\":2226}}";
+        "{\"a\":1113}" ])
+   ;
+   check "D1113 10 override factor"
+     (slice1113 72 80 =
+      [
+        "{\"a\":1113}";
+        "{\"a\":1113}";
+        "{\"a\":{\"b\":1113,\"c\":3339}}";
+        "{\"when\":{\"x\":1113},\"a\":2226}";
+        "{\"a\":1113}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1113 11 factor estimate"
+     (slice1113 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1113 12 estimate facts trim encode"
+     (slice1113 88 96 =
+      [
+        "false";
+        "{\"price\":1113,\"overrides\":null}";
+        "{\"price\":1113,\"overrides\":[\"x1113\"]}";
+        "{\"price\":1113,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2226},{\"price\":3339}]}";
+        "{\"price\":1113,\"overrides\":[{\"when\":{\"x\":{\"equals\":1113}},\"price\":2226},{\"price\":3339}]}";
+        "1.";
+        "2226.";
+        "1113." ])
+   ;
+   check "D1113 13 encode valid-url"
+     (slice1113 96 104 =
+      [
+        "1.";
+        "1113.";
+        "1.";
+        "0.";
+        "0.";
+        "2226.";
+        "2.226";
+        "2226." ])
+   ;
+   check "D1113 14 valid-url query endpoint"
+     (slice1113 104 112 =
+      [
+        "2477538.";
+        "1113.";
+        "inf";
+        "serviceTier=flex1113,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2226.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1113/api";
+        "" ])
+   ;
+   check "D1113 15 endpoint normalize"
+     (slice1113 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1113*()";
+        "x%40y%3Az1113";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1113 16 normalize fold"
+     (slice1113 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1113";
+        "http://h/p?b=";
+        "http://h/p?a=1113&a=2226";
+        "http://h/p?b=1113";
+        "http://h/apiv1113" ])
+   ;
+   check "D1113 17 fold secret auth"
+     (slice1113 128 136 =
+      [
+        "http://h/v1113?";
+        "InvalidRequest: Invalid request URL: /v1113";
+        "assistant:[text:first1113] | assistant:[call:c1113/f1113] | tool:[res:c1113/f1113={\"type\":\"text\",\"value\":\"ok1113\"}]";
+        "assistant:[call:1113/h1113] | tool:[res:1113/h1113={\"type\":\"text\",\"value\":\"ok1113\"}]";
+        "assistant:[call:1113/f,call:2226/g] | tool:[res:1113/f={\"type\":\"text\",\"value\":\"a1113\"},res:2226/g={\"type\":\"text\",\"value\":\"dup1113\"}]";
+        "system:[text:dev1113]";
+        "user:[file:{\"uri\":\"u1113.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1113/f] | tool:[res:1113/f={\"type\":\"text\",\"value\":\"x1113\"}]" ])
+   ;
+   check "D1113 18 auth headers api-key"
+     (slice1113 136 144 =
+      [
+        "assistant:[text:mid1113] | tool:[res:1113/f={\"type\":\"text\",\"value\":\"x1113\"}]";
+        "T:a1113b1113,R:r1113";
+        "none";
+        "None";
+        "t1113a,t1113b";
+        "";
+        "T:ab1113";
+        "R:r" ])
+   ;
+   check "D1113 19 auth custom media kind"
+     (slice1113 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1113";
+        "x-a=3339";
+        "X-A=1113";
+        "Ok authorization=Bearer tok1113";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1113";
+        "Ok authorization=Bearer env1113" ])
+   ;
+   check "D1113 20 media detect extension"
+     (slice1113 152 160 =
+      [
+        "Ok authorization=Bearer tok1113";
+        "Ok a1113=b1113";
+        "Ok a=2226";
+        "Ok c=2226";
+        "Authentication:Missing auth credential: K1113";
+        "Ok authorization=Bearer env1113";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1113 21 media data-url base64"
+     (slice1113 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1113 22 base64 make inline"
+     (slice1113 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1113 23 inline source asset"
+     (slice1113 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1113 24 asset gateway resolve"
+     (slice1113 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjIyNg==";
+        "application/octet-stream|url:https://h/x1113.jpg";
+        "image/gif|bytes:47494638396131313133";
+        "application/octet-stream|url:https://h/x1113.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1113 25 resolve select cache"
+     (slice1113 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1113\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1113.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1113.";
+        "audio/mpeg|url:https://h/t1113.mp3";
+        "all" ])
+   ;
+   check "D1113 26 cache manual breakpoints"
+     (slice1113 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1113 27 breakpoints places partial"
+     (slice1113 208 216 =
+      [
+        "false true none";
+        "tools[b1113,ns1113(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1113] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1113 28 partial extraction"
+     (slice1113 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1113";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1113 29 extraction decode response"
+     (slice1113 224 232 =
+      [
+        "//a/b1113/|/";
+        "{\"model\":\"m1113\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1113 30 compaction encoding"
+     (slice1113 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1113\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1113/-";
+        "none";
+        "none" ])
+   ;
+   check "D1113 31 encoding route"
+     (slice1113 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1113";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1884";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1113 32 route terminal stream"
+     (slice1113 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1113/v1113 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
