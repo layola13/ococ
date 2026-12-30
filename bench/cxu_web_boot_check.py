@@ -6,12 +6,13 @@ against mock APIs).
 
 Starts the real binary's serve with an isolated HOME, the
 repo's copied cxu front-end asset installed as the cxu
-plugin, then loads /cxu-web in a DOM (jsdom, real HTTP to
-the real serve -- no mocked API shapes) and asserts the
+plugin, then loads /cxu-web in a real Chromium browser (Playwright,
+real HTTP to the real serve -- no mocked API shapes, user
+2026-12-30: use the real browser, not jsdom) and asserts the
 workbench main UI renders with no error boundary.
 
 Usage: python3 bench/cxu_web_boot_check.py <path-to-opencode>
-Requires node + npm (jsdom installed into a temp dir).
+Requires node + npm (playwright-core + chromium installed into a temp dir).
 Exit 0 only if main UI markers render and no UI-RENDER /
 could-not-start text appears.
 """
@@ -19,46 +20,28 @@ import json, os, shutil, socket, subprocess, sys, tempfile, time
 import urllib.request
 
 BOOT_MJS = r"""
-import { JSDOM, VirtualConsole } from "jsdom";
+import { chromium } from "playwright-core";
 const base = process.argv[2], token = process.argv[3];
-let res = await fetch(`${base}/cxu-web?token=${token}`, { redirect: "manual" });
-const cookie = (res.headers.getSetCookie?.() || []).map(c => c.split(";")[0]).join("; ");
-if (!cookie) { console.log("BOOT FAIL: no session cookie from token entry"); process.exit(1); }
-res = await fetch(`${base}/cxu-web`, { headers: { cookie } });
-const html = await res.text();
-const vc = new VirtualConsole(); const errors = [];
-vc.on("jsdomError", e => errors.push(String(e.detail?.stack || e.message)));
-vc.on("error", (...a) => errors.push(a.map(x => x?.stack || String(x)).join(" | ")));
-const dom = new JSDOM(html, { url: `${base}/cxu-web`, runScripts: "dangerously",
-  resources: "usable", pretendToBeVisual: true, virtualConsole: vc,
-  beforeParse(window) {
-    window.matchMedia = window.matchMedia || (q => ({ matches: false, media: q,
-      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
-    window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-    window.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
-    window.scrollTo = () => {};
-    window.HTMLCanvasElement.prototype.getContext = () => null;
-    window.fetch = (url, opts = {}) => {
-      const u = new URL(url, base).toString();
-      opts.headers = { ...(opts.headers || {}), cookie }; delete opts.signal;
-      return fetch(u, opts);
-    };
-    window.WebSocket = WebSocket;
-  } });
-const deadline = Date.now() + 30000; let text = "";
-while (Date.now() < deadline) {
-  await new Promise(r => setTimeout(r, 1000));
-  const root = dom.window.document.getElementById("root");
-  text = (root?.textContent || "").replace(/\s+/g, " ");
-  if (/could not start|UI-RENDER/.test(text)) break;
-  if (text.includes("New Chat") && text.includes("What should we build?")) break;
-}
-console.log("ROOT:", text.slice(0, 600));
-const bad = /could not start|UI-RENDER|Cannot read properties/.test(text)
+const browser = await chromium.launch({ args: ["--no-sandbox"] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on("pageerror", e => errors.push("pageerror: " + e.message));
+page.on("console", m => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+await page.goto(`${base}/cxu-web?token=${token}`, { waitUntil: "domcontentloaded", timeout: 60000 });
+await page.waitForFunction(() => {
+  const t = document.getElementById("root")?.textContent || "";
+  return t.includes("What should we build?") || t.includes("could not start");
+}, { timeout: 45000 }).catch(() => {});
+await page.waitForTimeout(3000);
+const text = await page.evaluate(() =>
+  (document.getElementById("root")?.textContent || "").replace(/\s+/g, " ").slice(0, 800));
+console.log("ROOT:", text);
+const bad = /could not start|UI-RENDER/.test(text)
   || errors.some(e => /UI-RENDER|Cannot read properties|is not defined/.test(e));
 const ok = !bad && text.includes("New Chat") && text.includes("What should we build?");
-console.log(ok ? "BOOT OK" : "BOOT FAIL");
-if (!ok) console.log("ERRORS:", errors.slice(0, 5).join("\n---\n"));
+console.log(ok ? "BOOT OK (real chromium)" : "BOOT FAIL");
+if (!ok) console.log("ERRORS:", errors.slice(0, 5).join("\n"));
+await browser.close();
 process.exit(ok ? 0 : 1);
 """
 
@@ -99,10 +82,13 @@ def main():
         with open(os.path.join(js, "boot.mjs"), "w") as f: f.write(BOOT_MJS)
         subprocess.run(["npm", "init", "-y"], cwd=js, check=True,
                        stdout=subprocess.DEVNULL)
-        subprocess.run(["npm", "i", "jsdom", "--no-audit", "--no-fund"],
+        subprocess.run(["npm", "i", "playwright-core", "--no-audit", "--no-fund"],
                        cwd=js, check=True, stdout=subprocess.DEVNULL)
+        benv = dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=os.path.join(tmp, "browsers"))
+        subprocess.run(["npx", "playwright-core", "install", "chromium-headless-shell"],
+                       cwd=js, check=True, env=benv, stdout=subprocess.DEVNULL)
         r = subprocess.run(["node", "boot.mjs", f"http://127.0.0.1:{port}", token],
-                           cwd=js, timeout=120)
+                           cwd=js, timeout=180, env=benv)
         return r.returncode
     finally:
         proc.terminate()
