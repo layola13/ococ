@@ -87,4 +87,40 @@ let () =
   check "list nul suffix status" (r.Http_server.status = 500);
   let r = call "GET" "/api/fs/list" () in
   check "list ok" (r.Http_server.status = 200);
+  (* fs.list ListQuery decode: path is an optional String scalar
+     after location, so bracket keys fail Expected string at
+     ["path"] like a repeated key; a scalar location error
+     (earlier field) beats the path error. Legal single path,
+     location[directory] and unknown keys still list. *)
+  List.iter
+    (fun path ->
+      let r = call "GET" path () in
+      check ("list bracket path status " ^ path)
+        (r.Http_server.status = 400);
+      check ("list bracket path body " ^ path)
+        (contains r.Http_server.body
+           "Expected string\\n  at [\\\"path\\\"]"))
+    [ "/api/fs/list?path[]=.";
+      "/api/fs/list?path[0]=.";
+      "/api/fs/list?path[foo]=.";
+      "/api/fs/list?path=.&path[]=x";
+      "/api/fs/list?path[]=x&path=.";
+      "/api/fs/list?path%5B%5D=.";
+      "/api/fs/list?path%5Bfoo%5D=.";
+      "/api/fs/list?path[a][b]=.";
+      "/api/fs/list?path[]=a&path[]=b" ];
+  let r = call "GET" "/api/fs/list?location=/tmp&path[]=x" () in
+  check "list location beats path status" (r.Http_server.status = 400);
+  check "list location beats path body"
+    (contains r.Http_server.body "Expected object\\n  at [\\\"location\\\"]");
+  let r = call "GET" "/api/fs/list?path=." () in
+  check "list single path ok" (r.Http_server.status = 200);
+  let r =
+    call "GET"
+      ("/api/fs/list?location[directory]=" ^ dir ^ "&path=.")
+      ()
+  in
+  check "list location+path ok" (r.Http_server.status = 200);
+  let r = call "GET" "/api/fs/list?foo[]=bar" () in
+  check "list unknown bracket ok" (r.Http_server.status = 200);
   print_endline "par154 ok"

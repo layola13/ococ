@@ -6587,7 +6587,19 @@ let pv_validate operation (request : Http_server.request) =
           request.query
       then q_error "Expected Model.Type\n  at [\"types\"]"
       else None
-  | "fs.list" -> q_dup "path"
+  | "fs.list" ->
+      (* ListQuery (protocol/groups/fs.ts) in schema field order:
+         location (LocationQuery, generic scalar-location layer
+         in the handler ahead of this, repeated
+         location[directory] first-wins), then path optional
+         String. Path is a scalar on the wire, so a repeated or
+         bracket key (path[]=, path[0]=, path[foo]=, plain+bracket
+         mixes) decodes as an array/object and fails Expected
+         string before the handler, same wording as the
+         duplicate-key case. *)
+      if query_dup request "path" || query_bracket request "path" then
+        q_error "Expected string\n  at [\"path\"]"
+      else None
   (* fs.find query decode (duplicate query/type/limit in schema
      field order) lives in Server_gap.pv_validate; a duplicate
      limit pre-check here would beat earlier query/type errors. *)
