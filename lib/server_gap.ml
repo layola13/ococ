@@ -13619,13 +13619,14 @@ let pv_validate operation (request : Http_server.request) params =
       (* Blob.CreateQuery (protocol/groups/blob.ts) in schema field
          order: name optional String, sessionID optional
          Session.ID (schema/session-id.ts isStartingWith "ses").
-         Both scalar strings on the wire, so a repeated key fails
+         Both scalar strings on the wire, so a repeated or bracket
+         key (name[]=/sessionID[0]=, plain+bracket mixes) fails
          Expected string and a non-ses sessionID fails the prefix,
          before the handler's session-existence check. *)
       pv_first
         [
-          q_dup "name";
-          q_dup "sessionID";
+          q_scalar "name" "string";
+          q_scalar "sessionID" "string";
           (match q "sessionID" with
            | None -> None
            | Some id
