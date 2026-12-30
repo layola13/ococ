@@ -1634,4 +1634,798 @@ let () =
         "Ok[1] Tool_call c1124 f {} native=google={\"thoughtSignature\":\"cs1124\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1124 native=google={\"thoughtSignature\":\"rs1124\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1124\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1125 Ai_core two-hundred-fifth deep
+     boundary remainder: rotation D1122 Ai_core
+     two-hundred-fourth/D1123 Provider_openai
+     two-hundred-fourth/D1124 Provider_gemini
+     two-hundred-fourth, this Ai_core
+     two-hundred-fifth, next D1126
+     Provider_openai two-hundred-fifth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1122-D1124 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred four prior faces still has
+     a full remainder (167/256 values differ
+     from D1122 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1122 with
+     1125/2250 values (gen1125 flips 190/190
+     gen572 pairs forward a->b, same as D1119,
+     opposite D1122 direction; pair142 reverse
+     per D1122 state, four-tier missing measured,
+     see gen1125.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1125 = Ai_core in
+   let module M1125 = Ai_core.Media in
+   let module C1125 = Ai_core.Cache_policy in
+   let js1125 = Json.to_string in
+   let parse1125 s1125 =
+     match Json.parse s1125 with Ok j1125 -> j1125 | Error _ -> failwith s1125
+   in
+   let b1125 = string_of_bool in
+   let mjs1125 =
+     let rec go1125 = function
+       | Message.Null -> "null"
+       | Message.Bool x1125 -> string_of_bool x1125
+       | Message.Int i1125 -> string_of_int i1125
+       | Message.Float f1125 -> string_of_float f1125
+       | Message.String s1125 -> "\"" ^ s1125 ^ "\""
+       | Message.Array xs1125 ->
+           "[" ^ String.concat "," (List.map go1125 xs1125) ^ "]"
+       | Message.Object fs1125 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1125, v1125) -> "\"" ^ k1125 ^ "\":" ^ go1125 v1125) fs1125)
+           ^ "}"
+     in
+     go1125
+   in
+   let fo1125 = function None -> "None" | Some f1125 -> string_of_float f1125 in
+   let hex1125 s1125 =
+     String.concat ""
+       (List.init (String.length s1125)
+          (fun i1125 -> Printf.sprintf "%02x" (Char.code s1125.[i1125])))
+   in
+   let collected1125 = ref [] in
+   let p1125 _label1125 v1125 = collected1125 := v1125 :: !collected1125 in
+  (
+  (* token *)
+  p1125 "sub zero neg" (fo1125 (A1125.subtract_tokens (Some 0.) (Some (-1125.))));
+  p1125 "sub inf neginf" (fo1125 (A1125.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1125 "sub nan" (fo1125 (A1125.subtract_tokens (Some nan) (Some nan)));
+  p1125 "sub tiny" (fo1125 (A1125.subtract_tokens (Some 2250.) (Some 1125.5)));
+  p1125 "sum frac pair" (fo1125 (A1125.sum_tokens [Some 1125.5; Some (-1125.5); None]));
+  p1125 "sum big" (fo1125 (A1125.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1125 "sum two none" (fo1125 (A1125.sum_tokens [None; None]));
+  p1125 "sum cancel" (fo1125 (A1125.sum_tokens [Some 2.125; Some (-1.125); Some 2250.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1125 "visible neg o" (string_of_float (A1125.visible_output_tokens (usage (Some 2250.) (Some 2250.))));
+  p1125 "visible r half" (string_of_float (A1125.visible_output_tokens (usage (Some (-1125.)) (Some 0.))));
+  p1125 "visible neg pos r" (string_of_float (A1125.visible_output_tokens (usage None None)));
+  p1125 "visible none r" (string_of_float (A1125.visible_output_tokens (usage (Some 1125.) (Some (-2250.)))));
+  (* tool result *)
+  p1125 "trv text type" (js1125 (A1125.tool_result_value ~result_type:"error" (Json.String "e1125")));
+  p1125 "trv default type" (js1125 (A1125.tool_result_value (Json.Array [Json.Number "1125"])));
+  p1125 "trv empty type" (js1125 (A1125.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1125 "trv caps error" (js1125 (A1125.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1125 ("is_trv2 "^s) (b1125 (A1125.is_tool_result_value (parse1125 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1125"}|};
+     {|{"type":"content","value":1125}|}; {|{"type":"content","value":[{"type":"file","uri":"u1125"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1125|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1125 ("san2 "^l) (hex1125 (A1125.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1125");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1125 "sanjson str top" (js1125 (A1125.sanitize_json (Json.String "a1125\xed\xb0\x80")));
+  p1125 "sanjson key surrogate" (js1125 (A1125.sanitize_json (Json.Object [("k1125\xed\xa0\x80",Json.String "v1125")])));
+  p1125 "sanjson nested arr" (js1125 (A1125.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1125",Json.Array [Json.Object [("c1125",Json.String "\xed\xb0\x801125")]])]])])));
+  (* allow *)
+  p1125 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1125.Allow.atom lor A1125.Allow.collection) (A1125.Allow.all land A1125.Allow.special) (A1125.Allow.bool land A1125.Allow.str) (lnot 1125) (A1125.Allow.infinity land A1125.Allow.neg_infinity) (A1125.Allow.arr lor A1125.Allow.obj) (A1125.Allow.num land A1125.Allow.bool) (A1125.Allow.str lor A1125.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1125 ("repair2 "^String.escaped s) (String.escaped (A1125.repair_json s)))
+    [{|{"i":1125,}|}; "{'j':2250}"; {|"\udc00\ud800"|}; {|"\u1125"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1125 (match allow with None -> A1125.parse_partial s | Some a -> A1125.parse_partial ~allow:a s)
+    with A1125.Partial_json m -> "Partial:"^m | A1125.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1125 ("pp2 "^String.escaped s) (pp s))
+    ["0x1125"; "[1125,2250)"; {|{"a":1125)}|}; "\"x1125\"z"; "[1125:2250]"; "null1125"; "true1125"; "false1125";
+     "[.1125]"; "+1125"; "1125e+"; ".1125"; "\"t1125"; "[1125,2250;]"; {|{'a':1125}|};
+     "[1125e999]"; "\t[1125]\r"];
+  p1125 "pp allow num str2" (pp ~allow:A1125.Allow.num "true");
+  p1125 "pp allow str num2" (pp ~allow:A1125.Allow.str "null");
+  p1125 "pp allow arr obj2" (pp ~allow:A1125.Allow.arr "{\"a\":1125}");
+  p1125 "pp allow obj arr2" (pp ~allow:A1125.Allow.obj "\"s1125\"");
+  p1125 "pp allow inf neg2" (pp ~allow:A1125.Allow.infinity "-Infinity");
+  p1125 "pp allow neginf pos2" (pp ~allow:A1125.Allow.neg_infinity "Infinity");
+  p1125 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1125 "pp allow atom arr2" (pp ~allow:A1125.Allow.atom "{\"a\":1125}");
+  (* merge *)
+  p1125 "merge patch scalar over obj" (js1125 (A1125.merge_json (parse1125 {|{"a":1125}|}) (parse1125 {|{"a":{"b":2250}}|})));
+  p1125 "merge arr over arr" (js1125 (A1125.merge_json (parse1125 {|{"a":[1125]}|}) (parse1125 {|{"a":1125}|})));
+  p1125 "merge empty obj patch" (js1125 (A1125.merge_json (parse1125 {|{"a":1125}|}) (parse1125 {|{}|})));
+  p1125 "merge null base" (js1125 (A1125.merge_json Json.Null (parse1125 {|{"a":1125}|})));
+  p1125 "merge deep keep sibling" (js1125 (A1125.merge_json (parse1125 {|{"a":{"b":1125,"c":2250}}|}) (parse1125 {|{"a":{"c":3375}}|})));
+  p1125 "merge when in patch only" (js1125 (A1125.merge_json (parse1125 {|{"when":{"x":1125},"a":1125}|}) (parse1125 {|{"a":2250}|})));
+  p1125 "merge num base obj patch" (js1125 (A1125.merge_json (Json.String "s1125") (parse1125 {|{"a":1125}|})));
+  (* cost_matches *)
+  let cm w facts = match A1125.cost_matches (parse1125 w) facts with None -> "None" | Some v -> b1125 v in
+  p1125 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1125 "cm all both true" (cm {|{"all":[{"x":{"equals":1125}},{"y":{"equals":2250}}]}|} [("x",A1125.Fact_number 1125.);("y",A1125.Fact_number 1125.)]);
+  p1125 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1125}},{"y":{"equals":2250}}]}|} [("y",A1125.Fact_number 2250.)]);
+  p1125 "cm not missing" (cm {|{"not":{"x":{"equals":1125}}}|} [("x",A1125.Fact_number 1125.)]);
+  p1125 "cm not scalar" (cm {|{"not":"x1125"}|} []);
+  p1125 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1125.Fact_number 1125.)]);
+  p1125 "cm equals num vs str" (cm {|{"x":{"equals":1125}}|} [("x",A1125.Fact_string "1125")]);
+  p1125 "cm in nums" (cm {|{"x":{"in":[1125,2250]}}|} [("x",A1125.Fact_number 2250.)]);
+  p1125 "cm lt str bound" (cm {|{"x":{"lt":1125}}|} [("x",A1125.Fact_number 1125.)]);
+  p1125 "cm gte eq bound" (cm {|{"x":{"gte":2250}}|} [("x",A1125.Fact_number 1125.)]);
+  p1125 "cm lte over" (cm {|{"x":{"lte":2250}}|} [("x",A1125.Fact_number 2250.)]);
+  p1125 "cm unknown key cond" (cm {|{"x":{"neq":1125}}|} [("x",A1125.Fact_number 2250.)]);
+  (* override/factor *)
+  p1125 "override overrides null" (js1125 (A1125.cost_override (parse1125 {|{"price":1125,"overrides":null}|}) []));
+  p1125 "override string item" (js1125 (A1125.cost_override (parse1125 {|{"price":1125,"overrides":["x1125"]}|}) []));
+  p1125 "override no when match" (js1125 (A1125.cost_override (parse1125 {|{"price":1125,"overrides":[{"when":{"x":{"equals":1}},"price":2250},{"price":3375}]}|}) []));
+  p1125 "override when missing fact" (js1125 (A1125.cost_override (parse1125 {|{"price":1125,"overrides":[{"when":{"x":{"equals":1125}},"price":2250},{"price":3375}]}|}) []));
+  let cf f path = string_of_float (A1125.cost_factor_at (parse1125 f) path) in
+  p1125 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1125 "cf deep num" (cf {|{"a":{"b":2250}}|} ["a";"b"]);
+  p1125 "cf scalar mid path" (cf {|{"a":1125}|} ["a";"b"]);
+  p1125 "cf numeric string" (cf {|{"a":"x1125"}|} ["a"]);
+  p1125 "cf empty path obj" (cf {|1125|} []);
+  p1125 "cf arr leaf" (cf {|{"a":[1125,2250]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1125.estimate_cost (parse1125 cost) u facts) in
+  let u = A1125.empty_cost_usage in
+  p1125 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2250.; cache_read_input_tokens=Some 2250.} []);
+  p1125 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1125 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1125.; reasoning_tokens=Some 2250.} []);
+  p1125 "est websearch zero" (est {|{"webSearch":{"price":1125}}|} {u with web_searches=Some 2.} []);
+  p1125 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1125}]}|}
+    {u with input_tokens=Some 1125.} [("x",A1125.Fact_number 1.)]);
+  p1125 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1125}}}|} {u with media=[("audio","input",[("seconds",2250.)])]} []);
+  p1125 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1125000.; input_tokens=Some 2250.} []);
+  p1125 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1125.Fact_string s->s|A1125.Fact_number n->string_of_float n|A1125.Fact_bool x->b1125 x))
+    (A1125.cost_facts ~usage:usg ~body:(parse1125 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1125 "facts tier string" (facts {|{"service_tier":"flex1125","speed":"fast1125"}|} Turn.empty_usage None);
+  p1125 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1125 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2250.; cacheReadInputTokens=Some 2250.} None);
+  p1125 "trim no slash" (String.escaped (A1125.trim_base_url "http://h1125/api/"));
+  p1125 "trim empty" (String.escaped (A1125.trim_base_url "/"));
+  p1125 "encode reserved" (A1125.encode_uri_component "a+b=c&d");
+  p1125 "encode tilde bang" (A1125.encode_uri_component "!1125*()");
+  p1125 "encode space pct" (A1125.encode_uri_component "x@y:z1125");
+  List.iter (fun s -> p1125 ("valid2 "^s) (b1125 (A1125.valid_url s)))
+    ["http://h1125:80/x"; "wss://h/x1125"; "https://h/%2"; "http://h1125-";
+     "https://h/p#1125"; "http://[::1]"; "http://h:0"; "http://.h1125"];
+  p1125 "query append second" (A1125.apply_query "http://h/p#frag" [("z",["1125"])]);
+  p1125 "query empty val" (A1125.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1125 "query dup keys list" (A1125.apply_query "http://h/p?a=0" [("a",["1125";"2250"])]);
+  p1125 "query multi vals2" (A1125.apply_query "http://h/p" [("a",[]);("b",["1125"])]);
+  p1125 "render slash path" (match A1125.endpoint_render ~base_url:"http://h/api/" ~path:"v1125" () with Ok s->s|Error e->e);
+  p1125 "render query list" (match A1125.endpoint_render ~base_url:"http://h/" ~path:"/v1125" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1125 "render no base path" (match A1125.endpoint_render ~base_url:"" ~path:"/v1125" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1125.history_message = { role; content } in
+  let call id name ns pe = A1125.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1125.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1125.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1125.History_text t -> "text:"^t | A1125.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1125.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1125 r.result | A1125.History_file j -> "file:"^js1125 j) m.content)^"]") msgs) in
+  let txt v = parse1125 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1125 "norm call result same msg" (show (A1125.normalize_tool_history [msg "assistant" [A1125.History_text "first1125"]; msg "assistant" [call "c1125" "f1125" None false];
+    msg "tool" [res "c1125" "f1125" None false (txt "ok1125")]]));
+  p1125 "norm pe call only" (show (A1125.normalize_tool_history [msg "assistant" [call "1125" "h1125" (Some "ns1125") true]; msg "tool" [res "1125" "h1125" (Some "ns1125") true (txt "ok1125")]]));
+  p1125 "norm dup result" (show (A1125.normalize_tool_history [msg "assistant" [call "1125" "f" None false; call "2250" "g" None true];
+    msg "tool" [res "1125" "f" None false (txt "a1125"); res "2250" "g" None true (txt "dup1125")]]));
+  p1125 "norm system only" (show (A1125.normalize_tool_history [msg "system" [A1125.History_text "dev1125"]]));
+  p1125 "norm file part" (show (A1125.normalize_tool_history [msg "user" [A1125.History_file (parse1125 {|{"uri":"u1125.png","mime":"image/png"}|})]]));
+  p1125 "norm ns mismatch" (show (A1125.normalize_tool_history [msg "assistant" [call "1125" "f" (Some "a1125") false];
+    msg "tool" [res "1125" "f" None false (txt "x1125")]]));
+  p1125 "norm assistant mid" (show (A1125.normalize_tool_history [msg "assistant" [A1125.History_text "mid1125"]; msg "tool" [res "1125" "f" None false (txt "x1125")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1125.Fold_text t -> "T:"^t.text | A1125.Fold_reasoning r -> "R:"^r.text
+    | A1125.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1125.Fold_tool_result r -> "Res:"^r.id
+    | A1125.Fold_compaction c -> "Comp:"^c.provider) (A1125.fold_content st)) in
+  let fold evs = let st = A1125.fold_empty () in List.iter (fun e -> ignore (A1125.fold_reduce st e)) evs; st in
+  p1125 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1125";text="a1125";native=None};
+    Turn.Reasoning_delta{id="2250";text="r1125";native=None}; Turn.Text_delta{id="1125";text="b1125";native=None}]));
+  p1125 "fold complete stop" (match A1125.fold_complete (fold [Turn.Text_delta{id="1";text="yo1125";native=None};
+    Turn.Text_delta{id="1";text="more1125";native=None}]) with Some _ -> "some" | None -> "none");
+  p1125 "fold partial reasoning" (match A1125.partial_of_fold (fold [Turn.Reasoning_delta{id="1125";text="part1125";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1125 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1125a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1125b";name="g1125";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1125.fold_tool_call) -> c.id) (A1125.fold_tool_calls st)));
+  p1125 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1125 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1125";native=None}]));
+  p1125 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1125 = A1125.Auth in
+  p1125 "secret placeholder2" (b1125 (A1125.Secret.is_placeholder (A1125.Secret.make "placeholder1125")) ^ b1125 (A1125.Secret.is_placeholder (A1125.Secret.make ""))
+    ^ A1125.Secret.to_string (A1125.Secret.make "sk-1125") ^ js1125 (A1125.Secret.to_json (A1125.Secret.make "sk-1125")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1125.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1125 "auth get header exact" (match Au1125.get_header [("X-A","1125");("x-a","2250")] "x-a" with Some v -> v | None -> "none");
+  p1125 "auth set replace dup" (hdrs (Au1125.set_header [("X-A","1125");("x-a","2250")] "X-A" "3375"));
+  p1125 "auth remove exact" (hdrs (Au1125.remove_header [("X-A","1125");("X-B","2250")] "x-b"));
+  p1125 "auth bearer value" (apply (Au1125.bearer "tok1125") []);
+  p1125 "auth header empty name" (apply (Au1125.header "X-1125" "") []);
+  p1125 "auth api_key env first" (apply (Au1125.from_authentication ~env:(fun n -> if n="K2" then Some "v1125" else None) (Au1125.api_key ["K1";"K2"]) None) []);
+  p1125 "auth api_key env none" (apply (Au1125.from_authentication ~env:(fun _ -> Some "env1125") (Au1125.api_key ["K1125"]) None) []);
+  p1125 "auth api_key explicit none" (apply (Au1125.from_authentication ~env:(fun _ -> Some "env1125") (Au1125.api_key ["K"]) (Some (Some "tok1125"))) []);
+  p1125 "auth custom error" (apply (Au1125.custom (fun hs -> Ok hs)) [("a1125","b1125")]);
+  p1125 "auth and_then both ok" (apply (Au1125.and_then (Au1125.header "a" "1125") (Au1125.header "a" "2250")) []);
+  p1125 "auth or_else second" (apply (Au1125.or_else (Au1125.custom (fun _ -> Error (Au1125.missing "x1125"))) (Au1125.header "c" "2250")) []);
+  p1125 "auth to_ai_error named" (let (t,m) = Au1125.to_ai_error (Au1125.missing "K1125") in t^":"^m);
+  p1125 "auth config env set" (apply (Au1125.credential_bearer (Au1125.config ~env:(fun _ -> Some "env1125") "K1125")) []);
+  (* media *)
+  p1125 "kind forms4" (String.concat "," (List.map M1125.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1125 ("detect2 "^l) (match M1125.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1125","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1125 ("ext2 "^s) (match M1125.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1125 "filetype upper ext" (match M1125.file_media_type "junk1125" "photo1125.PNG" with Some t -> t | None -> "none");
+  p1125 "filetype dotfile" (match M1125.file_media_type "junk1125" "noext1125" with Some t -> t | None -> "none");
+  let asset a = a.M1125.media_type ^ "|" ^ (match a.M1125.source with M1125.Bytes r -> "bytes:"^hex1125 r.data | M1125.Base64 r -> "b64:"^r.data | M1125.Url r -> "url:"^r.url | M1125.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1125.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1125 ("dataurl4 "^s) (tryasset (fun () -> M1125.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1125 "parse data url b64" (match M1125.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1125 ("isb64d "^String.escaped s) (b1125 (M1125.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1125 ("decodeheadd "^String.escaped s) (hex1125 (M1125.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1125 "b64 encode3" (String.concat "," (List.map M1125.base64_encode [""; "a"; "ab"; "\x00\x01"; "2250"]));
+  p1125 "make string url" (tryasset (fun () -> M1125.make (M1125.String_input "https://h/x1125.jpg")));
+  p1125 "make bytes png" (tryasset (fun () -> M1125.make (M1125.Bytes_input "GIF89a1125")));
+  p1125 "image data url" (tryasset (fun () -> M1125.image (M1125.String_input "https://h/x1125.mp4")));
+  p1125 "inline bytes2" (match M1125.inline (M1125.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1125 "inline url" (match M1125.inline (M1125.url ~media_type:"video/mp4" "https://h/i1125.mp4") with Some _ -> "some" | None -> "none");
+  p1125 "is_image forms2" (String.concat "," (List.map (fun mt -> b1125 (M1125.is_image_asset (M1125.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1125 "source b64 json" (js1125 (M1125.source_to_json (M1125.Base64 {data="QQ==";media_type="image/gif"})));
+  p1125 "source ref json" (js1125 (M1125.source_to_json (M1125.Ref {provider="openai";id="f1125";media_type=Some "image/png"})));
+  p1125 "source of json ref" (match M1125.source_of_json (parse1125 {|{"type":"url","url":"https://h/z1125.png"}|}) with Some s -> js1125 (M1125.source_to_json s) | None -> "none");
+  p1125 "asset json plain" (js1125 (M1125.asset_to_json (M1125.bytes ~media_type:"image/gif" "GIF89a")));
+  p1125 "local https ok" (match M1125.local_file_rejection (M1125.url "file:///tmp/x1125.png") with Some m -> m | None -> "none");
+  p1125 "expires set" (fo1125 (M1125.expires_at (M1125.url ~expires_at:1125. "https://h/x")));
+  p1125 "from tool file https" (asset (M1125.from_tool_file ~uri:"https://h/t1125.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1125.No_explicit -> "none" | C1125.Explicit_all -> "all" | C1125.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1125 ("gateway4 "^s) (expl (C1125.gateway_cache s)))
+    ["anthropic/claude-1125"; "azure/gpt-1125"; "vertex/gemini-1125"; "cohere/x1125"; "xai/x1125"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1125.r_tools r.C1125.r_system
+    (match r.C1125.r_messages with None -> "none" | Some C1125.Latest_user_message -> "user" | Some C1125.Latest_assistant -> "asst" | Some (C1125.Tail n) -> "tail"^string_of_int n) in
+  p1125 "resolve object tail" (resolved (C1125.resolve (Some (C1125.Object {tools=Some true;system=Some true;messages=Some (Some (C1125.Tail 0));ttl=Some "1h"}))));
+  p1125 "resolve object none-msg" (resolved (C1125.resolve (Some (C1125.Object {tools=Some true;system=Some true;messages=Some (Some C1125.Latest_assistant);ttl=Some "24h"}))));
+  p1125 "resolve absent" (resolved (C1125.resolve None));
+  p1125 "select no-explicit auto" (resolved (C1125.select_policy C1125.No_explicit None));
+  p1125 "select targets auto2" (resolved (C1125.select_policy (C1125.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1125.part = { kind; cache } in
+  let hint ttl : C1125.hint = { ttl } in
+  let req tools system messages cache explicit : C1125.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1125:C1125.part) = p1125.kind^(match p1125.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1125.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1125.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1125.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1125.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1125.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1125.messages)^"]" in
+  let msgc role kinds : C1125.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1125 "cache auto tools sys" (showreq (C1125.apply (req [C1125.Tool{name="b1125";cache=None};C1125.Namespace{name="ns1125";tools=[C1125.Tool{name="a1125";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1125.Auto) C1125.Explicit_all)));
+  p1125 "cache manual tool hint2" (showreq (C1125.with_manual (req [C1125.Tool{name="t1125";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1125.Explicit_all)
+    {C1125.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1125 "cache manual mixed oob" (showreq (C1125.with_manual (req [] [] [] None C1125.Explicit_all)
+    {C1125.tool_hints=[(-1,hint None)];system_hints=[(1125,hint None)];message_hints=[((0,1125),hint None)]}));
+  p1125 "breakpoints cap0" (let bp = C1125.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1125.max_breakpoints);
+  p1125 "cache control hint5m" (let bp = C1125.new_breakpoints () in
+    match C1125.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1125 j | None -> "none");
+  p1125 "cache control drain" (let bp = C1125.new_breakpoints ~cap:2 () in
+    let first = C1125.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1125.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1125 "places none policy" (b1125 (C1125.places_markers (req [] [] [] None C1125.No_explicit)));
+  p1125 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1125 v) (C1125.openai_ttl_fields C1125.Explicit_all (Some (C1125.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1125 "manual of applied2" (let r = C1125.apply (req [C1125.Tool{name="t1125";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1125.Auto) C1125.Explicit_all) in
+    let m = C1125.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1125 "partial to json2" (js1125 (A1125.partial_to_json {A1125.text=""}));
+  p1125 "partial of json text" (match A1125.partial_of_json (parse1125 {|{"text":"hi1125"}|}) with Some x -> x.text | None -> "none");
+  p1125 "partial of json scalar" (match A1125.partial_of_json (parse1125 {|{"text":1125}|}) with Some x -> x.text | None -> "none");
+  p1125 "with partial set" (let e = {A1125.reason_tag="Y1125";message="m1125";partial=None} in
+    match (A1125.with_partial e (Some {A1125.text=""})).partial with Some x -> x.text | None -> "none");
+  p1125 "with partial keep" (let e = {A1125.reason_tag="Y1125";message="m1125";partial=Some {A1125.text=""}} in
+    match (A1125.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1125 = A1125.Extraction in
+  p1125 "ext consts2" (E1125.provider ^ "|" ^ E1125.route_name ^ "|" ^ string_of_int (List.length E1125.answer_types));
+  p1125 "ext endpoint plain" (E1125.endpoint_path "/a/b1125/" ^ "|" ^ E1125.endpoint_path "");
+  p1125 "ext body plain" (js1125 (E1125.body ~model_id:"m1125" ~input:"" ~fields:[] ()));
+  p1125 "ext validate bogus" (match E1125.validate_fields [("f1125", parse1125 {|{"type":"bogus1125"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1125 "ext is answer3" (String.concat "," (List.map (fun t -> b1125 (E1125.is_answer_type t)) ["boolean";"estimate";"bogus1125";""]));
+  let dec t s = match E1125.decode_answer t (parse1125 s) with Ok j -> js1125 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1125 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1125}|}); ("number",{|{"value":"1125"}|});
+     ("date",{|{"value":1125}|}); ("list",{|{"value":"x1125"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1125.decode_response ~fields (parse1125 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1125 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1125 u.inputTokens^"/"^fo1125 u.outputTokens^"/"^fo1125 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1125 "ext resp two fields" (resp [("f",parse1125 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1125"}}}}|});
+  p1125 "ext resp extra answer" (resp [("f",parse1125 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1125}}}}|});
+  p1125 "ext resp empty env" (resp [("f",parse1125 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1125 = A1125.Compaction in
+  p1125 "comp part full" (match Cp1125.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1125");("encrypted",Message.String "enc1125")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1125 "comp part summary only2" (match Cp1125.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1125")]) with
+    Some c -> c.provider | None -> "none");
+  p1125 "comp part null" (match Cp1125.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1125 "comp resp with usage" (match Cp1125.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1125 (u <> None) | None -> "none");
+  p1125 "comp resp scalar" (match Cp1125.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1125 "comp can forms2" (String.concat "," (List.map (fun m -> b1125 (Cp1125.can_compact ?mechanism:m Cp1125.no_compact_api))
+    [Some "endpoint"; Some "trigger1125"; Some ""]));
+  p1125 "comp unsupported trigger2" (match Cp1125.unsupported_compaction ~provider:"p1125" ~route:"r1125" ~mechanism:"endpoint1125" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1125 "comp unsupported endpoint2" (match Cp1125.unsupported_compaction ~provider:"p1125" ~route:"r1125" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1125 = A1125.Request_encoding in
+  p1125 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1125.of_string s with Some e -> Re1125.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1125 "enc threshold2" (string_of_int (Re1125.fast_gzip_threshold / 1125));
+  p1125 "enc headers gzip" (let (hs, body) = Re1125.headers ~encoding:Re1125.Zstd "hi1125" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1125 "enc compress small" (match Re1125.compress "x1125" (Some Re1125.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1125 "enc compress none enc" (match Re1125.compress "x1125" (Some Re1125.None_encoding) with Some _ -> "some" | None -> "none");
+  p1125 "enc decompress plain" (match Re1125.decompress Re1125.Gzip "not-gzip1125" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1125 = A1125.Route_adapter in
+  let proto : (Json.t, string, int) R1125.protocol = { id="p1125";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1125.http ~name:"n1125" ~kind:"k1125" ~protocol:proto ~path:"v1125" in
+  let model = { R1125.id="m1125"; provider="prov1125"; api } in
+  let reqh = R1125.request ~model:{model with api=R1125.with_base_url api "http://h/base1125/"} ~prompt:"hi1125" in
+  p1125 "route compile slash" (match R1125.compile reqh with Ok pr -> pr.url ^ " " ^ js1125 pr.body | Error e -> e.message);
+  p1125 "route terminal ok" (match R1125.require_terminal ~route:"r1125"
+      [Turn.Text_delta{id="1";text="hi1125";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1125 "route terminal no finish" (match R1125.require_terminal ~route:"r1125"
+      [Turn.Text_delta{id="1";text="hi1125";native=None}; Turn.Text_delta{id="2";text="more1125";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1125 "route stream empty" (match R1125.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1125 "route generate finish2" (match R1125.generate ~send:(fun ~url:_ ~body:_ -> "a1125\nb1125\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1125 = List.rev !collected1125 in
+   let slice1125 a1125 b1125 =
+     List.filteri (fun i1125 _ -> i1125 >= a1125 && i1125 < b1125) all1125
+   in
+   check "D1125 1 token sub sum"
+     (slice1125 0 8 =
+      [
+        "1125.";
+        "0.";
+        "nan";
+        "1124.5";
+        "0.";
+        "-inf";
+        "None";
+        "2251." ])
+   ;
+   check "D1125 2 visible tool-result"
+     (slice1125 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3375.";
+        "{\"type\":\"error\",\"value\":\"e1125\"}";
+        "{\"type\":\"json\",\"value\":[1125]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1125 3 is-value sanitize"
+     (slice1125 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1125 4 sanitize json allow repair"
+     (slice1125 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1125 5 repair parse-partial"
+     (slice1125 32 40 =
+      [
+        "780d0a7931313235";
+        "0b1b";
+        "e29da4";
+        "\"a1125\239\191\189\"";
+        "{\"k1125\239\191\189\":\"v1125\"}";
+        "{\"a\":[{\"b1125\":[{\"c1125\":\"\239\191\1891125\"}]}]}";
+        "511 496 0 -1126 0 12 0 13";
+        "{\\\"i\\\":1125,}" ])
+   ;
+   check "D1125 6 parse-partial shapes"
+     (slice1125 40 48 =
+      [
+        "{'j':2250}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1125\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1125]";
+        "{}" ])
+   ;
+   check "D1125 7 parse-partial allow merge"
+     (slice1125 48 56 =
+      [
+        "\"x1125\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1125" ])
+   ;
+   check "D1125 8 merge cost-matches"
+     (slice1125 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1125\"";
+        "[1125]";
+        "{}";
+        "[1125e999]";
+        "[1125]";
+        "true";
+        "null" ])
+   ;
+   check "D1125 9 cost-matches ops"
+     (slice1125 64 72 =
+      [
+        "{\"a\":1125}";
+        "\"s1125\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1125}";
+        "{\"a\":{\"b\":2250}}";
+        "{\"a\":1125}" ])
+   ;
+   check "D1125 10 override factor"
+     (slice1125 72 80 =
+      [
+        "{\"a\":1125}";
+        "{\"a\":1125}";
+        "{\"a\":{\"b\":1125,\"c\":3375}}";
+        "{\"when\":{\"x\":1125},\"a\":2250}";
+        "{\"a\":1125}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1125 11 factor estimate"
+     (slice1125 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1125 12 estimate facts trim encode"
+     (slice1125 88 96 =
+      [
+        "false";
+        "{\"price\":1125,\"overrides\":null}";
+        "{\"price\":1125,\"overrides\":[\"x1125\"]}";
+        "{\"price\":1125,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2250},{\"price\":3375}]}";
+        "{\"price\":1125,\"overrides\":[{\"when\":{\"x\":{\"equals\":1125}},\"price\":2250},{\"price\":3375}]}";
+        "1.";
+        "2250.";
+        "1125." ])
+   ;
+   check "D1125 13 encode valid-url"
+     (slice1125 96 104 =
+      [
+        "1.";
+        "1125.";
+        "1.";
+        "0.";
+        "0.";
+        "2250.";
+        "2.25";
+        "2250." ])
+   ;
+   check "D1125 14 valid-url query endpoint"
+     (slice1125 104 112 =
+      [
+        "2531250.";
+        "1125.";
+        "inf";
+        "serviceTier=flex1125,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2250.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1125/api";
+        "" ])
+   ;
+   check "D1125 15 endpoint normalize"
+     (slice1125 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1125*()";
+        "x%40y%3Az1125";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1125 16 normalize fold"
+     (slice1125 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1125";
+        "http://h/p?b=";
+        "http://h/p?a=1125&a=2250";
+        "http://h/p?b=1125";
+        "http://h/apiv1125" ])
+   ;
+   check "D1125 17 fold secret auth"
+     (slice1125 128 136 =
+      [
+        "http://h/v1125?";
+        "InvalidRequest: Invalid request URL: /v1125";
+        "assistant:[text:first1125] | assistant:[call:c1125/f1125] | tool:[res:c1125/f1125={\"type\":\"text\",\"value\":\"ok1125\"}]";
+        "assistant:[call:1125/h1125] | tool:[res:1125/h1125={\"type\":\"text\",\"value\":\"ok1125\"}]";
+        "assistant:[call:1125/f,call:2250/g] | tool:[res:1125/f={\"type\":\"text\",\"value\":\"a1125\"},res:2250/g={\"type\":\"text\",\"value\":\"dup1125\"}]";
+        "system:[text:dev1125]";
+        "user:[file:{\"uri\":\"u1125.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1125/f] | tool:[res:1125/f={\"type\":\"text\",\"value\":\"x1125\"}]" ])
+   ;
+   check "D1125 18 auth headers api-key"
+     (slice1125 136 144 =
+      [
+        "assistant:[text:mid1125] | tool:[res:1125/f={\"type\":\"text\",\"value\":\"x1125\"}]";
+        "T:a1125b1125,R:r1125";
+        "none";
+        "None";
+        "t1125a,t1125b";
+        "";
+        "T:ab1125";
+        "R:r" ])
+   ;
+   check "D1125 19 auth custom media kind"
+     (slice1125 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1125";
+        "x-a=3375";
+        "X-A=1125";
+        "Ok authorization=Bearer tok1125";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1125";
+        "Ok authorization=Bearer env1125" ])
+   ;
+   check "D1125 20 media detect extension"
+     (slice1125 152 160 =
+      [
+        "Ok authorization=Bearer tok1125";
+        "Ok a1125=b1125";
+        "Ok a=2250";
+        "Ok c=2250";
+        "Authentication:Missing auth credential: K1125";
+        "Ok authorization=Bearer env1125";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1125 21 media data-url base64"
+     (slice1125 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1125 22 base64 make inline"
+     (slice1125 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1125 23 inline source asset"
+     (slice1125 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1125 24 asset gateway resolve"
+     (slice1125 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjI1MA==";
+        "application/octet-stream|url:https://h/x1125.jpg";
+        "image/gif|bytes:47494638396131313235";
+        "application/octet-stream|url:https://h/x1125.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1125 25 resolve select cache"
+     (slice1125 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1125\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1125.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1125.";
+        "audio/mpeg|url:https://h/t1125.mp3";
+        "all" ])
+   ;
+   check "D1125 26 cache manual breakpoints"
+     (slice1125 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1125 27 breakpoints places partial"
+     (slice1125 208 216 =
+      [
+        "false true none";
+        "tools[b1125,ns1125(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1125] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1125 28 partial extraction"
+     (slice1125 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1125";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1125 29 extraction decode response"
+     (slice1125 224 232 =
+      [
+        "//a/b1125/|/";
+        "{\"model\":\"m1125\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1125 30 compaction encoding"
+     (slice1125 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1125\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1125/-";
+        "none";
+        "none" ])
+   ;
+   check "D1125 31 encoding route"
+     (slice1125 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1125";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1864";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1125 32 route terminal stream"
+     (slice1125 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1125/v1125 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
