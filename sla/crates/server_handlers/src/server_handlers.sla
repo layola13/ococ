@@ -2636,7 +2636,38 @@ fn sh_now_ms(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShS
     return v;
 }
 
+fn sh_id_suffix_real(wd: &ShCoreB, descending: i64) -> Str {
+    // Oracle Identifier: 12 hex of ((ts_ms << 12) | counter), NOTed when
+    // descending, then 14 base62 chars. Random source: xorshift seeded
+    // from real time + counter (no Random host face yet).
+    let ts: i64 = sa_time_unix_ms();
+    let ctr: i64 = wd.id_counter & 4095;
+    wd.id_counter = wd.id_counter + 1;
+    let v0: i64 = (ts << 12) | ctr;
+    let v: i64 = if descending == 1 { 0 - v0 - 1 } else { v0 };
+    let hex: Str = sh_s("0123456789abcdef");
+    let out: Str = sh_s("");
+    let i: i64 = 0;
+    while i < 12 {
+        out = str_cat(out, sh_sub(hex, (v >> (44 - i * 4)) & 15, 1));
+        i = i + 1;
+    }
+    let b62: Str = sh_s("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+    let seed: i64 = ts ^ (wd.id_counter * 2654435761);
+    let j: i64 = 0;
+    while j < 14 {
+        seed = seed ^ (seed << 13);
+        seed = seed ^ (seed >> 7);
+        seed = seed ^ (seed << 17);
+        let idx: i64 = seed & 9223372036854775807;
+        out = str_cat(out, sh_sub(b62, idx % 62, 1));
+        j = j + 1;
+    }
+    return out;
+}
+
 fn sh_id_suffix(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB) -> Str {
+    if wd.real_clock == 1 { return sh_id_suffix_real(wd, 0); };
     let n: i64 = wd.id_counter;
     wd.id_counter = n + 1;
     return sh_pad_left(sh_i64_str(n), 26, sh_s("0"));
@@ -2647,6 +2678,7 @@ fn sh_create_id(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &
 }
 
 fn sh_create_session_id(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB) -> Str {
+    if wd.real_clock == 1 { return str_cat(sh_s("ses_"), sh_id_suffix_real(wd, 1)); };
     return str_cat(sh_s("ses_"), sh_id_suffix(wc, wd, wt, wa, wb));
 }
 
