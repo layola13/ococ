@@ -13520,9 +13520,17 @@ let pv_validate operation (request : Http_server.request) params =
           q_enum "descendants" "\"true\" | \"false\"" [ "true"; "false" ];
         ]
   | "shell.output" ->
+      (* Shell.OutputInput (protocol/groups/shell.ts,
+         schema/shell.ts) in schema field order: location
+         (LocationQuery, generic location layer), cursor
+         optional NonNegativeInt, limit optional
+         NonNegativeInt. Both are number-from-string scalars
+         on the wire, so a repeated or bracket key decodes
+         as an array/object and fails Expected string at its
+         field, ahead of the number-pattern/range checks. *)
       pv_first
-        [ q_dup "cursor"; q_number "cursor"; q_dup "limit";
-          q_number "limit" ]
+        [ q_scalar "cursor" "string"; q_number "cursor";
+          q_scalar "limit" "string"; q_number "limit" ]
   | "experimental.secret.list" ->
       (* EnvSecret.ListQuery (protocol/groups/env-secret.ts) in
          schema field order: projectID optional Project.ID
