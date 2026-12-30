@@ -6555,11 +6555,29 @@ let pv_validate operation (request : Http_server.request) =
   | "experimental.session.log" ->
       pv_first [ q_int_range "after" ~min:0 ~max:max_int; q_bool "follow" ]
   | "session.diff" ->
+      (* Diff query decode (protocol/groups/session.ts
+         session.diff) in schema field order -- from/to optional
+         SessionMessage.ID (msg_ prefix), context optional
+         NumberFromString -> NonNegativeInt. Scalar fields reject
+         repeated and bracket keys with Expected string (same
+         convention as session.asset messageID/limit) before the
+         handler, so a bad query beats SessionNotFoundError. *)
+      let q_scalar name =
+        if query_dup request name || query_bracket request name then
+          q_error (Printf.sprintf "Expected string\n  at [%S]" name)
+        else None
+      in
       pv_first
         [
-          q_prefix "from" "msg_";
-          q_prefix "to" "msg_";
-          q_int_range "context" ~min:0 ~max:max_int;
+          (match q_scalar "from" with
+           | Some _ as error -> error
+           | None -> q_prefix "from" "msg_");
+          (match q_scalar "to" with
+           | Some _ as error -> error
+           | None -> q_prefix "to" "msg_");
+          (match q_scalar "context" with
+           | Some _ as error -> error
+           | None -> q_int_range "context" ~min:0 ~max:max_int);
         ]
   | "experimental.session.stats" ->
       (* from/to are Number()-parsed in the handler; a non-number
