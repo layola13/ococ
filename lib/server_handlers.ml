@@ -6696,6 +6696,20 @@ let pv_validate operation (request : Http_server.request) =
       if query_dup request "message" || query_bracket request "message"
       then q_error "Expected string\n  at [\"message\"]"
       else None
+  | "session.interrupt" ->
+      (* Interrupt query (protocol/groups/session.ts): resume
+         optional BooleanFromString, the only query field (no
+         location). Resume is a scalar on the wire, so a
+         repeated or bracket key (resume[]=, resume[0]=,
+         resume[foo]=, plain+bracket mixes) decodes as an
+         array/object and fails Expected "true" | "false"
+         before the handler -- not a plain interrupt on the
+         first/ignored value -- same wording as a decoded
+         non-boolean value (q_bool below). Params decode
+         ahead of this still reports first. *)
+      if query_dup request "resume" || query_bracket request "resume"
+      then q_error "Expected \"true\" | \"false\"\n  at [\"resume\"]"
+      else q_bool "resume"
   | "model.list" ->
       (* ListQuery field order: location (generic scalar-location
          layer in handler, ahead of this) then types. Every scalar
