@@ -129,7 +129,7 @@ step "build-asm whole"
 OCAMLRUNPARAM="o=10,s=256k" SA_MAX_SOURCE_BYTES=300000000 timeout 240 "$SA" build-asm "$WORK/harness.sa" -o "$WORK/harness.s" \
   > "$EVIDENCE/server_handlers_build.err" 2>&1 \
   || { echo "BUILD FAILED"; tail -10 "$EVIDENCE/server_handlers_build.err"; exit 1; }
-sed -i 's/SA_HEAP_BYTES, [0-9]*/SA_HEAP_BYTES, 2100000000/' "$WORK/harness.s"
+sed -i 's/SA_HEAP_BYTES, [0-9]*/SA_HEAP_BYTES, 1900000000/' "$WORK/harness.s"
 step "split asm"
 timeout 120 python3 - "$WORK" <<'PYEOF' \
   || { echo "SPLIT FAILED"; exit 1; }
@@ -155,7 +155,7 @@ globl |= set(re.findall(r"^(sa_\w+):", tail_txt, re.M))
 for ci, ch in enumerate(chunks):
     txt = rename("\n".join(ch))
     fns = re.findall(r"^(sa_f_\w+):$", txt, re.M)
-    preamble = "# split part\n    .intel_syntax noprefix\n    .equ SA_HEAP_BYTES, 2100000000\n    .text\n" + "\n".join("    .globl " + f for f in fns) + "\n"
+    preamble = "# split part\n    .intel_syntax noprefix\n    .equ SA_HEAP_BYTES, 1900000000\n    .text\n" + "\n".join("    .globl " + f for f in fns) + "\n"
     (work / ("part%d.s" % (ci + 1))).write_text(preamble + txt)
 PYEOF
 for p in 0 1 2 3 4; do
