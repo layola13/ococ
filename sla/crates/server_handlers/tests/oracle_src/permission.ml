@@ -3,7 +3,7 @@
    list-based in registration (seq) order instead of a Hashtbl, so
    cascade event order is deterministic and matches the SLA model. *)
 
-type effect = Allow | Deny | Ask
+type effect_t = Allow | Deny | Ask
 
 let effect_to_string = function Allow -> "allow" | Deny -> "deny" | Ask -> "ask"
 
@@ -13,7 +13,7 @@ let effect_of_string = function
   | "ask" -> Some Ask
   | _ -> None
 
-type rule = { action : string; resource : string; effect : effect }
+type rule = { action : string; resource : string; effect : effect_t }
 type ruleset = rule list
 
 type reply = Once | Always | Reject
