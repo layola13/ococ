@@ -499,9 +499,10 @@ and panel () =
       [
         opt
           ~description:
-            "成本 cost: generation = cheap custom model side \
-             call · answer = main model turn · this session, \
-             not persisted"
+            (if mirror.enabled then
+               "成本 cost: generation = cheap custom model side call · answer = main model turn · this session, not persisted"
+             else
+               "未开启：选下方 Choose model 设置模型，再 Test & enable · not on: choose a model below, then Test & enable")
           status;
         opt
           ~description:
@@ -513,7 +514,7 @@ and panel () =
           ~description:
             (match mirror.model with
              | Some model -> "probe " ^ model ^ " again"
-             | None -> "nothing enabled yet")
+             | None -> "未设置模型：先 Choose model · no model set yet")
           (Priten_common.tr "testCurrent" "Test current model");
         opt
           ~description:
@@ -541,7 +542,10 @@ and panel () =
       | Some model ->
           ignore (test_only model);
           panel ()
-      | None -> panel ())
+      | None ->
+          dialog_toast ~title:"priten auto" ~variant:"warning"
+            "未设置模型：先 Choose model (no model set yet)";
+          choose_model ())
   | Some 3 ->
       number_panel ~title:"Interval （间隔轮数）"
         ~description:
@@ -581,7 +585,10 @@ let command input =
       sync ~force:true ();
       match (current_mirror ()).model with
       | Some model -> enable model
-      | None -> choose_model ())
+      | None ->
+          dialog_toast ~title:"priten auto" ~variant:"warning"
+            "未开启：先设置模型，再 Test & enable (not on yet: choose a model first)";
+          choose_model ())
   | "on" -> enable rest
   | "off" -> disable ()
   | "status" -> Ok [ status_text () ]

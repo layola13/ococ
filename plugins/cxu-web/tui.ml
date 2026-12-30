@@ -21,6 +21,8 @@ let turn_on port =
             (Cxu_web_common.save
                { previous with
                  Cxu_web_common.enabled = false });
+          dialog_toast ~title:"cxu-web" ~variant:"warning"
+            "未开启：serve 启动失败，见提示修复后重试 (not on: serve failed, see details)";
           Error
             ("cxu-web NOT turned on: serve failed to start\n"
             ^ message

@@ -22,7 +22,10 @@ let savm_safe_command args =
   | "" | "status" -> show_status (Safe_common.status_lines cfg)
   | "on" -> (
       match Safe_common.save_config { cfg with enabled = true } with
-      | Error message -> Error message
+      | Error message ->
+          dialog_toast ~title:"savm-safe" ~variant:"warning"
+            "未开启：保存失败，见提示 (not on: save failed)";
+          Error message
       | Ok () ->
           show_status
             (Safe_common.status_lines { cfg with enabled = true }

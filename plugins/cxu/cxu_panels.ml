@@ -6067,8 +6067,12 @@ and save_panel () =
       [
         opt
           ~description:
-            (tr "cxu.save.scope"
-               "compaction only · this session · not persisted")
+            (match current with
+             | Some _ ->
+                 tr "cxu.save.scope"
+                   "compaction only · this session · not persisted"
+             | None ->
+                 "未开启：选下方 Choose model 设置省钱模型，再 Test & enable · not on: choose a model below")
           status;
         opt
           ~description:
@@ -6084,7 +6088,7 @@ and save_panel () =
           ~description:
             (match current with
              | Some model -> "probe " ^ model ^ " again"
-             | None -> "nothing enabled yet")
+             | None -> "未设置模型：先 Choose model · no model set yet")
           (tr "cxu.save.testCurrent" "Test current model");
         opt
           ~description:
@@ -6203,7 +6207,15 @@ let save_command input =
     | None -> (String.lowercase_ascii raw, "")
   in
   match word with
-  | "" | "on" when rest = "" -> save_panel ()
+  | "on" when rest = "" ->
+      save_sync ~force:true ();
+      (match save_current () with
+       | Some _ -> ()
+       | None ->
+           dialog_toast ~title:"cxu save" ~variant:"warning"
+             "未开启：先设置省钱模型，再 Test & enable (not on yet: choose a model first)");
+      save_panel ()
+  | "" -> save_panel ()
   | "on" -> (
       match save_parse rest with
       | Some _ -> save_enable rest

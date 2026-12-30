@@ -38,7 +38,10 @@ let savmtool_command args =
         (Savm_config.status_lines cfg)
   | "on" -> (
       match Savm_config.save_config { cfg with enabled = true } with
-      | Error message -> Error message
+      | Error message ->
+          dialog_toast ~title:"cxu-savmtool" ~variant:"warning"
+            "未开启：保存失败，见提示 (not on: save failed)";
+          Error message
       | Ok () ->
       let on_off b = if b then "on" else "off" in
       show_lines "cxu-savmtool"

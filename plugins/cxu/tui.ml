@@ -142,7 +142,7 @@ let relay_guide message =
     String.length message >= String.length prefix
     && String.sub message 0 (String.length prefix) = prefix
   then begin
-    dialog_toast ~title:"cxu relay"
+    dialog_toast ~title:"cxu relay" ~variant:"warning"
       (String.sub message (String.length prefix)
          (String.length message - String.length prefix));
     ignore (Cxu_panels.replay_panel ());
