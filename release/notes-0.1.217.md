@@ -3,14 +3,23 @@
 Small-version Linux x64 release, built and uploaded by GitHub
 Actions (workflow `linux-x64-release`, ubuntu-22.04): full,
 lite16, lite10, cxu / cxu-savmtool / swarm / savm-safe /
-priten-rule / openairouter / cxu-web plugin packages (ten
-payload assets), plus `checksums-0.1.217.txt`.
+priten-rule / openairouter / cxu-web plugin packages and
+install.sh (eleven payload assets), plus `checksums-0.1.217.txt`.
 Local artifacts are not uploaded. lite16/lite10 carry the
 0.1.214 synced trees with the version bumped to 0.1.217
 (lite content sync of the 0.1.215-0.1.217 sections is not in
 this package; plugins are full-build only as before).
 
 ## Changes since 0.1.216
+
+- install.sh (repo root + release asset): fetches the
+  latest release, verifies checksums, installs globally
+  (/usr/local/bin when writable, else ~/.local/bin) as
+  opencode + ococ (full), ococ16 (lite16), ococ10 (lite10),
+  sqrequest alongside, and all seven plugins into
+  ~/.config/opencode/plugins/. Mock-verified locally
+  (fake assets + local server, checksum gate, symlinks);
+  not yet run against the real release on a clean machine.
 
 - Focus-out no longer stops the turn (user: background
   10 minutes, nothing done). Drive poller blocked unbounded

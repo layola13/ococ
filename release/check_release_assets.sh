@@ -202,6 +202,9 @@ plugin_slots() {
 if [ "$MODE" = "linux-x64" ]; then
     platform_slots "linux-x64" "gz"
     plugin_slots
+    # Root install.sh ships as a release asset from 0.1.217
+    # (user 2026-12-30: auto-install latest + plugins + lite).
+    [ "$_patch" -ge 217 ] && add_slot "installer|install.sh"
 else
     platform_slots "linux-x64" "gz"
     platform_slots "linux-arm64" "gz"

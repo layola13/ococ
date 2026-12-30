@@ -52,6 +52,7 @@ jobs:
           opam exec -- bash release/build.sh --out "$PWD/dist-actions"
           opam exec -- bash release/build.sh --mem 16 --out "$PWD/dist-actions"
           opam exec -- bash release/build.sh --mem 10 --out "$PWD/dist-actions"
+          cp install.sh release-assets/
           cp dist-actions/opencode-linux-x64.tar.gz \
              dist-actions/opencode-linux-x64-lite16m.tar.gz \
              dist-actions/opencode-linux-x64-lite10m.tar.gz \
