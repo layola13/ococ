@@ -8168,7 +8168,11 @@ let artifact_handler state request operation params =
           Some (loc (Json.Array providers))
       | "experimental.artifacts.list" ->
           let session_id = Http_server.query_param request "sessionID" in
-          let provider = Http_server.query_param request "provider" in
+          (* Artifact.ProviderID decodes through Schema.Trim. *)
+          let provider =
+            Option.map String.trim
+              (Http_server.query_param request "provider")
+          in
           let items =
             !artifacts
             |> List.filter (fun item ->
@@ -13359,16 +13363,62 @@ let pv_validate operation (request : Http_server.request) params =
                     "Expected a string starting with \"ses\"\n\
                     \  at [\"sessionID\"]"));
         ]
-  | "experimental.automation.list" | "experimental.artifacts.list" -> (
-      match q "sessionID" with
-      | None -> None
-      | Some id
-        when String.length id >= 3 && String.sub id 0 3 = "ses" -> None
-      | Some _ ->
-          Some
-            (pv_kind_error "Query"
-               "Expected a string starting with \"ses\"\n\
-               \  at [\"sessionID\"]"))
+  | "experimental.automation.list" ->
+      (* Automation.ListQuery (protocol/groups/automation.ts) in
+         schema field order: sessionID optional Session.ID
+         (schema/session-id.ts isStartingWith "ses"), directory
+         optional String. Both scalar strings on the wire, so a
+         repeated key fails Expected string and a non-ses
+         sessionID fails the prefix, before the handler. *)
+      pv_first
+        [
+          q_dup "sessionID";
+          (match q "sessionID" with
+           | None -> None
+           | Some id
+             when String.length id >= 3 && String.sub id 0 3 = "ses" ->
+               None
+           | Some _ ->
+               Some
+                 (pv_kind_error "Query"
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"));
+          q_dup "directory";
+        ]
+  | "experimental.artifacts.list" ->
+      (* Artifact ListQuery (protocol/groups/artifact.ts) in
+         schema field order: location (LocationQuery, decoded by
+         the generic location layer -- a bare scalar location=
+         already fails Expected object, and a repeated
+         location[directory] is first-wins), then sessionID
+         optional Session.ID, provider optional
+         Artifact.ProviderID (schema/artifact.ts: Trim checked
+         isNonEmpty, same wording as the worktree branch field).
+         sessionID/provider are scalar strings on the wire, so a
+         repeated key fails Expected string. *)
+      pv_first
+        [
+          q_dup "sessionID";
+          (match q "sessionID" with
+           | None -> None
+           | Some id
+             when String.length id >= 3 && String.sub id 0 3 = "ses" ->
+               None
+           | Some _ ->
+               Some
+                 (pv_kind_error "Query"
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"));
+          q_dup "provider";
+          (match q "provider" with
+           | None -> None
+           | Some provider when String.trim provider <> "" -> None
+           | Some _ ->
+               Some
+                 (pv_kind_error "Query"
+                    "Expected a value with a length of at least 1\n\
+                    \  at [\"provider\"]"));
+        ]
   | "form.cancel" -> q_dup "message"
   (* Repeated location[directory] is first-wins in the original
      (location middleware reads the first value), not a decode

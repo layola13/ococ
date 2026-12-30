@@ -296,4 +296,99 @@ let () =
       assert_true ("blob create query ok " ^ query)
         (not (r.status = 400 && contains r.body "\"kind\":\"Query\"")))
     [ "?name=a.txt"; ""; "?name="; "?foo=1&foo=2&name=a.txt" ];
+  (* Automation.ListQuery (sessionID, directory) and artifact
+     ListQuery (location, sessionID, provider) decode: every
+     scalar field repeated is Expected string, sessionID is a
+     Session.ID (ses prefix), provider is Artifact.ProviderID
+     (Trim + isNonEmpty), all in schema field order and before
+     the handler (artifacts stay gated in this state, so a
+     well-formed artifacts query answers 403, not a Query
+     error). *)
+  List.iter
+    (fun (path, field) ->
+      let r = call state "GET" path () in
+      assert_true ("list dup " ^ path)
+        (r.status = 400 && contains r.body "Expected string"
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field)
+         && contains r.body "\"kind\":\"Query\""))
+    [
+      ("/api/experimental/automation?sessionID=ses_a&sessionID=ses_b",
+       "sessionID");
+      (* duplicate reported before the ses-format check *)
+      ("/api/experimental/automation?sessionID=bad&sessionID=ses_a",
+       "sessionID");
+      ("/api/experimental/automation?directory=/a&directory=/b",
+       "directory");
+      ("/api/experimental/artifacts?sessionID=ses_a&sessionID=ses_b",
+       "sessionID");
+      ("/api/experimental/artifacts?sessionID=bad&sessionID=ses_a",
+       "sessionID");
+      ("/api/experimental/artifacts?provider=a&provider=b", "provider");
+    ];
+  List.iter
+    (fun path ->
+      let r = call state "GET" path () in
+      assert_true ("list sessionID format " ^ path)
+        (r.status = 400 && contains r.body "starting with"
+         && contains r.body "[\\\"sessionID\\\"]"
+         && contains r.body "\"kind\":\"Query\""))
+    [
+      "/api/experimental/automation?sessionID=bad";
+      "/api/experimental/automation?sessionID=";
+      "/api/experimental/artifacts?sessionID=bad";
+      "/api/experimental/artifacts?sessionID=";
+    ];
+  (* sessionID decodes before directory/provider regardless of
+     URL order *)
+  List.iter
+    (fun path ->
+      let r = call state "GET" path () in
+      assert_true ("list sessionID before second field " ^ path)
+        (r.status = 400 && contains r.body "[\\\"sessionID\\\"]"
+         && not (contains r.body "[\\\"directory\\\"]")
+         && not (contains r.body "[\\\"provider\\\"]")))
+    [
+      "/api/experimental/automation?directory=/a&directory=/b&sessionID=bad";
+      "/api/experimental/automation?sessionID=ses_a&sessionID=ses_b&directory=/a&directory=/b";
+      "/api/experimental/artifacts?provider=a&provider=b&sessionID=bad";
+      "/api/experimental/artifacts?sessionID=ses_a&sessionID=ses_b&provider=a&provider=b";
+    ];
+  (* provider is Trim + isNonEmpty *)
+  List.iter
+    (fun path ->
+      let r = call state "GET" path () in
+      assert_true ("artifacts provider nonempty " ^ path)
+        (r.status = 400
+         && contains r.body "a value with a length of at least 1"
+         && contains r.body "[\\\"provider\\\"]"
+         && contains r.body "\"kind\":\"Query\""))
+    [
+      "/api/experimental/artifacts?provider=";
+      "/api/experimental/artifacts?provider=%20%20";
+    ];
+  (* well-formed list queries are not Query decode errors;
+     unknown repeated keys are ignored *)
+  List.iter
+    (fun path ->
+      let r = call state "GET" path () in
+      assert_true ("automation list query ok " ^ path) (r.status = 200))
+    [
+      "/api/experimental/automation";
+      "/api/experimental/automation?sessionID=ses_nonexistent123";
+      "/api/experimental/automation?directory=/tmp";
+      "/api/experimental/automation?directory=";
+      "/api/experimental/automation?foo=1&foo=2";
+    ];
+  List.iter
+    (fun path ->
+      let r = call state "GET" path () in
+      assert_true ("artifacts list query ok " ^ path)
+        (not (r.status = 400 && contains r.body "\"kind\":\"Query\"")))
+    [
+      "/api/experimental/artifacts";
+      "/api/experimental/artifacts?sessionID=ses_nonexistent123";
+      "/api/experimental/artifacts?provider=foo";
+      "/api/experimental/artifacts?provider=%20foo%20";
+      "/api/experimental/artifacts?foo=1&foo=2";
+    ];
   print_endline "test_server_gap ok"
