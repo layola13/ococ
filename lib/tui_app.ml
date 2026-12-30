@@ -22245,7 +22245,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
       let version =
         (if state.screens.highlights_version = "" then "2.6.6"
          else state.screens.highlights_version)
-        ^ " \194\183 0.1.227"
+        ^ " \194\183 0.1.228"
       in
       let home_footer =
         if terminal_height >= 14 && terminal_width >= 44 then
@@ -34556,14 +34556,24 @@ let cursor_of_state state =
         let composer_top =
           List.length (slot_compose state "session.composer.top" [])
         in
+        (* session.preview rows render below the footer, so
+           the composer (and its hardware cursor) move up by
+           that many rows; ignoring them left the cursor on
+           the preview's Swarm line instead of in the main
+           composer input (user 2026-12-30) *)
+        let preview_rows =
+          List.length (slot_compose state "session.preview" [])
+        in
         let bottom =
-          composer_top + composer + shown + 4 + strip_rows + footer_rows + 1
+          composer_top + composer + shown + 4 + strip_rows + footer_rows
+          + preview_rows + 1
         in
         (* rows below the cursor text row: remaining text rows,
-           pad, metadata, bottom border, footer, trailing pad.
-           Bottom-anchored: the tab strip is already inside
-           [height], never added again. *)
-        ( height state - 5 - footer_rows - (shown - 1 - visible_index),
+           pad, metadata, bottom border, footer, preview,
+           trailing pad. Bottom-anchored: the tab strip is
+           already inside [height], never added again. *)
+        ( height state - 5 - footer_rows - preview_rows
+          - (shown - 1 - visible_index),
           max 0 (bottom - body_height) )
     in
     let row = row + app_shift - excess in

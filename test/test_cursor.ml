@@ -116,6 +116,8 @@ let check_typing ~history ~width ~height =
                 query = "fi";
                 options;
                 selected = 0;
+                failed = false;
+                confirming = None;
               };
         };
     }
@@ -248,4 +250,32 @@ let () =
   assert (open_x > copy_x);
   let _state, action = click state (open_x + 2, footer_row) in
   assert (action = Tui_app.Connect_oauth_open attempt.url);
+  (* --- swarm session.preview must not steal the cursor
+     (user 2026-12-30): preview rows render below the footer,
+     the hardware cursor stays in the main composer input --- *)
+  let preview_text =
+    "Swarm coordinator posts\n  Agent(a) working\n  Agent(b) working\n  Agent(c) working\n  more (/swarm)"
+  in
+  let state = make_state ~history:true ~width:160 ~height:40 () in
+  let state =
+    Tui_app.set_screens state
+      {
+        state.Tui_app.screens with
+        Tui_screens.plugin_slot_texts =
+          [ ("append", "session.preview", preview_text) ];
+      }
+  in
+  let state =
+    List.fold_left
+      (fun st c ->
+        fst (Tui_app.step_term_event st (`Key (`ASCII c, []))))
+      state [ 'h'; 'e'; 'l'; 'l'; 'o' ]
+  in
+  let lines = Tui_app.render_lines ~color:false ~width:160 ~height:40 state in
+  let input_row = row_of lines "┃  hello" in
+  let preview_row = row_of lines "Swarm coordinator" in
+  assert (input_row > 0 && preview_row > input_row);
+  (match Tui_app.cursor_of_state state with
+   | Some (_x, y) -> assert (y = input_row)
+   | None -> assert false);
   print_endline "test_cursor ok"
