@@ -3219,6 +3219,26 @@ fn sh_store_delete_backend(wt: &ShTables, sid: Str) -> bool {
     return found;
 }
 
+fn sh_store_touch(wt: &ShTables, sid: Str) -> bool {
+    let idx: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(wt.sessions) {
+        if str_equal(wt.sessions[i].id, sid) { idx = i; };
+        i = i + 1;
+    }
+    if idx < 0 { return false; };
+    let row: ShSession = wt.sessions[idx];
+    let kept: Vec<ShSession> = Vec::new();
+    i = 0;
+    while i < len(wt.sessions) {
+        if i != idx { kept.push(wt.sessions[i]); };
+        i = i + 1;
+    }
+    kept.push(row);
+    wt.sessions = kept;
+    return true;
+}
+
 fn sh_store_list(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, filter: &ShListFilter, desc: bool, limit: i64) -> Vec<i64> {
     // G437 list merge: backend rows not cached join the list
     // (cached wins by id).
