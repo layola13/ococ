@@ -16,3 +16,5 @@ ococ 0.1.237 (linux-x64, GitHub Actions built)
 
 Lite16/lite10 bumped to 0.1.237 (version only; lite content is
 the 0.1.214 sync).
+
+Release workflow retry: cxu-web boot gate serve startup timed out on first run (also on 0.1.236 run).
