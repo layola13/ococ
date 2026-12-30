@@ -195,6 +195,31 @@ type mcp_status =
 
 type mcp_server = { name : string; status : mcp_status }
 
+(* Token usage detail (user 2026-12-30, Kilo sidebar Token
+   Usage detail): session totals plus per-model breakdown,
+   aggregated by the caller from assistant message usage.
+   Floats mirror Message.tokens. *)
+type usage_model = {
+  model_name : string;
+  steps : int;
+  model_cost : float;
+  m_input : float;
+  m_output : float;
+  m_reasoning : float;
+  m_cache_read : float;
+  m_cache_write : float;
+}
+
+type usage_detail = {
+  u_input : float;
+  u_output : float;
+  u_reasoning : float;
+  u_cache_read : float;
+  u_cache_write : float;
+  u_cost : float;
+  u_models : usage_model list;
+}
+
 let mcp_status_label = function
   | Connected -> (I18n.tr "Connected")
   | Pending_mcp -> (I18n.tr "Connecting")
@@ -232,6 +257,9 @@ type sidebar = {
   cached_percent : string option;
   cold_start : bool;
   cost : float; (* family total (data.session.cost) *)
+  usage_detail : usage_detail option;
+  (* accordion fold, default open, persisted like mcp/todo *)
+  usage_open : bool;
   subagent_cost : float; (* family minus own, root only *)
   limit_left : float option;
   limit_danger : bool;
@@ -260,7 +288,8 @@ type sidebar = {
 let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animations = true)
     ?(title = "Untitled session")
     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
-    ?(cold_start = false) ?(cost = 0.) ?(subagent_cost = 0.)
+    ?(cold_start = false) ?(cost = 0.) ?usage_detail
+    ?(usage_open = true) ?(subagent_cost = 0.)
     ?limit_left
     ?(limit_danger = false) ?(mcp = []) ?(mcp_open = true)
     ?(host_rows = []) ?(host_open = true) ?(todos = [])
@@ -280,6 +309,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     cached_percent;
     cold_start;
     cost;
+    usage_detail;
+    usage_open;
     subagent_cost;
     limit_left;
     limit_danger;
@@ -420,6 +451,89 @@ let context_section ?color ~width s =
               ]
             else [])
        else [])
+
+let usage_num value = Tui_util.grouped_float value
+
+let cache_rate_text ~input ~cache_read ~cache_write =
+  let denom = input +. cache_read +. cache_write in
+  if denom <= 0. || not (Float.is_finite denom) then None
+  else
+    Some
+      (Printf.sprintf "%.1f%%" (cache_read /. denom *. 100.))
+
+let usage_section ?color ~width s =
+  match s.usage_detail with
+  | None -> []
+  | Some d ->
+      let muted = s.theme.text_muted in
+      let inner = width - 5 in
+      let row text =
+        sidebar_line ?color ~inner ~width s muted false text
+      in
+      let header =
+        sidebar_header ?color ~inner ~width s
+          ([
+             ((if s.usage_open then "\u{25bc}" else "\u{25b6}") ^ " ",
+              s.theme.text_base, false);
+             (I18n.tr "Token usage", s.theme.text_base, true);
+           ]
+           @ (if s.usage_open then []
+             else
+               [
+                 ( Printf.sprintf " (%s \u{00b7} %s)"
+                     (usage_num
+                        (d.u_input +. d.u_output +. d.u_reasoning
+                       +. d.u_cache_read +. d.u_cache_write))
+                     (money d.u_cost),
+                   muted, false );
+               ]))
+      in
+      if not s.usage_open then [ header ]
+      else
+        [ header;
+          row ("Input " ^ usage_num d.u_input);
+          row ("Output " ^ usage_num d.u_output);
+          row ("Reasoning " ^ usage_num d.u_reasoning);
+          row ("Cache read " ^ usage_num d.u_cache_read);
+          row ("Cache write " ^ usage_num d.u_cache_write) ]
+        @ (match
+             cache_rate_text ~input:d.u_input
+               ~cache_read:d.u_cache_read
+               ~cache_write:d.u_cache_write
+           with
+           | Some rate -> [ row ("Cache rate " ^ rate) ]
+           | None -> [])
+        @ [ row ("Cost " ^ money d.u_cost) ]
+        @ (if d.u_models = [] then []
+           else
+             sidebar_line ?color ~inner ~width s s.theme.text_base
+               true "Models"
+             :: List.concat_map
+                  (fun (m : usage_model) ->
+                    [
+                      sidebar_line ?color ~inner ~width s
+                        s.theme.text_base false m.model_name;
+                      row
+                        (Printf.sprintf "  Steps %d \u{00b7} Cost %s"
+                           m.steps (money m.model_cost));
+                      row
+                        (Printf.sprintf "  In %s \u{00b7} Out %s"
+                           (usage_num m.m_input)
+                           (usage_num m.m_output));
+                      row
+                        (Printf.sprintf "  Reason %s \u{00b7} Cache %s"
+                           (usage_num m.m_reasoning)
+                           (usage_num
+                              (m.m_cache_read +. m.m_cache_write)));
+                    ]
+                    @ (match
+                         cache_rate_text ~input:m.m_input
+                           ~cache_read:m.m_cache_read
+                           ~cache_write:m.m_cache_write
+                       with
+                       | Some rate -> [ row ("  Cache rate " ^ rate) ]
+                       | None -> []))
+                  d.u_models)
 
 let limit_section ?color ~width s =
   (* sidebar/limit.tsx: the row shows whenever a limit applies;
@@ -665,6 +779,7 @@ let builtin_sections ?color ~width s =
       (if section_enabled s "opencode.sidebar.context" then
          context_section ?color ~width s
        else []);
+      usage_section ?color ~width s;
       (if section_enabled s "opencode.sidebar.limit" then
          limit_section ?color ~width s
        else []);
@@ -762,6 +877,10 @@ let toggle_todo s =
   if List.length s.todos <= 2 then s
   else { s with todo_open = not s.todo_open }
 
+let toggle_usage s =
+  if s.usage_detail = None then s
+  else { s with usage_open = not s.usage_open }
+
 let toggle_host s =
   if s.host_rows = [] then s else { s with host_open = not s.host_open }
 
@@ -770,6 +889,7 @@ type sidebar_hit =
   | Hit_mcp_header
   | Hit_todo_header
   | Hit_host_header
+  | Hit_usage_header
   | Hit_mcp_row of string
   | Hit_none
 
@@ -795,7 +915,8 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
     else
       let offset = clamp_sidebar_scroll ~width ~body_height s in
       let target = offset + row in
-      (* walk sections in render order with their row spans *)
+      (* walk sections in render order with their row spans:
+         context, usage, limit, mcp, todo, host *)
       let spans =
         let cursor = ref 0 in
         let add name rows =
@@ -811,18 +932,12 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
             List.length (section ?color:None ~width s)
           else 0
         in
-        let context =
-          add "context" (rows "opencode.sidebar.context" context_section)
-        in
-        let limit =
-          add "limit" (rows "opencode.sidebar.limit" limit_section)
-        in
-        let mcp = add "mcp" (rows "opencode.sidebar.mcp" mcp_section) in
-        let todo =
-          add "todo" (rows "opencode.sidebar.todo" todo_section)
-        in
-        let host = add "host" (List.length (host_section ~width s)) in
-        context @ limit @ mcp @ todo @ host
+        add "context" (rows "opencode.sidebar.context" context_section)
+        @ add "usage" (List.length (usage_section ~width s))
+        @ add "limit" (rows "opencode.sidebar.limit" limit_section)
+        @ add "mcp" (rows "opencode.sidebar.mcp" mcp_section)
+        @ add "todo" (rows "opencode.sidebar.todo" todo_section)
+        @ add "host" (List.length (host_section ~width s))
       in
       match
         List.find_opt
@@ -840,6 +955,8 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
           if target = start then Hit_todo_header else Hit_none
       | Some ("host", start, _) ->
           if target = start then Hit_host_header else Hit_none
+      | Some ("usage", start, _) ->
+          if target = start then Hit_usage_header else Hit_none
       | _ -> Hit_none
 
 
@@ -1441,6 +1558,10 @@ let save_mcp_open ?path open_ =
   save_sidebar_open ?path "opencode.sidebar.mcp" open_
 let save_todo_open ?path open_ =
   save_sidebar_open ?path "opencode.sidebar.todo" open_
+let load_usage_open ?path () =
+  load_sidebar_open ?path "opencode.sidebar.usage"
+let save_usage_open ?path open_ =
+  save_sidebar_open ?path "opencode.sidebar.usage" open_
 
 (* session-tabs-model.ts sessionTabDetail: an empty branch is
    falsy, so it falls through to [branch ?? project] = "". *)

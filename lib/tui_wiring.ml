@@ -956,6 +956,73 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
    and summed cost (routes/session/sidebar context section).
    contextUsage (util/session.ts): last assistant with usage,
    tokens <= 0 hides, percent from that assistant's model limit. *)
+(* Token usage detail aggregate (user 2026-12-30): every
+   assistant step in this session, totals + per-model,
+   sorted by cost then tokens. None when no usage yet. *)
+let usage_detail_of_history history =
+  let models = Hashtbl.create 8 in
+  let totals = ref (0., 0., 0., 0., 0., 0.) in
+  List.iter
+    (function
+      | Message.Assistant { tokens = Some t; cost = c; model; _ } ->
+          let c = Option.value c ~default:0. in
+          let i, o, r, cr, cw, tc = !totals in
+          totals :=
+            ( i +. t.Message.input, o +. t.output,
+              r +. t.reasoning, cr +. t.cache_read,
+              cw +. t.cache_write, tc +. c );
+          let key = model.Message.providerID ^ "/" ^ model.id in
+          let prev =
+            Option.value (Hashtbl.find_opt models key)
+              ~default:
+                {
+                  Tui_sidebar.model_name = key;
+                  steps = 0;
+                  model_cost = 0.;
+                  m_input = 0.;
+                  m_output = 0.;
+                  m_reasoning = 0.;
+                  m_cache_read = 0.;
+                  m_cache_write = 0.;
+                }
+          in
+          Hashtbl.replace models key
+            {
+              prev with
+              Tui_sidebar.steps = prev.steps + 1;
+              model_cost = prev.model_cost +. c;
+              m_input = prev.m_input +. t.input;
+              m_output = prev.m_output +. t.output;
+              m_reasoning = prev.m_reasoning +. t.reasoning;
+              m_cache_read = prev.m_cache_read +. t.cache_read;
+              m_cache_write = prev.m_cache_write +. t.cache_write;
+            }
+      | _ -> ())
+    history;
+  let i, o, r, cr, cw, tc = !totals in
+  if i +. o +. r +. cr +. cw <= 0. && tc <= 0. then None
+  else
+    Some
+      {
+        Tui_sidebar.u_input = i;
+        u_output = o;
+        u_reasoning = r;
+        u_cache_read = cr;
+        u_cache_write = cw;
+        u_cost = tc;
+        u_models =
+          Hashtbl.fold (fun _ m acc -> m :: acc) models []
+          |> List.sort (fun a b ->
+                 let by_cost =
+                   compare b.Tui_sidebar.model_cost a.model_cost
+                 in
+                 if by_cost <> 0 then by_cost
+                 else
+                   compare
+                     (b.m_input +. b.m_output)
+                     (a.m_input +. a.m_output));
+      }
+
 let usage_of_session_raw ?(cache_support = []) session =
   let cost = ref 0. in
   List.iter
@@ -984,19 +1051,21 @@ let usage_of_session_raw ?(cache_support = []) session =
            session.revert)
       ~cache_support (Session.history session)
   in
+  let detail = usage_detail_of_history (Session.history session) in
   match usage with
-  | None -> (None, !cost, None, None, false)
+  | None -> (None, !cost, None, None, false, detail)
   | Some usage ->
       ( Some (usage.Context_usage.tokens, usage.raw_tokens),
         !cost,
         Some usage.model,
         usage.cached_percent,
-        usage.cold_start )
+        usage.cold_start,
+        detail )
 
 (* Display-count form of [usage_of_session_raw] for callers that
    only show the rounded token count. *)
 let usage_of_session ?cache_support session =
-  let tokens, cost, model, cached, cold =
+  let tokens, cost, model, cached, cold, _detail =
     usage_of_session_raw ?cache_support session
   in
   (Option.map fst tokens, cost, model, cached, cold)
@@ -1193,7 +1262,8 @@ let sidebar_of ?context_limit ?(context_limits = [])
     ?provider ?model ?previous ?(mcp_servers = [])
     ?(onboarding = false) ?(sessions = []) ~directory ~theme
     ~color_enabled session =
-  let tokens, own_cost, last_model, cached_percent, cold_start =
+  let tokens, own_cost, last_model, cached_percent, cold_start,
+      usage_detail =
     usage_of_session_raw ~cache_support session
   in
   let raw_tokens = Option.map snd tokens in
@@ -1244,17 +1314,19 @@ let sidebar_of ?context_limit ?(context_limits = [])
         | None -> (None, false))
     | _ -> (None, false)
   in
-  let visible, open_, animations, mcp_open, todo_open, scroll =
+  let visible, open_, animations, mcp_open, todo_open, usage_open,
+      scroll =
     match previous with
     | Some (prev : Tui_sidebar.sidebar) ->
         ( prev.visible, prev.open_, prev.animations, prev.mcp_open,
-          prev.todo_open, prev.scroll )
+          prev.todo_open, prev.usage_open, prev.scroll )
     | None ->
         ( true, false, true, Tui_sidebar.load_mcp_open (),
-          Tui_sidebar.load_todo_open (), 0 )
+          Tui_sidebar.load_todo_open (),
+          Tui_sidebar.load_usage_open (), 0 )
   in
   Tui_sidebar.create_sidebar ~visible ~open_ ~animations ~mcp_open
-    ~todo_open ~scroll
+    ~todo_open ~usage_open ?usage_detail ~scroll
     ~title:(sidebar_title session)
     ~title_pending:(session.title = None) ?tokens ?raw_tokens ?percent
     ?cached_percent
@@ -1750,7 +1822,8 @@ let create_state ?width ?height ?agent ?model ?provider ?variant
    state so the draw skip still applies. *)
 let refresh_sidebar_usage state data =
   let tui = Tui_app.tui state in
-  let tokens, own_cost, last_model, cached_percent, cold_start =
+  let tokens, own_cost, last_model, cached_percent, cold_start,
+      usage_detail =
     usage_of_session_raw ~cache_support:data.cache_support tui.Tui.session
   in
   let raw_tokens = Option.map snd tokens in
@@ -1780,6 +1853,7 @@ let refresh_sidebar_usage state data =
      && sidebar.Tui_sidebar.cold_start = cold_start
      && sidebar.Tui_sidebar.cost = cost
      && sidebar.Tui_sidebar.subagent_cost = subagent_cost
+     && sidebar.Tui_sidebar.usage_detail = usage_detail
   then state
   else
     {
@@ -1787,7 +1861,7 @@ let refresh_sidebar_usage state data =
       Tui_app.sidebar =
         { sidebar with
           Tui_sidebar.tokens; raw_tokens; percent; cached_percent;
-          cold_start; cost; subagent_cost };
+          cold_start; cost; subagent_cost; usage_detail };
     }
 
 (* component/usage.tsx useUsageAlerts: the warned set is module
@@ -7556,6 +7630,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Sidebar_todo_open_changed open_ ->
              Tui_sidebar.save_todo_open open_;
+             true
+         | Sidebar_usage_open_changed open_ ->
+             Tui_sidebar.save_usage_open open_;
              true
          | Layout_changed writes ->
              List.iter

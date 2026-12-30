@@ -78,6 +78,80 @@ let () =
   assert (not (contains bare "Context"));
   assert (not (contains bare "Todo"));
   assert (contains bare "Untitled session");
+  (* token usage detail (user 2026-12-30): default expanded,
+     accordion fold hides rows, header keeps total+cost *)
+  let detail : Tui_sidebar.usage_detail =
+    {
+      u_input = 10000.;
+      u_output = 2000.;
+      u_reasoning = 500.;
+      u_cache_read = 30000.;
+      u_cache_write = 1000.;
+      u_cost = 1.25;
+      u_models =
+        [
+          {
+            model_name = "anyrouter/gpt-6.1-sol";
+            steps = 12;
+            model_cost = 1.0;
+            m_input = 8000.;
+            m_output = 1500.;
+            m_reasoning = 500.;
+            m_cache_read = 30000.;
+            m_cache_write = 1000.;
+          };
+          {
+            model_name = "opencode/iceman";
+            steps = 3;
+            model_cost = 0.25;
+            m_input = 2000.;
+            m_output = 500.;
+            m_reasoning = 0.;
+            m_cache_read = 0.;
+            m_cache_write = 0.;
+          };
+        ];
+    }
+  in
+  let usage_sidebar =
+    Tui_sidebar.create_sidebar ~usage_detail:detail
+      ~color_enabled:false ()
+  in
+  assert usage_sidebar.Tui_sidebar.usage_open;
+  let usage_text =
+    join (Tui_sidebar.render_sidebar ~height:40 usage_sidebar)
+  in
+  assert (contains usage_text "Token usage");
+  assert (contains usage_text "Input 10,000");
+  assert (contains usage_text "Output 2,000");
+  assert (contains usage_text "Reasoning 500");
+  assert (contains usage_text "Cache read 30,000");
+  assert (contains usage_text "Cache write 1,000");
+  assert (contains usage_text "Cache rate 73.2%");
+  assert (contains usage_text "Cost $1.25");
+  assert (contains usage_text "Models");
+  assert (contains usage_text "anyrouter/gpt-6.1-sol");
+  assert (contains usage_text "Steps 12");
+  assert (contains usage_text "In 8,000");
+  let folded = Tui_sidebar.toggle_usage usage_sidebar in
+  assert (not folded.Tui_sidebar.usage_open);
+  let folded_text =
+    join (Tui_sidebar.render_sidebar ~height:40 folded)
+  in
+  assert (contains folded_text "Token usage");
+  assert (contains folded_text "43,500");
+  assert (not (contains folded_text "Input 10,000"));
+  assert (not (contains folded_text "Models"));
+  (* fold persistence round-trip in an isolated file *)
+  let usage_path =
+    Filename.temp_file "ococ-usage-open" ".json"
+  in
+  assert (Tui_sidebar.load_usage_open ~path:usage_path ());
+  Tui_sidebar.save_usage_open ~path:usage_path false;
+  assert (not (Tui_sidebar.load_usage_open ~path:usage_path ()));
+  Tui_sidebar.save_usage_open ~path:usage_path true;
+  assert (Tui_sidebar.load_usage_open ~path:usage_path ());
+  Sys.remove usage_path;
   (* collapsed todo/mcp summaries when more than 2 *)
   let collapsed =
     Tui_sidebar.create_sidebar ~todo_open:false ~mcp_open:false

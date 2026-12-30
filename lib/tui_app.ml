@@ -838,6 +838,7 @@ type action =
   | Onboarding_dismiss
   | Sidebar_mcp_open_changed of bool
   | Sidebar_todo_open_changed of bool
+  | Sidebar_usage_open_changed of bool
   | Plugin_panel_close
   (* session.sidebar.toggle replacing a panel: the close hook
      and the config persist both fire (toggleSidebar) *)
@@ -16642,6 +16643,7 @@ let mid_turn_action_immediate = function
   | Setting_open_picker _ | Alert_confirm | Export_result_close
   | Error_back | Workspace_new | Onboarding_dismiss
   | Sidebar_mcp_open_changed _ | Sidebar_todo_open_changed _
+  | Sidebar_usage_open_changed _
   | Plugin_panel_close | Plugin_panel_close_setting _
   | Layout_changed _ | Plugin_panel_close_layout _
   | Connect_selected _ | Connect_prompt_warning
@@ -29757,6 +29759,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    let sidebar = Tui_sidebar.toggle_todo state.sidebar in
                    ( { state with sidebar },
                      Sidebar_todo_open_changed sidebar.todo_open )
+               | Tui_sidebar.Hit_usage_header ->
+                   let sidebar = Tui_sidebar.toggle_usage state.sidebar in
+                   ( { state with sidebar },
+                     Sidebar_usage_open_changed sidebar.usage_open )
                | Tui_sidebar.Hit_host_header ->
                    let sidebar = Tui_sidebar.toggle_host state.sidebar in
                    ({ state with sidebar }, Continue)
