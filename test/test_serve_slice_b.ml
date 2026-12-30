@@ -37879,4 +37879,799 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1169 native=google={\"thoughtSignature\":\"rs1169\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1169\"} | Tool_call c1169 f {} native=google={\"thoughtSignature\":\"cs1169\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1170 Ai_core two-hundred-twentieth deep
+     boundary remainder: rotation D1170 Ai_core
+     two-hundred-nineteenth/D1168 Provider_openai
+     two-hundred-nineteenth/D1169 Provider_gemini
+     two-hundred-nineteenth, this Ai_core
+     two-hundred-twentieth, next D1171
+     Provider_openai two-hundred-twentieth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1170-D1169 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred nineteen prior faces still has
+     a full remainder (180/256 values differ
+     from D1170 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1170 with
+     1170/2340 values (gen1170 flips 190/190
+     gen572 pairs reverse b->a, opposite D1170
+     direction, same as D1164; pair142 forward
+     per D1170 state, four-tier missing measured,
+     see gen1170.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1170 = Ai_core in
+   let module M1170 = Ai_core.Media in
+   let module C1170 = Ai_core.Cache_policy in
+   let js1170 = Json.to_string in
+   let parse1170 s1170 =
+     match Json.parse s1170 with Ok j1170 -> j1170 | Error _ -> failwith s1170
+   in
+   let b1170 = string_of_bool in
+   let mjs1170 =
+     let rec go1170 = function
+       | Message.Null -> "null"
+       | Message.Bool x1170 -> string_of_bool x1170
+       | Message.Int i1170 -> string_of_int i1170
+       | Message.Float f1170 -> string_of_float f1170
+       | Message.String s1170 -> "\"" ^ s1170 ^ "\""
+       | Message.Array xs1170 ->
+           "[" ^ String.concat "," (List.map go1170 xs1170) ^ "]"
+       | Message.Object fs1170 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1170, v1170) -> "\"" ^ k1170 ^ "\":" ^ go1170 v1170) fs1170)
+           ^ "}"
+     in
+     go1170
+   in
+   let fo1170 = function None -> "None" | Some f1170 -> string_of_float f1170 in
+   let hex1170 s1170 =
+     String.concat ""
+       (List.init (String.length s1170)
+          (fun i1170 -> Printf.sprintf "%02x" (Char.code s1170.[i1170])))
+   in
+   let collected1170 = ref [] in
+   let p1170 _label1170 v1170 = collected1170 := v1170 :: !collected1170 in
+  (
+  (* token *)
+  p1170 "sub zero neg" (fo1170 (A1170.subtract_tokens (Some (-1170.)) (Some 1170.)));
+  p1170 "sub inf neginf" (fo1170 (A1170.subtract_tokens (Some infinity) (Some infinity)));
+  p1170 "sub nan" (fo1170 (A1170.subtract_tokens (Some 1170.) (Some nan)));
+  p1170 "sub tiny" (fo1170 (A1170.subtract_tokens (Some 1170.5) (Some 2340.)));
+  p1170 "sum frac pair" (fo1170 (A1170.sum_tokens [Some 1.170; Some 0.431; Some (-1.)]));
+  p1170 "sum big" (fo1170 (A1170.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1170 "sum two none" (fo1170 (A1170.sum_tokens [None; Some 1170.; None]));
+  p1170 "sum cancel" (fo1170 (A1170.sum_tokens [Some (-1170.); Some 1170.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1170 "visible neg o" (string_of_float (A1170.visible_output_tokens (usage (Some 3510.) (Some 1170.))));
+  p1170 "visible r half" (string_of_float (A1170.visible_output_tokens (usage (Some 0.) (Some (-1170.)))));
+  p1170 "visible neg pos r" (string_of_float (A1170.visible_output_tokens (usage None (Some 1170.))));
+  p1170 "visible none r" (string_of_float (A1170.visible_output_tokens (usage (Some (-2340.)) (Some (-1170.)))));
+  (* tool result *)
+  p1170 "trv text type" (js1170 (A1170.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1170 "trv default type" (js1170 (A1170.tool_result_value (Json.Object [("a1170", Json.Bool true)])));
+  p1170 "trv empty type" (js1170 (A1170.tool_result_value ~result_type:"content" (Json.String "x1170")));
+  p1170 "trv caps error" (js1170 (A1170.tool_result_value ~result_type:"Error" (Json.Number "1170")));
+  List.iter (fun s -> p1170 ("is_trv2 "^s) (b1170 (A1170.is_tool_result_value (parse1170 s))))
+    [{|{"type":"error","value":1170}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1170"}|}; {|{"type":"content","value":[{"type":"file","id":"f1170"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1170}]}|};
+     {|{"type":1170,"value":"x"}|};
+     {|[]|}; {|"x1170"|}; {|{"value":1170}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1170 ("san2 "^l) (hex1170 (A1170.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1170\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1170 "sanjson str top" (js1170 (A1170.sanitize_json (Json.String "\xed\xa0\x80b1170")));
+  p1170 "sanjson key surrogate" (js1170 (A1170.sanitize_json (Json.Object [("\xed\xb0\x80k1170",Json.Number "2340")])));
+  p1170 "sanjson nested arr" (js1170 (A1170.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1170",Json.Array [Json.Object [("c1170",Json.String "1170\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1170 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1170.Allow.all land lnot A1170.Allow.atom) (A1170.Allow.atom land A1170.Allow.collection) (A1170.Allow.special lor A1170.Allow.bool) 1170 (A1170.Allow.neg_infinity lor A1170.Allow.infinity) (A1170.Allow.obj land A1170.Allow.arr) (A1170.Allow.str land A1170.Allow.bool) (A1170.Allow.num lor A1170.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1170 ("repair2 "^String.escaped s) (String.escaped (A1170.repair_json s)))
+    [{|{"j":[1170,],}|}; "{'k':2340}"; {|"\ud800\udc00"|}; {|"\u1170x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1170 (match allow with None -> A1170.parse_partial s | Some a -> A1170.parse_partial ~allow:a s)
+    with A1170.Partial_json m -> "Partial:"^m | A1170.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1170 ("pp2 "^String.escaped s) (pp s))
+    ["0b1170"; "[1170,2340}"; {|{"a":1170]|}; "\"x1170\"y"; "[1170;2340]"; "nul1170"; "tru1170"; "fals1170";
+     "[1170.]"; "-.1170"; "1170e-"; "1170."; "\"s1170"; "[1170,2340,]"; {|{a:1170}|};
+     "[1170e-999]"; "\n [ 1170 ] \n"];
+  p1170 "pp allow num str2" (pp ~allow:A1170.Allow.num "\"s1170\"");
+  p1170 "pp allow str num2" (pp ~allow:A1170.Allow.str "1170");
+  p1170 "pp allow arr obj2" (pp ~allow:A1170.Allow.arr "true");
+  p1170 "pp allow obj arr2" (pp ~allow:A1170.Allow.obj "[1170]");
+  p1170 "pp allow inf neg2" (pp ~allow:A1170.Allow.infinity "Infinity");
+  p1170 "pp allow neginf pos2" (pp ~allow:A1170.Allow.neg_infinity "-Infinity");
+  p1170 "pp allow zero arr2" (pp ~allow:0 "1170");
+  p1170 "pp allow atom arr2" (pp ~allow:A1170.Allow.atom "[1170]");
+  (* merge *)
+  p1170 "merge patch scalar over obj" (js1170 (A1170.merge_json (parse1170 {|{"a":{"b":1170,"c":2340}}|}) (parse1170 {|{"a":2340}|})));
+  p1170 "merge arr over arr" (js1170 (A1170.merge_json (parse1170 {|{"a":[1170,2340]}|}) (parse1170 {|{"a":[2340]}|})));
+  p1170 "merge empty obj patch" (js1170 (A1170.merge_json (parse1170 {|{"a":1170,"b":2340}|}) (parse1170 {|{"c":3510}|})));
+  p1170 "merge null base" (js1170 (A1170.merge_json (Json.Array [Json.Number "1170"]) (parse1170 {|{"a":1170}|})));
+  p1170 "merge deep keep sibling" (js1170 (A1170.merge_json (parse1170 {|{"a":{"b":{"d":1170},"c":2340}}|}) (parse1170 {|{"a":{"b":{"d":2340}}}|})));
+  p1170 "merge when in patch only" (js1170 (A1170.merge_json (parse1170 {|{"a":1170}|}) (parse1170 {|{"when":{"x":1170},"a":2340}|})));
+  p1170 "merge num base obj patch" (js1170 (A1170.merge_json (Json.Number "1170") (parse1170 {|{"a":1170}|})));
+  (* cost_matches *)
+  let cm w facts = match A1170.cost_matches (parse1170 w) facts with None -> "None" | Some v -> b1170 v in
+  p1170 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1170 "cm all both true" (cm {|{"all":[{"x":{"equals":1170}},{"y":{"equals":2340}}]}|} [("x",A1170.Fact_number 1170.);("y",A1170.Fact_number 2340.)]);
+  p1170 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1170}},{"y":{"equals":2340}}]}|} [("x",A1170.Fact_number 1170.)]);
+  p1170 "cm not missing" (cm {|{"not":{"x":{"equals":1170}}}|} []);
+  p1170 "cm not scalar" (cm {|{"not":1170}|} []);
+  p1170 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1170.Fact_number 1170.)]);
+  p1170 "cm equals num vs str" (cm {|{"x":{"equals":"s1170"}}|} [("x",A1170.Fact_number 1170.)]);
+  p1170 "cm in nums" (cm {|{"x":{"in":["a1170","b1170"]}}|} [("x",A1170.Fact_string "c1170")]);
+  p1170 "cm lt str bound" (cm {|{"x":{"lt":"2340"}}|} [("x",A1170.Fact_number 1170.)]);
+  p1170 "cm gte eq bound" (cm {|{"x":{"gte":2340}}|} [("x",A1170.Fact_number 2340.)]);
+  p1170 "cm lte over" (cm {|{"x":{"lte":1170}}|} [("x",A1170.Fact_number 2340.)]);
+  p1170 "cm unknown key cond" (cm {|{"x":{"between":1170}}|} [("x",A1170.Fact_number 2340.)]);
+  (* override/factor *)
+  p1170 "override overrides null" (js1170 (A1170.cost_override (parse1170 {|{"price":1170,"overrides":"x1170"}|}) []));
+  p1170 "override string item" (js1170 (A1170.cost_override (parse1170 {|{"price":1170,"overrides":[1170]}|}) []));
+  p1170 "override no when match" (js1170 (A1170.cost_override (parse1170 {|{"price":1170,"overrides":[{"price":2340},{"when":{},"price":3510}]}|}) []));
+  p1170 "override when missing fact" (js1170 (A1170.cost_override (parse1170 {|{"price":1170,"overrides":[{"when":{"x":{"equals":1170}},"price":2340},{"price":3510}]}|}) [("x",A1170.Fact_number 1170.)]));
+  let cf f path = string_of_float (A1170.cost_factor_at (parse1170 f) path) in
+  p1170 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1170 "cf deep num" (cf {|{"a":{"b":2340}}|} ["a";"b";"c"]);
+  p1170 "cf scalar mid path" (cf {|{"a":[1170]}|} ["a";"b"]);
+  p1170 "cf numeric string" (cf {|{"a":"1170.5x"}|} ["a"]);
+  p1170 "cf empty path obj" (cf {|{"a":1170}|} []);
+  p1170 "cf arr leaf" (cf {|{"a":[1170,2340]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1170.estimate_cost (parse1170 cost) u facts) in
+  let u = A1170.empty_cost_usage in
+  p1170 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2340.; cache_read_input_tokens=Some 1170.} []);
+  p1170 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1170.)} []);
+  p1170 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2340.; reasoning_tokens=Some 1170.} []);
+  p1170 "est websearch zero" (est {|{"webSearch":{"price":1170}}|} {u with web_searches=Some 0.} []);
+  p1170 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1170}]}|}
+    {u with input_tokens=Some 1170.} [("x",A1170.Fact_number 2.)]);
+  p1170 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1170}}}|} {u with media=[("audio","input",[("minutes",2340.)])]} []);
+  p1170 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2340000.; input_tokens=Some 2340.} []);
+  p1170 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1170.Fact_string s->s|A1170.Fact_number n->string_of_float n|A1170.Fact_bool x->b1170 x))
+    (A1170.cost_facts ~usage:usg ~body:(parse1170 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1170 "facts tier string" (facts {|{"service_tier":"priority1170","speed":"slow1170"}|} Turn.empty_usage None);
+  p1170 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1170h"));
+  p1170 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2340.; cacheReadInputTokens=Some 1170.} None);
+  p1170 "trim no slash" (String.escaped (A1170.trim_base_url "http://h1170/api"));
+  p1170 "trim empty" (String.escaped (A1170.trim_base_url ""));
+  p1170 "encode reserved" (A1170.encode_uri_component "a/b?c#d");
+  p1170 "encode tilde bang" (A1170.encode_uri_component "~1170._-");
+  p1170 "encode space pct" (A1170.encode_uri_component "x y%z1170");
+  List.iter (fun s -> p1170 ("valid2 "^s) (b1170 (A1170.valid_url s)))
+    ["https://h1170:443/x"; "ws://h/x1170"; "http://h/%zz"; "http://-h1170";
+     "https://h/p?1170"; "http://[::1]:1170"; "http://h:1170x"; "http://h..1170"];
+  p1170 "query append second" (A1170.apply_query "http://h/p?x=1170#frag" [("z",[""])]);
+  p1170 "query empty val" (A1170.apply_query "http://h/p" [("b",["v1170"])]);
+  p1170 "query dup keys list" (A1170.apply_query "http://h/p?a=0&a=1" [("a",["1170"]);("b",["2340"])]);
+  p1170 "query multi vals2" (A1170.apply_query "http://h/p" [("a",["1170";"2340"]);("b",[])]);
+  p1170 "render slash path" (match A1170.endpoint_render ~base_url:"http://h/api" ~path:"/v1170" () with Ok s->s|Error e->e);
+  p1170 "render query list" (match A1170.endpoint_render ~base_url:"http://h" ~path:"/v1170/" ~query:[("a",["1170";"2340"])] () with Ok s->s|Error e->e);
+  p1170 "render no base path" (match A1170.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1170.history_message = { role; content } in
+  let call id name ns pe = A1170.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1170.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1170.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1170.History_text t -> "text:"^t | A1170.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1170.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1170 r.result | A1170.History_file j -> "file:"^js1170 j) m.content)^"]") msgs) in
+  let txt v = parse1170 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1170 "norm call result same msg" (show (A1170.normalize_tool_history [msg "user" [A1170.History_text "first1170"]; msg "assistant" [call "c1170" "f1170" None false];
+    msg "tool" [res "c1170" "f1170" None false (txt "ok1170")]]));
+  p1170 "norm pe call only" (show (A1170.normalize_tool_history [msg "assistant" [call "1170" "h1170" None true]; msg "tool" [res "1170" "h1170" None true (txt "ok1170")]]));
+  p1170 "norm dup result" (show (A1170.normalize_tool_history [msg "assistant" [call "1170" "f" None false; call "2340" "g" None false];
+    msg "tool" [res "1170" "f" None false (txt "a1170"); res "2340" "g" None false (txt "dup1170")]]));
+  p1170 "norm system only" (show (A1170.normalize_tool_history [msg "developer" [A1170.History_text "dev1170"]]));
+  p1170 "norm file part" (show (A1170.normalize_tool_history [msg "user" [A1170.History_file (parse1170 {|{"uri":"u1170.pdf","mime":"application/pdf"}|})]]));
+  p1170 "norm ns mismatch" (show (A1170.normalize_tool_history [msg "assistant" [call "1170" "f" (Some "a1170") false];
+    msg "tool" [res "1170" "f" (Some "b1170") false (txt "x1170")]]));
+  p1170 "norm assistant mid" (show (A1170.normalize_tool_history [msg "user" [A1170.History_text "mid1170"]; msg "tool" [res "1170" "f" None false (txt "x1170")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1170.Fold_text t -> "T:"^t.text | A1170.Fold_reasoning r -> "R:"^r.text
+    | A1170.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1170.Fold_tool_result r -> "Res:"^r.id
+    | A1170.Fold_compaction c -> "Comp:"^c.provider) (A1170.fold_content st)) in
+  let fold evs = let st = A1170.fold_empty () in List.iter (fun e -> ignore (A1170.fold_reduce st e)) evs; st in
+  p1170 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1170";text="a1170";native=None};
+    Turn.Reasoning_delta{id="1170";text="r1170";native=None}; Turn.Text_delta{id="1170";text="b1170";native=None}]));
+  p1170 "fold complete stop" (match A1170.fold_complete (fold [Turn.Text_delta{id="1";text="yo1170";native=None};
+    Turn.Text_delta{id="2";text="more1170";native=None}]) with Some _ -> "some" | None -> "none");
+  p1170 "fold partial reasoning" (match A1170.partial_of_fold (fold [Turn.Text_delta{id="1170";text="part1170";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1170 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1170a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1170a";name="g1170";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1170.fold_tool_call) -> c.id) (A1170.fold_tool_calls st)));
+  p1170 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1170";native=None}]));
+  p1170 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1170";native=None}; Turn.Text_delta{id="1";text="b1170";native=None}]));
+  p1170 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1170";native=None}]));
+  (* secret/auth *)
+  let module Au1170 = A1170.Auth in
+  p1170 "secret placeholder2" (b1170 (A1170.Secret.is_placeholder (A1170.Secret.make "changeme1170")) ^ b1170 (A1170.Secret.is_placeholder (A1170.Secret.make "1170"))
+    ^ A1170.Secret.to_string (A1170.Secret.make "sk-real") ^ js1170 (A1170.Secret.to_json (A1170.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1170.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1170 "auth get header exact" (match Au1170.get_header [("X-A","1170");("x-a","2340")] "X-A" with Some v -> v | None -> "none");
+  p1170 "auth set replace dup" (hdrs (Au1170.set_header [("X-A","1170");("x-a","2340")] "X-C" "3510"));
+  p1170 "auth remove exact" (hdrs (Au1170.remove_header [("X-A","1170");("X-B","2340")] "X-A"));
+  p1170 "auth bearer value" (apply (Au1170.bearer " ") []);
+  p1170 "auth header empty name" (apply (Au1170.header "" "v1170") []);
+  p1170 "auth api_key env first" (apply (Au1170.from_authentication ~env:(fun n -> if n="K1" then Some "v1170" else None) (Au1170.api_key ["K1";"K2"]) None) []);
+  p1170 "auth api_key env none" (apply (Au1170.from_authentication ~env:(fun _ -> Some "env1170") (Au1170.api_key ["K1170"]) (Some None)) []);
+  p1170 "auth api_key explicit none" (apply (Au1170.from_authentication ~env:(fun _ -> Some "env1170") (Au1170.api_key ["K"]) (Some (Some ""))) []);
+  p1170 "auth custom error" (apply (Au1170.custom (fun _ -> Error (Au1170.missing ""))) [("a1170","b1170")]);
+  p1170 "auth and_then both ok" (apply (Au1170.and_then (Au1170.header "a" "1170") (Au1170.header "b" "2340")) []);
+  p1170 "auth or_else second" (apply (Au1170.or_else (Au1170.header "b" "1170") (Au1170.header "c" "2340")) []);
+  p1170 "auth to_ai_error named" (let (t,m) = Au1170.to_ai_error (Au1170.missing "") in t^":"^m);
+  p1170 "auth config env set" (apply (Au1170.credential_bearer (Au1170.config ~env:(fun _ -> None) "K1170")) []);
+  (* media *)
+  p1170 "kind forms4" (String.concat "," (List.map M1170.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1170 ("detect2 "^l) (match M1170.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1170","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1170 ("ext2 "^s) (match M1170.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1170 "filetype upper ext" (match M1170.file_media_type "junk1170" "photo1170.JPG" with Some t -> t | None -> "none");
+  p1170 "filetype dotfile" (match M1170.file_media_type "junk1170" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1170.media_type ^ "|" ^ (match a.M1170.source with M1170.Bytes r -> "bytes:"^hex1170 r.data | M1170.Base64 r -> "b64:"^r.data | M1170.Url r -> "url:"^r.url | M1170.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1170.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1170 ("dataurl4 "^s) (tryasset (fun () -> M1170.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1170"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1170"];
+  p1170 "parse data url b64" (match M1170.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1170 ("isb64d "^String.escaped s) (b1170 (M1170.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1170 ("decodeheadd "^String.escaped s) (hex1170 (M1170.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1170 "b64 encode3" (String.concat "," (List.map M1170.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1170"]));
+  p1170 "make string url" (tryasset (fun () -> M1170.make (M1170.String_input "https://h/x1170.png")));
+  p1170 "make bytes png" (tryasset (fun () -> M1170.make (M1170.Bytes_input "\x89PNG1170")));
+  p1170 "image data url" (tryasset (fun () -> M1170.image (M1170.String_input "https://h/x1170.gif")));
+  p1170 "inline bytes2" (match M1170.inline (M1170.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1170 "inline url" (match M1170.inline (M1170.url ~media_type:"image/png" "https://h/i1170.png") with Some _ -> "some" | None -> "none");
+  p1170 "is_image forms2" (String.concat "," (List.map (fun mt -> b1170 (M1170.is_image_asset (M1170.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1170 "source b64 json" (js1170 (M1170.source_to_json (M1170.Bytes {data="";media_type="image/png"})));
+  p1170 "source ref json" (js1170 (M1170.source_to_json (M1170.Url {url="https://h/y1170.png";media_type=None;expires_at=None})));
+  p1170 "source of json ref" (match M1170.source_of_json (parse1170 {|{"type":"ref","provider":"google","id":"f1170"}|}) with Some s -> js1170 (M1170.source_to_json s) | None -> "none");
+  p1170 "asset json plain" (js1170 (M1170.asset_to_json (M1170.url ~media_type:"image/png" "https://h/a1170.png")));
+  p1170 "local https ok" (match M1170.local_file_rejection (M1170.url "https://h/x1170.png") with Some m -> m | None -> "none");
+  p1170 "expires set" (fo1170 (M1170.expires_at (M1170.url "https://h/x")));
+  p1170 "from tool file https" (asset (M1170.from_tool_file ~uri:"https://h/t1170.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1170.No_explicit -> "none" | C1170.Explicit_all -> "all" | C1170.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1170 ("gateway4 "^s) (expl (C1170.gateway_cache s)))
+    ["anthropic/claude-1170"; "openai/gpt-1170"; "google/gemini-1170"; "mistral/x1170"; "groq/x1170"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1170.r_tools r.C1170.r_system
+    (match r.C1170.r_messages with None -> "none" | Some C1170.Latest_user_message -> "user" | Some C1170.Latest_assistant -> "asst" | Some (C1170.Tail n) -> "tail"^string_of_int n) in
+  p1170 "resolve object tail" (resolved (C1170.resolve (Some (C1170.Object {tools=Some true;system=Some true;messages=Some (Some (C1170.Tail 3));ttl=Some "5m"}))));
+  p1170 "resolve object none-msg" (resolved (C1170.resolve (Some (C1170.Object {tools=Some true;system=Some true;messages=Some (Some C1170.Latest_user_message);ttl=Some "1h"}))));
+  p1170 "resolve absent" (resolved (C1170.resolve (Some (C1170.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1170 "select no-explicit auto" (resolved (C1170.select_policy C1170.Explicit_all None));
+  p1170 "select targets auto2" (resolved (C1170.select_policy (C1170.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1170.part = { kind; cache } in
+  let hint ttl : C1170.hint = { ttl } in
+  let req tools system messages cache explicit : C1170.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1170:C1170.part) = p1170.kind^(match p1170.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1170.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1170.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1170.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1170.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1170.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1170.messages)^"]" in
+  let msgc role kinds : C1170.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1170 "cache auto tools sys" (showreq (C1170.apply (req [C1170.Namespace{name="ns1170";tools=[C1170.Tool{name="a1170";cache=None}]};C1170.Tool{name="b1170";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1170.Auto) C1170.Explicit_all)));
+  p1170 "cache manual tool hint2" (showreq (C1170.with_manual (req [C1170.Tool{name="t1170";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1170.Explicit_all)
+    {C1170.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1170 "cache manual mixed oob" (showreq (C1170.with_manual (req [] [] [] None C1170.Explicit_all)
+    {C1170.tool_hints=[(1170,hint None)];system_hints=[(-1,hint None)];message_hints=[((1170,0),hint None)]}));
+  p1170 "breakpoints cap0" (let bp = C1170.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1170.max_breakpoints);
+  p1170 "cache control hint5m" (let bp = C1170.new_breakpoints () in
+    match C1170.cache_control bp (Some (hint None)) with Some j -> mjs1170 j | None -> "none");
+  p1170 "cache control drain" (let bp = C1170.new_breakpoints ~cap:1 () in
+    let first = C1170.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1170.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1170 "places none policy" (b1170 (C1170.places_markers (req [] [] [] (Some C1170.Auto) C1170.Explicit_all)));
+  p1170 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1170 v) (C1170.openai_ttl_fields C1170.Explicit_all (Some (C1170.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1170 "manual of applied2" (let r = C1170.apply (req [C1170.Tool{name="t1170";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1170.Auto) C1170.Explicit_all) in
+    let m = C1170.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1170 "partial to json2" (js1170 (A1170.partial_to_json {A1170.text="hi1170"}));
+  p1170 "partial of json text" (match A1170.partial_of_json (parse1170 {|{"text":"","extra":1170}|}) with Some x -> x.text | None -> "none");
+  p1170 "partial of json scalar" (match A1170.partial_of_json (parse1170 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1170 "with partial set" (let e = {A1170.reason_tag="Y1170";message="m1170";partial=None} in
+    match (A1170.with_partial e (Some {A1170.text="new1170"})).partial with Some x -> x.text | None -> "none");
+  p1170 "with partial keep" (let e = {A1170.reason_tag="Y1170";message="m1170";partial=Some {A1170.text="old1170"}} in
+    match (A1170.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1170 = A1170.Extraction in
+  p1170 "ext consts2" (E1170.provider ^ "|" ^ E1170.route_name ^ "|" ^ string_of_int (List.length E1170.answer_types));
+  p1170 "ext endpoint plain" (E1170.endpoint_path "a/b/c1170" ^ "|" ^ E1170.endpoint_path "/");
+  p1170 "ext body plain" (js1170 (E1170.body ~model_id:"m1170" ~input:"input1170" ~fields:[("h1170", parse1170 {|{"type":"text"}|});("i1170", parse1170 {|{"type":"list"}|})] ()));
+  p1170 "ext validate bogus" (match E1170.validate_fields [("f1170", parse1170 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1170 "ext is answer3" (String.concat "," (List.map (fun t -> b1170 (E1170.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1170.decode_answer t (parse1170 s) with Ok j -> js1170 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1170 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1170"}|}); ("number",{|{"value":1170.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1170]}|});
+     ("estimate",{|{"value":1170}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1170.decode_response ~fields (parse1170 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1170 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1170 u.inputTokens^"/"^fo1170 u.outputTokens^"/"^fo1170 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1170 "ext resp two fields" (resp [("f",parse1170 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1170"}},"usage":{"inputTokens":1170,"outputTokens":2340,"totalTokens":3510}}}|});
+  p1170 "ext resp extra answer" (resp [("f",parse1170 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1170"}}}}|});
+  p1170 "ext resp empty env" (resp [("f",parse1170 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1170 = A1170.Compaction in
+  p1170 "comp part full" (match Cp1170.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1170");("id",Message.String "i1170");("encrypted",Message.String "enc1170")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1170 "comp part summary only2" (match Cp1170.part_of_json (Message.Object [("provider",Message.String "p1170")]) with
+    Some c -> c.provider | None -> "none");
+  p1170 "comp part null" (match Cp1170.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1170 "comp resp with usage" (match Cp1170.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2340)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1170 (u <> None) | None -> "none");
+  p1170 "comp resp scalar" (match Cp1170.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1170 "comp can forms2" (String.concat "," (List.map (fun m -> b1170 (Cp1170.can_compact ?mechanism:m Cp1170.no_compact_api))
+    [Some "trigger"; Some "auto1170"; None]));
+  p1170 "comp unsupported trigger2" (match Cp1170.unsupported_compaction ~provider:"p1170" ~route:"r1170" ~mechanism:"trigger1170" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1170 "comp unsupported endpoint2" (match Cp1170.unsupported_compaction ~provider:"p1170" ~route:"r1170" ~mechanism:"auto1170" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1170 = A1170.Request_encoding in
+  p1170 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1170.of_string s with Some e -> Re1170.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1170"]));
+  p1170 "enc threshold2" (string_of_int (Re1170.fast_gzip_threshold mod 1170));
+  p1170 "enc headers gzip" (let (hs, body) = Re1170.headers ~encoding:Re1170.Gzip "hi1170" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1170 "enc compress small" (match Re1170.compress "x1170" (Some Re1170.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1170 "enc compress none enc" (match Re1170.compress "" (Some Re1170.None_encoding) with Some _ -> "some" | None -> "none");
+  p1170 "enc decompress plain" (match Re1170.decompress Re1170.Zstd "not-zstd1170" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1170 = A1170.Route_adapter in
+  let proto : (Json.t, string, int) R1170.protocol = { id="p2340";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1170.http ~name:"n1170" ~kind:"k1170" ~protocol:proto ~path:"/v1170/" in
+  let model = { R1170.id="m1170"; provider="prov1170"; api } in
+  let reqh = R1170.request ~model:{model with api=R1170.with_base_url api "http://h"} ~prompt:"yo1170" in
+  p1170 "route compile slash" (match R1170.compile reqh with Ok pr -> pr.url ^ " " ^ js1170 pr.body | Error e -> e.message);
+  p1170 "route terminal ok" (match R1170.require_terminal ~route:"r1170"
+      [Turn.Text_delta{id="1";text="only1170";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1170 "route terminal no finish" (match R1170.require_terminal ~route:"r1170"
+      [Turn.Text_delta{id="1";text="hi1170";native=None}; Turn.Text_delta{id="2";text="more1170";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1170 "route stream empty" (match R1170.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1170 "route generate finish2" (match R1170.generate ~send:(fun ~url:_ ~body:_ -> "x1170\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1170 = List.rev !collected1170 in
+   let slice1170 a1170 b1170 =
+     List.filteri (fun i1170 _ -> i1170 >= a1170 && i1170 < b1170) all1170
+   in
+   check "D1170 1 token sub sum"
+     (slice1170 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.601";
+        "0.";
+        "1170.";
+        "0.5" ])
+   ;
+   check "D1170 2 visible tool-result"
+     (slice1170 8 16 =
+      [
+        "2340.";
+        "1170.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1170\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1170\"}";
+        "{\"type\":\"Error\",\"value\":1170}" ])
+   ;
+   check "D1170 3 is-value sanitize"
+     (slice1170 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1170 4 sanitize json allow repair"
+     (slice1170 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1170 5 repair parse-partial"
+     (slice1170 32 40 =
+      [
+        "7931313730090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1170\"";
+        "{\"\239\191\189k1170\":2340}";
+        "{\"a\":[{\"b1170\":[{\"c1170\":\"1170\239\191\189\"}]}]}";
+        "12 0 496 1170 384 0 0 10";
+        "{\\\"j\\\":[1170,],}" ])
+   ;
+   check "D1170 6 parse-partial shapes"
+     (slice1170 40 48 =
+      [
+        "{'k':2340}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1170x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1170,2340]";
+        "{\"a\":1170}" ])
+   ;
+   check "D1170 7 parse-partial allow merge"
+     (slice1170 48 56 =
+      [
+        "\"x1170\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1170" ])
+   ;
+   check "D1170 8 merge cost-matches"
+     (slice1170 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1170\"";
+        "[1170,2340]";
+        "{}";
+        "[1170e-999]";
+        "[1170]";
+        "\"s1170\"";
+        "1170" ])
+   ;
+   check "D1170 9 cost-matches ops"
+     (slice1170 64 72 =
+      [
+        "true";
+        "[1170]";
+        "Infinity";
+        "-Infinity";
+        "1170";
+        "[1170]";
+        "{\"a\":2340}";
+        "{\"a\":[2340]}" ])
+   ;
+   check "D1170 10 override factor"
+     (slice1170 72 80 =
+      [
+        "{\"a\":1170,\"b\":2340,\"c\":3510}";
+        "{\"a\":1170}";
+        "{\"a\":{\"b\":{\"d\":2340},\"c\":2340}}";
+        "{\"a\":2340,\"when\":{\"x\":1170}}";
+        "{\"a\":1170}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1170 11 factor estimate"
+     (slice1170 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1170 12 estimate facts trim encode"
+     (slice1170 88 96 =
+      [
+        "false";
+        "{\"price\":1170,\"overrides\":\"x1170\"}";
+        "{\"price\":1170,\"overrides\":[1170]}";
+        "{\"price\":3510,\"overrides\":[{\"price\":2340},{\"when\":{},\"price\":3510}],\"when\":{}}";
+        "{\"price\":2340,\"overrides\":[{\"when\":{\"x\":{\"equals\":1170}},\"price\":2340},{\"price\":3510}],\"when\":{\"x\":{\"equals\":1170}}}";
+        "1.";
+        "2340.";
+        "1." ])
+   ;
+   check "D1170 13 encode valid-url"
+     (slice1170 96 104 =
+      [
+        "1.";
+        "1170.";
+        "1.";
+        "1170.";
+        "0.";
+        "2340.";
+        "0.";
+        "1170." ])
+   ;
+   check "D1170 14 valid-url query endpoint"
+     (slice1170 104 112 =
+      [
+        "0.";
+        "2340.";
+        "nan";
+        "serviceTier=priority1170,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1170h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2340.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1170/api";
+        "" ])
+   ;
+   check "D1170 15 endpoint normalize"
+     (slice1170 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1170._-";
+        "x%20y%25z1170";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1170 16 normalize fold"
+     (slice1170 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1170#frag&z=";
+        "http://h/p?b=v1170";
+        "http://h/p?a=1170&b=2340";
+        "http://h/p?a=1170&a=2340";
+        "http://h/api/v1170" ])
+   ;
+   check "D1170 17 fold secret auth"
+     (slice1170 128 136 =
+      [
+        "http://h/v1170/?a=1170&a=2340";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1170] | assistant:[call:c1170/f1170] | tool:[res:c1170/f1170={\"type\":\"text\",\"value\":\"ok1170\"}]";
+        "assistant:[call:1170/h1170] | tool:[res:1170/h1170={\"type\":\"text\",\"value\":\"ok1170\"}]";
+        "assistant:[call:1170/f,call:2340/g] | tool:[res:1170/f={\"type\":\"text\",\"value\":\"a1170\"},res:2340/g={\"type\":\"text\",\"value\":\"dup1170\"}]";
+        "developer:[text:dev1170]";
+        "user:[file:{\"uri\":\"u1170.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1170/f] | tool:[res:1170/f={\"type\":\"text\",\"value\":\"x1170\"}]" ])
+   ;
+   check "D1170 18 auth headers api-key"
+     (slice1170 136 144 =
+      [
+        "user:[text:mid1170] | tool:[res:1170/f={\"type\":\"text\",\"value\":\"x1170\"}]";
+        "T:a1170b1170,R:r1170";
+        "none";
+        "Some:part1170";
+        "t1170a,t1170a";
+        "T:ghost1170";
+        "T:fin1170b1170";
+        "R:r1170" ])
+   ;
+   check "D1170 19 auth custom media kind"
+     (slice1170 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1170";
+        "X-A=1170,x-a=2340,x-c=3510";
+        "X-B=2340";
+        "Ok authorization=Bearer  ";
+        "Ok =v1170";
+        "Ok authorization=Bearer v1170";
+        "Ok " ])
+   ;
+   check "D1170 20 media detect extension"
+     (slice1170 152 160 =
+      [
+        "Ok authorization=Bearer env1170";
+        "Err :Missing auth credential: ";
+        "Ok a=1170,b=2340";
+        "Ok b=1170";
+        "Authentication:Missing auth credential: ";
+        "Err K1170:K1170 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1170 21 media data-url base64"
+     (slice1170 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1170 22 base64 make inline"
+     (slice1170 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1170";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1170 23 inline source asset"
+     (slice1170 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1170 24 asset gateway resolve"
+     (slice1170 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTE3MA==";
+        "application/octet-stream|url:https://h/x1170.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1170.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1170 25 resolve select cache"
+     (slice1170 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1170.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1170\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1170.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1170.png";
+        "all" ])
+   ;
+   check "D1170 26 cache manual breakpoints"
+     (slice1170 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1170 27 breakpoints places partial"
+     (slice1170 208 216 =
+      [
+        "true false none";
+        "tools[ns1170(1),b1170*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1170*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1170 28 partial extraction"
+     (slice1170 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1170\"}";
+        "";
+        "none";
+        "new1170";
+        "old1170";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1170 29 extraction decode response"
+     (slice1170 224 232 =
+      [
+        "/a/b/c1170|//";
+        "{\"model\":\"m1170\",\"state\":\"input1170\",\"fields\":{\"h1170\":{\"type\":\"text\"},\"i1170\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1170\"}";
+        "{\"value\":1170.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1170]}" ])
+   ;
+   check "D1170 30 compaction encoding"
+     (slice1170 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1170\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1170/i1170";
+        "none";
+        "none" ])
+   ;
+   check "D1170 31 encoding route"
+     (slice1170 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1170";
+        "Unknown compaction mechanism: auto1170";
+        "gzip,zstd,none,none";
+        "512";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1170 32 route terminal stream"
+     (slice1170 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1170/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
