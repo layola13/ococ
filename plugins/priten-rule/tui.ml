@@ -167,8 +167,11 @@ let status_text () =
       mirror.count mirror.interval mirror.consecutive
       mirror.max_consecutive note
   else
-    "priten auto: off (default; /priten-rule to enable for this \
-     session)" ^ note
+    Printf.sprintf
+      "priten auto: off · interval %d · max consecutive %d \
+       (default off; /priten-rule to enable for this session)"
+      mirror.interval mirror.max_consecutive
+    ^ note
 
 (* Blue P while on, with count/interval progress. Meaning
    registered with /icon-mean below. *)
@@ -410,12 +413,25 @@ let rec model_actions model_text =
   | _ -> panel ()
 
 and number_panel ~title ~description ~current ~apply =
+  (* No ~value prefill: the host prompt appends typed text
+     to the prefilled value, so typing 3 over a prefilled 5
+     silently set interval 53 (and 5 -> 55) -- the user set
+     3/5 and the trigger never came (2026-12-30). Show the
+     current value in the placeholder/description and start
+     empty; empty submit keeps the current value. *)
   match
-    dialog_prompt ~title ~description
-      ~placeholder:(string_of_int current)
-      ~value:(string_of_int current) ()
+    dialog_prompt ~title
+      ~description:
+        (description
+        ^ Printf.sprintf
+            " Current: %d. Type the new number (empty = keep \
+             %d)."
+            current current)
+      ~placeholder:(Printf.sprintf "new number (current %d)" current)
+      ()
     |> Option.map String.trim
   with
+  | Some "" -> panel ()
   | Some text -> (
       match int_of_string_opt text with
       | Some n -> (
@@ -459,12 +475,16 @@ with
     match
       dialog_prompt ~title:"Custom provider/model"
         ~description:
-          "Any provider/model for generating the follow-up \
-           question (cheap model recommended). The provider \
-           must exist in opencode.json or the host \
-           catalog/config; the model name is unrestricted. \
-           Enabling probes it first. The main model answers."
-        ~placeholder:"provider/model" ?value:mirror.model ()
+          ("Any provider/model for generating the follow-up \
+            question (cheap model recommended). The provider \
+            must exist in opencode.json or the host \
+            catalog/config; the model name is unrestricted. \
+            Enabling probes it first. The main model answers."
+           ^ match mirror.model with
+             | Some model -> " Current: " ^ model ^ "."
+             | None -> "")
+        (* no ~value prefill: typed text would append to it *)
+        ~placeholder:"provider/model" ()
       |> Option.map String.trim
     with
     | Some text when text <> "" -> (
@@ -519,13 +539,19 @@ and panel () =
         opt
           ~description:
             (Printf.sprintf
-               "every %d completed assistant rounds (default %d)"
-               mirror.interval Priten_common.default_interval)
+               "间隔：每 %d 个完成回合自动追问一次 (every %d \
+                completed assistant rounds, default %d; \
+                compaction/error/interrupted rounds do not \
+                count)"
+               mirror.interval mirror.interval
+               Priten_common.default_interval)
           (Printf.sprintf "Interval: %d rounds…" mirror.interval);
         opt
           ~description:
-            "auto follow-ups in a row without a manual round \
-             (default 3)"
+            "连续上限：无手动回合时最多连续自动追问几次 \
+             (max auto follow-ups in a row without a manual \
+             round, default 3; a manual round resets the \
+             streak)"
           (Printf.sprintf "Max consecutive: %d…"
              mirror.max_consecutive);
         opt
@@ -549,14 +575,23 @@ and panel () =
   | Some 3 ->
       number_panel ~title:"Interval （间隔轮数）"
         ~description:
-          "Completed assistant rounds between auto follow-ups. \
-           Default 5. Smaller = more generation + answer cost."
+          "间隔 = 每 N 个完成回合自动追问一次。只数成功完成 \
+           的 assistant 回合：压缩/错误/打断轮不计数；自动追问 \
+           的回答本身计入下一周期。到期时若有手动输入排队/steer \
+           或被打断，本轮暂停且计数清零，下一周期重新数满 N；\
+           生成失败/重复问题不发、同样清零。改间隔不清当前计数 \
+           （超过新值时钳到新值，下一回合到期）；重新 Test & \
+           enable 清零计数。Interval = one auto follow-up every \
+           N completed assistant rounds (default 5, 1-100). \
+           Smaller = more generation + answer cost."
         ~current:mirror.interval ~apply:set_interval
   | Some 4 ->
       number_panel ~title:"Max consecutive （连续上限）"
         ~description:
-          "Most auto follow-ups in a row without a manual round. \
-           Default 3."
+          "连续上限 = 没有手动回合介入时，最多连续自动追问几 \
+           次（默认 3，1-20）。手动发一轮即清零连续计数；达上限 \
+           后不再自动追问，等手动回合。Max consecutive = most \
+           auto follow-ups in a row without a manual round."
         ~current:mirror.max_consecutive ~apply:set_max
   | Some 5 -> disable ()
   | Some 6 ->

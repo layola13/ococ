@@ -229,11 +229,54 @@ def main():
         send_slash("/priten-rule status")
         check("status off default", wait_for("priten auto: off", 20), plain()[-800:])
 
+        # panel number prompts start empty: typing 3 over the
+        # current 5 must set interval 3, not append to 53 (the
+        # 2026-12-30 "interval 3/5 both invalid" bug: 3->53,
+        # 5->55, trigger a full 53 rounds away). Set 3, then
+        # back to 5, same for max consecutive 3 (was 33 =
+        # invalid), through the real panel rows.
+        def panel_number(downs, value, expect):
+            # fresh-text waits: plain() is cumulative, so a
+            # plain wait_for("Choose model") returns instantly
+            # on the second panel open and the keys race the
+            # dialog (typed into the composer instead)
+            def wait_fresh(mark, needle, timeout=25):
+                end = time.time() + timeout
+                while time.time() < end:
+                    if needle in plain()[mark:]:
+                        return True
+                    pump(0.4)
+                return needle in plain()[mark:]
+
+            mark = len(plain())
+            send_slash("/priten-rule")
+            wait_fresh(mark, "Choose model", 25)
+            pump(1)
+            for _ in range(downs):
+                send("\x1b[B")
+                pump(0.5)
+            send("\r")  # number prompt (Choose model is idx1)
+            pump(1.5)
+            mark = len(plain())
+            send(value + "\r")
+            ok = wait_fresh(mark, expect, 20)
+            pump(3)  # toast settles; reopening instantly races it
+            return ok
+
+        check("panel interval 3 not 53",
+              panel_number(2, "3", "interval 3 (one"), plain()[-800:])
+        check("panel interval back to 5 not 35",
+              panel_number(2, "5", "interval 5 (one"), plain()[-800:])
+        check("panel max 3 not 33",
+              panel_number(3, "3", "max consecutive 3 (auto"),
+              plain()[-800:])
+
         # panel: hand-typed custom model + test button + enable
+        # (/priten-rule on with no model goes straight to the
+        # model picker since 0.1.222)
         send_slash("/priten-rule on")
-        check("panel opens", wait_for("Choose model", 25), plain()[-800:])
+        check("picker opens", wait_for("Custom provider/model", 25), plain()[-800:])
         check("panel cost split", "cheap" in plain()[-4000:] or "成本" in plain()[-4000:])
-        send("\r")  # Choose model preselected (not Status row)
         check("model list", wait_for("Custom provider/model", 15), plain()[-800:])
         send("\r")  # custom entry first row
         pump(1.5)

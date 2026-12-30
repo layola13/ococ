@@ -32,9 +32,13 @@ TUI:
 - **Choose from config models…** — models declared in
   `opencode.json`.
 - **Test current model** — re-probe the enabled model.
-- **Interval: N rounds…** — default 5, range 1–100.
+- **Interval: N rounds…** — one auto follow-up every N
+  completed assistant rounds, default 5, range 1–100. The
+  number prompt starts empty (current value shown); type the
+  new number, empty keeps the current value.
 - **Max consecutive: N…** — most auto follow-ups in a row
-  without a manual round, default 3, range 1–20.
+  without a manual round, default 3, range 1–20; a manual
+  round resets the streak.
 - **Turn off**, **About auto follow-up （成本/护栏）**.
 
 Slash forms: `/priten-rule on provider/model`, `off`,
@@ -51,9 +55,13 @@ shows in the composer info bar; `/icon-mean` explains it.
   in host memory only.
 - Counting is completed assistant rounds in this session
   since enabling / the last trigger. The auto answer itself
-  counts toward the next interval.
+  counts toward the next interval. Changing the interval
+  keeps the current count (clamped to the new interval);
+  re-enabling (Test & enable) resets the count to zero.
 - **Manual input pending** (steer/queue) or a **user
-  interrupt** pauses the round — no auto question that cycle.
+  interrupt** at the due round pauses that cycle — no auto
+  question, and the count resets, so the next trigger is a
+  full interval later (it does not fire on the next round).
 - **Generation failure** (upstream error, timeout, empty
   reply) sends nothing; the error is kept in the status note.
 - **Duplicate question** (normalized against questions already
