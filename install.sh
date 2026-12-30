@@ -50,14 +50,44 @@ else
 fi
 plugin_dir="${OCOC_PLUGIN_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugins}"
 
+UA="ococ-install/1.0 (+https://github.com/$REPO)"
 fetch() { # url dest
-  if command -v curl >/dev/null 2>&1; then curl -fsSL "$1" -o "$2";
-  elif command -v wget >/dev/null 2>&1; then wget -q "$1" -O "$2";
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --retry-delay 2 -A "$UA" "$1" -o "$2" || {
+      echo "install.sh: download failed: $1" >&2
+      echo "  (403 usually = GitHub rate limit on a shared IP; wait a few minutes and re-run, or pin with --version X.Y.Z)" >&2
+      exit 1; }
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q --tries=3 -U "$UA" "$1" -O "$2" || {
+      echo "install.sh: download failed: $1" >&2; exit 1; }
   else echo "install.sh: need curl or wget" >&2; exit 1; fi
 }
-fetch_stdout() {
-  if command -v curl >/dev/null 2>&1; then curl -fsSL "$1";
-  elif command -v wget >/dev/null 2>&1; then wget -qO- "$1";
+# Latest tag WITHOUT the REST API: github.com/.../releases/latest
+# 302-redirects to .../releases/tag/<tag>. The API path is only a
+# fallback: unauthenticated api.github.com is rate-limited per IP
+# (60/hr), and on shared NAT/WSL egress that returns 403
+# "API rate limit exceeded" -- the failure seen on 2026-12-30.
+latest_tag_redirect() {
+  local url=""
+  if command -v curl >/dev/null 2>&1; then
+    url="$(curl -fsSL -o /dev/null -w '%{url_effective}' -A "$UA" \
+      "https://github.com/$REPO/releases/latest" 2>/dev/null || true)"
+  elif command -v wget >/dev/null 2>&1; then
+    url="$(wget -qO /dev/null -U "$UA" --max-redirect=0 \
+      "https://github.com/$REPO/releases/latest" 2>&1 \
+      | sed -n 's/.*Location: *\([^ ]*\).*/\1/p' | head -n 1 || true)"
+  fi
+  case "$url" in
+    */releases/tag/*) printf '%s\n' "${url##*/releases/tag/}" ;;
+    *) return 1 ;;
+  esac
+}
+latest_tag_api() {
+  local api="${OCOC_RELEASE_API:-https://api.github.com/repos/$REPO/releases/latest}"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -A "$UA" -H 'Accept: application/vnd.github+json' "$api" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO- -U "$UA" "$api" 2>/dev/null
   else echo "install.sh: need curl or wget" >&2; exit 1; fi
 }
 
@@ -69,9 +99,15 @@ else
   if [ -n "$version" ]; then
     tag="v2.6.6-$version"
   else
-    api="${OCOC_RELEASE_API:-https://api.github.com/repos/$REPO/releases/latest}"
-    tag="$(fetch_stdout "$api" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-    [ -n "$tag" ] || { echo "install.sh: could not resolve latest release" >&2; exit 1; }
+    tag="$(latest_tag_redirect || true)"
+    if [ -z "$tag" ]; then
+      tag="$(latest_tag_api | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+    fi
+    [ -n "$tag" ] || {
+      echo "install.sh: could not resolve latest release (redirect and API both failed;" >&2
+      echo "  403 = GitHub rate limit on a shared IP). Retry in a few minutes," >&2
+      echo "  or pin a version: bash install.sh --version 0.1.217" >&2
+      exit 1; }
     version="${tag##*-}"
   fi
   base="https://github.com/$REPO/releases/download/$tag"
@@ -83,13 +119,14 @@ for p in $PLUGINS; do assets="$assets $p-plugin-$version-$platform.tgz"; done
 echo "ococ $version ($platform) -> $bin_dir (opencode, ococ, ococ16, ococ10, sqrequest)"
 echo "plugins -> $plugin_dir ($PLUGINS)"
 if [ "$dry_run" = 1 ]; then
-  for a in $assets "checksums-$version.txt"; do echo "  would fetch $base/$a"; done
+  for a in $assets install.sh "checksums-$version.txt"; do echo "  would fetch $base/$a"; done
   exit 0
 fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-for a in $assets "checksums-$version.txt"; do
+# install.sh itself is in checksums; fetch it too or -c fails on the missing file
+for a in $assets install.sh "checksums-$version.txt"; do
   echo "fetch $a"
   fetch "$base/$a" "$tmp/$a"
 done
