@@ -113697,4 +113697,824 @@ let () =
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D1264 Provider_openai
+     two-hundred-fifty-first deep boundary
+     remainder: rotation D1261 openai
+     two-hundred-fiftieth/D1262 gemini
+     two-hundred-fiftieth/D1263 ai_core
+     two-hundred-fifty-first, this openai
+     two-hundred-fifty-first, next D1265
+     Provider_gemini two-hundred-fifty-first;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1261-D1263 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_openai 2004
+     lines with two-hundred-fifty prior
+     faces still has a full remainder (159/256
+     values differ from D1261 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     two-hundred-fifty-first is taken.
+     Pins flipped spellings/shapes with
+     1264/2528 values (255/255 gen573 shapes
+     flipped reverse b->a, opposite D1261,
+     same as D1258, no exceptions, four-tier
+     missing verdict forward-noexc 252,
+     reverse-noexc 0, forward+single best 251
+     pair0, reverse+single best 0 pair229;
+     e/DBL_MIN literals measured in body1261,
+     all four placeholder-protected before ren
+     symmetric with D1261, compound 1261.1261
+     form placeholder-guarded in ren, reverse
+     flip gives pi/DBL_MAX, see gen1264.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body1264.inc /
+     labels1264.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P1264 = Provider_openai in
+  let js1264 = P1264.json_to_string in
+  let obj1264 f1264 = Message.Object f1264 in
+  let str1264 s1264 = Message.String s1264 in
+  let so1264 = function None -> "None" | Some s1264 -> "Some " ^ s1264 in
+  let fo1264 = function
+    | None -> "None" | Some f1264 -> "Some " ^ string_of_float f1264 in
+  let io1264 = function
+    | None -> "None" | Some i1264 -> "Some " ^ string_of_int i1264 in
+  let b1264 = string_of_bool in
+  let req1264 ?(provider1264 = "openai") ?(base_url1264 = "")
+      ?(model1264 = "m1264") msgs1264 =
+    { (P1264.default_request ~provider:provider1264 ~model:model1264 msgs1264)
+      with P1264.base_url = base_url1264 } in
+  let err1264 (e1264 : P1264.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e1264.problem e1264.message (io1264 e1264.status) (so1264 e1264.code)
+      (so1264 e1264.body)
+      (match e1264.http with
+       | None -> "None"
+       | Some h1264 ->
+           h1264.Provider_error.url ^ "/" ^ string_of_int h1264.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k1264, v1264) -> k1264 ^ "=" ^ v1264) h1264.headers))
+      (io1264 e1264.retry_after_ms) (so1264 e1264.cause) in
+  let usage1264 = function
+    | None -> "None"
+    | Some (u1264 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo1264 u1264.inputTokens) (fo1264 u1264.outputTokens)
+          (fo1264 u1264.nonCachedInputTokens) (fo1264 u1264.cacheReadInputTokens)
+          (fo1264 u1264.cacheWriteInputTokens) (fo1264 u1264.reasoningTokens)
+          (fo1264 u1264.totalTokens) (fo1264 u1264.cost_usd)
+          (match u1264.cost_source with None -> "-" | Some s1264 -> s1264) in
+  let ev1264 = function
+    | Turn.Text_start t1264 -> "Text_start " ^ t1264.id
+    | Turn.Text_delta t1264 -> "Text_delta " ^ t1264.id ^ " " ^ t1264.text
+    | Turn.Text_end t1264 -> "Text_end " ^ t1264.id
+    | Turn.Reasoning_start t1264 -> "Reasoning_start " ^ t1264.id
+    | Turn.Reasoning_delta t1264 ->
+        "Reasoning_delta " ^ t1264.id ^ " " ^ t1264.text
+    | Turn.Reasoning_end t1264 -> "Reasoning_end " ^ t1264.id
+    | Turn.Tool_input_start t1264 -> "Tool_input_start " ^ t1264.id ^ " " ^ t1264.name
+    | Turn.Tool_input_delta t1264 ->
+        "Tool_input_delta " ^ t1264.id ^ " " ^ t1264.name ^ " " ^ t1264.text
+    | Turn.Tool_input_end t1264 -> "Tool_input_end " ^ t1264.id ^ " " ^ t1264.name
+    | Turn.Tool_input_error t1264 ->
+        "Tool_input_error " ^ t1264.id ^ " " ^ t1264.name ^ " raw=" ^ t1264.raw
+    | Turn.Tool_call t1264 ->
+        "Tool_call " ^ t1264.id ^ " " ^ t1264.name ^ " " ^ js1264 t1264.input
+        ^ " pe=" ^ (match t1264.providerExecuted with
+                    | None -> "-" | Some x1264 -> b1264 x1264)
+        ^ " nat=" ^ (match t1264.native with
+                     | None -> "-" | Some ns1264 -> js1264 (obj1264 ns1264))
+    | Turn.Finish t1264 ->
+        "Finish " ^ Turn.finish_reason_to_string t1264.finish.Turn.reason
+        ^ " raw=" ^ Option.value t1264.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage1264 t1264.usage
+    | Turn.Raw r1264 -> "Raw " ^ js1264 r1264
+    | _ -> "Other" in
+  let evs1264 = function
+    | Ok es1264 ->
+        "Ok[" ^ string_of_int (List.length es1264) ^ "] "
+        ^ String.concat " | " (List.map ev1264 es1264)
+    | Error e1264 -> "Error " ^ err1264 e1264 in
+  let seq1264 ?(require1264 = true) ?(raw1264 = false) payloads1264 =
+    let parser1264 =
+      P1264.create_parser ~require_finish_reason:require1264
+        ~include_raw:raw1264 () in
+    let steps1264 =
+      List.map (fun p1264 -> evs1264 (P1264.step parser1264 p1264)) payloads1264 in
+    String.concat " ;; " steps1264
+    ^ " ;; finish: " ^ evs1264 (P1264.finish_events parser1264) in
+  let sse1264 ?(require1264 = true) ?(raw1264 = false) body1264 =
+    evs1264
+      (P1264.parse_sse ~require_finish_reason:require1264 ~include_raw:raw1264
+         body1264) in
+  let expl1264 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t1264 ->
+        "targets[" ^ String.concat "," t1264.targets ^ "]cap="
+        ^ io1264 t1264.max_breakpoints in
+  let asset1264 source1264 mt1264 : Ai_core.Media.asset =
+    { source = source1264; media_type = mt1264 } in
+  let bytes1264 mt1264 data1264 =
+    asset1264 (Ai_core.Media.Bytes { data = data1264; media_type = mt1264 }) mt1264 in
+  let b64_1264 mt1264 data1264 =
+    asset1264 (Ai_core.Media.Base64 { data = data1264; media_type = mt1264 }) mt1264 in
+  let url1264 mt1264 u1264 =
+    asset1264
+      (Ai_core.Media.Url { url = u1264; media_type = Some mt1264; expires_at = None })
+      mt1264 in
+  let ref1264 mt1264 =
+    asset1264
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt1264 })
+      mt1264 in
+  let try1264 f1264 = try js1264 (f1264 ()) with Failure m1264 -> "Failure:" ^ m1264 in
+  let text1264 t1264 = Ai_core.Content_part.Text t1264 in
+  let med1264 ?filename1264 a1264 =
+    Ai_core.Content_part.Media { asset = a1264; filename = filename1264; native = None } in
+  let marker1264 = Some (obj1264 [ ("type", str1264 "ephemeral") ]) in
+  let asst1264 ?(text1264 = "") ?reasoning1264 ?(parts1264 = []) ?(calls1264 = []) () =
+    P1264.Assistant
+      { text = text1264; reasoning = reasoning1264; reasoning_parts = parts1264;
+        tool_calls = calls1264 } in
+  let call1264 id1264 name1264 input1264 : P1264.tool_call =
+    { id = id1264; name = name1264; input = input1264; native = None } in
+  let tool1264 name1264 =
+    P1264.make_tool ~name:name1264 ~description:"d" ~input_schema:(obj1264 []) () in
+  let body1264 r1264 = try1264 (fun () -> P1264.body r1264) in
+  let schema1264 =
+    obj1264
+      [ ("type", str1264 "object");
+        ("properties", obj1264 [ ("input", obj1264 [ ("type", str1264 "string") ]) ]);
+        ("required", Message.Array [ str1264 "input" ]) ] in
+  let ff1264 name1264 =
+    P1264.make_tool ~name:name1264 ~description:"d" ~input_schema:schema1264
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl1264 r1264 = expl1264 (P1264.explicit_of_request r1264) in
+  let fr1264 r1264 =
+    match P1264.map_finish_reason r1264 with
+    | Ok f1264 -> Turn.finish_reason_to_string f1264
+    | Error e1264 -> "Error:" ^ e1264.problem ^ ":" ^ e1264.message in
+   let collected1264 = ref [] in
+   let p1264 _label1264 value1264 = collected1264 := value1264 :: !collected1264 in
+  (
+  p1264 "consts rev" (P1264.adapter ^ "|" ^ P1264.path ^ "|" ^ P1264.default_base_url);
+  p1264 "body empty model slash" (body1264 (req1264 ~model1264:"1264~Model?1264&z=2528" []));
+  p1264 "js float 0" (js1264 (Message.Float (1264.875)));
+  p1264 "js float 1" (js1264 (Message.Float (-1264.1264)));
+  p1264 "js float 2" (js1264 (Message.Float (-12.64e12)));
+  p1264 "js float 3" (js1264 (Message.Float (2.528e13)));
+  p1264 "js float 4" (js1264 (Message.Float (2528.1264)));
+  p1264 "js float 5" (js1264 (Message.Float (3e-323)));
+  p1264 "js float 6" (js1264 (Message.Float (-12.64e-308)));
+  p1264 "js float 7" (js1264 (Message.Float (1.7976931348623157e308)));
+  p1264 "mj '00'" (js1264 (P1264.message_of_json (Json.Number "001264")));
+  p1264 "mj '-00'" (js1264 (P1264.message_of_json (Json.Number "-1264.5")));
+  p1264 "mj '+2'" (js1264 (P1264.message_of_json (Json.Number "1264e-3")));
+  p1264 "mj '007'" (js1264 (P1264.message_of_json (Json.Number "1264__1264")));
+  p1264 "mj '2.'" (js1264 (P1264.message_of_json (Json.Number ".1264e2")));
+  p1264 "mj '.25'" (js1264 (P1264.message_of_json (Json.Number "+.1264")));
+  p1264 "mj '2e'" (js1264 (P1264.message_of_json (Json.Number "1264E")));
+  p1264 "mj '2e-'" (js1264 (P1264.message_of_json (Json.Number "1264E-")));
+  p1264 "mj '0x1f'" (js1264 (P1264.message_of_json (Json.Number "0o17")));
+  p1264 "mj '2_000'" (js1264 (P1264.message_of_json (Json.Number "_1264")));
+  p1264 "jom 0.2" (Json.to_string (P1264.json_of_message (Message.Float (-0.))));
+  p1264 "jom 2e6" (Json.to_string (P1264.json_of_message (Message.Float (12.64e6))));
+  p1264 "jom 2e7" (Json.to_string (P1264.json_of_message (Message.Float (-12.64e7))));
+  p1264 "jom -2e-7" (Json.to_string (P1264.json_of_message (Message.Float (3.141592653589793))));
+  p1264 "jom 5.49126412528126423" (Json.to_string (P1264.json_of_message (Message.Float (-. nan))));
+  p1264 "jom nan" (Json.to_string (P1264.json_of_message (Message.Float (infinity))));
+  p1264 "jom infinity" (Json.to_string (P1264.json_of_message (Message.Float (12641264.1264))));
+  p1264 "jom neg_infinity" (Json.to_string (P1264.json_of_message (Message.Float (126412641264126412641264.))));
+  p1264 "field shape" (js1264 (obj1264 (P1264.opt_field "zz1264" (Some (Message.Array [])) [("yy1264", Message.Bool true)])));
+  p1264 "field shape" (io1264 (P1264.int_field "mm1264" (obj1264 [("mm1264", str1264 "1264")])));
+  p1264 "native header" ((match P1264.native_header (Some [("a", obj1264 [("header", Message.Bool true)])]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "native header" ((match P1264.native_header (Some [("a", Message.Int 1264)]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "native header" ((match P1264.native_header (Some [("a", obj1264 [("header", Message.Float 12.64)]); ("b", obj1264 [("header", Message.Array [str1264 "h1264"])])]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "native header" ((match P1264.native_header (Some [("a", obj1264 [("HEADER", str1264 "cap1264")])]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "native header" ((match P1264.native_header (Some [("a", obj1264 [("header", obj1264 [("y1264", Message.Int 2528)])])]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "native header" ((match P1264.native_header (Some [("k1264", obj1264 [("header", obj1264 [("header", str1264 "2528")])])]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "native header" ((match P1264.native_header (Some [("a", obj1264 [("header", str1264 "first1264"); ("header", str1264 "second1264")])]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "native header" ((match P1264.native_header (Some [("header", str1264 "bare1264")]) with None -> "None" | Some j1264 -> Json.to_string j1264));
+  p1264 "audio audio/aac1264" (P1264.audio_format "audio/wav1264");
+  p1264 "audio audio/x-aac1264" (P1264.audio_format "audio/x-wav1264");
+  p1264 "audio audio/xx-aac1264" (P1264.audio_format "audio/vnd.wav1264");
+  p1264 "audio audio/X-AAC1264" (P1264.audio_format "Audio/Wav1264");
+  p1264 "audio aac" (P1264.audio_format "wav");
+  p1264 "audio x-flac" (P1264.audio_format "x-wav");
+  p1264 "audio audio/vnd.wave;codecs=1264" (P1264.audio_format "audio/webm;codecs=1264");
+  p1264 "audio audio/" (P1264.audio_format "audio/1264");
+  p1264 "audio /" (P1264.audio_format "/1264");
+  p1264 "audio " (P1264.audio_format "");
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (bytes1264 "image/avif1264" "zz1264") None));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (b64_1264 "image/tiff1264" "SUkq") (Some "x1264.tiff")));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (url1264 "video/mkv1264" "http://v1264") None));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (bytes1264 "video/avi1264" "zz1264") None));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (ref1264 "audio/wav1264") None));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (ref1264 "image/png1264") (Some "n1264.png")));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (bytes1264 "text/md1264" "#1264") None));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (url1264 "audio/wav" "http://j1264") None));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (bytes1264 "audio/flac1264" "zz1264") (Some "a1264.flac")));
+  p1264 "media" (try1264 (fun () -> P1264.lower_media_part (b64_1264 "audio/aac1264" "RklG") None));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content None [text1264 "c1264"; text1264 "d1264"; text1264 "e1264"]));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content marker1264 [med1264 (bytes1264 "image/png" "zz"); text1264 "m1264"]));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content None [med1264 (url1264 "image/jpeg" "http://j"); med1264 (url1264 "image/png" "http://i")]));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content marker1264 [med1264 (url1264 "image/gif" "http://g")]));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content None [text1264 " "]));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content None [med1264 (url1264 "image/png" "http://i"); med1264 (url1264 "image/gif" "http://g"); text1264 "after1264"]));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content marker1264 [text1264 "y1264"; text1264 "z1264"]));
+  p1264 "luc" (try1264 (fun () -> P1264.lower_user_content (Some (obj1264 [("type", str1264 "ephemeral"); ("ttl", Message.Int 1264)])) [text1264 "b1264"]));
+  p1264 "wrap lower" (P1264.wrap_system_update "&amp;1264;");
+  p1264 "wrap lower" (P1264.wrap_system_update "'1264' & \"x\"");
+  p1264 "wrap lower" (P1264.wrap_system_update "&lt;1264&gt;");
+  p1264 "wrap lower" (try1264 (fun () -> P1264.lower_message (P1264.System "\n1264")));
+  p1264 "wrap lower" (try1264 (fun () -> P1264.lower_message (P1264.User "  u1264  ")));
+  p1264 "wrap lower" (try1264 (fun () -> P1264.lower_message (P1264.System_update "\t")));
+  p1264 "wrap lower" (try1264 (fun () -> P1264.lower_message ~groq:true (P1264.System_update "")));
+  p1264 "wrap lower" (try1264 (fun () -> P1264.lower_message (P1264.User_content [text1264 ""])));
+  p1264 "wrap lower" (try1264 (fun () -> P1264.lower_message (P1264.User_content [text1264 "h1264"])));
+  p1264 "wrap lower" (try1264 (fun () -> P1264.lower_message ~custom:(P1264.custom_tools [ff1264 "g1264"] ["text"]) (P1264.User "u1264")));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message (asst1264 ~reasoning1264:"r1264" ~text1264:"" ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message (asst1264 ~text1264:"" ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message ~groq:true (asst1264 ~text1264:"t1264" ~reasoning1264:"r1264" ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message (asst1264 ~calls1264:[call1264 "1264" "f1264" (Message.Array [])] ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message (asst1264 ~text1264:"t" ~calls1264:[call1264 "1" "f" (str1264 "raw1264")] ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message (asst1264 ~calls1264:[call1264 "1" "f" (Message.Bool true); call1264 "22" "g" (Message.Float (-12.64))] ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message ~custom:(P1264.custom_tools [ff1264 "f1264"] ["text"]) (asst1264 ~calls1264:[call1264 "1" "f" (obj1264 [("input", str1264 "")])] ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message ~custom:(P1264.custom_tools [ff1264 "f1264"] ["text"]) (asst1264 ~calls1264:[call1264 "1" "f" (obj1264 [("input", Message.Int 1264)])] ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message ~custom:(P1264.custom_tools [ff1264 "f1264"] ["text"]) (asst1264 ~calls1264:[call1264 "1" "g" (obj1264 [("input", Message.Array [])])] ())));
+  p1264 "assistant" (try1264 (fun () -> P1264.lower_message (asst1264 ~parts1264:[("q1264", Some [("openai", obj1264 [("k1264", str1264 "v1264")])]); ("p1264", None)] ~text1264:"t1264" ())));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Tool_result {id="y1264"; content="s1264"})));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Tool_result {id=""; content=""})));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Tool_result_content {id="1"; content=[text1264 "cap1264 head"; med1264 (url1264 "image/png" "http://i")]})));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Tool_result_content {id="1"; content=[text1264 "only1264"; text1264 "more1264"]})));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Assistant_content [text1264 ""])));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Assistant_content [med1264 (url1264 "image/png" "http://i"); text1264 "a1264"])));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Assistant_compaction {provider="r1264"; id=Some "i1264"; encrypted=None; text=Some "t1264"})));
+  p1264 "toolcontent" (try1264 (fun () -> P1264.lower_message (P1264.Effort_update (Some "high1264"))));
+  p1264 "cached" (try1264 (fun () -> P1264.lower_message_cached None (P1264.System "s1264")));
+  p1264 "cached" (try1264 (fun () -> P1264.lower_message_cached marker1264 (P1264.User_content [text1264 "c1264"])));
+  p1264 "cached" (try1264 (fun () -> P1264.lower_message_cached None (P1264.User "u1264")));
+  p1264 "cached" (try1264 (fun () -> P1264.lower_message_cached marker1264 (P1264.User_content [text1264 "b1264"; text1264 "a1264"])));
+  p1264 "cached" (try1264 (fun () -> P1264.lower_message_cached None (asst1264 ~text1264:"t1264" ~reasoning1264:"r1264" ())));
+  p1264 "cached" (try1264 (fun () -> P1264.lower_message_cached None (P1264.Tool_result {id="1"; content="r1264"})));
+  p1264 "cached" (js1264 (Message.Array (P1264.lower_messages_cached None (P1264.User "u1264"))));
+  p1264 "cached" (js1264 (Message.Array (P1264.lower_messages_cached marker1264 (P1264.Tool_result_content {id="1"; content=[text1264 "a1264"; text1264 "b1264"]}))));
+  p1264 "cached" (js1264 (Message.Array (P1264.lower_messages_cached marker1264 (P1264.User_content [med1264 (url1264 "image/png" "http://i")]))));
+  p1264 "cached" (try1264 (fun () -> P1264.lower_message_cached None (P1264.System_update "x1264")));
+  p1264 "has tool" (b1264 (P1264.has_tool_history [P1264.User "u1264"; P1264.Tool_result {id="1"; content="r1264"}]));
+  p1264 "has tool" (b1264 (P1264.has_tool_history [asst1264 ~text1264:"t1264" ()]));
+  p1264 "has tool" (b1264 (P1264.has_tool_history [P1264.System "s1264"]));
+  p1264 "has tool" (b1264 (P1264.has_tool_history [P1264.Assistant_content [text1264 "a1264"]]));
+  p1264 "has tool" (b1264 (P1264.has_tool_history [asst1264 ~reasoning1264:"r1264" ()]));
+  p1264 "has tool" (b1264 (P1264.has_tool_history [P1264.Tool_result_content {id="1"; content=[text1264 "r1264"]}; P1264.User "u1264"]));
+  p1264 "contains" (b1264 (P1264.contains_sub "12645" "05"));
+  p1264 "contains" (b1264 (P1264.contains_sub "abc1264" "c5"));
+  p1264 "contains" (b1264 (P1264.contains_sub "1264" ""));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"groq-1264" ~base_url1264:"" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"groq1264" ~base_url1264:"" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"groq1264" ~base_url1264:"" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"openrouter-1264" ~base_url1264:"" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"openrouter1264" ~base_url1264:"" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"openrouter1264" ~base_url1264:"" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"together-1264" ~base_url1264:"" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"together1264" ~base_url1264:"" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"together1264" ~base_url1264:"" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"fireworks-1264" ~base_url1264:"" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"fireworks1264" ~base_url1264:"" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"fireworks1264" ~base_url1264:"" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"cerebras-1264" ~base_url1264:"" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"cerebras1264" ~base_url1264:"" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"cerebras1264" ~base_url1264:"" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"xai-1264" ~base_url1264:"" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"xai1264" ~base_url1264:"" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"xai1264" ~base_url1264:"" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"perplexity-1264" ~base_url1264:"" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"perplexity1264" ~base_url1264:"" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"perplexity1264" ~base_url1264:"" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"x" ~base_url1264:"https://api.deepseek.com/v1" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"x" ~base_url1264:"https://api.deepseek.com/v1" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"x" ~base_url1264:"https://api.deepseek.com/v1" [])));
+  p1264 "detect" (P1264.max_tokens_field (req1264 ~provider1264:"x" ~base_url1264:"https://api.moonshot.ai/v1" []) ^ "/" ^ b1264 (P1264.supports_store (req1264 ~provider1264:"x" ~base_url1264:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b1264 (P1264.supports_strict_mode (req1264 ~provider1264:"x" ~base_url1264:"https://api.z.ai/api/paas/v4" [])));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"openai" ~base_url1264:"" ~model1264:"gpt-1264-mini" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"digitalocean" ~base_url1264:"" ~model1264:"claude-1264" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"openrouter" ~base_url1264:"" ~model1264:"anthropic/claude-1264-sonnet" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"openrouter" ~base_url1264:"" ~model1264:"openai/gpt-1264" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"alibaba" ~base_url1264:"" ~model1264:"qwen3-1264" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"alibaba" ~base_url1264:"" ~model1264:"qwq-1264-max" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"alibaba" ~base_url1264:"" ~model1264:"glm-1264-air" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"x" ~base_url1264:"https://openrouter.ai/api/v1" ~model1264:"google/gemini-1264-pro" []));
+  p1264 "explicit" (show_expl1264 (req1264 ~provider1264:"x" ~base_url1264:"https://inference.do-ai.run/v1" ~model1264:"m1264" []));
+  p1264 "split" ((let (s1264,o1264,r1264)=P1264.split_system [P1264.System "a1264"; P1264.System "b1264"] in String.concat "+" s1264 ^ "@" ^ string_of_int o1264 ^ "/" ^ string_of_int (List.length r1264)));
+  p1264 "split" ((let (s1264,o1264,r1264)=P1264.split_system [P1264.User "u"; P1264.System "a1264"; P1264.System_update "x1264"] in String.concat "+" s1264 ^ "@" ^ string_of_int o1264 ^ "/" ^ string_of_int (List.length r1264)));
+  p1264 "split" ((let (s1264,o1264,r1264)=P1264.split_system [P1264.System_update "x1264"; P1264.User "u"] in String.concat "+" s1264 ^ "@" ^ string_of_int o1264 ^ "/" ^ string_of_int (List.length r1264)));
+  p1264 "split" ((let (s1264,o1264,r1264)=P1264.split_system [P1264.System "d1264"; P1264.User "u"; P1264.System ""] in String.concat "+" s1264 ^ "@" ^ string_of_int o1264 ^ "/" ^ string_of_int (List.length r1264)));
+  p1264 "abstract" ((let a1264=P1264.abstract_message (P1264.System_update "s1264") in a1264.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1264 -> pt1264.Ai_core.Cache_policy.kind) a1264.content)));
+  p1264 "abstract" ((let a1264=P1264.abstract_message (P1264.User_content [text1264 "u1264"]) in a1264.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1264 -> pt1264.Ai_core.Cache_policy.kind) a1264.content)));
+  p1264 "abstract" ((let a1264=P1264.abstract_message (P1264.Tool_result_content {id="1"; content=[text1264 "r1264"]}) in a1264.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1264 -> pt1264.Ai_core.Cache_policy.kind) a1264.content)));
+  p1264 "abstract" ((let a1264=P1264.abstract_message (asst1264 ~text1264:"a1264" ()) in a1264.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1264 -> pt1264.Ai_core.Cache_policy.kind) a1264.content)));
+  p1264 "abstract" ((let a1264=P1264.abstract_message (P1264.Effort_update (Some "low1264")) in a1264.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1264 -> pt1264.Ai_core.Cache_policy.kind) a1264.content)));
+  p1264 "cache" ((let (mm1264,tm1264)=P1264.cache_markers (req1264 [P1264.System "s1264"; P1264.User "u1264"]) in string_of_int (List.length mm1264) ^ "/" ^ string_of_int (List.length tm1264)));
+  p1264 "cache" ((let (mm1264,tm1264)=P1264.cache_markers { (req1264 ~provider1264:"openrouter" [P1264.User "u"; P1264.System "s"]) with P1264.tools=[tool1264 "f1264"; tool1264 "g1264"] } in String.concat "," (List.map (fun (i1264,m1264)->string_of_int i1264 ^ "=" ^ (match m1264 with None->"-"|Some v1264->js1264 v1264)) mm1264) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v1264->js1264 v1264) tm1264)));
+  p1264 "cache" ((let p1264=P1264.cache_placement { (req1264 ~provider1264:"digitalocean" [P1264.User "u"]) with P1264.tools=[tool1264 "f1264"] } in string_of_int (List.length p1264.system_hints) ^ "/" ^ string_of_int (List.length p1264.message_hints) ^ "/" ^ string_of_int (List.length p1264.tool_hints)));
+  p1264 "cache" (body1264 { (req1264 ~provider1264:"openrouter" [P1264.User "u"]) with P1264.tools=[tool1264 "f1264"; tool1264 "g1264"] });
+  p1264 "cache" (body1264 { (req1264 [P1264.System "s"; P1264.User "u"]) with P1264.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p1264 "cache" (body1264 { (req1264 [P1264.System "s"; P1264.User "u"]) with P1264.cache=None; cache_marker_writer=Some true });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.max_tokens=Some 0 });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.temperature=Some 2.528 });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.top_p=Some 2.528; frequency_penalty=Some (-1.264); presence_penalty=Some 1.264 });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.seed=Some (-1264); stop=Some ["b1264"; "c1264"] });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.reasoning_effort=Some "high1264" });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.store=Some false });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.parallel_tool_calls=Some true });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex1264"; verbosity=Some "high1264" });
+  p1264 "body opts" (body1264 { (req1264 [P1264.User "u"]) with P1264.stream_usage=false });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[] });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[tool1264 "g1264"; tool1264 "f1264"]; tool_choice=Some P1264.Required });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[tool1264 "g1264"]; tool_choice=Some P1264.Auto });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[tool1264 "f1264"; tool1264 "g1264"]; tool_choice=Some P1264.None_choice });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[tool1264 "f1264"]; tool_choice=Some (P1264.Function "f1264") });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tool_choice=Some P1264.Required });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tool_choice=Some (P1264.Function "z1264") });
+  p1264 "body tools" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[P1264.make_tool ~name:"n1264" ~description:"d1264" ~input_schema:(obj1264 []) ()] });
+  p1264 "body tools" (body1264 { (req1264 ~provider1264:"groq" [P1264.User "u"]) with P1264.groq=false; tools=[tool1264 "f1264"] });
+  p1264 "body msgs" (body1264 (req1264 [P1264.User "u1264"; asst1264 ~text1264:"a1264" (); P1264.System "s1264"]));
+  p1264 "body msgs" (body1264 (req1264 [P1264.System_update "x1264"; P1264.User "u"]));
+  p1264 "body msgs" (body1264 (req1264 [P1264.System_update "x1264"; P1264.System "s1264"; P1264.User "u"]));
+  p1264 "body msgs" (body1264 (req1264 [P1264.System "s1264"; P1264.System ""; P1264.User "u"]));
+  p1264 "body msgs" (body1264 { (req1264 [P1264.User "u"]) with P1264.groq=true; reasoning_format=Some "parsed1264"; include_reasoning=Some true; user=None });
+  p1264 "body msgs" (body1264 { (req1264 ~model1264:"gpt-oss-1264" [P1264.User "u"]) with P1264.groq=true });
+  p1264 "body msgs" (body1264 { (req1264 [asst1264 ~reasoning1264:"r1264" ()]) with P1264.groq=true });
+  p1264 "body msgs" (body1264 (req1264 [P1264.User "u1264"; P1264.Tool_result {id="1"; content="r1264"}]));
+  p1264 "classify" (err1264 (P1264.classify ~message:"" ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"m1264" ~status:0 ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"rate_limit1264" ~status:429 ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"quota1264" ~status:403 ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"m" ~status:1264 ~code:"invalid_api_key1264" ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"m" ~status:1264 ~code:"model_not_found1264" ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"m" ~status:1264 ~retry_after_ms:0 ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"m" ~status:1264 ~headers:[("Retry-After","1264")] ~url:"https://api.openai.com/v1264" ()));
+  p1264 "classify" (err1264 (P1264.classify ~message:"context_length1264" ~status:400 ()));
+  p1264 "http ci" (err1264 (P1264.with_http (P1264.classify ~message:"m1264" ()) ~url:"https://c1264/x" ~status:0 ~headers:[]));
+  p1264 "http ci" (err1264 (P1264.with_http (P1264.classify ~message:"m1264b" ~status:1264 ()) ~url:"https://d1264" ~status:1264 ~headers:[("Z1264","w")]));
+  p1264 "http ci" (b1264 (P1264.contains_ci "World1264" "WOR"));
+  p1264 "http ci" (b1264 (P1264.contains_ci "World1264" "1264x"));
+  p1264 "http ci" (b1264 (P1264.contains_ci "a" "A"));
+  p1264 "http ci" (b1264 (P1264.contains_ci "" ""));
+  p1264 "finish stop" (fr1264 "Stop");
+  p1264 "finish length" (fr1264 "LENGTH");
+  p1264 "finish tool_calls" (fr1264 "tool_calls1264");
+  p1264 "finish content_filter" (fr1264 "content_filter1264");
+  p1264 "finish function_call" (fr1264 "function_call1264");
+  p1264 "finish eos" (fr1264 "eos");
+  p1264 "finish end_turn" (fr1264 "end_turn1264");
+  p1264 "finish max_tokens" (fr1264 "max_tokens1264");
+  p1264 "finish refusal" (fr1264 "refusal1264");
+  p1264 "usage" (fo1264 (P1264.sum_tokens [Some 12.64; Some 1264.]));
+  p1264 "usage" (fo1264 (P1264.sum_tokens [Some 1264.; Some (-1264.)]));
+  p1264 "usage" (usage1264 (P1264.map_usage (Some (obj1264 [("prompt_tokens",Message.Int 0)]))));
+  p1264 "usage" (usage1264 (P1264.map_usage None));
+  p1264 "usage" (usage1264 (P1264.map_usage (Some (obj1264 [("prompt_tokens",Message.Int 2528);("completion_tokens",Message.Int 1264);("total_tokens",Message.Int 1264)]))));
+  p1264 "usage" (usage1264 (P1264.map_usage (Some (obj1264 [("prompt_tokens",Message.Int 1264);("prompt_tokens_details",obj1264 [("cached_tokens",Message.Int 2528)])]))));
+  p1264 "usage" (usage1264 (P1264.map_usage (Some (obj1264 [("completion_tokens",Message.Int 1264);("completion_tokens_details",obj1264 [("reasoning_tokens",Message.Int 0)])]))));
+  p1264 "usage" (usage1264 (P1264.map_usage (Some (obj1264 [("prompt_tokens",str1264 "1264");("completion_tokens",Message.Float 1264.9)]))));
+  p1264 "usage" (usage1264 (P1264.map_usage (Some (obj1264 [("cost",Message.Float (-1.264))]))));
+  p1264 "reasoning" ((match P1264.reasoning_delta (obj1264 [("reasoning_content",str1264 "")]) with None->"None"|Some (k1264,t1264)->k1264^"="^t1264));
+  p1264 "reasoning" ((match P1264.reasoning_delta (obj1264 [("reasoning_text",str1264 "r1264")]) with None->"None"|Some (k1264,t1264)->k1264^"="^t1264));
+  p1264 "reasoning" ((match P1264.reasoning_delta (obj1264 [("reasoning",str1264 "r1264");("reasoning_text",str1264 "r1264b")]) with None->"None"|Some (k1264,t1264)->k1264^"="^t1264));
+  p1264 "reasoning" ((match P1264.reasoning_delta (obj1264 [("reasoning",Message.Int 1264)]) with None->"None"|Some (k1264,t1264)->k1264^"="^t1264));
+  p1264 "reasoning" (so1264 (P1264.reasoning_detail_text (obj1264 [("reasoning_details",Message.Array [obj1264 [("type",str1264 "reasoning.summary");("summary",str1264 "S1264")]])]) ~hide_summary:false));
+  p1264 "reasoning" (so1264 (P1264.reasoning_detail_text (obj1264 [("reasoning_details",Message.Array [obj1264 [("type",str1264 "reasoning.text");("text",str1264 "T1264")]])]) ~hide_summary:true));
+  p1264 "reasoning" (so1264 (P1264.reasoning_detail_text (obj1264 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p1264 "reasoning" (so1264 (P1264.reasoning_detail_text (obj1264 [("reasoning_details",Message.Array [obj1264 [("type",str1264 "reasoning.encrypted1264")]])]) ~hide_summary:false));
+  p1264 "step" (seq1264 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1264\",\"function\":{\"name\":\"f1264\",\"arguments\":\"{\\\"x\\\":1264}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1264 "step" (seq1264 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1264 "step" (seq1264 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p1264 "step" (seq1264 ["{\"error\":{\"message\":\"boom1264\",\"code\":1264}}"]);
+  p1264 "step" (seq1264 ["1264garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a1264\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1264 "step" (seq1264 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1264 "step" (seq1264 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p1264 "step" (seq1264 ["{\"choices\":[{\"delta\":\"x1264\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1264 "step" (seq1264 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r1264\",\"content\":\"a1264\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1264 "step usage" (seq1264 ["{\"usage\":{\"completion_tokens\":1264,\"completion_tokens_details\":{\"reasoning_tokens\":1264}}}"; "[DONE]"]);
+  p1264 "step usage" (seq1264 ["{\"choices\":[{\"delta\":{\"content\":\"a1264\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1264}}"; "[DONE]"]);
+  p1264 "step usage" (seq1264 ~raw1264:false ["{\"choices\":[{\"delta\":{\"content\":\"a1264\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1264 "step usage" (seq1264 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r1264\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1264 "step usage" (seq1264 ["{\"choices\":[{\"delta\":{\"content\":\"x1264\"},\"finish_reason\":\"stop1264\"}]}"; "[DONE]"]);
+  p1264 "step usage" (seq1264 ["{\"choices\":[{\"delta\":{\"content\":\"a1264\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":1.264}}"; "[DONE]"]);
+  p1264 "step tools" (seq1264 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d1264\",\"function\":{\"name\":\"g1264\",\"arguments\":\"{\\\"y\\\":1264}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1264 "step tools" (seq1264 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1264\",\"function\":{\"name\":\"f1264\",\"arguments\":\"[1264\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1264\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1264 "step tools" (seq1264 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1264\",\"function\":{\"name\":\"f1264\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c1264\",\"function\":{\"name\":\"f1264\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1264 "step tools" (seq1264 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1264\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1264 "step tools" (seq1264 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f1264\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1264 "step tools" (seq1264 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1264\",\"function\":{\"name\":\"f1264\",\"arguments\":\"[1264\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1264 "sse" (sse1264 "id:1264\ndata: {\"choices\":[{\"delta\":{\"content\":\"a1264\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1264 "sse" (sse1264 "retry:1264\ndata: {\"choices\":[{\"delta\":{\"content\":\"b1264\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p1264 "sse" (sse1264 "data:[DONE]\n\n");
+  p1264 "sse" (sse1264 "\n\n");
+  p1264 "sse" (sse1264 ~require1264:true "data: {\"choices\":[{\"delta\":{\"content\":\"a1264\"},\"finish_reason\":\"length\"}]}\n\n");
+  p1264 "sse" (sse1264 "event:error1264\ndata: {\"error\":{\"message\":\"boom1264\"}}\n\n");
+  p1264 "sse" (sse1264 "data: {\"choices\":[{\"delta\":{\"content\":\"a1264\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p1264 "sse" (sse1264 "data: {\"choices\":[{\"delta\":{\"content\":\"a1264\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1264 "custom" (String.concat "," (List.map fst (P1264.custom_tools [ff1264 "f1264"] ["grammar1264"; "text"])));
+  p1264 "custom" (String.concat "," (List.map fst (P1264.custom_tools [ff1264 "g1264"] ["text"; "grammar1264"])));
+  p1264 "custom" (String.concat "," (List.map fst (P1264.custom_tools [] ["text"])));
+  p1264 "custom" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[ff1264 "f1264"]; freeform_formats=["text"; "grammar1264"] });
+  p1264 "custom" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[ff1264 "f1264"; tool1264 "g1264"]; freeform_formats=["grammar1264"] });
+  p1264 "custom" (body1264 { (req1264 [P1264.User "u"; asst1264 ~calls1264:[call1264 "c1" "f1264" (obj1264 [("input",str1264 "bye1264")])] ()]) with P1264.tools=[ff1264 "f1264"]; freeform_formats=["text"] });
+  p1264 "tail" (body1264 (req1264 ~provider1264:"openrouter" ~base_url1264:"https://example.org" ~model1264:"m1264" [P1264.User "u"]));
+  p1264 "tail" (js1264 (Message.Array [Message.Object [("a1264", Message.Int 2528)]; str1264 "y1264"]));
+  p1264 "tail" (seq1264 ["{\"choices\":[{\"delta\":{\"content\":\"a1264\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late2528\"}}"]);
+  p1264 "tail" (usage1264 (P1264.map_usage (Some (obj1264 [("cost",Message.Float 12.64);("completion_tokens",Message.Int 1264)]))));
+  p1264 "tail" (fr1264 "stop1264");
+  p1264 "tail" (P1264.audio_format "audio/ogg;codecs=opus");
+  p1264 "tail" (try1264 (fun () -> P1264.lower_message (P1264.User_content [text1264 "cap1264"; med1264 (url1264 "image/png" "http://i")])));
+  p1264 "tail" (body1264 { (req1264 [P1264.User "u"]) with P1264.tools=[tool1264 "f1264"]; parallel_tool_calls=Some true; tool_choice=Some P1264.Auto })
+   );
+   let all1264 = List.rev !collected1264 in
+   let slice1264 a1264 b1264 =
+     List.filteri (fun i1264 _ -> i1264 >= a1264 && i1264 < b1264) all1264
+   in
+   check "D1264 1 consts rev"
+     (slice1264 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"1264~Model?1264&z=2528\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "1264.88";
+        "-1264.13";
+        "-12640000000000.0";
+        "25280000000000.0";
+        "2528.13";
+        "2.96439e-323" ])
+   ;
+   check "D1264 2 js float 6"
+     (slice1264 8 16 =
+      [
+        "-1.264e-307";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "1264";
+        "-1264.5";
+        "1.264";
+        "12641264";
+        "12.64";
+        "0.1264" ])
+   ;
+   check "D1264 3 mj '2e'"
+     (slice1264 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "1264.0";
+        "-0";
+        "1.264e+07";
+        "-1.264e+08";
+        "3.14159" ])
+   ;
+   check "D1264 4 jom 5.49126412528126423"
+     (slice1264 24 32 =
+      [
+        "-nan";
+        "inf";
+        "1.26413e+07";
+        "1.26413e+23";
+        "{\"yy1264\":true,\"zz1264\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D1264 5 native header"
+     (slice1264 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first1264\"";
+        "None";
+        "wav1264";
+        "wav1264" ])
+   ;
+   check "D1264 6 audio audio/xx-aac1264"
+     (slice1264 40 48 =
+      [
+        "vnd.wav1264";
+        "Wav1264";
+        "wav";
+        "wav";
+        "webm;codecs=1264";
+        "1264";
+        "1264";
+        "" ])
+   ;
+   check "D1264 7 media"
+     (slice1264 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif1264;base64,enoxMjY0\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff1264;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v1264\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi1264;base64,enoxMjY0\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md1264";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D1264 8 media"
+     (slice1264 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"enoxMjY0\",\"format\":\"flac1264\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac1264\"}}";
+        "\"c1264d1264e1264\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m1264\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after1264\"}]" ])
+   ;
+   check "D1264 9 luc"
+     (slice1264 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y1264\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z1264\"}]";
+        "[{\"type\":\"text\",\"text\":\"b1264\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":1264}}]";
+        "<system-update>\010&amp;amp;1264;\010</system-update>";
+        "<system-update>\010'1264' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;1264&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n1264\"}";
+        "{\"role\":\"user\",\"content\":\"  u1264  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D1264 10 wrap lower"
+     (slice1264 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h1264\"}";
+        "{\"role\":\"user\",\"content\":\"u1264\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r1264\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t1264\",\"reasoning\":\"r1264\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1264\",\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D1264 11 assistant"
+     (slice1264 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw1264\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-12.64\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":1264}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1264\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y1264\",\"content\":\"s1264\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D1264 12 toolcontent"
+     (slice1264 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap1264 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only1264\\nmore1264\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s1264\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c1264\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D1264 13 cached"
+     (slice1264 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u1264\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b1264\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a1264\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1264\",\"reasoning_content\":\"r1264\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1264\"}";
+        "[{\"role\":\"user\",\"content\":\"u1264\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a1264\\nb1264\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx1264\\n</system-update>\"}" ])
+   ;
+   check "D1264 14 has tool"
+     (slice1264 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D1264 15 contains"
+     (slice1264 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D1264 16 detect"
+     (slice1264 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D1264 17 explicit"
+     (slice1264 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a1264+b1264@2/0";
+        "@0/3";
+        "@0/2";
+        "d1264@1/2";
+        "user:text" ])
+   ;
+   check "D1264 18 abstract"
+     (slice1264 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D1264 19 cache"
+     (slice1264 144 152 =
+      [
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":2.528,\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":2.528,\"frequency_penalty\":-1.264,\"presence_penalty\":1.264,\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-1264,\"stop\":[\"b1264\",\"c1264\"],\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high1264\",\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1264 20 body opts"
+     (slice1264 152 160 =
+      [
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high1264\",\"service_tier\":\"flex1264\",\"metadata\":{}}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f1264\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1264 21 body tools"
+     (slice1264 160 168 =
+      [
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z1264\", which is not one of the request's tools";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n1264\",\"description\":\"d1264\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u1264\"},{\"role\":\"assistant\",\"content\":\"a1264\"},{\"role\":\"system\",\"content\":\"s1264\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx1264\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx1264\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s1264\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"system\",\"content\":\"s1264\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1264 22 body msgs"
+     (slice1264 168 176 =
+      [
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed1264\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r1264\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u1264\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1264\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1264 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit1264 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota1264 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1264 23 classify"
+     (slice1264 176 184 =
+      [
+        "problem=internal msg=m status=Some 1264 code=Some invalid_api_key1264 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1264 code=Some model_not_found1264 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1264 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 1264 code=None body=None http=https://api.openai.com/v1264/1264/retry-after=1264 retry=None cause=None";
+        "problem=invalid-request msg=context_length1264 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1264 status=Some 0 code=None body=None http=https://c1264/x/0/ retry=None cause=None";
+        "problem=internal msg=m1264b status=Some 1264 code=None body=None http=https://d1264/1264/z1264=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D1264 24 http ci"
+     (slice1264 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D1264 25 finish eos"
+     (slice1264 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 1276.64";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D1264 26 usage"
+     (slice1264 200 208 =
+      [
+        "in=Some 2528. out=Some 1264. nonc=Some 2528. cr=None cw=None rs=None tot=Some 1264. cost=None src=-";
+        "in=Some 1264. out=None nonc=Some 0. cr=Some 2528. cw=None rs=None tot=Some 1264. cost=None src=-";
+        "in=None out=Some 1264. nonc=None cr=None cw=None rs=Some 0. tot=Some 1264. cost=None src=-";
+        "in=None out=Some 1264.9 nonc=None cr=None cw=None rs=None tot=Some 1264.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r1264";
+        "reasoning=r1264" ])
+   ;
+   check "D1264 27 reasoning"
+     (slice1264 208 216 =
+      [
+        "None";
+        "Some S1264";
+        "Some T1264";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c1264 f1264 | Tool_input_delta c1264 f1264 {\"x\":1264} ;; Ok[3] Tool_input_end c1264 f1264 | Tool_call c1264 f1264 {\"x\":1264} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D1264 28 step"
+     (slice1264 216 224 =
+      [
+        "Error problem=internal msg=boom1264 status=Some 1264 code=None body=Some {\"error\":{\"message\":\"boom1264\",\"code\":1264}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a1264 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1264 | Text_start text-0 | Text_delta text-0 a1264 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1264 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1264. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1264. cost=None src=-" ])
+   ;
+   check "D1264 29 step usage"
+     (slice1264 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1264 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1264 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x1264 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop1264 usage=None ;; finish: Ok[1] Finish unknown raw=stop1264 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1264 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.264 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.264 src=provider";
+        "Ok[2] Tool_input_start d1264 g1264 | Tool_input_delta d1264 g1264 {\"y\":1264} ;; Ok[3] Tool_input_end d1264 g1264 | Tool_call d1264 g1264 {\"y\":1264} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c1264 f1264 | Tool_input_delta c1264 f1264 {} | Tool_input_delta c1264 f1264 {} ;; Ok[3] Tool_input_end c1264 f1264 | Tool_input_error c1264 f1264 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1264 30 step tools"
+     (slice1264 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c1264 f1264 | Tool_input_delta c1264 f1264 [1264 ;; Ok[3] Tool_input_end c1264 f1264 | Tool_input_error c1264 f1264 raw=[1264 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1264 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b1264 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1264 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom1264 status=None code=None body=Some {\"error\":{\"message\":\"boom1264\"}} http=None retry=None cause=None" ])
+   ;
+   check "D1264 31 sse"
+     (slice1264 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1264 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1264 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f1264";
+        "g1264";
+        "";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1264\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f1264\",\"input\":\"bye1264\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1264\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1264 32 tail"
+     (slice1264 248 256 =
+      [
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a1264\":2528},\"y1264\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1264 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late2528 status=None code=None body=Some {\"error\":{\"message\":\"late2528\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 1264. nonc=None cr=None cw=None rs=None tot=Some 1264. cost=Some 12.64 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1264\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m1264\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1264\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
   print_endline "test_serve_slice_b ok"
