@@ -24,7 +24,11 @@ for p in cxu cxu-savmtool cxu-web swarm savm-safe priten-rule openairouter; do
   dl "$p-plugin-$VER-$PLAT.tgz" && echo "downloaded plugin $p"
 done
 BIN="${PREFIX:-$HOME/.local/bin}"; mkdir -p "$BIN"
-PLUGDIR="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugins"; mkdir -p "$PLUGDIR"
+# config dir must match the loader (OPENCODE_CONFIG_DIR wins,
+# else XDG_CONFIG_HOME/opencode): installing plugins anywhere
+# else leaves the old copies loaded (user 2026-12-30)
+CONFDIR="${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
+PLUGDIR="$CONFDIR/plugins"; mkdir -p "$PLUGDIR"
 tar -xzf "$TMP/opencode-$PLAT.tar.gz" -C "$TMP"
 install -m755 "$TMP/opencode" "$BIN/opencode"; ln -sf opencode "$BIN/ococ"
 [ -f "$TMP/sqrequest" ] && install -m755 "$TMP/sqrequest" "$BIN/sqrequest" || true
@@ -36,6 +40,6 @@ for tier in 16 10; do
     [ -n "$b" ] && install -m755 "$b" "$BIN/ococ$tier"
   fi
 done
-for f in "$TMP"/*-plugin-*.tgz; do [ -f "$f" ] || continue; n="$(basename "$f" | sed "s/-plugin-.*//")"; rm -rf "$PLUGDIR/$n"; mkdir -p "$TMP/pl-$n"; tar -xzf "$f" -C "$TMP/pl-$n"; cp -R "$TMP/pl-$n/$n" "$PLUGDIR/$n" 2>/dev/null || cp -R "$TMP/pl-$n" "$PLUGDIR/$n"; echo "plugin $n -> $PLUGDIR/$n"; done
+for f in "$TMP"/*-plugin-*.tgz; do [ -f "$f" ] || continue; n="$(basename "$f" | sed "s/-plugin-.*//")"; rm -rf "$PLUGDIR/$n"; mkdir -p "$TMP/pl-$n"; tar -xzf "$f" -C "$TMP/pl-$n"; cp -R "$TMP/pl-$n/$n" "$PLUGDIR/$n" 2>/dev/null || cp -R "$TMP/pl-$n" "$PLUGDIR/$n"; rm -rf "$CONFDIR/plugin/$n"; v="$(cat "$PLUGDIR/$n/VERSION" 2>/dev/null || echo unknown)"; echo "plugin $n $v -> $PLUGDIR/$n"; [ "$v" = "$VER" ] || { echo "plugin $n version mismatch: installed $v, expected $VER" >&2; exit 1; }; done
 echo "done: $BIN/ococ $BIN/opencode $BIN/ococ16 $BIN/ococ10, plugins in $PLUGDIR"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "note: add $BIN to PATH" ;; esac

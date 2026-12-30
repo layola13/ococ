@@ -20774,7 +20774,14 @@ let plugin_slot_input state : Tui_plugin_js.slot_input =
     | None -> ("", "panel")
   in
   {
-    Tui_plugin_js.session_id = (tui state).Tui.session.Session.id;
+    (* home / new conversation: no session identity for
+       session-scoped plugin slots -- the underlying session
+       may still be the previous coordinator session behind a
+       draft tab, and its swarm preview/indicator must not
+       leak onto home (user 2026-12-30, still seen on 222) *)
+    Tui_plugin_js.session_id =
+      (if is_home state then ""
+       else (tui state).Tui.session.Session.id);
     name;
     width =
       (match state.screens.plugin_panel with
@@ -22180,21 +22187,26 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
             in
             [ Tui.pad width rendered ]
       in
-      (* home.preview slot (user 2026-12-28, agy home swarm
-         preview): plugin claims render under the composer
-         footer, centered like the prompt; no claim, no rows *)
-      let home_preview =
-        center_prompt (slot_compose state "home.preview" [])
-      in
+      (* No home preview (user 2026-12-30): the swarm 4-line
+         preview lives in its coordinator session only
+         (session.preview). An old plugin copy still claiming
+         home.preview must not leak another session's swarm
+         onto home / a new conversation, so the host does not
+         mount or render home.preview at all. *)
       let block =
         logo @ [ Tui.pad width "" ] @ update_line @ [ Tui.pad width "" ]
-        @ composer @ prompt @ prompt_footer @ home_preview
+        @ composer @ prompt @ prompt_footer
       in
       (* feature-plugins/home/footer: paddingTop/Bottom 1 around
          the version row at the bottom right *)
+      (* home footer version (user 2026-12-30): upstream
+         version plus our internal build, so the installed
+         ococ build is visible at a glance; --version keeps
+         the upstream-only caliber *)
       let version =
-        if state.screens.highlights_version = "" then "2.6.6"
-        else state.screens.highlights_version
+        (if state.screens.highlights_version = "" then "2.6.6"
+         else state.screens.highlights_version)
+        ^ " \194\183 0.1.223"
       in
       let home_footer =
         if terminal_height >= 14 && terminal_width >= 44 then

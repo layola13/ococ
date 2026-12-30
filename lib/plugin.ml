@@ -800,10 +800,43 @@ type info = {
    mergePluginTargets + context.tsx desired-by-id): the same
    package reached through explicit config AND auto-discovery
    (or installed twice under two paths) is one plugin, not two
-   rows. First occurrence wins -- callers list configured
-   targets before discovered ones, so explicit config is the
-   copy that stays; features union across copies so a copy
-   whose entrypoints resolved wider does not lose a part. *)
+   rows. First occurrence wins at equal version -- callers
+   list configured targets before discovered ones -- but a
+   strictly newer local copy (VERSION file, our plugin
+   tarballs) beats an older one wherever it sits: an old copy
+   under plugin/ or named by stale config must not shadow the
+   freshly installed plugins/ copy (user 2026-12-30: 222
+   install left swarm/priten panels on the old build).
+   Features union across copies so a copy whose entrypoints
+   resolved wider does not lose a part. *)
+let local_version info =
+  match info.source with
+  | Local path -> Plugin_ocaml.read_version path
+  | _ -> None
+
+let compare_versions a b =
+  let parts v =
+    String.split_on_char '.' v
+    |> List.map (fun part ->
+           let digits =
+             let buf = Buffer.create 4 in
+             String.iter
+               (fun c ->
+                 if c >= '0' && c <= '9' then Buffer.add_char buf c)
+               part;
+             Buffer.contents buf
+           in
+           Option.value (int_of_string_opt digits) ~default:0)
+  in
+  let rec go xs ys =
+    match (xs, ys) with
+    | [], [] -> 0
+    | x :: xs, [] -> if x = 0 then go xs [] else 1
+    | [], y :: ys -> if y = 0 then go [] ys else -1
+    | x :: xs, y :: ys ->
+        if x <> y then compare x y else go xs ys
+  in
+  go (parts a) (parts b)
 let dedup_infos (infos : info list) : info list =
   let source_key info =
     match info.source with
@@ -819,8 +852,14 @@ let dedup_infos (infos : info list) : info list =
     || source_key a = source_key b
   in
   let merge kept dup =
+    let winner =
+      match (local_version kept, local_version dup) with
+      | Some a, Some b when compare_versions b a > 0 -> dup
+      | None, Some _ -> dup
+      | _ -> kept
+    in
     {
-      kept with
+      winner with
       features =
         {
           server = kept.features.server || dup.features.server;

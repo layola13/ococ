@@ -212,7 +212,7 @@ let mounted_paths ~home ~sidebar =
     "prompt.footer.indicator";
   ]
   @ (if home then
-       [ "home.footer"; "home.footer.status"; "home.preview" ]
+       [ "home.footer"; "home.footer.status" ]
      else [])
   @ (if home then []
      else [ "session.composer.top"; "session.panel"; "session.preview" ])
