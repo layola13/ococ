@@ -802,7 +802,17 @@ let with_client_locked db_path raw_sock f =
         | Ok client -> (
             match
               try f client
-              with Unix.Unix_error (e, _, _) ->
+              with
+              | Out_of_memory ->
+                  Error
+                    (Duck_db.classified
+                       Duck_db.Out_of_memory_error
+                       "out of memory in client call")
+              | Stack_overflow ->
+                  Error
+                    (Duck_db.classified Duck_db.Other_error
+                       "stack overflow in client call")
+              | Unix.Unix_error (e, _, _) ->
                 Error
                   (Duck_db.classified Duck_db.Io_error
                      (Printf.sprintf
@@ -817,6 +827,18 @@ let with_client_locked db_path raw_sock f =
                 drop_locked ();
                 attempt true
             | Error e when e.Duck_db.kind = Duck_db.Io_error ->
+                drop_locked ();
+                Error e
+            | Error e
+              when e.Duck_db.kind
+                   = Duck_db.Out_of_memory_error ->
+                (* Phase 312: the daemon closes the
+                   connection after an out-of-memory
+                   error frame, and a client-side
+                   allocation failure may have
+                   desynchronised it; never reuse it.
+                   No retry: a write may have landed
+                   (unacked contract). *)
                 drop_locked ();
                 Error e
             | result -> result)

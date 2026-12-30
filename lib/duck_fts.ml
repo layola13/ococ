@@ -1871,6 +1871,17 @@ let parse_query tokenizer query =
   | Ok [] -> other "empty fts query"
   | Ok tokens -> (
       let rest = ref tokens in
+      (* Phase 312: parenthesized-group / column-filter
+         nesting recursed without bound, so a query of
+         deep parentheses (frame field bound is 16MiB)
+         overflowed the stack in the helper/embedded
+         parser instead of a classified syntax error.
+         Cap nesting like the lease parser (512); the
+         boundary stack-overflow catch remains the
+         backstop for other shapes (long NOT chains
+         build left-nested trees evaluation recurses
+         over). *)
+      let depth = ref 0 in
       let peek () =
         match !rest with t :: _ -> Some t | [] -> None
       in
@@ -1956,25 +1967,38 @@ let parse_query tokenizer query =
             Ok (q, true)
         | Some (TFilter (exclude, names)) -> (
             bump ();
-            match peek () with
-            | Some (TFilter _) ->
-                syntax_error
-                  "column filter target cannot be filtered"
-            | _ -> (
-                match parse_primary () with
-                | Error _ as e -> e
-                | Ok (q, phraseish) ->
-                    Ok (Filtered (exclude, names, q), phraseish)))
+            incr depth;
+            if !depth > 512 then
+              syntax_error "fts query nesting too deep"
+            else
+              match peek () with
+              | Some (TFilter _) ->
+                  syntax_error
+                    "column filter target cannot be filtered"
+              | _ -> (
+                  let result = parse_primary () in
+                  decr depth;
+                  match result with
+                  | Error _ as e -> e
+                  | Ok (q, phraseish) ->
+                      Ok
+                        (Filtered (exclude, names, q), phraseish)))
         | Some TLParen -> (
             bump ();
-            match parse_or () with
-            | Error _ as e -> e
-            | Ok q -> (
-                match peek () with
-                | Some TRParen ->
-                    bump ();
-                    Ok (q, false)
-                | _ -> syntax_error "expected )"))
+            incr depth;
+            if !depth > 512 then
+              syntax_error "fts query nesting too deep"
+            else
+              let result = parse_or () in
+              decr depth;
+              match result with
+              | Error _ as e -> e
+              | Ok q -> (
+                  match peek () with
+                  | Some TRParen ->
+                      bump ();
+                      Ok (q, false)
+                  | _ -> syntax_error "expected )"))
         | Some TAnd -> syntax_error "unexpected AND"
         | Some TOr -> syntax_error "unexpected OR"
         | Some TNot -> syntax_error "unexpected NOT"

@@ -186,6 +186,32 @@ let bounded_wire_message s =
 let err kind message = Error (D.classified kind message)
 let other message = err D.Other_error message
 
+(* Phase 312: memory pressure.  Before this phase an
+   [Out_of_memory] (or [Stack_overflow]) escaping a
+   dispatch killed the handler thread uncaught: the
+   client saw a dropped connection, possibly after a
+   partial reply frame, with no classified error, and
+   a failed resync [reload] could leave unacked
+   mutations in memory for the next commit to persist
+   silently.  Now allocation failure at the daemon
+   boundary is a classified [out-of-memory] error
+   frame (sqlite [SQLITE_NOMEM] shape), the connection
+   closes, and the daemon either resyncs to the last
+   acked file state or poisons itself (db ops refused
+   classified, ping/identify/shutdown still served)
+   until a resync succeeds or it is restarted.  Acked
+   writes are already fsynced before their ack, so
+   they survive; the failed op follows the unacked
+   contract. *)
+let memory_failure_result exn context =
+  match exn with
+  | Out_of_memory ->
+      err D.Out_of_memory_error
+        ("out of memory during " ^ context)
+  | Stack_overflow ->
+      other ("stack overflow during " ^ context)
+  | _ -> other ("failure during " ^ context)
+
 (* ---- frame codec ---- *)
 
 let put_u32 buf n =
@@ -693,6 +719,13 @@ type server = {
      in-process build (A/B / rollback). *)
   mutable fts_pending_refresh : string list;
   mutable fts_defer_refresh : bool;
+  (* Phase 312: [Some msg] when a memory failure left
+     in-memory state that could not be resynced to
+     the acked file state; db ops are refused
+     classified instead of serving or committing
+     possibly-unacked mutations (see
+     [recover_after_memory_failure]). *)
+  mutable poisoned : string option;
 }
 
 let daemon_idle_timeout_s () =
@@ -3608,6 +3641,72 @@ let session_cleanup srv session =
   | None -> ()
   | Some _ -> ignore (txn_rollback srv session)
 
+(* Phase 312: resync after a memory failure.  Drops
+   the snapshot generations and the materialized FTS
+   index and compacts, freeing what the failed op
+   bloated; rolls back the failing session's
+   transaction if it held one; then, if memory may
+   carry unacked mutations ([dirty]), reloads the
+   acked file state under the write lock (rechecked
+   inside the lock: a concurrent transaction that
+   committed or rolled back meanwhile leaves [dirty]
+   false and nothing to resync).  [`Recovered] means
+   memory is exactly the acked state again and the
+   daemon keeps serving.  [`Poisoned msg] means the
+   reload itself failed: the daemon refuses db ops
+   classified rather than serve possibly-unacked
+   state or let the next commit persist it; a later
+   op retries the resync (memory may have freed as
+   connections closed), and [shutdown]/restart always
+   recovers from the acked file.  Total: never raises. *)
+let recover_after_memory_failure srv session_opt =
+  (try
+     Mutex.lock srv.snap_m;
+     Fun.protect
+       ~finally:(fun () -> Mutex.unlock srv.snap_m)
+       (fun () -> srv.snap_pool <- [])
+   with _ -> ());
+  (try ignore (Duck_fts.demote_materialized srv.fts)
+   with _ -> ());
+  (try
+     Gc.compact ();
+     ignore (D.malloc_trim ())
+   with _ -> ());
+  (match session_opt with
+   | Some session when session.txn <> None -> (
+       try session_cleanup srv session with _ -> ())
+   | _ -> ());
+  if not srv.dirty then begin
+    srv.poisoned <- None;
+    `Recovered
+  end
+  else
+    let result =
+      try
+        with_write srv.rw (fun () ->
+            if not srv.dirty then Ok () else reload srv)
+      with exn -> memory_failure_result exn "resync reload"
+    in
+    match result with
+    | Ok () ->
+        srv.poisoned <- None;
+        `Recovered
+    | Error e ->
+        srv.poisoned <- Some e.D.message;
+        `Poisoned e.D.message
+
+let poisoned_refusal srv =
+  match srv.poisoned with
+  | None -> None
+  | Some _ -> (
+      match recover_after_memory_failure srv None with
+      | `Recovered -> None
+      | `Poisoned msg ->
+          Some
+            (err D.Out_of_memory_error
+               ("daemon state could not be resynced after                  out of memory (" ^ msg
+                ^ "); restart the daemon")))
+
 (* ---- phase 252: group commit ----
    Concurrent single write ops used to serialise on the
    rw write lock, each paying its own save-before-ack
@@ -4193,6 +4292,7 @@ let group_write srv op args =
       ~finally:(fun () -> rw_unlock_write srv.rw)
       (fun () ->
         let apply_t0 = D.monotonic_now () in
+        let memory_failed = ref false in
         let applied =
           List.map
             (fun req ->
@@ -4201,9 +4301,18 @@ let group_write srv op args =
                   with_guard srv (fun () ->
                       apply_op srv req.gc_op req.gc_args)
                 with exn ->
-                  err D.Other_error
-                    ("group commit apply failed: "
-                     ^ Printexc.to_string exn)
+                  (match exn with
+                   | Out_of_memory | Stack_overflow ->
+                       memory_failed := true
+                   | _ -> ());
+                  (match exn with
+                   | Out_of_memory | Stack_overflow ->
+                       memory_failure_result exn
+                         "group commit apply"
+                   | _ ->
+                       err D.Other_error
+                         ("group commit apply failed: "
+                          ^ Printexc.to_string exn))
               in
               (req, result))
             batch
@@ -4214,14 +4323,59 @@ let group_write srv op args =
               ((D.monotonic_now () -. apply_t0) *. 1000.0);
         let commit_t0 = D.monotonic_now () in
         let results, checkpoint_due =
-          if srv.dirty then begin
+          if !memory_failed && srv.dirty then begin
+            (* Phase 312: an apply that ran out of
+               memory may have left partial mutations
+               its guard rollback could not undo;
+               committing now would persist them under
+               the other writers' acks.  Reload the
+               acked state instead: applied-ok writes
+               in this batch did not land and error
+               classified, refused ops keep their own
+               error.  A failed reload poisons the
+               daemon (see [recover_after_memory_failure];
+               the write lock is already held here, so
+               reload directly). *)
+            let reload_result =
+              try reload srv
+              with exn ->
+                memory_failure_result exn "resync reload"
+            in
+            (match reload_result with
+             | Ok () -> srv.poisoned <- None
+             | Error e -> srv.poisoned <- Some e.D.message);
+            ( List.map
+                (fun (_req, result) ->
+                  match result with
+                  | Ok _ ->
+                      err D.Out_of_memory_error
+                        "out of memory in group commit; \
+                         batch not committed"
+                  | Error _ as refused -> refused)
+                applied,
+              false )
+          end
+          else if srv.dirty then begin
             let commit_result, due =
               try commit_gen srv ~defer_checkpoint:true
               with exn ->
-                ignore (reload srv);
-                ( err D.Other_error
-                    ("group commit save failed: "
-                     ^ Printexc.to_string exn),
+                let reload_result =
+                  try reload srv
+                  with rex ->
+                    memory_failure_result rex "resync reload"
+                in
+                (match reload_result with
+                 | Ok () -> srv.poisoned <- None
+                 | Error e ->
+                     srv.poisoned <- Some e.D.message);
+                ( (match exn with
+                   | Out_of_memory | Stack_overflow ->
+                       memory_failure_result exn
+                         "group commit save"
+                   | _ ->
+                       err D.Other_error
+                         ("group commit save failed: "
+                          ^ Printexc.to_string exn)),
                   false )
             in
             match commit_result with
@@ -4380,21 +4534,22 @@ let group_write srv op args =
       while not (Queue.is_empty srv.gc_queue) do
         stranded := Queue.pop srv.gc_queue :: !stranded
       done;
+      let stranded_result =
+        match exn with
+        | Out_of_memory | Stack_overflow ->
+            memory_failure_result exn "group commit leader"
+        | _ ->
+            err D.Other_error
+              ("group commit leader failed: "
+               ^ Printexc.to_string exn)
+      in
       List.iter
         (fun req ->
           if req.gc_result = None then
-            req.gc_result <-
-              Some
-                (err D.Other_error
-                   ("group commit leader failed: "
-                    ^ Printexc.to_string exn)))
+            req.gc_result <- Some stranded_result)
         !stranded;
       if own.gc_result = None then
-        own.gc_result <-
-          Some
-            (err D.Other_error
-               ("group commit leader failed: "
-                ^ Printexc.to_string exn));
+        own.gc_result <- Some stranded_result;
       Condition.broadcast srv.gc_c;
       Mutex.unlock srv.gc_m
   in
@@ -5855,14 +6010,24 @@ let snapshot_list_spool srv id stream qualified name =
              attempt 3)
 
 let dispatch srv session op args =
-  if
-    op = "batch" || op = "idem" || is_write_op op
-    || is_group_write_op op
-  then
-    match vanished_write_refusal srv with
-    | Some e -> e
-    | None -> dispatch_body srv session op args
-  else dispatch_body srv session op args
+  (* Phase 312: a poisoned daemon (memory failure,
+     resync reload failed) refuses db ops classified
+     until a resync succeeds; ping/identify stay up
+     so liveness and shutdown remain reachable. *)
+  match
+    if op = "ping" || op = "identify" then None
+    else poisoned_refusal srv
+  with
+  | Some e -> e
+  | None ->
+      if
+        op = "batch" || op = "idem" || is_write_op op
+        || is_group_write_op op
+      then
+        match vanished_write_refusal srv with
+        | Some e -> e
+        | None -> dispatch_body srv session op args
+      else dispatch_body srv session op args
 
 (* Dispatch one list op straight to the socket under the
    lock discipline; [true] when the op was a list op and
@@ -5879,7 +6044,14 @@ let dispatch_list srv session fd id op args =
   in
   match shape with
   | None -> false
-  | Some (stream, qualified, name) ->
+  | Some (stream, qualified, name) -> (
+      match poisoned_refusal srv with
+      | Some (Error e) ->
+          write_frame fd
+            [ id; "err"; D.error_kind_to_string e.kind;
+              bounded_wire_message e.message ];
+          true
+      | _ ->
       (* Phase 269: stream/list replies run under
          the read lock, so a reader that stops
          draining stalls every writer for the
@@ -6053,7 +6225,7 @@ let dispatch_list srv session fd id op args =
                 | Some _ -> run_spooled ()
                 | None ->
                     with_read srv.rw (fun () -> run_to fd)));
-      true
+      true)
 
 (* ---- connection handling ---- *)
 
@@ -6106,6 +6278,10 @@ let handle_client srv fd =
      the connection buffer cap for other frames is
      the existing [max_frame_bytes] bound. *)
   let frame_buf = ref (Bytes.create 0) in
+  (* Phase 312: preallocated before memory pressure,
+     so draining a frame whose buffer allocation
+     failed needs no new allocation. *)
+  let drain_buf = Bytes.create 8192 in
   let spool_fd = ref None in
   let spool_counter = ref 0 in
   let get_spool () =
@@ -6161,8 +6337,26 @@ let handle_client srv fd =
     in
     go 0
   in
+  (* Phase 312: best-effort request id from a payload
+     whose full decode may have run out of memory, so
+     the classified error frame can carry it. *)
+  let id_of_payload payload payload_len =
+    if payload_len < 4 then "0"
+    else
+      let id_len = u32_at payload 0 in
+      if
+        id_len < 0 || id_len > max_request_id_bytes
+        || 4 + id_len > payload_len
+      then "0"
+      else
+        try Bytes.sub_string payload 4 id_len
+        with _ -> "0"
+  in
   let run_batch id src args_pos =
     let reply =
+      match poisoned_refusal srv with
+      | Some e -> e
+      | None ->
       if session.txn <> None then
         apply_batch_raw srv ~in_txn:true ~save:false src
           args_pos
@@ -6189,8 +6383,12 @@ let handle_client srv fd =
     `Batch_done
   in
   let process_payload payload payload_len =
-    match validate_payload_fields payload payload_len with
-    | Error e -> `Err e
+    match
+      try validate_payload_fields payload payload_len
+      with (Out_of_memory | Stack_overflow) as exn ->
+        memory_failure_result exn "frame validation"
+    with
+    | Error e -> `Err (id_of_payload payload payload_len, e)
     | Ok () ->
         let batch_args_pos =
           if
@@ -6213,15 +6411,34 @@ let handle_client srv fd =
              let id =
                Bytes.sub_string payload 4 (u32_at payload 0)
              in
-             run_batch id
-               (batch_source_of_bytes payload payload_len)
-               args_pos
+             (try
+                run_batch id
+                  (batch_source_of_bytes payload payload_len)
+                  args_pos
+              with (Out_of_memory | Stack_overflow) as exn ->
+                (* Phase 312: batch apply/save/reply ran
+                   out of memory; resync or poison, then
+                   a classified error frame for this id
+                   and the connection closes (the batch
+                   outcome is the unacked contract). *)
+                ignore
+                  (recover_after_memory_failure srv
+                     (Some session));
+                (match
+                   memory_failure_result exn "batch"
+                 with
+                 | Error e -> `Err (id, e)
+                 | Ok _ -> assert false))
          | None -> (
              match
-               decode_payload_bytes_len payload payload_len
+               try
+                 decode_payload_bytes_len payload payload_len
+               with (Out_of_memory | Stack_overflow) as exn ->
+                 memory_failure_result exn "frame decode"
              with
              | Ok fields -> `Fields fields
-             | Error e -> `Err e))
+             | Error e ->
+                 `Err (id_of_payload payload payload_len, e)))
   in
   (* Phase 229: idle-close.  Between frames (never
      mid-frame, never with an open transaction) wait
@@ -6247,6 +6464,54 @@ let handle_client srv fd =
         | [], _, _ -> true
         | _ -> false
         | exception Unix.Unix_error _ -> false)
+  in
+  (* Phase 312: a frame buffer allocation that runs
+     out of memory must not kill the handler thread
+     or leave the client hanging: drain the frame
+     payload in small chunks (bounded by the phase-311
+     frame deadline in [read_exact_into]), discarding
+     it unprocessed, and recover the request id from
+     its head so the classified error frame can carry
+     it.  [already_read] payload bytes are already off
+     the socket; [head] is their first bytes. *)
+  let drain_frame_id total_len already_read head =
+    let head = ref head in
+    let remaining = ref (total_len - already_read) in
+    (try
+       while !remaining > 0 do
+         let want = min !remaining 8192 in
+         match read_exact_into drain_buf 0 want with
+         | `Full ->
+             if String.length !head < 260 then
+               head :=
+                 !head
+                 ^ Bytes.sub_string drain_buf 0
+                     (min want (260 - String.length !head));
+             remaining := !remaining - want
+         | _ -> remaining := 0
+       done
+     with Out_of_memory | Stack_overflow -> ());
+    if String.length !head < 4 then "0"
+    else
+      let id_len =
+        (Char.code !head.[0] lsl 24)
+        lor (Char.code !head.[1] lsl 16)
+        lor (Char.code !head.[2] lsl 8)
+        lor Char.code !head.[3]
+      in
+      if
+        id_len < 0 || id_len > max_request_id_bytes
+        || 4 + id_len > String.length !head
+      then "0"
+      else String.sub !head 4 id_len
+  in
+  let frame_oom_err id =
+    match
+      err D.Out_of_memory_error
+        "out of memory reading frame; request not processed"
+    with
+    | Error e -> `Err (id, e)
+    | Ok _ -> assert false
   in
   let rec loop () =
     (* phase 311: between frames no frame deadline
@@ -6305,22 +6570,29 @@ let handle_client srv fd =
       | `Eof -> `Eof
       | `Truncated ->
           (match other "truncated frame header" with
-           | Error e -> `Err e
+           | Error e -> `Err ("0", e)
            | Ok () -> assert false)
       | `Full ->
           let len = u32_at header 0 in
           if len < 0 || len > max_frame_bytes then
             match other "frame over size bound" with
-            | Error e -> `Err e
+            | Error e -> `Err ("0", e)
             | Ok () -> assert false
           else if len <= 128 * 1024 || not !greeted then begin
-            if Bytes.length !frame_buf < len then
-              frame_buf := Bytes.create len;
+            match
+              try
+                if Bytes.length !frame_buf < len then
+                  frame_buf := Bytes.create len;
+                `Ok
+              with Out_of_memory -> `Oom
+            with
+            | `Oom -> frame_oom_err (drain_frame_id len 0 "")
+            | `Ok ->
             match read_exact_into !frame_buf 0 len with
             | `Full -> process_payload !frame_buf len
             | _ ->
                 (match other "truncated frame payload" with
-                 | Error e -> `Err e
+                 | Error e -> `Err ("0", e)
                  | Ok () -> assert false)
           end
           else begin
@@ -6328,8 +6600,15 @@ let handle_client srv fd =
                only a [batch] frame spools, anything else
                reads whole exactly as before *)
             let chunk = min len (64 * 1024) in
-            if Bytes.length !frame_buf < chunk then
-              frame_buf := Bytes.create chunk;
+            match
+              try
+                if Bytes.length !frame_buf < chunk then
+                  frame_buf := Bytes.create chunk;
+                `Ok
+              with Out_of_memory -> `Oom
+            with
+            | `Oom -> frame_oom_err (drain_frame_id len 0 "")
+            | `Ok ->
             match read_exact_into !frame_buf 0 chunk with
             | `Full -> (
                 let id_len =
@@ -6346,11 +6625,24 @@ let handle_client srv fd =
                      = "batch"
                 in
                 if not is_batch then begin
-                  if Bytes.length !frame_buf < len then begin
-                    let bigger = Bytes.create len in
-                    Bytes.blit !frame_buf 0 bigger 0 chunk;
-                    frame_buf := bigger
-                  end;
+                  match
+                    try
+                      if Bytes.length !frame_buf < len then begin
+                      let bigger = Bytes.create len in
+                      Bytes.blit !frame_buf 0 bigger 0 chunk;
+                      frame_buf := bigger
+                      end;
+                      `Ok
+                    with Out_of_memory -> `Oom
+                  with
+                  | `Oom ->
+                      frame_oom_err
+                        (drain_frame_id len chunk
+                           (try
+                              Bytes.sub_string !frame_buf 0
+                                (min chunk 260)
+                            with _ -> ""))
+                  | `Ok ->
                   match
                     read_exact_into !frame_buf chunk
                       (len - chunk)
@@ -6358,19 +6650,32 @@ let handle_client srv fd =
                   | `Full -> process_payload !frame_buf len
                   | _ ->
                       (match other "truncated frame payload" with
-                       | Error e -> `Err e
+                       | Error e -> `Err ("0", e)
                        | Ok () -> assert false)
                 end
                 else
                   match get_spool () with
-                  | None ->
+                  | None -> (
                       (* no spool available: whole-frame
                          fallback, same semantics *)
-                      if Bytes.length !frame_buf < len then begin
-                        let bigger = Bytes.create len in
-                        Bytes.blit !frame_buf 0 bigger 0 chunk;
-                        frame_buf := bigger
-                      end;
+                      match
+                        try
+                          if Bytes.length !frame_buf < len then begin
+                          let bigger = Bytes.create len in
+                          Bytes.blit !frame_buf 0 bigger 0 chunk;
+                          frame_buf := bigger
+                          end;
+                          `Ok
+                        with Out_of_memory -> `Oom
+                      with
+                      | `Oom ->
+                          frame_oom_err
+                            (drain_frame_id len chunk
+                               (try
+                                  Bytes.sub_string !frame_buf 0
+                                    (min chunk 260)
+                                with _ -> ""))
+                      | `Ok ->
                       (match
                          read_exact_into !frame_buf chunk
                            (len - chunk)
@@ -6380,8 +6685,8 @@ let handle_client srv fd =
                            (match
                               other "truncated frame payload"
                             with
-                            | Error e -> `Err e
-                            | Ok () -> assert false))
+                            | Error e -> `Err ("0", e)
+                            | Ok () -> assert false)))
                   | Some sfd ->
                       let id =
                         Bytes.sub_string !frame_buf 4 id_len
@@ -6413,33 +6718,89 @@ let handle_client srv fd =
                       done;
                       if !truncated then
                         match other "truncated frame payload" with
-                        | Error e -> `Err e
+                        | Error e -> `Err ("0", e)
                         | Ok () -> assert false
                       else
                         let src =
                           batch_source_of_spool sfd len
                         in
-                        (match validate_source_fields src with
-                         | Error e -> `Err e
-                         | Ok () ->
-                             run_batch id src (op_pos + 9)))
+                        (try
+                           match validate_source_fields src with
+                           | Error e -> `Err (id, e)
+                           | Ok () ->
+                               run_batch id src (op_pos + 9)
+                         with
+                           (Out_of_memory | Stack_overflow)
+                           as exn ->
+                           ignore
+                             (recover_after_memory_failure
+                                srv (Some session));
+                           (match
+                              memory_failure_result exn
+                                "batch"
+                            with
+                            | Error e -> `Err (id, e)
+                            | Ok _ -> assert false)))
             | _ ->
                 (match other "truncated frame payload" with
-                 | Error e -> `Err e
+                 | Error e -> `Err ("0", e)
                  | Ok () -> assert false)
           end
     in
     match frame with
-    | `Err e ->
-        write_frame fd
-          [ "0"; "err"; D.error_kind_to_string e.kind;
-            bounded_wire_message e.message ]
+    | `Err (err_id, e) ->
+        (try
+           write_frame fd
+             [ err_id; "err";
+               D.error_kind_to_string e.kind;
+               bounded_wire_message e.message ]
+         with Out_of_memory | Stack_overflow -> ());
+        (* Phase 312: half-close and drain briefly, as
+           idle-close does -- closing with an undrained
+           frame payload unread would RST and could
+           discard the error frame before the client
+           reads it. *)
+        (try Unix.shutdown fd Unix.SHUTDOWN_SEND
+         with Unix.Unix_error _ -> ());
+        let deadline = D.monotonic_now () +. 0.5 in
+        let rec drain () =
+          if D.monotonic_now () < deadline then
+            match Unix.select [ fd ] [] [] 0.1 with
+            | [], _, _ -> ()
+            | _ -> (
+                match
+                  Unix.read fd drain_buf 0
+                    (Bytes.length drain_buf)
+                with
+                | 0 -> ()
+                | _ -> drain ()
+                | exception Unix.Unix_error _ -> ())
+            | exception Unix.Unix_error _ -> ()
+        in
+        drain ()
     | `Eof -> ()
     | `Batch_done -> loop ()
     | `Fields fields -> (
         match fields with
         | id :: op :: args ->
             let reply, keep, shutdown =
+              (* Phase 312: a memory failure anywhere in
+                 dispatch (apply, commit, list streaming,
+                 snapshot load, FTS delegation) is a
+                 classified error frame for this id, not
+                 a dead handler thread and a dropped
+                 connection.  The daemon resyncs to the
+                 acked state or poisons itself (see
+                 [recover_after_memory_failure]); this
+                 connection closes either way, freeing
+                 its frame buffer, and the failed op
+                 follows the unacked contract.  A list
+                 reply that already streamed a partial
+                 frame cannot be reframed: the error
+                 frame follows the truncated frame and
+                 the client sees the connection drop,
+                 exactly the pass-2 divergence shape. *)
+              try
               if String.length id > max_request_id_bytes then
                 ( Some (other "request id over size bound"),
                   true, false )
@@ -6505,6 +6866,14 @@ let handle_client srv fd =
                 || op = "save_schema" || batchable op
               then (Some (dispatch srv session op args), true, false)
               else (Some (other ("unknown op: " ^ bounded_echo op)), true, false)
+              with (Out_of_memory | Stack_overflow) as exn ->
+                ignore
+                  (recover_after_memory_failure srv
+                     (Some session));
+                ( Some
+                    (memory_failure_result exn
+                       ("op " ^ bounded_echo op)),
+                  false, false )
             in
             (* [None] means a list reply was already
                written streamed (phase 219) *)
@@ -6512,15 +6881,39 @@ let handle_client srv fd =
               if String.length id > max_request_id_bytes then "0"
               else id
             in
-            (match reply with
-             | None -> ()
-             | Some (Ok payload) ->
-                 write_frame fd (reply_id :: "ok" :: payload)
-             | Some (Error e) ->
-                 write_frame fd
-                   [ reply_id; "err";
-                     D.error_kind_to_string e.kind;
-                     bounded_wire_message e.message ]);
+            (try
+               match reply with
+               | None -> ()
+               | Some (Ok payload) ->
+                   write_frame fd (reply_id :: "ok" :: payload)
+               | Some (Error e) ->
+                   write_frame fd
+                     [ reply_id; "err";
+                       D.error_kind_to_string e.kind;
+                       bounded_wire_message e.message ]
+             with (Out_of_memory | Stack_overflow) as exn ->
+               (* Phase 312: reply encoding ran out of
+                  memory before (encode precedes write)
+                  any byte of this frame; answer with
+                  the small classified error frame
+                  instead and close.  For a write op the
+                  outcome is the unacked contract. *)
+               ignore
+                 (recover_after_memory_failure srv
+                    (Some session));
+               (try
+                  match
+                    memory_failure_result exn "reply encode"
+                  with
+                  | Error e ->
+                      write_frame fd
+                        [ reply_id; "err";
+                          D.error_kind_to_string e.kind;
+                          bounded_wire_message e.message ]
+                  | Ok _ -> ()
+                with _ -> ());
+               (* close: do not loop on a bloated heap *)
+               raise Frame_timeout);
             if shutdown then begin
               ignore (D.unlink_stale_socket srv.socket_path);
               D.drop_attachments srv.db;
@@ -6532,14 +6925,22 @@ let handle_client srv fd =
             end
             else if keep then loop ()
         | _ ->
-            write_frame fd
-              [ "0"; "err"; "other"; "malformed request frame" ];
+            (try
+               write_frame fd
+                 [ "0"; "err"; "other";
+                   "malformed request frame" ]
+             with Out_of_memory | Stack_overflow -> ());
             loop ())
   in
   (* A client that vanishes mid-frame or before its
      ack (EPIPE / ECONNRESET) drops only its own
      connection; the thread exits and serve reclaims
-     the slot. *)
+     the slot.  Phase 312: a memory failure escaping
+     the per-op handling above (loop-head compaction,
+     idle drain, session cleanup) likewise drops only
+     this connection after a resync attempt, with a
+     classified log line -- never an uncaught
+     [Out_of_memory] killing the handler thread. *)
   (try
      Fun.protect
        ~finally:(fun () ->
@@ -6549,7 +6950,19 @@ let handle_client srv fd =
           | None -> ());
          session_cleanup srv session)
        loop
-   with Unix.Unix_error _ | End_of_file | Frame_timeout -> ())
+   with
+   | Unix.Unix_error _ | End_of_file | Frame_timeout -> ()
+   | (Out_of_memory | Stack_overflow) as exn ->
+       ignore (recover_after_memory_failure srv None);
+       (try
+          prerr_endline
+            ("duck daemon: "
+             ^ (match exn with
+                | Out_of_memory -> "out of memory"
+                | _ -> "stack overflow")
+             ^ "; connection dropped, daemon resynced or \
+                poisoned")
+        with _ -> ()))
 
 (* [max_clients] keeps its phase 178 meaning: the
    total number of connections served before [serve]
@@ -6675,7 +7088,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               fts_build_pending = None;
               fts_built_inprocess = [];
               fts_pending_refresh = [];
-              fts_defer_refresh = false }
+              fts_defer_refresh = false; poisoned = None }
           in
           srv.fts.Duck_fts.drop_doc_rows <- true;
           match reload srv with
@@ -6911,6 +7324,7 @@ let kind_of_string = function
   | "lock-timeout" -> D.Lock_timeout
   | "io" -> D.Io_error
   | "unsupported" -> D.Unsupported_file
+  | "out-of-memory" -> D.Out_of_memory_error
   | _ -> D.Other_error
 
 (* Phase 229: before sending on a reused connection,
@@ -6930,7 +7344,7 @@ let pending_idle_close client =
       | _ -> false)
   | exception Unix.Unix_error _ -> false
 
-let call_plain client op args =
+let call_plain_body client op args =
   let id = string_of_int client.next_id in
   client.next_id <- client.next_id + 1;
   if pending_idle_close client then
@@ -6965,7 +7379,7 @@ let call_plain client op args =
    mid-scan error shape).  A malformed frame mid-stream
    cannot be resynchronised, so it is [io] and the caller
    must drop the connection. *)
-let call_stream client op args init f =
+let call_stream_body client op args init f =
   let id = string_of_int client.next_id in
   client.next_id <- client.next_id + 1;
   if pending_idle_close client then
@@ -7038,7 +7452,26 @@ let call_stream client op args init f =
    negotiation signal to retry the plain op once; an
    error after chunks discards the assembled prefix and
    returns the error, preserving all-or-nothing. *)
+(* Phase 312: client-side allocation failure (frame
+   encode, reply decode, list assembly) is a
+   classified [out-of-memory] result, not an uncaught
+   exception in the host process.  The connection may
+   be desynchronised (the request may have been sent,
+   the reply partly read): callers must drop it --
+   Duck_client drops its cached connection on this
+   kind, and a write follows the unacked contract. *)
+let call_plain client op args =
+  try call_plain_body client op args
+  with (Out_of_memory | Stack_overflow) as exn ->
+    memory_failure_result exn ("client call " ^ op)
+
+let call_stream client op args init f =
+  try call_stream_body client op args init f
+  with (Out_of_memory | Stack_overflow) as exn ->
+    memory_failure_result exn ("client stream " ^ op)
+
 let call client op args =
+  try
   let stream_op =
     match op with
     | "row_list" -> Some "row_list_stream"
@@ -7066,6 +7499,8 @@ let call client op args =
         when e.D.message = "unknown op: " ^ stream_op ->
           call_plain client op args
       | Error _ as e -> e)
+  with (Out_of_memory | Stack_overflow) as exn ->
+    memory_failure_result exn ("client call " ^ op)
 
 let close_client client = Unix.close client.fd
 

@@ -562,6 +562,8 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                         | "lock-timeout" -> D.Lock_timeout
                         | "io" -> D.Io_error
                         | "unsupported" -> D.Unsupported_file
+                        | "out-of-memory" ->
+                            D.Out_of_memory_error
                         | _ -> D.Other_error)
                        message)
               | _ -> None
@@ -921,24 +923,56 @@ let fts_serve ~db_path ~socket_path =
                       | Ok (Some (id :: op :: args)) ->
                           last_activity := Duck_db.monotonic_now ();
                           let reply =
-                            match current_db () with
-                            | Error _ as e -> e
-                            | Ok db ->
-                                try fts_apply_mgr mgr db op args
-                                with exn ->
-                                  Duck_serve.other
-                                    ("fts helper: "
-                                     ^ Printexc.to_string exn)
+                            try
+                              match current_db () with
+                              | Error _ as e -> e
+                              | Ok db ->
+                                  fts_apply_mgr mgr db op args
+                            with exn ->
+                              (* Phase 312: helper allocation
+                                 failure is classified, not a
+                                 dead helper process; the
+                                 daemon rolls a failed
+                                 fts_create registry back and
+                                 a search surfaces the error,
+                                 exactly as other helper
+                                 failures.  The index cache
+                                 resyncs by trust stat on the
+                                 next op. *)
+                              (match exn with
+                               | Out_of_memory ->
+                                   Duck_serve.err
+                                     D.Out_of_memory_error
+                                     "fts helper: out of memory"
+                               | Stack_overflow ->
+                                   Duck_serve.other
+                                     "fts helper: stack overflow"
+                               | _ ->
+                                   Duck_serve.other
+                                     ("fts helper: "
+                                      ^ Printexc.to_string exn))
                           in
-                          (match reply with
-                           | Ok payload ->
-                               Duck_serve.write_frame client_fd
-                                 (id :: "ok" :: payload)
-                           | Error e ->
-                               Duck_serve.write_frame client_fd
-                                 [ id; "err";
-                                   D.error_kind_to_string e.kind;
-                                   e.message ]);
+                          (try
+                             match reply with
+                             | Ok payload ->
+                                 Duck_serve.write_frame
+                                   client_fd
+                                   (id :: "ok" :: payload)
+                             | Error e ->
+                                 Duck_serve.write_frame
+                                   client_fd
+                                   [ id; "err";
+                                     D.error_kind_to_string
+                                       e.kind;
+                                     e.message ]
+                           with
+                           | Out_of_memory | Stack_overflow ->
+                               (* reply encode OOM: drop this
+                                  connection, helper stays up
+                                  for the daemon's reconnect *)
+                               raise
+                                 (Unix.Unix_error
+                                    (Unix.EPIPE, "write", "")));
                           last_activity := Duck_db.monotonic_now ();
                           (* Phase 271: after
                              [demote_after_searches]
@@ -979,7 +1013,13 @@ let fts_serve ~db_path ~socket_path =
                       | Ok (Some _) -> ()
                   in
                   try frame_loop ()
-                  with Unix.Unix_error _ -> ());
+                  with
+                  | Unix.Unix_error _ -> ()
+                  | Out_of_memory | Stack_overflow ->
+                      (* Phase 312: frame read/decode OOM
+                         drops this connection only; the
+                         helper process stays up. *)
+                      ());
               (* no activity reset here: the idle
                  bound runs from the last frame, so a
                  held-open idle connection exits the
@@ -1155,3 +1195,19 @@ let run args =
   | Sys_error msg -> error_exit msg
   | Unix.Unix_error (e, _, _) ->
       error_exit (Unix.error_message e)
+  | Out_of_memory ->
+      (* Phase 312: allocation failure in a CLI command
+         (vacuum/checkpoint/dump/serve startup under a
+         memory limit) is a classified [Error: ...]
+         exit 1, not a [Fatal error] traceback exit 2.
+         The command did not ack; a write command's
+         outcome is unknown (atomic rename / journal
+         torn-tail rules keep the file loadable), so
+         verify with integrity-check before retrying. *)
+      error_exit
+        "out of memory (command did not complete; \
+         outcome unknown, run integrity-check)"
+  | Stack_overflow ->
+      error_exit
+        "stack overflow (command did not complete; \
+         outcome unknown, run integrity-check)"

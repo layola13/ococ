@@ -35775,3 +35775,144 @@ timeout 900s；清单末行无换行使 phase311
 未入该轮，随后隔离复跑 30/30 补齐 294，
 不冒充单次全过）。TMPDIR 钉 .tmp311
 并清理。
+
+## 第三百一十二阶段（2026-12-30，lion 维护排序正确性维度：内存压力/OOM——RLIMIT_AS 下大查询/大行写入/FTS build/checkpoint/compact 分配失败分类、daemon 被压垮与 SIGKILL 后 ack 契约、Out_of_memory/Stack_overflow 各入口捕获；挂着项复测守成 + 顺序全量；保持 PIE）
+
+探针亲测（合成小库、子进程隔离、
+RLIMIT_AS 收紧）：真洞一族——（1）daemon
+dispatch 内 Out_of_memory 无人捕获：
+RLIMIT_AS 64MiB 下 row_list、48MiB 下
+2MiB row_put 均杀 handler 线程（日志
+Thread killed on uncaught exception
+Out_of_memory），客户端见断连、可能半帧，
+无分类错误；并发 8x2MiB 写 7 线程死。
+daemon 本体存活、小写恢复、完整性 ok、
+未 ack 写未落盘，但错误不可分类、重试
+语义只能按断连猜。（2）非 group 写失败
+后 reload 若再 OOM，dirty 未 ack 变更留
+在内存，下一 commit 可静默落盘（代码面
+确认）。（3）CLI vacuum/checkpoint/dump
+在内存上限下 Fatal error traceback
+rc=2（dump 64MiB 限即崩）；reader 大
+list OOM 直接进程死 rc=2；FTS helper
+current_db/回帧 OOM 杀 helper。（4）FTS
+查询深括号递归无深度上限，Stack_overflow
+面。已守住的：group commit apply/commit
+异常已有兜底（但 kind 为 other）；fts_create
+helper OOM 已分类回滚 registry；checkpoint
+后台线程异常有兜底不楔死；SIGKILL 后
+已 ack 写全在、respawn 恢复；vacuum/
+checkpoint 流式重写 34MiB 文件在 16MiB
+限下成功（12MiB 限成功、10MiB 限运行时
+初始堆分配 abort，界明列）。
+
+修复：新增 error kind out-of-memory
+（sqlite SQLITE_NOMEM 对应面）。daemon
+边界全捕获 Out_of_memory/Stack_overflow：
+dispatch/batch/list/回帧编码/帧解码/帧
+buffer 分配（分配失败时小块 drain 帧载荷
+不处理、回收 request id）均回分类 err
+帧并关连接（释放帧 buffer）；恢复先丢
+snapshot 代、demote FTS、compact，再回滚
+本 session 事务、dirty 时写锁内 reload
+已 ack 状态，reload 再失败则 daemon
+poisoned——db op 分类拒绝（ping/identify/
+shutdown 仍服务）、后续 op 重试 resync，
+不服务/不落盘可能未 ack 的变更。group
+commit apply OOM 改 reload 而非 commit
+（防 guard 回滚失败的半变更借他人 ack
+落盘），apply/commit/leader 异常分类。
+helper 当前库加载/回帧 OOM 分类、helper
+保活；reader 读 OOM 回分类帧保活（快照
+只读、reload 失败保旧快照）；client 帧
+编码/回帧解码/list 组装 OOM 分类且丢弃
+缓存连接不重试（未 ack 契约）；CLI 命令
+OOM 分类 Error 退出 1（结果未知、跑
+integrity-check）；embedded load/save/
+compact/vacuum/checkpoint 分类结果。
+FTS 查询括号/列过滤嵌套上限 512 分类
+语法错误。ack 前 fsync 不降。
+
+界明列：list 回复已流式发出半帧后 OOM
+无法重构帧，err 帧跟在截断帧后、客户端
+见断连（pass-2 divergence 同形）；并发
+连接在紧 RLIMIT_AS 下 accept 线程栈虚拟
+内存可致新连接被丢弃（daemon 存活、已
+建立连接分类路径不受影响）；长 NOT 链
+求值递归与其它 embedded op 的
+Out_of_memory 仍可抛入宿主（边界分类
+为 backstop）；运行时初始堆都分配不出
+时进程 abort，无分类可言；poisoned
+daemon 需 resync 成功或重启才恢复 db
+服务。未 ack 写仍 may-or-may-not 落盘，
+已 ack 写 fsync 后才 ack、SIGKILL/
+OOM-killer 后全在，auto daemon 下一
+调用 respawn。
+
+挂着项复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 31054KiB
+（约 30.3MiB，门 <40MiB；helper Pss
+双峰幅度未清，本轮中位偏高）；fts_create
+委托 150.1ms 对 sqlite rebuild 142.4ms
+（WAL+FULL，本轮高、历轮互有高低，不报
+稳定反超）；checkpoint 8x50 p50/p95/max
+38.6/243.9/376.5ms、checkpoints 14、
+reload 2.7ms，默认 16x 不变；CJK 含叶
+duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致；大 base load off 0.32/on
+4.57ms（约 +4.3ms/20MiB），append save
+off 48.30/on 53.57ms。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（真实本体差分本地脚本
+只回传计数还是接受合成已验先行、
+Win/mac CI 触发还是 Linux-only 明说，
+等用户裁定）；守成项同前（热态树
+Pss 幅度、fts_create/build 口径、
+checkpoint 尾界 16x、CJK 超集有意
+设计、大 base 全区哈希代价、churn
+reload 与混合 p95、daemon 单独 RSS）；
+挂着项新增明列：内存界（out-of-memory
+分类、daemon resync/poison、list 半帧
+断连、accept 线程栈虚拟内存、运行时
+初始堆 abort、embedded 非边界 op 抛
+Out_of_memory 入宿主）；其余挂着项
+同 phase311 清单。真阻塞仍在，
+先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清
+（RLIMIT_AS 为 Linux 探针形，Windows
+内存上限形未验）；粗粒度时间戳 fs
+真机未验；真断电介质未验（kill-9 与
+fault injection 亲测，ack 前 fsync
+未改）；真 OOM-killer 全系统压力未验
+（SIGKILL 模拟 + RLIMIT_AS 亲测）；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase312 48/48
+（docs/PIE、kind roundtrip、40MiB 限
+大写/batch/事务分类 oom 且 daemon 存活
+小写落盘未 ack 不落、并发 4 写无挂、
+fts_create 限下 ok/分类、深括号查询
+分类、CLI dump 分类 oom 退出 1 而
+vacuum/checkpoint 16MiB 限流式成功、
+reader 大 list 分类 oom 保活 ping、
+SIGKILL ack 存活、auto respawn、热峰/
+fts_create 对照/checkpoint/CJK/大 base
+load 守成）。相关 phase71 31/31、178
+35/35、181 47/47、227 36/36、228
+49/49、229 68/68、252 27/27、256
+43/43、257 33/33、266 29/29、300
+34/34、306 26/26、309 42/42、310
+24/24、311 30/30。顺序全量 test_duck
+295 文件 295 pass/0 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s，清单含 phase312 共 295，
+单次顺序跑完）。TMPDIR 钉 .tmp312
+并清理。

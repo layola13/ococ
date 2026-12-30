@@ -288,7 +288,17 @@ let serve db_path socket_path =
                else
                match read_frame fd with
                | None -> keep := false
-               | Some (id :: op :: args) ->
+               | Some (id :: op :: args) -> (
+                   (* Phase 312: allocation failure serving
+                      a read is a classified error frame,
+                      not a dead reader process.  The
+                      snapshot is read-only and a failed
+                      reload keeps the old snapshot, so
+                      the reader stays up; a streamed
+                      reply may already have sent chunks,
+                      and the error frame is its valid
+                      terminator. *)
+                   try
                    let reply =
                      if not !greeted then
                        if op = "hello" then
@@ -418,11 +428,31 @@ let serve db_path socket_path =
                             D.error_kind_to_string e.D.kind;
                             e.D.message;
                           ])
+                   with (Out_of_memory | Stack_overflow) as exn ->
+                     (try
+                        Gc.compact ();
+                        write_frame fd
+                          [ id; "err";
+                            (match exn with
+                             | Out_of_memory ->
+                                 "out-of-memory"
+                             | _ -> "other");
+                            (match exn with
+                             | Out_of_memory ->
+                                 "out of memory in reader"
+                             | _ ->
+                                 "stack overflow in reader") ]
+                      with _ -> ()))
                | Some _ ->
                    write_frame fd
                      [ "0"; "err"; "other"; "malformed request frame" ]
              done
-           with Unix.Unix_error _ | Failure _ -> ());
+           with
+           | Unix.Unix_error _ | Failure _ -> ()
+           | Out_of_memory | Stack_overflow ->
+               (* frame read/decode OOM: drop this
+                  connection, reader stays up *)
+               ());
           (try Unix.close fd with Unix.Unix_error _ -> ())
         done;
         ignore (D.unlink_stale_socket socket_path);
@@ -512,6 +542,7 @@ let () =
         | None -> -1));
   let args = Array.to_list Sys.argv |> List.tl in
   let code =
+    try
     match args with
     | [ "serve"; db; socket ] -> serve db socket
     | [ "open"; db ] -> one_shot_open db
@@ -524,6 +555,16 @@ let () =
         0
     | _ ->
         prerr_string help;
+        1
+    with
+    | Out_of_memory ->
+        prerr_string "duck-reader: out-of-memory: out of memory\n";
+        flush stderr;
+        1
+    | Stack_overflow ->
+        prerr_string
+          "duck-reader: other: stack overflow\n";
+        flush stderr;
         1
   in
   exit code

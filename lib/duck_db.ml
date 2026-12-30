@@ -1603,7 +1603,16 @@ type error = string
      the above (in-memory bound violations while
      encoding a save, schema-migration shape refusals).
      Unclassifiable failures land here, never in
-     [Corrupt_file]. *)
+     [Corrupt_file].
+   - [Out_of_memory_error] (phase 312): an allocation
+     failed ([Out_of_memory] / a C stub [ENOMEM])
+     at a boundary that classifies it instead of
+     letting it kill the handler thread / process --
+     sqlite's [SQLITE_NOMEM] analogue.  The operation
+     did not ack; for a write the outcome is the
+     unacked contract (it may or may not have landed
+     before the allocation that failed), never a
+     silent success. *)
 type error_kind =
   | Corrupt_file
   | Incomplete_tail
@@ -1611,6 +1620,7 @@ type error_kind =
   | Io_error
   | Unsupported_file
   | Other_error
+  | Out_of_memory_error
 
 type classified_error = { kind : error_kind; message : string }
 
@@ -1621,6 +1631,7 @@ let error_kind_to_string = function
   | Io_error -> "io"
   | Unsupported_file -> "unsupported"
   | Other_error -> "other"
+  | Out_of_memory_error -> "out-of-memory"
 
 let classified_error_to_string (e : classified_error) = e.message
 
@@ -25080,9 +25091,24 @@ let load_classified_inner path =
 
 (* Phase 214: opening any participant recovers a pending
    cross-file transaction before its bytes are read. *)
+(* Phase 312: allocation failure at the classified
+   boundary is a classified [out-of-memory] result,
+   not an uncaught [Out_of_memory] escaping into the
+   host (sqlite [SQLITE_NOMEM] shape).  A load that
+   fails this way changed nothing on disk. *)
 let load_classified path =
-  Result.bind (recover_txn_for_path path) (fun () ->
-      load_classified_inner path)
+  try
+    Result.bind (recover_txn_for_path path) (fun () ->
+        load_classified_inner path)
+  with
+  | Out_of_memory ->
+      Error
+        (classified Out_of_memory_error
+           "out of memory during load")
+  | Stack_overflow ->
+      Error
+        (classified Other_error
+           "stack overflow during load")
 
 (* Historical string-error load; message unchanged. *)
 let load path =
@@ -31238,7 +31264,23 @@ let appendable_base db a1 =
 
 
 let save_classified db a1 =
-  with_db_lock db (fun () -> save_classified db a1)
+  (* phase 312: see [load_classified]; a save that
+     runs out of memory did not ack -- the journal
+     frame may be torn (dropped on load), absent, or
+     fully landed before the failing allocation, so
+     the caller must reload to learn the outcome *)
+  try with_db_lock db (fun () -> save_classified db a1)
+  with
+  | Out_of_memory ->
+      Error
+        (classified Out_of_memory_error
+           "out of memory during save (outcome unknown; \
+            reload to check)")
+  | Stack_overflow ->
+      Error
+        (classified Other_error
+           "stack overflow during save (outcome unknown; \
+            reload to check)")
 
 
 let save db a1 =
@@ -31246,7 +31288,18 @@ let save db a1 =
 
 
 let compact_classified db a1 =
-  with_db_lock db (fun () -> compact_classified db a1)
+  try with_db_lock db (fun () -> compact_classified db a1)
+  with
+  | Out_of_memory ->
+      Error
+        (classified Out_of_memory_error
+           "out of memory during compact (outcome unknown; \
+            reload to check)")
+  | Stack_overflow ->
+      Error
+        (classified Other_error
+           "stack overflow during compact (outcome unknown; \
+            reload to check)")
 
 
 let compact db a1 =
@@ -31295,11 +31348,33 @@ let backup_db db a1 =
    checkpoint_file work on paths, not a shared db. *)
 
 let vacuum_db db a1 =
-  with_db_lock db (fun () -> vacuum_db db a1)
+  try with_db_lock db (fun () -> vacuum_db db a1)
+  with
+  | Out_of_memory ->
+      Error
+        (classified Out_of_memory_error
+           "out of memory during vacuum (outcome unknown; \
+            reload to check)")
+  | Stack_overflow ->
+      Error
+        (classified Other_error
+           "stack overflow during vacuum (outcome unknown; \
+            reload to check)")
 
 
 let checkpoint_db db a1 a2 =
-  with_db_lock db (fun () -> checkpoint_db db a1 a2)
+  try with_db_lock db (fun () -> checkpoint_db db a1 a2)
+  with
+  | Out_of_memory ->
+      Error
+        (classified Out_of_memory_error
+           "out of memory during checkpoint (outcome \
+            unknown; reload to check)")
+  | Stack_overflow ->
+      Error
+        (classified Other_error
+           "stack overflow during checkpoint (outcome \
+            unknown; reload to check)")
 
 (* Phase 164: pragma / fk_violations_classified are
    db-first and take the same per-db lock (the lock a
