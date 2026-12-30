@@ -6454,7 +6454,9 @@ let pv_validate operation (request : Http_server.request) =
       else None
   | "session.form.cancel" -> q_dup "message"
   | "fs.list" -> q_dup "path"
-  | "fs.find" -> q_dup "limit"
+  (* fs.find query decode (duplicate query/type/limit in schema
+     field order) lives in Server_gap.pv_validate; a duplicate
+     limit pre-check here would beat earlier query/type errors. *)
   | "experimental.fs.write" -> q_dup "path"
   | "vcs.diff" ->
       if List.length (List.filter (fun (n, _) -> n = "mode") request.query) > 1

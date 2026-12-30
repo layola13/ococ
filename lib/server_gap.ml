@@ -13260,10 +13260,29 @@ let pv_validate operation (request : Http_server.request) params =
       | None -> None)
 
   | "fs.find" ->
+      (* FindQuery in schema field order: location (LocationQuery,
+         generic location layer in server_handlers, which also
+         reports a missing query key), query String, type optional
+         "file" | "directory" literals, limit optional
+         NumberFromString -> PositiveInt. Every field is a scalar
+         string on the wire, so a repeated key fails at its field:
+         Expected string for query/limit, the literal union for
+         type. The handlers layer must not pre-check duplicate
+         limit ahead of query/type. *)
       pv_first
         [
           q_dup "query";
+          (if
+             List.length
+               (List.filter (fun (n, _) -> n = "type") request.query)
+             > 1
+           then
+             Some
+               (pv_kind_error "Query"
+                  "Expected \"file\" | \"directory\"\n  at [\"type\"]")
+           else None);
           q_enum "type" "\"file\" | \"directory\"" [ "file"; "directory" ];
+          q_dup "limit";
           q_int "limit" ~min:1
             ~min_message:"Expected a value greater than 0";
         ]

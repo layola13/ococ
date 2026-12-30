@@ -282,4 +282,66 @@ let () =
   let unhandled = call "GET" "/api/command" () in
   assert_eq "command list handled" "200" (string_of_int unhandled.status);
 
+  (* fs.find FindQuery decode, full handlers->gap pipeline:
+     location first (generic layer), then query, type, limit in
+     schema field order; every field is a scalar string on the
+     wire, so a repeated key fails at its field (Expected string
+     for query/limit, the literal union for type). *)
+  let contains haystack needle =
+    let h = String.length haystack and n = String.length needle in
+    let rec go i =
+      i + n <= h && (String.sub haystack i n = needle || go (i + 1))
+    in
+    n = 0 || go 0
+  in
+  List.iter
+    (fun (path, wording, field) ->
+      let r = call "GET" path () in
+      assert_true ("fs.find dup " ^ path)
+        (r.status = 400 && contains r.body wording
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field)
+         && contains r.body "\"kind\":\"Query\""))
+    [
+      ("/api/fs/find?query=a&query=b", "Expected string", "query");
+      ( "/api/fs/find?query=a&type=file&type=directory",
+        "Expected \\\"file\\\" | \\\"directory\\\"", "type" );
+      ( "/api/fs/find?query=a&type=file&type=bogus",
+        "Expected \\\"file\\\" | \\\"directory\\\"", "type" );
+      ("/api/fs/find?query=a&limit=1&limit=2", "Expected string", "limit");
+    ];
+  (* schema field order wins over URL order and over the handlers
+     layer (which used to pre-check duplicate limit) *)
+  List.iter
+    (fun (path, field, absent) ->
+      let r = call "GET" path () in
+      assert_true ("fs.find field order " ^ path)
+        (r.status = 400
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field)
+         && not (contains r.body (Printf.sprintf "[\\\"%s\\\"]" absent))))
+    [
+      ("/api/fs/find?query=a&query=b&limit=1&limit=2", "query", "limit");
+      ("/api/fs/find?query=a&type=bogus&limit=1&limit=2", "type", "limit");
+      ( "/api/fs/find?query=a&type=file&type=directory&limit=1&limit=2",
+        "type", "limit" );
+      ( "/api/fs/find?query=a&type=file&type=directory&limit=abc",
+        "type", "limit" );
+      ("/api/fs/find?type=file&type=directory", "query", "type");
+      ("/api/fs/find?limit=1&limit=2", "query", "limit");
+      ("/api/fs/find?query=a&query=b&type=bogus", "query", "type");
+      ( "/api/fs/find?query=a&location=/tmp&type=file&type=directory",
+        "location", "type" );
+    ];
+  (* well-formed fs.find queries are not Query decode errors;
+     unknown repeated keys are ignored *)
+  List.iter
+    (fun path ->
+      let r = call "GET" path () in
+      assert_true ("fs.find query ok " ^ path)
+        (not (r.status = 400 && contains r.body "\"kind\":\"Query\"")))
+    [
+      "/api/fs/find?query=a";
+      "/api/fs/find?query=a&type=file&limit=5";
+      "/api/fs/find?query=a&type=directory";
+      "/api/fs/find?query=a&foo=1&foo=2";
+    ];
   print_endline "test_server_handlers ok"
