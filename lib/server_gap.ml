@@ -12803,7 +12803,11 @@ let pv_opt_nonnegative_int ?(prefix = []) payload name =
       | _ -> pv_expected "an integer" (prefix @ [ pv_k name ]))
   | Some _ -> pv_expected "number" (prefix @ [ pv_k name ])
 
-let pv_size payload =
+(* Size subfield order is schema-specific: pty.UpdateInput is
+   { rows, cols } (schema/src/pty.ts) while
+   PersistentPty.CreateInput/UpdateInput are { cols, rows }
+   (schema/src/persistent-pty.ts). *)
+let pv_size ?(cols_first = false) payload =
   match Json.find "size" payload with
   | None -> None
   | Some (Json.Object _ as size) ->
@@ -12819,7 +12823,8 @@ let pv_size payload =
             | _ -> pv_expected "an integer" [ pv_k "size"; pv_k name ])
         | Some _ -> pv_expected "number" [ pv_k "size"; pv_k name ]
       in
-      pv_first [ positive "rows"; positive "cols" ]
+      if cols_first then pv_first [ positive "cols"; positive "rows" ]
+      else pv_first [ positive "rows"; positive "cols" ]
   | Some _ -> pv_expected "object" [ pv_k "size" ]
 
 (* Payload decode table for the operations this module owns, in
@@ -13225,10 +13230,12 @@ let pv_validate operation (request : Http_server.request) params =
           [ pv_opt_string p "command";
             pv_array ~required:true ~elem_string:true p "args";
             pv_opt_string p "cwd"; pv_req_string p "title";
-            pv_record ~required:true p "env"; pv_size p ])
+            pv_record ~required:true p "env"; pv_size ~cols_first:true p ])
   | "experimental.persistentPty.update" ->
+      (* UpdateInput field order (schema/src/persistent-pty.ts):
+         attachmentID, size { cols, rows }, title. *)
       with_payload_named "PersistentPty.UpdateInput" (fun p ->
-          [ pv_size p; pv_opt_string p "attachmentID";
+          [ pv_opt_string p "attachmentID"; pv_size ~cols_first:true p;
             pv_opt_string ~null_ok:true p "title" ])
   | "experimental.persistentPty.read" ->
       (* persistentPty.read query (protocol/groups/
