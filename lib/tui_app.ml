@@ -294,6 +294,7 @@ type state = {
   (* transcript row hover: disclosure/compaction/turn-usage/
      notice key under pointer *)
   queued_hovered : bool; (* QueuedPromptDock hover *)
+  indicator_hovered : string option; (* info-bar icon hover *)
   (* routes/session scrollbox: None = sticky bottom, Some n =
      n lines from the transcript top (independent scroll state) *)
   update_active : int;
@@ -3865,6 +3866,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       stuck_hovered = false;
       transcript_hovered = None;
       queued_hovered = false;
+      indicator_hovered = None;
       update_active = 0;
       image_index = 0;
       image_failed = false;
@@ -17820,7 +17822,20 @@ and step_input_inner state key =
     {
       state with
       input =
-        { state.input with Tui_input.tips = Tui.tips_enabled () };
+        {
+          state.input with
+          Tui_input.tips = Tui.tips_enabled ();
+          hint_state =
+            (match state.goal_view with
+             | Some g -> (
+                 match g.Tui_screens.goal_status with
+                 | Tui_screens.Goal_paused -> [ "goal:paused" ]
+                 | Goal_active -> [ "goal:active" ]
+                 | Goal_complete -> [])
+             | None -> [])
+            @ (if memory_indicator_is_enabled () then [ "memory:on" ]
+               else []);
+        };
     }
   in
   match key with
@@ -20265,7 +20280,20 @@ let prompt_lines ?color ~width ~height:_height state =
     {
       state with
       input =
-        { state.input with Tui_input.tips = Tui.tips_enabled () };
+        {
+          state.input with
+          Tui_input.tips = Tui.tips_enabled ();
+          hint_state =
+            (match state.goal_view with
+             | Some g -> (
+                 match g.Tui_screens.goal_status with
+                 | Tui_screens.Goal_paused -> [ "goal:paused" ]
+                 | Goal_active -> [ "goal:active" ]
+                 | Goal_complete -> [])
+             | None -> [])
+            @ (if memory_indicator_is_enabled () then [ "memory:on" ]
+               else []);
+        };
     }
   in
   let tui = tui state in
@@ -20350,7 +20378,7 @@ let prompt_lines ?color ~width ~height:_height state =
                 Tab accepts (Tui_input.step) *)
              let ghost =
                if i = List.length visual.pv_rows - 1 then
-                 Tui_input.tips_suggestion state.input
+                 Option.map fst (Tui_input.ghost_suggestion state.input)
                else None
              in
              match ghost with
@@ -24619,6 +24647,82 @@ let label_at lines label ~x ~y =
       search 0
 
 
+(* Info-bar indicator click (user 2026-12-30): every icon is
+   clickable, opening its panel/status; hover shows meaning.
+   Entries come from the /icon-mean registry (core + plugin
+   meta); undeclared tokens fall back to the known icon map. *)
+let indicator_click_command (e : Tui_indicator.entry) =
+  let first =
+    match String.split_on_char ' ' (String.trim e.command) with
+    | x :: _ -> x
+    | [] -> ""
+  in
+  if e.name = "memory" then Some "/memory status"
+  else if String.starts_with ~prefix:"/" first then
+    (* strip |alternatives: /memory on|off -> /memory *)
+    let cmd =
+      match String.index_opt first '|' with
+      | Some i -> String.sub first 0 i
+      | None -> first
+    in
+    Some cmd
+  else
+    match e.icon with
+    | "🛠" -> Some "/cxu-savmtool-config"
+    | "🛡" -> Some "/savm-safe"
+    | "🐝" -> Some "/swarm"
+    | "P" -> Some "/priten-rule"
+    | "⌂" | "🔒" | "🔓" | "⚠" -> Some "/cxu-access"
+    | "$" -> Some "/cxu-save"
+    | _ -> None
+
+let indicator_at state ~x ~y =
+  let h = height state in
+  if state.dialog <> None || state.panel <> None then None
+  else
+    let entries =
+      Tui_indicator.all_entries ~memory:!memory_indicator_enabled
+        state.screens.plugin_slot_texts
+    in
+    let lines =
+      render_lines ~color:false ~width:(width state) ~height:h state
+    in
+    (* only the info-bar row (carries commands/agents hints),
+       not a transcript row quoting an icon; home puts it
+       under the composer, session at the bottom *)
+    let on_info_bar =
+      match List.nth_opt lines y with
+      | None -> false
+      | Some line ->
+          let contains sub =
+            let n = String.length line and m = String.length sub in
+            let rec go i =
+              i + m <= n && (String.sub line i m = sub || go (i + 1))
+            in
+            go 0
+          in
+          contains "commands" || contains "agents"
+    in
+    if not on_info_bar then None
+    else
+    List.find_map
+      (fun (e : Tui_indicator.entry) ->
+        match indicator_click_command e with
+        | None -> None
+        | Some command ->
+            let labels =
+              if e.name = "memory" then [ "🧠 memory"; "🧠" ]
+              else [ e.icon ]
+            in
+            if
+              List.exists
+                (fun label -> label <> "" && label_at lines label ~x ~y)
+                labels
+            then Some (e, command)
+            else None)
+      entries
+
+
 (* session-jump-to-latest hit: the button row is the last line
    whose trimmed content is exactly the label (right-aligned
    under the transcript); a transcript row quoting the label
@@ -26802,6 +26906,21 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       in
       let w = width state and h = height state in
       let theme = (tui state).Tui.theme in
+      let state =
+        if kind <> `Drag then state
+        else
+          match indicator_at state ~x ~y with
+          | Some (e, command) ->
+              if state.indicator_hovered = Some e.name then state
+              else
+                show_toast
+                  { state with indicator_hovered = Some e.name }
+                  (Tui_screens.toast_make ~variant:Tui_screens.Toast_info
+                     ~duration_ms:3000
+                     (e.icon ^ " " ^ e.name ^ " [" ^ e.state ^ "] — "
+                      ^ e.meaning ^ "  (click: " ^ command ^ ")"))
+          | None -> { state with indicator_hovered = None }
+      in
       (* transcript scrollbar (opentui ScrollBar: draggable thumb,
          track press jumps): track column at the content column's
          right edge, same geometry as the image overlay *)
@@ -27305,6 +27424,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       else if plain_click && jump_hit then
         (* session-jump-to-latest onMouseUp=toBottom *)
         (transcript_last state, Continue)
+      else if plain_click && indicator_at state ~x ~y <> None then
+        (match indicator_at state ~x ~y with
+         | Some (_, command) -> submit_prompt state command
+         | None -> (state, Continue))
       else if goal_click then (open_goal state state.goal_view, Continue)
       else if
         (* prompt footer live pill (footer.tsx onMouseUp /

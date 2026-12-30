@@ -201,6 +201,7 @@ type state = {
      Tab accepts. Off unless cli.json "tips": true (cxu plugin
      writes it; core syncs the flag, first frame never waits). *)
   tips : bool;
+  hint_state : string list; (* slash ghost context: goal:paused etc *)
 }
 
 let create ?(width = 80) ?(paste_full = false) ?(history = []) () =
@@ -224,6 +225,7 @@ let create ?(width = 80) ?(paste_full = false) ?(history = []) () =
     goal_col = None;
     restored = [];
     tips = false;
+    hint_state = [];
   }
 
 let of_text ?width ?paste_full ?history text =
@@ -240,6 +242,7 @@ let fresh state =
        ~history:state.history ())
     with
     tips = state.tips;
+    hint_state = state.hint_state;
   }
 
 (* --- UTF-8 helpers --- *)
@@ -3122,6 +3125,120 @@ let tips_suggestion state =
           (String.length s - String.length prefix))
       full
 
+(* Slash argument ghost text (user 2026-12-30): typing a
+   command that takes arguments shows its options in grey
+   after the cursor, IME-style; Tab/Right accepts the first
+   (state-relevant) option. Always on, unlike /cxu-tips.
+   Returns (display, accept). *)
+let slash_arg_options state name args =
+  let has flag = List.mem flag state.hint_state in
+  let on_off_status on_flag =
+    if has on_flag then [ "off"; "status"; "on" ]
+    else [ "on"; "status"; "off" ]
+  in
+  match (name, args) with
+  | "goal", [] ->
+      if has "goal:paused" then [ "resume"; "pause"; "clear"; "<objective>" ]
+      else if has "goal:active" then [ "pause"; "clear"; "resume" ]
+      else [ "<objective>"; "pause"; "resume"; "clear" ]
+  | "memory", [] -> on_off_status "memory:on"
+  | "fps", [] -> on_off_status "fps:on"
+  | "cd", [] -> [ "<path>" ]
+  | "rename", [] -> [ "<title>" ]
+  | "btw", [] -> [ "<question>" ]
+  | "review", [] -> [ "commit"; "branch"; "pr" ]
+  | "automation", [] -> [ "list"; "pause"; "resume"; "delete" ]
+  | "cxu-web", [] -> [ "on"; "off"; "status"; "url" ]
+  | ("priten-rule" | "priten-auto"), [] -> [ "on"; "off"; "status" ]
+  | "cxu-save", [] -> [ "on"; "off"; "status"; "limit"; "rotate" ]
+  | "cxu-save", [ "limit" ] -> [ "<n>"; "off" ]
+  | "cxu-save", [ "rotate" ] -> [ "on"; "off" ]
+  | "savm-safe", [] -> [ "on"; "off"; "status" ]
+  | "cxu-savmtool", [] -> [ "on"; "off"; "status" ]
+  | "cxu-logo", [] -> [ "on"; "off"; "status"; "set" ]
+  | "cxu-logo", [ "set" ] -> [ "<text>" ]
+  | "cxu-tips", [] -> [ "on"; "off"; "status" ]
+  | "cxu-replay", [] -> [ "status"; "start"; "stop"; "on"; "off" ]
+  | "cxu-access", [] ->
+      [ "readonlyAsk"; "workspaceAsk"; "fullAsk"; "dangerBypass"; "status" ]
+  | "cxu-lang", [] -> [ "<language>" ]
+  | "cxu-theme", [] -> [ "<theme>" ]
+  | "cxu-share", [] -> [ "export"; "import" ]
+  | "swarm-threads", [] -> [ "<n>" ]
+  | _ when String.starts_with ~prefix:"cxu-relay-" name && args = [] ->
+      [ "on"; "off"; "status" ]
+  | _ -> []
+
+let slash_ghost state =
+  if
+    state.mode <> Normal
+    || (state.autocomplete <> None
+        && String.contains state.text ' ')
+    || state.cursor <> String.length state.text
+    || String.contains state.text '\n'
+    || not (String.starts_with ~prefix:"/" state.text)
+  then None
+  else
+    let body = String.sub state.text 1 (String.length state.text - 1) in
+    let parts = String.split_on_char ' ' body in
+    match parts with
+    | [] -> None
+    | name :: rest ->
+        (* rest: completed args + current partial (last) *)
+        let trailing_space =
+          String.length body > 0 && body.[String.length body - 1] = ' '
+        in
+        let args, partial =
+          if rest = [] then ([], None)
+          else if trailing_space then
+            (List.filter (fun s -> s <> "") rest, Some "")
+          else
+            let rec split acc = function
+              | [ last ] -> (List.rev acc, Some last)
+              | x :: xs -> split (x :: acc) xs
+              | [] -> (List.rev acc, None)
+            in
+            split [] rest
+        in
+        let options = slash_arg_options state name args in
+        if options = [] then None
+        else
+          let partial = Option.value partial ~default:"" in
+          let matches =
+            List.filter
+              (fun o ->
+                String.starts_with ~prefix:partial o
+                && o <> partial)
+              options
+          in
+          (match matches with
+           | [] -> None
+           | first :: others ->
+               let suffix =
+                 String.sub first (String.length partial)
+                   (String.length first - String.length partial)
+               in
+               let accept =
+                 if String.starts_with ~prefix:"<" first then ""
+                 else if rest = [] then " " ^ first
+                 else suffix
+               in
+               let lead = if rest = [] then " " else "" in
+               let display =
+                 lead ^ suffix
+                 ^ (match others with
+                    | [] -> ""
+                    | _ -> "|" ^ String.concat "|" others)
+               in
+               Some (display, accept))
+
+let ghost_suggestion state =
+  match slash_ghost state with
+  | Some _ as hit -> hit
+  | None ->
+      Option.map (fun suffix -> (suffix, suffix)) (tips_suggestion state)
+
+
 let step state key =
   (* Autocomplete layer claims its keys first. *)
   match (state.autocomplete, key) with
@@ -3156,7 +3273,14 @@ let step state key =
       | Right -> (
           match selection_range state with
           | Some (_, b) -> (move_to state b false, Continue)
-          | None -> (move_to state (step_right_target state) false, Continue))
+          | None -> (
+              (* Right at end accepts slash ghost (user 2026-12-30) *)
+              match ghost_suggestion state with
+              | Some (_, accept)
+                when accept <> ""
+                     && state.cursor = String.length state.text ->
+                  (insert_text state accept, Continue)
+              | _ -> (move_to state (step_right_target state) false, Continue)))
       | Select_left ->
           (move_to state (step_left_target state) true, Continue)
       | Select_right ->
@@ -3365,9 +3489,10 @@ let step state key =
           in
           (state, Continue)
       | Tab -> (
-          match tips_suggestion state with
-          | Some suffix -> (insert_text state suffix, Continue)
-          | None -> (state, Continue))
+          match ghost_suggestion state with
+          | Some (_, accept) when accept <> "" ->
+              (insert_text state accept, Continue)
+          | _ -> (state, Continue))
       | Ctrl_p | Ctrl_n | Other -> (state, Continue))
 
 (* After a text-changing key the caller refreshes autocomplete with fresh

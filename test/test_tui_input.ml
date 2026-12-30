@@ -301,4 +301,22 @@ let () =
   assert (s.cursor = 5);
   let s = step s Tui_input.Visual_line_end in
   assert (s.cursor = 10);
+  (* slash argument ghost (user 2026-12-30) *)
+  let ghost text hint =
+    let s = { (Tui_input.of_text text) with hint_state = hint } in
+    Tui_input.slash_ghost s
+  in
+    assert (ghost "/goal " [ "goal:active" ] = Some ("pause|clear|resume", "pause"));
+  assert (ghost "/goal res" [] = Some ("ume", "ume"));
+  assert (ghost "/memory" [ "memory:on" ] = Some (" off|status|on", " off"));
+  assert (ghost "/cxu-web " [] = Some ("on|off|status|url", "on"));
+  assert (ghost "/cxu-relay-agy " [] = Some ("on|off|status", "on"));
+  assert (ghost "/cd" [] = Some (" <path>", ""));
+  assert (ghost "/models" [] = None);
+  let s = { (Tui_input.of_text "/goal") with hint_state = [ "goal:paused" ] } in
+  let s, _ = Tui_input.step s Tui_input.Tab in
+  assert (s.text = "/goal resume");
+  let s = Tui_input.of_text "/priten-rule o" in
+  let s, _ = Tui_input.step s Tui_input.Right in
+  assert (s.text = "/priten-rule on");
   print_endline "test_tui_input ok"
