@@ -1409,9 +1409,24 @@ let rec fetch_models_panel pid gid =
               let current =
                 ref (Cxu_common.get_strings "models" group)
               in
-              let selected =
-                ref (if !current = [] then fetched else [])
-              in
+              (* Empty group: fetched models are saved+synced
+                 immediately (like quick-create / share import),
+                 so Esc here still leaves them in /model. The
+                 toggle panel below then only edits removals. *)
+              (if !current = [] && fetched <> [] then
+                 match
+                   Cxu_common.apply_fetched_models pid gid
+                     ~selected:fetched ~fetched ~capabilities
+                 with
+                 | Ok _ ->
+                     current := fetched;
+                     dialog_toast ~title:"Fetch models"
+                       (Printf.sprintf
+                          "%d models saved to %s/%s (in /model)"
+                          (List.length fetched) pid gid)
+                 | Error message ->
+                     dialog_toast ~title:"Fetch models" message);
+              let selected = ref [] in
               let filter = ref "" in
               let current_row = ref None in
               let filtered () =
@@ -5940,7 +5955,7 @@ and save_limit_panel () =
   save_sync ~force:true ();
   let current = save_limit_current () in
   match
-    dialog_select ~title:"cxu save · 对话次数上限 call limit"
+    dialog_select ~current:1 ~title:"cxu save · 对话次数上限 call limit"
       [
         opt ~disabled:true
           ~description:
@@ -6047,7 +6062,7 @@ and save_panel () =
           (if save_rotate_current () then "on" else "off")
   in
   match
-    dialog_select
+    dialog_select ~current:2
       ~title:(tr "cxu.save.title" "cxu save · cheap compaction model")
       [
         opt
@@ -6111,8 +6126,8 @@ and save_panel () =
         opt (tr "cxu.save.about" "About save mode");
       ]
   with
-  | Some 0 | Some 1 -> save_panel ()
-  | Some 2 -> (
+  | Some 1 -> save_limit_panel ()
+  | Some 0 | Some 2 -> (
       (* List first (user 2026-12-29): existing models grouped
          by provider with filter search; the custom
          provider/model entry is the first row, not a bare

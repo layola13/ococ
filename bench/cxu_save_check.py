@@ -221,9 +221,7 @@ def main():
         check("panel limit status row", "call limit off" in plain()[-4000:])
         check("turn off row visible while off",
               "Turn off save mode" in plain()[-4000:])
-        send("\x1b[B\x1b[B")  # down past status rows to Choose model
-        pump(1)
-        send("\r")
+        send("\r")  # Choose model preselected (status rows not first)
         check("model list opens", wait_for("choose model", 15), plain()[-800:])
         check("custom row in list", "Custom provider/model" in plain()[-6000:])
         check("config model in list", "mock/cheap" in plain()[-6000:])
@@ -245,7 +243,7 @@ def main():
         check("status names model", "mock/cheap" in plain()[-4000:])
         check("turn off row visible while on",
               "Turn off save mode" in plain()[-4000:])
-        send("\x1b[B\x1b[B\x1b[B\x1b[B")  # status,status,choose,test -> turn off
+        send("\x1b[B\x1b[B")  # choose,test -> turn off
         pump(1)
         send("\r")
         check("panel turn off toast", wait_for("cxu save: off", 15), plain()[-800:])
