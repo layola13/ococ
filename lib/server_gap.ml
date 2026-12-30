@@ -13218,27 +13218,38 @@ let pv_validate operation (request : Http_server.request) params =
       with_payload_named "PersistentPty.UpdateInput" (fun p ->
           [ pv_size p; pv_opt_string p "attachmentID";
             pv_opt_string ~null_ok:true p "title" ])
-  | "experimental.persistentPty.read" -> (
-      match q "lines" with
-      | None -> None
-      | Some raw -> (
-          match Http_server.js_number_of_string raw with
-          | Some value
-            when Float.is_finite value && value = Float.floor value
-                 && value >= 1.0 && value <= 65535.0 -> None
-          | Some value
-            when Float.is_finite value && value = Float.floor value ->
-              Some
-                (pv_kind_error "Query"
-                   (if value < 1.0 then
-                      "Expected a value greater than 0\n  at [\"lines\"]"
-                    else
-                      "Expected a value less than or equal to 65535\n\
-                      \  at [\"lines\"]"))
-          | _ ->
-              Some
-                (pv_kind_error "Query"
-                   "Expected an integer\n  at [\"lines\"]")))
+  | "experimental.persistentPty.read" ->
+      (* persistentPty.read query (protocol/groups/
+         persistent-pty.ts): lines optional NumberFromString
+         -> PersistentPty.ReadLines (schema/persistent-pty.ts
+         PositiveInt <= 65535). Lines is a number-from-string
+         scalar on the wire, so a repeated or bracket key
+         decodes as an array/object and fails Expected string
+         at its field, ahead of the integer/range checks. *)
+      pv_first
+        [
+          q_scalar "lines" "string";
+          (match q "lines" with
+           | None -> None
+           | Some raw -> (
+               match Http_server.js_number_of_string raw with
+               | Some value
+                 when Float.is_finite value && value = Float.floor value
+                      && value >= 1.0 && value <= 65535.0 -> None
+               | Some value
+                 when Float.is_finite value && value = Float.floor value ->
+                   Some
+                     (pv_kind_error "Query"
+                        (if value < 1.0 then
+                           "Expected a value greater than 0\n  at [\"lines\"]"
+                         else
+                           "Expected a value less than or equal to 65535\n\
+                           \  at [\"lines\"]"))
+               | _ ->
+                   Some
+                     (pv_kind_error "Query"
+                        "Expected an integer\n  at [\"lines\"]")));
+        ]
   | "shell.create" ->
       with_payload (fun p ->
           [ pv_req_string p "command"; pv_opt_string p "cwd";
