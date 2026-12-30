@@ -13,7 +13,7 @@ let effect_of_string = function
   | "ask" -> Some Ask
   | _ -> None
 
-type rule = { action : string; resource : string; effect : effect_t }
+type rule = { action : string; resource : string; effect_v : effect_t }
 type ruleset = rule list
 
 type reply = Once | Always | Reject
@@ -326,9 +326,9 @@ let rules_of_json = function
               Json.find "effect" item )
           with
           | Some (Json.String action), Some (Json.String resource),
-            Some (Json.String effect) -> (
-              match effect_of_string effect with
-              | Some effect -> Some { action; resource; effect }
+            Some (Json.String eff) -> (
+              match effect_of_string eff with
+              | Some eff -> Some { action; resource; effect_v = eff }
               | None -> None)
           | _ -> None)
         items
@@ -354,7 +354,7 @@ let fallback base secondary =
 
 let matches_action rule action =
   if
-    rule.effect = Allow && rule.action <> action
+    rule.effect_v = Allow && rule.action <> action
     && List.mem action explicit_actions
   then false
   else
@@ -382,7 +382,7 @@ let rec evaluate_rule ?options policy action resource =
       | None -> evaluate_rule ?options base action resource)
   | Fallback (base, secondary) -> (
       match evaluate_rule ?options base action resource with
-      | Some rule when rule.effect <> Ask -> Some rule
+      | Some rule when rule.effect_v <> Ask -> Some rule
       | primary -> (
           match evaluate_rule ?options secondary action resource with
           | Some _ as found -> found
@@ -391,11 +391,11 @@ let rec evaluate_rule ?options policy action resource =
 let evaluate ?options policy action resource =
   match evaluate_rule ?options policy action resource with
   | Some rule -> rule
-  | None -> { action; resource = "*"; effect = Ask }
+  | None -> { action; resource = "*"; effect_v = Ask }
 
 let evaluate_all ?options policy action resources =
   let effects =
-    List.map (fun r -> (evaluate ?options policy action r).effect) resources
+    List.map (fun r -> (evaluate ?options policy action r).effect_v) resources
   in
   if List.mem Deny effects then Deny
   else if List.mem Ask effects then Ask
@@ -405,9 +405,9 @@ let fold_reachable initial rules action =
   List.fold_left
     (fun reachable rule ->
       if not (matches_action rule action) then reachable
-      else if is_universal_pattern rule.resource then [ rule.effect ]
-      else if List.mem rule.effect reachable then reachable
-      else reachable @ [ rule.effect ])
+      else if is_universal_pattern rule.resource then [ rule.effect_v ]
+      else if List.mem rule.effect_v reachable then reachable
+      else reachable @ [ rule.effect_v ])
     initial rules
 
 let rec reachable_effects policy action =
@@ -440,7 +440,7 @@ let saved_policy saved =
   from_rules
     [
       List.map
-        (fun (action, resource) -> { action; resource; effect = Allow })
+        (fun (action, resource) -> { action; resource; effect_v = Allow })
         saved;
     ]
 
@@ -600,10 +600,10 @@ let decide ?options ?unattended ?(managed = []) ~policy ~saved
     let effective =
       if save_denied then policy else fallback policy (saved_policy saved)
     in
-    let effect =
+    let eff =
       evaluate_all ?options effective request.action request.resources
     in
-    match effect with
+    match eff with
     | Allow -> Allowed
     | Deny ->
         Denied

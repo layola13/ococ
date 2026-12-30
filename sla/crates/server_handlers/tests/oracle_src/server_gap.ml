@@ -68,10 +68,10 @@ let policy_statement state action resource =
           string_field policy "resource",
           string_field policy "effect" )
       with
-      | Some a, Some r, Some effect
+      | Some a, Some r, Some eff
         when a = action && Permission.wildcard_match resource r ->
           Some
-            ( effect,
+            ( eff,
               Option.value (string_field policy "message")
                 ~default:"Blocked by configuration policy" )
       | _ -> None)

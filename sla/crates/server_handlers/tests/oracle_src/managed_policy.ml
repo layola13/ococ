@@ -12,13 +12,13 @@ let statements_of_json ?message policies =
           Option.bind (Json.find "resource" policy) Json.as_string,
           Option.bind (Json.find "effect" policy) Json.as_string )
       with
-      | Some action, Some resource, Some effect
-        when effect = "allow" || effect = "deny" ->
+      | Some action, Some resource, Some eff
+        when eff = "allow" || eff = "deny" ->
           Some
             {
               Permission.m_action = action;
               m_resource = resource;
-              m_effect = effect;
+              m_effect = eff;
               m_message =
                 Option.value
                   (Option.bind (Json.find "message" policy) Json.as_string)

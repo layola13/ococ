@@ -2390,11 +2390,11 @@ let session_permission_create ctx request params =
                             with
                             | ( Some (Json.String action),
                                 Some (Json.String resource),
-                                Some (Json.String effect) ) ->
+                                Some (Json.String eff) ) ->
                                 Option.map
-                                  (fun effect ->
-                                    { Permission.action; resource; effect })
-                                  (Permission.effect_of_string effect)
+                                  (fun eff ->
+                                    { Permission.action; resource; effect_v = eff })
+                                  (Permission.effect_of_string eff)
                             | _ -> None)
                           items
                     | _ -> [])
@@ -2404,7 +2404,7 @@ let session_permission_create ctx request params =
                 Managed_policy.statements_of_json
                   Server_gap.default_state.Server_gap.policies
               in
-              let effect, pending =
+              let eff, pending =
                 match
                   Permission.decide ~managed
                     ~policy:
@@ -2422,7 +2422,7 @@ let session_permission_create ctx request params =
                    (Json.Object
                       [
                         ("id", Json.String pending.id);
-                        ("effect", Json.String effect);
+                        ("effect", Json.String eff);
                       ]))))
 
 let session_permission_list ctx params =
