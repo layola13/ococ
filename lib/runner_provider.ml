@@ -84,6 +84,16 @@ type config = {
   configured_model : Model_ref.t option;
   recent_model : Model_ref.t option;
   tools : Provider_openai.tool list;
+  (* Tool names the system-prompt rendering (optimize_system)
+     should see, when they must differ from the wire tools.
+     Side calls (model probe, compaction summary, priten
+     generation) carry agent_shape_tools on the wire -- some
+     upstreams refuse tool-less chat outright ("only coding
+     agent clients with tool calling") -- while the system
+     prompt keeps its exact previous shape (the free-model
+     gateway judges prompt shape), so they pass [Some []].
+     [None] derives the names from [tools], as before. *)
+  prompt_tool_names : string list option;
   (* model-request.ts kind: primary/compaction carry an output
      limit; title/generate keep the provider default (no max). *)
   request_kind : string;
@@ -2375,8 +2385,28 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
 
 let default_tools = lazy (model_tools ())
 
+(* Minimal coding-agent tool set for side calls that must not
+   look like plain chat on the wire (model probe, compaction
+   summary, priten generation): the classic read/search/edit/
+   shell tools with their real descriptions and schemas,
+   verbatim from the registry. The callers never execute a
+   tool call from these requests (the compaction prompt says
+   so outright); the set only gives the request the agent
+   shape tool-gated upstreams require, at a fraction of the
+   full surface's tokens. Built straight from the registry,
+   not model_tools, so the catalog-render globals a normal
+   turn maintains are not clobbered. *)
+let agent_shape_tools =
+  lazy
+    (List.filter_map
+       (fun name -> Option.map direct_tool (Tool_loop.find name))
+       [ "edit"; "glob"; "grep"; "read"; "shell"; "write" ])
+
+let agent_shape_tools () = Lazy.force agent_shape_tools
+
 let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
-    ?configured_model ?recent_model ?(tools = Lazy.force default_tools) ?timeouts
+    ?configured_model ?recent_model ?(tools = Lazy.force default_tools)
+    ?prompt_tool_names ?timeouts
     ?(curl_path = "curl") ?(app_name = "opencode") ?(app_version = "unknown")
     ?(app_channel = "unknown") ?project_id ?parent_session_id
     ?fork_session_id ?upstream_session_id ?(on_event = fun _ -> ()) ?oauth_env
@@ -2402,6 +2432,7 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
     configured_model;
     recent_model;
     tools;
+    prompt_tool_names;
     output_cap;
     timeouts;
     curl_path;
@@ -5290,11 +5321,14 @@ let optimize_system config (request : Session_runner.request)
     | [] -> request
     | first :: rest ->
         let tools =
-          if model.capabilities.tools then
-            List.map
-              (fun (tool : Provider_openai.tool) -> tool.name)
-              config.tools
-          else []
+          if not model.capabilities.tools then []
+          else
+            match config.prompt_tool_names with
+            | Some names -> names
+            | None ->
+                List.map
+                  (fun (tool : Provider_openai.tool) -> tool.name)
+                  config.tools
         in
         let output_schema fields required =
           Message.Object

@@ -6026,8 +6026,8 @@ let priten_turn_kind_at_exit (session : Session.t) entry_id entry_kind =
       then Priten_auto.Manual
       else kind
 
-let runner_config ?session ?tools ?kind ?output_cap ?verbatim_system
-    ?native_safety ctx =
+let runner_config ?session ?tools ?prompt_tool_names ?kind ?output_cap
+    ?verbatim_system ?native_safety ctx =
   let recent =
     Option.map
       (fun (ref : Message.model_ref) ->
@@ -6045,7 +6045,7 @@ let runner_config ?session ?tools ?kind ?output_cap ?verbatim_system
   in
   let catalog_field pick = Option.map pick catalog_context in
   Runner_provider.create ~catalog:ctx.catalog ~credentials:ctx.credentials
-    ~getenv:Sys.getenv_opt ?tools
+    ~getenv:Sys.getenv_opt ?tools ?prompt_tool_names
     ?oauth_env:(Option.map (fun build -> build ctx) !oauth_env_hook)
     ~credential_lock_dir:state_dir
     ~persist_credential:(fun id value ->
@@ -11804,7 +11804,10 @@ let plugin_surface_tools ctx =
 
 (* priten auto-follow-up generation side call: one question
    from the chosen custom model over a capped recent-context
-   excerpt (never the full history, no tools). Same system
+   excerpt (never the full history). Agent-shape tools ride
+   the wire like the probe/compaction side calls (tool-gated
+   upstreams refuse plain chat); prompt_tool_names:[] keeps
+   the system prompt shape unchanged. Same system
    prefix as the session's normal turn, like the model probe
    and compaction summary -- and the same "compaction"
    request kind, so a hand-typed custom model that is not
@@ -11872,7 +11875,9 @@ let priten_generate ctx ~(session : Session.t) ~agent_id
                  | Turn.Text_delta { text = delta; _ } ->
                      Buffer.add_string text delta
                  | _ -> ())
-               (runner_config ~session ~tools:[] ~kind:"compaction"
+               (runner_config ~session
+                  ~tools:(Runner_provider.agent_shape_tools ())
+                  ~prompt_tool_names:[] ~kind:"compaction"
                   ~output_cap:256 ctx)
                request
            with exn ->
@@ -14683,10 +14688,12 @@ let register_plugin_host_hooks ctx =
            ]))
   ;
   (* model.probe: minimal real call through the same routing
-     a compaction summary takes (kind compaction, no tools,
-     the session's own system prefix so the prompt shape is
-     the one compaction will send; free-model shape risk is
-     the caller's to surface, the error returns verbatim).
+     a compaction summary takes (kind compaction, agent-shape
+     tools on the wire -- tool-gated upstreams refuse plain
+     chat, which made most cxu-save/priten model tests report
+     invalid -- with prompt_tool_names:[] so the session's
+     own system prefix keeps the exact shape compaction
+     sends; the error returns verbatim).
      Tiny prompt, output capped at 64 tokens, 30s bound. *)
   Plugin_wiring.set_model_probe_handler
     (fun provider_id model_id session_id ->
@@ -14725,7 +14732,9 @@ let register_plugin_host_hooks ctx =
              let result =
                try
                  Runner_routing.stream ~on_event:(fun _ -> ())
-                   (runner_config ?session ~tools:[] ~kind:"compaction"
+                   (runner_config ?session
+                      ~tools:(Runner_provider.agent_shape_tools ())
+                      ~prompt_tool_names:[] ~kind:"compaction"
                       ~output_cap:64 ctx)
                    request
                with exn ->
@@ -15082,9 +15091,13 @@ and build_compaction_executor ctx =
             costs)
         !usage
     in
-    (* Summary is a one-shot text request: no tools (a tool call
-       reply would fail the template), compaction kind, and this
-       session's fitOutput cap carried on the config only. *)
+    (* Summary is a one-shot text request: agent-shape tools
+       ride the wire (tool-gated upstreams refuse plain chat;
+       the template prompt tells the model not to call them,
+       and a tool-call reply would fail the template as
+       before), prompt_tool_names:[] keeps the system prompt
+       shape unchanged, compaction kind, and this session's
+       fitOutput cap carried on the config only. *)
     let result =
       Runner_routing.stream
         ~on_event:(function
@@ -15095,7 +15108,9 @@ and build_compaction_executor ctx =
           | Turn.Finish { usage = reported; _ } ->
               Option.iter (fun reported -> usage := Some reported) reported
           | _ -> ())
-        (runner_config ?session ~tools:[] ~kind:"compaction"
+        (runner_config ?session
+           ~tools:(Runner_provider.agent_shape_tools ())
+           ~prompt_tool_names:[] ~kind:"compaction"
            ?output_cap:(Hashtbl.find_opt output_cap session_id)
            ctx)
         request

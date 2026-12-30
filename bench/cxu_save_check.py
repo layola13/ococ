@@ -24,6 +24,7 @@ MAIN = os.environ.get("OCOC_MAIN", os.path.join(ROOT, "_build/default/bin/main.e
 CXU_BUILD = os.environ.get("CXU_BUILD", "/tmp/cxu-save-build")
 KNOWN = {"expensive", "cheap", "custom-cheap"}
 requests = []  # (model, is_summary_template, last_user)
+tool_names = []  # parallel to requests: wire tool names per request
 failures = []
 
 
@@ -59,6 +60,12 @@ class Mock(BaseHTTPRequestHandler):
         text = json.dumps(msgs)
         is_summary = "## Objective" in text and "summary" in text.lower()
         requests.append((model, is_summary, text[-200:]))
+        # tool-gated upstreams refuse plain chat ("only coding
+        # agent clients with tool calling"): probe + summary
+        # must carry agent-shape tools on the wire
+        tool_names.append([
+            ((t.get("function") or {}).get("name") or t.get("name"))
+            for t in (req.get("tools") or []) if isinstance(t, dict)])
         if model not in KNOWN:
             body = json.dumps({"error": {
                 "message": f"model {model} not found upstream-err-42",
@@ -192,6 +199,10 @@ def main():
         check("custom enable toast", wait_for("cxu save: on", 25), plain()[-800:])
         check("probe hit custom-cheap",
               any(m == "custom-cheap" for m, _, _ in requests), requests)
+        check("probe carries agent-shape tools",
+              any(m == "custom-cheap" and not s and names
+                  for (m, s, _), names in zip(requests, tool_names)),
+              tool_names)
         pump(2)
         check("$ indicator", "$" in plain()[-4000:])
 
@@ -208,6 +219,10 @@ def main():
             pump(0.5)
         check("summary request on custom-cheap",
               summary_models()[-1:] == ["custom-cheap"], requests)
+        check("summary carries agent-shape tools",
+              any(s and names
+                  for (_, s, _), names in zip(requests, tool_names)),
+              tool_names)
 
         # panel: list first (catalog/config models + custom row),
         # explicit status rows, Turn off always visible
