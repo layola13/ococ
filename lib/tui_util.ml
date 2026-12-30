@@ -2081,7 +2081,7 @@ let truncate_file_path value max_width =
    [stop] excludes the newline, a break space stays at the end
    of its row so ranges are contiguous and cursor mapping is
    exact. Wide (CJK) graphemes count 2 cells. *)
-let wrap_rows width text =
+let wrap_rows_uncached width text =
   let width = max 1 width in
   let n = String.length text in
   let rows = ref [] in
@@ -2138,6 +2138,27 @@ let wrap_rows width text =
   in
   lines 0;
   List.rev !rows
+
+(* One-entry memo: height accounting, render and cursor each
+   re-wrap the whole composer text several times per frame.
+   With paste_full a 500-line draft made every frame pay
+   grapheme segmentation of the full text repeatedly
+   (paste black-screen class). The draft string object is
+   shared across frames until the next edit, so physical
+   equality hits; equal-but-copied text still beats
+   re-segmenting. *)
+let wrap_rows_cache : (int * string * (int * int) list) option ref =
+  ref None
+
+let wrap_rows width text =
+  let width = max 1 width in
+  match !wrap_rows_cache with
+  | Some (w, t, rows) when w = width && (t == text || t = text) -> rows
+  | _ ->
+      let rows = wrap_rows_uncached width text in
+      if String.length text <= 4_000_000 then
+        wrap_rows_cache := Some (width, text, rows);
+      rows
 
 (* Visual (row, col) of byte [cursor] under [wrap_rows]. A cursor
    at a soft-wrap boundary sits at the start of the next row; at

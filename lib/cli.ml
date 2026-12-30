@@ -15724,23 +15724,35 @@ let compact_session_now ctx session_id =
    screen; admit first, busy turns drain at the steer boundary,
    idle wake runs off the UI thread so queued -> running shows. *)
 let compact_session_tui ctx session_id =
-  Subscription_models.Copilot_auto.mark_reroute session_id;
+  (* Admission itself (staged-revert commit, inbox insert with
+     its sqlite round-trip) must not run on the UI thread or
+     under the TUI state_lock (mid-turn queued path): in a long
+     session it froze input/animation for its whole duration.
+     The optimistic queued divider is already on screen and
+     admission is idempotent (one pending per session), so the
+     whole admit+wake runs on its own thread. No post-wake
+     persist: the drain already persists the running row, the
+     settled row and the idle marker. *)
   ignore
-    (Cli_wire.compact_admission ~deep:ctx.deep ~store:ctx.store
-       ~session_id);
-  if
-    Session_deep.is_active ctx.deep session_id
-    || Session_execution.is_active session_id
-  then ()
-  else
-    ignore
-      (Thread.create
-         (fun () ->
-           Compaction_exec.wake (compaction_executor ctx) ~session_id ();
-           match Session_store.get ctx.store session_id with
-           | Some session -> persist_session ctx session
-           | None -> ())
-         ())
+    (Thread.create
+       (fun () ->
+         try
+           Subscription_models.Copilot_auto.mark_reroute session_id;
+           ignore
+             (Cli_wire.compact_admission ~deep:ctx.deep
+                ~store:ctx.store ~session_id);
+           if
+             Session_deep.is_active ctx.deep session_id
+             || Session_execution.is_active session_id
+           then ()
+           else
+             Compaction_exec.wake (compaction_executor ctx)
+               ~session_id ()
+         with exn ->
+           append_log_line
+             (Printf.sprintf "compact_session_tui failed session=%s error=%s"
+                session_id (Printexc.to_string exn)))
+       ())
 
 let build_goal ctx =
   let generate ~session_id ~prompt =

@@ -678,7 +678,7 @@ type state = {
      interrupt sentinel, so a repeated press while stopping does
      not arm a take-back the first press declined. *)
   interrupt_revert : (string * string * bool) option;
-  compaction_queued : (string * int) option;
+  compaction_queued : (string * string option) option;
   location_unavailable : string option;
   workspace_recovery : bool;
   (* routes/session Find (session-find experiment): the bar
@@ -3175,6 +3175,13 @@ let animation_active state =
      frozen on low-spec/web terminals. Slot texts still
      refresh on the 1s idle tick. *)
   || Tui_live.is_running state.live
+  (* A manual /compact on an idle session is work in progress:
+     without this the loop fell back to the 1s idle poll, the
+     running divider's spinner stepped at 1fps (looked frozen),
+     queued->running could take a second to paint, and the
+     idle Gc.compact could fire mid-summary. *)
+  || state.compaction_queued <> None
+  || state.running_compactions <> []
   || background_work_active state
   (* swarm footer spinner slot: animate while it shows *)
   || List.exists
@@ -3552,7 +3559,11 @@ let prompt_box_width state =
    and scrolls so the cursor row stays visible. Render, height
    accounting and cursor position all share this mapping. *)
 type prompt_visual = {
+  (* only the shown window's rows are materialized: a
+     paste_full draft of thousands of lines must not copy
+     every row string per frame *)
   pv_rows : string list;
+  pv_total : int;
   pv_start : int;
   pv_shown : int;
   pv_cursor_row : int;
@@ -3592,9 +3603,10 @@ let prompt_visual ~terminal_width ~prompt_width ~height state =
   in
   {
     pv_rows =
-      List.map
-        (fun (a, b) -> String.sub text a (b - a))
-        ranges;
+      ranges
+      |> List.filteri (fun i _ -> i >= start && i < start + shown)
+      |> List.map (fun (a, b) -> String.sub text a (b - a));
+    pv_total = total;
     pv_start = start;
     pv_shown = shown;
     pv_cursor_row = cursor_row;
@@ -6284,13 +6296,22 @@ let step_find_key state (event : Notty.Unescape.event) =
    until a compaction message lands in history. *)
 let compaction_queued_visible state =
   match state.compaction_queued with
-  | Some (session_id, at)
+  | Some (session_id, last_id)
     when session_id = Session.id (tui state).Tui.session ->
-      let history = Session.history (tui state).Tui.session in
-      not
-        (history
-        |> List.filteri (fun i _ -> i >= at)
-        |> List.exists (fun m -> Message.type_name m = "compaction"))
+      (* Only the messages appended since admission can be the
+         landing compaction row: walk messages_rev back to the
+         message that was last at admission instead of scanning
+         the whole history on every frame. *)
+      let session = (tui state).Tui.session in
+      let rec landed = function
+        | [] -> false
+        | message :: rest ->
+            if Some (Message.id message) = last_id then false
+            else
+              Message.type_name message = "compaction"
+              || landed rest
+      in
+      not (landed session.Session.messages_rev)
   | _ -> false
 
 (* session-tabs.tsx TabContextMenu actions *)
@@ -13014,7 +13035,9 @@ and dispatch_command state command =
             compaction_queued =
               Some
                 ( Session.id session,
-                  List.length (Session.history session) );
+                  (match session.Session.messages_rev with
+                   | last :: _ -> Some (Message.id last)
+                   | [] -> None) );
           },
           Command "session.compact" )
   | "diff.open" ->
@@ -15821,7 +15844,10 @@ let tick ?now state =
     (* idle with nothing tracked: no scan, state identity kept
        (the idle loop skips the frame on physical equality) *)
     let running =
-      if state.running_compactions = [] && not (is_running state) then []
+      if
+        state.running_compactions = [] && state.compaction_queued = None
+        && not (is_running state)
+      then []
       else running_compaction_ids_of session
     in
     let completed_folded =
@@ -15841,6 +15867,17 @@ let tick ?now state =
     let state =
       if running = state.running_compactions then state
       else { state with running_compactions = running }
+    in
+    (* The optimistic queued marker clears once the compaction
+       message lands in history (running row or settled); left
+       set it would keep animation_active true forever. *)
+    let state =
+      match state.compaction_queued with
+      | Some (queued_session, _)
+        when queued_session = Session.id session
+             && not (compaction_queued_visible state) ->
+          { state with compaction_queued = None }
+      | _ -> state
     in
     (* No away-from-bottom pre-gate here: after the fold the
        reader's offset can sit past the shrunken maximum, which
@@ -16085,7 +16122,9 @@ let tick ?now state =
        turn ends *)
     let live =
       if
-        (state.btw_pending > 0 || background_work_active state)
+        (state.btw_pending > 0 || background_work_active state
+        || state.compaction_queued <> None
+        || state.running_compactions <> [])
         && not (Tui_live.is_running state.live)
       then
         { live with Tui_live.frame = Tui_live.animation_frame now }
@@ -20352,10 +20391,7 @@ let prompt_lines ?color ~width ~height:_height state =
           state.input.text
       in
       visual.pv_rows
-      |> List.mapi (fun i visible -> (i, visible))
-      |> List.filter (fun (i, _) ->
-             i >= visual.pv_start
-             && i < visual.pv_start + visual.pv_shown)
+      |> List.mapi (fun i visible -> (visual.pv_start + i, visible))
       |> List.map (fun (i, visible) ->
              (* textarea selection highlight (opentui editor
                 selection): reverse-video the selected cells of
@@ -20379,7 +20415,7 @@ let prompt_lines ?color ~width ~height:_height state =
              (* /cxu-tips ghost suffix on the last row, muted;
                 Tab accepts (Tui_input.step) *)
              let ghost =
-               if i = List.length visual.pv_rows - 1 then
+               if i = visual.pv_total - 1 then
                  Option.map fst (Tui_input.ghost_suggestion state.input)
                else None
              in
@@ -21855,7 +21891,12 @@ let compaction_queued_lines ?color ~width state =
   if not (compaction_queued_visible state) then []
   else
     let theme = (tui state).Tui.theme in
-    let label = " \u{25c7} Compaction queued " in
+    (* Animated spinner: a static queued divider for the whole
+       summary call read as a frozen UI. *)
+    let label =
+      " " ^ Tui_message.spinner_frame state.live.Tui_live.frame
+      ^ " Compaction queued "
+    in
     let label_w = Tui.text_width label in
     let side = max 0 ((width - label_w) / 2) in
     let right = max 0 (width - label_w - side) in

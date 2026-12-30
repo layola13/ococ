@@ -3064,6 +3064,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        session, user 2026-12-29). Cleared when the frame
        diff is invalidated outside draw (terminal resume). *)
     let last_drawn_state : Tui_app.state option ref = ref None in
+    (* Self-heal for diff desync: if the terminal cleared
+       itself (web-terminal paste/SSE reconnect, resize the
+       app never saw) prev_rows still claims the transcript
+       is painted and only changed composer/sidebar rows
+       repaint -- waterfall black, composer alive (user
+       screenshot 2026-12-30). A full repaint every few
+       seconds of drawing bounds that to seconds; the row
+       diff makes the steady-state cost one frame. *)
+    let last_full_repaint_at = ref 0. in
     (* Caller holds draw_mutex. [force] bypasses the 60fps stream
        throttle only; a full Term.refresh (whole-screen repaint)
        happens solely on the placeholder<->typed transition, not
@@ -3085,6 +3094,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         last_drawn_state := None
       end;
       let now = Unix.gettimeofday () in
+      if now -. !last_full_repaint_at >= 5. then begin
+        last_full_repaint_at := now;
+        Tui_notty.invalidate_frame frame_diff;
+        last_drawn_state := None
+      end;
       if
         (match !last_drawn_state with
          | Some drawn -> drawn == !state
@@ -4440,6 +4454,70 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        a paste can start in one and end in the other when the
        turn settles mid-paste. *)
     let paste_prev_cr = ref false in
+    (* Unbracketed paste: terminals that never send ESC[200~
+       (or lost ?2004) deliver a paste as a flood of plain key
+       events. Stepping those one by one -- insert copies the
+       composer string, a frame renders every 128 keys, Enter
+       submits each line -- froze the UI for minutes on a
+       40KB paste (measured 77s, user black screen 3min).
+       A run of >=32 plain text/tab/newline keys already
+       queued when the loop wakes is a paste, not typing:
+       collect it whole and land it through the bracketed
+       paste path (folded chip, no per-line submit). Shorter
+       runs step as ordinary keys in order. *)
+    let burst_text_of_event event =
+      if Tui_notty.is_return event then Some "\n"
+      else if Tui_notty.is_newline event then Some "\n"
+      else
+        match event with
+        | `Key (`Tab, mods)
+          when not (Tui_notty.has_mod mods `Ctrl)
+               && not (Tui_notty.has_mod mods `Meta)
+               && not (Tui_notty.has_mod mods `Shift) ->
+            Some "\t"
+        | _ -> Tui_notty.text_of_event event
+    in
+    let collect_burst first =
+      match burst_text_of_event first with
+      | None -> `Events ([ first ], None)
+      | Some _ ->
+          let events = ref [ first ] in
+          let buf = Buffer.create 4096 in
+          let prev_cr = ref false in
+          let add event =
+            if Tui_notty.is_return event then begin
+              Buffer.add_char buf '\n';
+              prev_cr := true
+            end
+            else if Tui_notty.is_newline event then begin
+              if not !prev_cr then Buffer.add_char buf '\n';
+              prev_cr := false
+            end
+            else begin
+              prev_cr := false;
+              match burst_text_of_event event with
+              | Some text -> Buffer.add_string buf text
+              | None -> ()
+            end
+          in
+          add first;
+          let other = ref None in
+          let rec drain () =
+            if Buffer.length buf >= 4_000_000 then ()
+            else
+              match Tui_notty.reader_event ~timeout:0. !reader !term with
+              | Some event when burst_text_of_event event <> None ->
+                  events := event :: !events;
+                  add event;
+                  drain ()
+              | Some event -> other := Some event
+              | None -> ()
+          in
+          drain ();
+          if Buffer.length buf >= 32 then
+            `Burst (Buffer.contents buf, !other)
+          else `Events (List.rev !events, !other)
+    in
     let drive prompt =
       (* mid-turn terminal events step the drive state itself:
          typing, queueing, dialogs and tab clicks survive stream
@@ -4581,6 +4659,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                             && plain_left mod 64 = 0
                             && Unix.gettimeofday () > deadline
                           then ()
+                          else if !pre_events <> [] then begin
+                            let queued = List.hd !pre_events in
+                            pre_events := List.tl !pre_events;
+                            drain queued plain_left
+                          end
                           else
                             match
                               Tui_notty.reader_event ~timeout:0.
@@ -4602,8 +4685,39 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                                 result := step other
                             | None -> ())
                       | _ -> ()
-                    in
-                    drain first 8192;
+                    and pre_events = ref [] in
+                    (* unbracketed-paste burst mid-turn: same
+                       coalescing as the idle loop, lands whole
+                       through the paste path, no per-line
+                       steer submits, no frame per char *)
+                    if
+                      !current.Tui_app.live.Tui_live.app
+                        .Tui_notty.pasting
+                    then drain first 8192
+                    else
+                      (match collect_burst first with
+                       | `Burst (text, other) ->
+                           ignore (step (`Paste `Start));
+                           current :=
+                             Tui_app.append_paste_chunk !current
+                               text;
+                           result := step (`Paste `End);
+                           (match other with
+                            | Some other ->
+                                let action = step other in
+                                if action <> Tui_app.Continue then
+                                  result := action
+                            | None -> ())
+                       | `Events (events, other) ->
+                           (match events with
+                            | [] -> ()
+                            | head :: rest ->
+                                pre_events :=
+                                  rest
+                                  @ (match other with
+                                     | Some other -> [ other ]
+                                     | None -> []);
+                                drain head 8192));
                     flush_paste_chunk ();
                     Mutex.lock draw_mutex;
                     state := !current;
@@ -8493,6 +8607,45 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                    state := Tui_app.append_paste_chunk !state text)
              end
            in
+           (* unbracketed-paste burst: pre-collect the queued
+              plain-text run; a burst lands through the paste
+              path whole, a short run steps key by key below *)
+           let pre_events = ref [] in
+           (if
+              not
+                !state.Tui_app.live.Tui_live.app.Tui_notty.pasting
+            then
+              match collect_burst event with
+              | `Burst (text, other) ->
+                  (match other with
+                   | Some other -> pending_event := Some other
+                   | None -> ());
+                  let next, action =
+                    Tui_app.with_state_lock (fun () ->
+                        let st, _ =
+                          Tui_app.step_term_event !state
+                            (`Paste `Start)
+                        in
+                        let st =
+                          Tui_app.append_paste_chunk st text
+                        in
+                        let next, action =
+                          Tui_app.step_term_event st (`Paste `End)
+                        in
+                        state := next;
+                        (next, action))
+                  in
+                  result := Some (next, action);
+                  continue := false
+              | `Events (events, other) ->
+                  (match other with
+                   | Some other -> pending_event := Some other
+                   | None -> ());
+                  (match events with
+                   | first :: rest ->
+                       current := first;
+                       pre_events := rest
+                   | [] -> ()));
            while !continue do
              let pasting_now =
                !state.Tui_app.live.Tui_live.app.Tui_notty.pasting
@@ -8542,16 +8695,22 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                         | `Key _ -> !budget > 0
                         | _ -> false) -> (
                  if not pasting then decr budget;
-                 match
-                   Tui_notty.reader_event ~timeout:0. !reader !term
-                 with
-                 | Some (`Key _ as queued) -> current := queued
-                 | Some (`Paste `End as queued) when pasting ->
+                 match !pre_events with
+                 | queued :: rest ->
+                     pre_events := rest;
                      current := queued
-                 | Some other ->
-                     pending_event := Some other;
-                     continue := false
-                 | None -> continue := false)
+                 | [] -> (
+                     match
+                       Tui_notty.reader_event ~timeout:0. !reader
+                         !term
+                     with
+                     | Some (`Key _ as queued) -> current := queued
+                     | Some (`Paste `End as queued) when pasting ->
+                         current := queued
+                     | Some other ->
+                         pending_event := Some other;
+                         continue := false
+                     | None -> continue := false))
              | _ -> continue := false
            done;
            flush_paste_chunk ();

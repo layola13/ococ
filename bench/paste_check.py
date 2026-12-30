@@ -104,6 +104,15 @@ def main():
     ok, dt, _, _ = run_case(2, body_override="hello paste\nsecond line",
                             expect="second line")
     check("small paste text lands", ok, "%.2fs" % dt)
+    # unbracketed paste (terminal without ?2004): raw key flood
+    # must coalesce to the same folded chip, no per-line submit
+    # (user 2026-12-30 black screen 3min; 500x80 was 77s)
+    for lines in [40, 500]:
+        ok, dt, ok2, dt2 = run_case(lines, bracketed=False)
+        check("unbracketed %d lines chip <5s" % lines,
+              ok and dt < 5, "%.2fs" % dt)
+        check("unbracketed %d lines probe <2s" % lines,
+              ok2 and dt2 < 2, "%.2fs" % dt2)
     print("FAILURES", failures)
     sys.exit(1 if failures else 0)
 

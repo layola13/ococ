@@ -1284,6 +1284,13 @@ let admit_compaction state store ~session_id ?id ?(delivery = "steer") () =
   | None -> Compaction_session_not_found
   | Some session ->
       ignore (commit_revert state store ~session_id);
+      (* A freshly generated id cannot collide with an existing
+         message in practice (ascending ids); checking ownership
+         scanned every cached session's history plus a guaranteed
+         -empty DB lookup on the caller's thread -- the TUI
+         admission froze on it in long sessions. Only a
+         caller-supplied id needs the conflict check. *)
+      let generated = id = None in
       let input_id = Option.value id ~default:(Message.create_id ()) in
       (match find_inbox state input_id with
        | Some item
@@ -1292,7 +1299,8 @@ let admit_compaction state store ~session_id ?id ?(delivery = "steer") () =
        | Some _ -> Compaction_conflict input_id
        | None ->
            let message_owner =
-             Session_store.find_message_owner store input_id <> None
+             (not generated)
+             && Session_store.find_message_owner store input_id <> None
            in
            if message_owner then Compaction_conflict input_id
            else
