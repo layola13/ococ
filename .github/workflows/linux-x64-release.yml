@@ -112,10 +112,14 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --notes-file "$notes"
+            gh release edit "$TAG" --title "ococ $VERSION (linux-x64)" \
+              --notes-file "$notes" --draft=false
           else
             gh release create "$TAG" release-assets/* \
               --title "ococ $VERSION (linux-x64)" \
               --notes-file "$notes" --target "$GITHUB_SHA"
           fi
           gh release view "$TAG"
+          count=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          echo "release assets: $count"
+          [ "$count" -ge 12 ] || { echo "expected >=12 assets, got $count"; exit 1; }
