@@ -6638,10 +6638,16 @@ let pv_validate operation (request : Http_server.request) =
         [ "none"; "summary"; "detail" ]
   | "plugin.gui" -> q_dup "id"
   | "worktree.list" | "permission.saved.list" ->
+      (* projectID is a Project.ID scalar (required on
+         worktree.list, optional on permission.saved.list):
+         repeated or bracket keys decode as an array/object
+         and fail Expected Project.ID before the handler,
+         same wording as the duplicate-key case. *)
       if
         List.length
           (List.filter (fun (n, _) -> n = "projectID") request.query)
         > 1
+        || query_bracket request "projectID"
       then q_error "Expected Project.ID\n  at [\"projectID\"]"
       else None
   | "session.form.cancel" ->
@@ -6898,7 +6904,12 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
     match route.operation with
     | "fs.find" -> missing "query"
     | "plugin.gui" -> missing "id"
-    | "worktree.list" -> missing "projectID"
+    | "worktree.list" ->
+        (* Bracket-only projectID is present but wrong-shaped:
+           pv_validate reports Expected Project.ID, not
+           Missing key. *)
+        if query_bracket request "projectID" then None
+        else missing "projectID"
     | "vcs.diff" -> (
         match Http_server.query_param request "mode" with
         | None -> missing "mode"
