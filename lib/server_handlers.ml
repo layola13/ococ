@@ -6644,7 +6644,19 @@ let pv_validate operation (request : Http_server.request) =
         > 1
       then q_error "Expected Project.ID\n  at [\"projectID\"]"
       else None
-  | "session.form.cancel" -> q_dup "message"
+  | "session.form.cancel" ->
+      (* Cancel query (protocol/groups/session.ts): message
+         optional String, the only field. A repeated or bracket
+         key (message[]=, message[0]=, message[foo]=,
+         plain+bracket mixes) decodes as an array/object and
+         fails Expected string before the handler, same wording
+         as the duplicate-key case (par150). The form-location
+         middleware resolves the session ahead of this decode,
+         so an unknown session still answers
+         SessionNotFoundError first. *)
+      if query_dup request "message" || query_bracket request "message"
+      then q_error "Expected string\n  at [\"message\"]"
+      else None
   | "model.list" ->
       (* ListQuery field order: location (generic scalar-location
          layer in handler, ahead of this) then types. Every scalar
