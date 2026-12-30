@@ -13671,10 +13671,11 @@ let pv_validate operation (request : Http_server.request) params =
          Artifact.ProviderID (schema/artifact.ts: Trim checked
          isNonEmpty, same wording as the worktree branch field).
          sessionID/provider are scalar strings on the wire, so a
-         repeated key fails Expected string. *)
+         repeated or bracket key (sessionID[]=/provider[0]=,
+         plain+bracket mixes) fails Expected string. *)
       pv_first
         [
-          q_dup "sessionID";
+          q_scalar "sessionID" "string";
           (match q "sessionID" with
            | None -> None
            | Some id
@@ -13685,7 +13686,7 @@ let pv_validate operation (request : Http_server.request) params =
                  (pv_kind_error "Query"
                     "Expected a string starting with \"ses\"\n\
                     \  at [\"sessionID\"]"));
-          q_dup "provider";
+          q_scalar "provider" "string";
           (match q "provider" with
            | None -> None
            | Some provider when String.trim provider <> "" -> None
