@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ococ installer (user 2026-12-30): fetch the latest GitHub
-# Release, verify checksums, install globally.
+# Release assets (prebuilt binaries only, no source, no compile)
+# and install globally. No checksum step (user 2026-12-30).
 #
 #   curl -fsSL https://raw.githubusercontent.com/layola13/ococ/main/install.sh | bash
 #
@@ -119,22 +120,17 @@ for p in $PLUGINS; do assets="$assets $p-plugin-$version-$platform.tgz"; done
 echo "ococ $version ($platform) -> $bin_dir (opencode, ococ, ococ16, ococ10, sqrequest)"
 echo "plugins -> $plugin_dir ($PLUGINS)"
 if [ "$dry_run" = 1 ]; then
-  for a in $assets install.sh "checksums-$version.txt"; do echo "  would fetch $base/$a"; done
+  for a in $assets; do echo "  would fetch $base/$a"; done
   exit 0
 fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-# install.sh itself is in checksums; fetch it too or -c fails on the missing file
-for a in $assets install.sh "checksums-$version.txt"; do
+for a in $assets; do
   echo "fetch $a"
   fetch "$base/$a" "$tmp/$a"
 done
 
-# Verify every asset against the release checksums.
-echo "verify checksums-$version.txt"
-( cd "$tmp" && sha256sum -c "checksums-$version.txt" >/dev/null ) || {
-  echo "install.sh: checksum verification FAILED, nothing installed" >&2; exit 1; }
 
 mkdir -p "$bin_dir" "$plugin_dir"
 install_tier() { # archive dest-name

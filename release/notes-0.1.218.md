@@ -35,3 +35,4 @@ or download install.sh from this release and `bash install.sh`.
 
 Trigger: notes-path push (API tags do not fire workflows).
 Lite branches bumped to 0.1.218 first (first run failed lite --help version gate).
+Checksum step removed from install.sh per user (download prebuilt assets and install directly).
