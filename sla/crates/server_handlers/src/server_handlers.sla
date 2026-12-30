@@ -32,6 +32,7 @@
 @import "sa_std/time.sai";
 @import "../../fs_util/src/fs_util.sla";
 @import "../../env_util/src/env_util.sla";
+@import "../../project_id/src/project_id.sla";
 @import "../../str_util/src/str_util.sla";
 @import "../../json/src/json.sla";
 @import "../../message/src/message.sla";
@@ -2742,7 +2743,51 @@ fn sh_zoneinfo_exists(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA,
     return sh_strs_contains(&wa.zoneinfo, tz);
 }
 
+fn sh_real_read(path: Str) -> Option<Str> {
+    let h: u64 = 0;
+    let rc: i32 = sa_std_fs_metadata(path.ptr as ptr, path.len, &h);
+    if rc != 0 { return None; };
+    let size: u64 = sa_fs_metadata_len(h);
+    sa_std_fs_metadata_free(h);
+    let rh: u64 = 0;
+    let rrc: i32 = sa_std_fs_read_file(path.ptr as ptr, path.len, size, &rh);
+    if rrc != 0 { return None; };
+    return Some(Str { ptr: sa_fs_read_buffer_data(rh) as u64, len: sa_fs_read_buffer_len(rh) });
+}
+
+fn sh_project_id_real(directory: Str) -> Str {
+    let markers: Vec<PiMarker> = Vec::new();
+    let cur: Str = directory;
+    let depth: i64 = 0;
+    while depth < 64 {
+        let gitp: Str = sh_cat(cur, sh_s("/.git"));
+        let is_dir: bool = fs_path_is_dir(gitp);
+        let file_text: Option<Str> = if is_dir { None } else { sh_real_read(gitp) };
+        let exists: bool = is_dir || match file_text { Some(_) => { true }, None => { false } };
+        if exists {
+            markers.push(PiMarker { root: cur, git_is_dir: is_dir, git_file_text: file_text });
+            depth = 64;
+        } else {
+            let parent: Str = sh_filename_dirname(cur);
+            if str_equal(parent, cur) { depth = 64; } else { cur = parent; depth = depth + 1; };
+        };
+    }
+    let git: Option<PiGitDir> = pi_git_dir_of(markers);
+    let config_text: Option<Str> = match git {
+        Some(g) => { sh_real_read(sh_cat(g.git_dir, sh_s("/config"))) },
+        None => { None }
+    };
+    let cached_text: Option<Str> = match git {
+        Some(g) => { sh_real_read(sh_cat(g.git_dir, sh_s("/opencode"))) },
+        None => { None }
+    };
+    // root-commit line needs a git subprocess face; empty falls back
+    // to sha1(directory:<root>) exactly like oracle on git failure.
+    return pi_resolve(directory, git, config_text, cached_text, sh_s(""));
+}
+
 fn sh_project_id_resolve(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, directory: Str) -> Str {
+    if wd.real_clock == 1 { return sh_project_id_real(directory); };
     let i: i64 = 0;
     while i < len(wa.project_ids) {
         if str_equal(wa.project_ids[i].k, directory) {
