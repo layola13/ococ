@@ -20962,4 +20962,798 @@ let () =
         "Ok[1] Tool_call c1148 f {} native=google={\"thoughtSignature\":\"cs1148\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1148 native=google={\"thoughtSignature\":\"rs1148\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1148\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1149 Ai_core two-hundred-thirteenth deep
+     boundary remainder: rotation D1146 Ai_core
+     two-hundred-twelfth/D1147 Provider_openai
+     two-hundred-twelfth/D1148 Provider_gemini
+     two-hundred-twelfth, this Ai_core
+     two-hundred-thirteenth, next D1150
+     Provider_openai two-hundred-thirteenth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1146-D1148 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred twelve prior faces still has
+     a full remainder (167/256 values differ
+     from D1146 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1146 with
+     1149/2298 values (gen1149 flips 190/190
+     gen572 pairs forward a->b, opposite D1146
+     direction; pair142 reverse
+     per D1146 state, four-tier missing measured,
+     see gen1149.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1149 = Ai_core in
+   let module M1149 = Ai_core.Media in
+   let module C1149 = Ai_core.Cache_policy in
+   let js1149 = Json.to_string in
+   let parse1149 s1149 =
+     match Json.parse s1149 with Ok j1149 -> j1149 | Error _ -> failwith s1149
+   in
+   let b1149 = string_of_bool in
+   let mjs1149 =
+     let rec go1149 = function
+       | Message.Null -> "null"
+       | Message.Bool x1149 -> string_of_bool x1149
+       | Message.Int i1149 -> string_of_int i1149
+       | Message.Float f1149 -> string_of_float f1149
+       | Message.String s1149 -> "\"" ^ s1149 ^ "\""
+       | Message.Array xs1149 ->
+           "[" ^ String.concat "," (List.map go1149 xs1149) ^ "]"
+       | Message.Object fs1149 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1149, v1149) -> "\"" ^ k1149 ^ "\":" ^ go1149 v1149) fs1149)
+           ^ "}"
+     in
+     go1149
+   in
+   let fo1149 = function None -> "None" | Some f1149 -> string_of_float f1149 in
+   let hex1149 s1149 =
+     String.concat ""
+       (List.init (String.length s1149)
+          (fun i1149 -> Printf.sprintf "%02x" (Char.code s1149.[i1149])))
+   in
+   let collected1149 = ref [] in
+   let p1149 _label1149 v1149 = collected1149 := v1149 :: !collected1149 in
+  (
+  (* token *)
+  p1149 "sub zero neg" (fo1149 (A1149.subtract_tokens (Some 0.) (Some (-1149.))));
+  p1149 "sub inf neginf" (fo1149 (A1149.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1149 "sub nan" (fo1149 (A1149.subtract_tokens (Some nan) (Some nan)));
+  p1149 "sub tiny" (fo1149 (A1149.subtract_tokens (Some 2298.) (Some 1149.5)));
+  p1149 "sum frac pair" (fo1149 (A1149.sum_tokens [Some 1149.5; Some (-1149.5); None]));
+  p1149 "sum big" (fo1149 (A1149.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1149 "sum two none" (fo1149 (A1149.sum_tokens [None; None]));
+  p1149 "sum cancel" (fo1149 (A1149.sum_tokens [Some 2.149; Some (-1.149); Some 2298.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1149 "visible neg o" (string_of_float (A1149.visible_output_tokens (usage (Some 2298.) (Some 2298.))));
+  p1149 "visible r half" (string_of_float (A1149.visible_output_tokens (usage (Some (-1149.)) (Some 0.))));
+  p1149 "visible neg pos r" (string_of_float (A1149.visible_output_tokens (usage None None)));
+  p1149 "visible none r" (string_of_float (A1149.visible_output_tokens (usage (Some 1149.) (Some (-2298.)))));
+  (* tool result *)
+  p1149 "trv text type" (js1149 (A1149.tool_result_value ~result_type:"error" (Json.String "e1149")));
+  p1149 "trv default type" (js1149 (A1149.tool_result_value (Json.Array [Json.Number "1149"])));
+  p1149 "trv empty type" (js1149 (A1149.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1149 "trv caps error" (js1149 (A1149.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1149 ("is_trv2 "^s) (b1149 (A1149.is_tool_result_value (parse1149 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1149"}|};
+     {|{"type":"content","value":1149}|}; {|{"type":"content","value":[{"type":"file","uri":"u1149"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1149|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1149 ("san2 "^l) (hex1149 (A1149.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1149");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1149 "sanjson str top" (js1149 (A1149.sanitize_json (Json.String "a1149\xed\xb0\x80")));
+  p1149 "sanjson key surrogate" (js1149 (A1149.sanitize_json (Json.Object [("k1149\xed\xa0\x80",Json.String "v1149")])));
+  p1149 "sanjson nested arr" (js1149 (A1149.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1149",Json.Array [Json.Object [("c1149",Json.String "\xed\xb0\x801149")]])]])])));
+  (* allow *)
+  p1149 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1149.Allow.atom lor A1149.Allow.collection) (A1149.Allow.all land A1149.Allow.special) (A1149.Allow.bool land A1149.Allow.str) (lnot 1149) (A1149.Allow.infinity land A1149.Allow.neg_infinity) (A1149.Allow.arr lor A1149.Allow.obj) (A1149.Allow.num land A1149.Allow.bool) (A1149.Allow.str lor A1149.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1149 ("repair2 "^String.escaped s) (String.escaped (A1149.repair_json s)))
+    [{|{"i":1149,}|}; "{'j':2298}"; {|"\udc00\ud800"|}; {|"\u1149"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1149 (match allow with None -> A1149.parse_partial s | Some a -> A1149.parse_partial ~allow:a s)
+    with A1149.Partial_json m -> "Partial:"^m | A1149.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1149 ("pp2 "^String.escaped s) (pp s))
+    ["0x1149"; "[1149,2298)"; {|{"a":1149)}|}; "\"x1149\"z"; "[1149:2298]"; "null1149"; "true1149"; "false1149";
+     "[.1149]"; "+1149"; "1149e+"; ".1149"; "\"t1149"; "[1149,2298;]"; {|{'a':1149}|};
+     "[1149e999]"; "\t[1149]\r"];
+  p1149 "pp allow num str2" (pp ~allow:A1149.Allow.num "true");
+  p1149 "pp allow str num2" (pp ~allow:A1149.Allow.str "null");
+  p1149 "pp allow arr obj2" (pp ~allow:A1149.Allow.arr "{\"a\":1149}");
+  p1149 "pp allow obj arr2" (pp ~allow:A1149.Allow.obj "\"s1149\"");
+  p1149 "pp allow inf neg2" (pp ~allow:A1149.Allow.infinity "-Infinity");
+  p1149 "pp allow neginf pos2" (pp ~allow:A1149.Allow.neg_infinity "Infinity");
+  p1149 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1149 "pp allow atom arr2" (pp ~allow:A1149.Allow.atom "{\"a\":1149}");
+  (* merge *)
+  p1149 "merge patch scalar over obj" (js1149 (A1149.merge_json (parse1149 {|{"a":1149}|}) (parse1149 {|{"a":{"b":2298}}|})));
+  p1149 "merge arr over arr" (js1149 (A1149.merge_json (parse1149 {|{"a":[1149]}|}) (parse1149 {|{"a":1149}|})));
+  p1149 "merge empty obj patch" (js1149 (A1149.merge_json (parse1149 {|{"a":1149}|}) (parse1149 {|{}|})));
+  p1149 "merge null base" (js1149 (A1149.merge_json Json.Null (parse1149 {|{"a":1149}|})));
+  p1149 "merge deep keep sibling" (js1149 (A1149.merge_json (parse1149 {|{"a":{"b":1149,"c":2298}}|}) (parse1149 {|{"a":{"c":3447}}|})));
+  p1149 "merge when in patch only" (js1149 (A1149.merge_json (parse1149 {|{"when":{"x":1149},"a":1149}|}) (parse1149 {|{"a":2298}|})));
+  p1149 "merge num base obj patch" (js1149 (A1149.merge_json (Json.String "s1149") (parse1149 {|{"a":1149}|})));
+  (* cost_matches *)
+  let cm w facts = match A1149.cost_matches (parse1149 w) facts with None -> "None" | Some v -> b1149 v in
+  p1149 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1149 "cm all both true" (cm {|{"all":[{"x":{"equals":1149}},{"y":{"equals":2298}}]}|} [("x",A1149.Fact_number 1149.);("y",A1149.Fact_number 1149.)]);
+  p1149 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1149}},{"y":{"equals":2298}}]}|} [("y",A1149.Fact_number 2298.)]);
+  p1149 "cm not missing" (cm {|{"not":{"x":{"equals":1149}}}|} [("x",A1149.Fact_number 1149.)]);
+  p1149 "cm not scalar" (cm {|{"not":"x1149"}|} []);
+  p1149 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1149.Fact_number 1149.)]);
+  p1149 "cm equals num vs str" (cm {|{"x":{"equals":1149}}|} [("x",A1149.Fact_string "1149")]);
+  p1149 "cm in nums" (cm {|{"x":{"in":[1149,2298]}}|} [("x",A1149.Fact_number 2298.)]);
+  p1149 "cm lt str bound" (cm {|{"x":{"lt":1149}}|} [("x",A1149.Fact_number 1149.)]);
+  p1149 "cm gte eq bound" (cm {|{"x":{"gte":2298}}|} [("x",A1149.Fact_number 1149.)]);
+  p1149 "cm lte over" (cm {|{"x":{"lte":2298}}|} [("x",A1149.Fact_number 2298.)]);
+  p1149 "cm unknown key cond" (cm {|{"x":{"neq":1149}}|} [("x",A1149.Fact_number 2298.)]);
+  (* override/factor *)
+  p1149 "override overrides null" (js1149 (A1149.cost_override (parse1149 {|{"price":1149,"overrides":null}|}) []));
+  p1149 "override string item" (js1149 (A1149.cost_override (parse1149 {|{"price":1149,"overrides":["x1149"]}|}) []));
+  p1149 "override no when match" (js1149 (A1149.cost_override (parse1149 {|{"price":1149,"overrides":[{"when":{"x":{"equals":1}},"price":2298},{"price":3447}]}|}) []));
+  p1149 "override when missing fact" (js1149 (A1149.cost_override (parse1149 {|{"price":1149,"overrides":[{"when":{"x":{"equals":1149}},"price":2298},{"price":3447}]}|}) []));
+  let cf f path = string_of_float (A1149.cost_factor_at (parse1149 f) path) in
+  p1149 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1149 "cf deep num" (cf {|{"a":{"b":2298}}|} ["a";"b"]);
+  p1149 "cf scalar mid path" (cf {|{"a":1149}|} ["a";"b"]);
+  p1149 "cf numeric string" (cf {|{"a":"x1149"}|} ["a"]);
+  p1149 "cf empty path obj" (cf {|1149|} []);
+  p1149 "cf arr leaf" (cf {|{"a":[1149,2298]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1149.estimate_cost (parse1149 cost) u facts) in
+  let u = A1149.empty_cost_usage in
+  p1149 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2298.; cache_read_input_tokens=Some 2298.} []);
+  p1149 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1149 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1149.; reasoning_tokens=Some 2298.} []);
+  p1149 "est websearch zero" (est {|{"webSearch":{"price":1149}}|} {u with web_searches=Some 2.} []);
+  p1149 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1149}]}|}
+    {u with input_tokens=Some 1149.} [("x",A1149.Fact_number 1.)]);
+  p1149 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1149}}}|} {u with media=[("audio","input",[("seconds",2298.)])]} []);
+  p1149 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1149000.; input_tokens=Some 2298.} []);
+  p1149 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1149.Fact_string s->s|A1149.Fact_number n->string_of_float n|A1149.Fact_bool x->b1149 x))
+    (A1149.cost_facts ~usage:usg ~body:(parse1149 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1149 "facts tier string" (facts {|{"service_tier":"flex1149","speed":"fast1149"}|} Turn.empty_usage None);
+  p1149 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1149 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2298.; cacheReadInputTokens=Some 2298.} None);
+  p1149 "trim no slash" (String.escaped (A1149.trim_base_url "http://h1149/api/"));
+  p1149 "trim empty" (String.escaped (A1149.trim_base_url "/"));
+  p1149 "encode reserved" (A1149.encode_uri_component "a+b=c&d");
+  p1149 "encode tilde bang" (A1149.encode_uri_component "!1149*()");
+  p1149 "encode space pct" (A1149.encode_uri_component "x@y:z1149");
+  List.iter (fun s -> p1149 ("valid2 "^s) (b1149 (A1149.valid_url s)))
+    ["http://h1149:80/x"; "wss://h/x1149"; "https://h/%2"; "http://h1149-";
+     "https://h/p#1149"; "http://[::1]"; "http://h:0"; "http://.h1149"];
+  p1149 "query append second" (A1149.apply_query "http://h/p#frag" [("z",["1149"])]);
+  p1149 "query empty val" (A1149.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1149 "query dup keys list" (A1149.apply_query "http://h/p?a=0" [("a",["1149";"2298"])]);
+  p1149 "query multi vals2" (A1149.apply_query "http://h/p" [("a",[]);("b",["1149"])]);
+  p1149 "render slash path" (match A1149.endpoint_render ~base_url:"http://h/api/" ~path:"v1149" () with Ok s->s|Error e->e);
+  p1149 "render query list" (match A1149.endpoint_render ~base_url:"http://h/" ~path:"/v1149" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1149 "render no base path" (match A1149.endpoint_render ~base_url:"" ~path:"/v1149" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1149.history_message = { role; content } in
+  let call id name ns pe = A1149.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1149.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1149.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1149.History_text t -> "text:"^t | A1149.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1149.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1149 r.result | A1149.History_file j -> "file:"^js1149 j) m.content)^"]") msgs) in
+  let txt v = parse1149 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1149 "norm call result same msg" (show (A1149.normalize_tool_history [msg "assistant" [A1149.History_text "first1149"]; msg "assistant" [call "c1149" "f1149" None false];
+    msg "tool" [res "c1149" "f1149" None false (txt "ok1149")]]));
+  p1149 "norm pe call only" (show (A1149.normalize_tool_history [msg "assistant" [call "1149" "h1149" (Some "ns1149") true]; msg "tool" [res "1149" "h1149" (Some "ns1149") true (txt "ok1149")]]));
+  p1149 "norm dup result" (show (A1149.normalize_tool_history [msg "assistant" [call "1149" "f" None false; call "2298" "g" None true];
+    msg "tool" [res "1149" "f" None false (txt "a1149"); res "2298" "g" None true (txt "dup1149")]]));
+  p1149 "norm system only" (show (A1149.normalize_tool_history [msg "system" [A1149.History_text "dev1149"]]));
+  p1149 "norm file part" (show (A1149.normalize_tool_history [msg "user" [A1149.History_file (parse1149 {|{"uri":"u1149.png","mime":"image/png"}|})]]));
+  p1149 "norm ns mismatch" (show (A1149.normalize_tool_history [msg "assistant" [call "1149" "f" (Some "a1149") false];
+    msg "tool" [res "1149" "f" None false (txt "x1149")]]));
+  p1149 "norm assistant mid" (show (A1149.normalize_tool_history [msg "assistant" [A1149.History_text "mid1149"]; msg "tool" [res "1149" "f" None false (txt "x1149")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1149.Fold_text t -> "T:"^t.text | A1149.Fold_reasoning r -> "R:"^r.text
+    | A1149.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1149.Fold_tool_result r -> "Res:"^r.id
+    | A1149.Fold_compaction c -> "Comp:"^c.provider) (A1149.fold_content st)) in
+  let fold evs = let st = A1149.fold_empty () in List.iter (fun e -> ignore (A1149.fold_reduce st e)) evs; st in
+  p1149 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1149";text="a1149";native=None};
+    Turn.Reasoning_delta{id="2298";text="r1149";native=None}; Turn.Text_delta{id="1149";text="b1149";native=None}]));
+  p1149 "fold complete stop" (match A1149.fold_complete (fold [Turn.Text_delta{id="1";text="yo1149";native=None};
+    Turn.Text_delta{id="1";text="more1149";native=None}]) with Some _ -> "some" | None -> "none");
+  p1149 "fold partial reasoning" (match A1149.partial_of_fold (fold [Turn.Reasoning_delta{id="1149";text="part1149";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1149 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1149a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1149b";name="g1149";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1149.fold_tool_call) -> c.id) (A1149.fold_tool_calls st)));
+  p1149 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1149 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1149";native=None}]));
+  p1149 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1149 = A1149.Auth in
+  p1149 "secret placeholder2" (b1149 (A1149.Secret.is_placeholder (A1149.Secret.make "placeholder1149")) ^ b1149 (A1149.Secret.is_placeholder (A1149.Secret.make ""))
+    ^ A1149.Secret.to_string (A1149.Secret.make "sk-1149") ^ js1149 (A1149.Secret.to_json (A1149.Secret.make "sk-1149")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1149.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1149 "auth get header exact" (match Au1149.get_header [("X-A","1149");("x-a","2298")] "x-a" with Some v -> v | None -> "none");
+  p1149 "auth set replace dup" (hdrs (Au1149.set_header [("X-A","1149");("x-a","2298")] "X-A" "3447"));
+  p1149 "auth remove exact" (hdrs (Au1149.remove_header [("X-A","1149");("X-B","2298")] "x-b"));
+  p1149 "auth bearer value" (apply (Au1149.bearer "tok1149") []);
+  p1149 "auth header empty name" (apply (Au1149.header "X-1149" "") []);
+  p1149 "auth api_key env first" (apply (Au1149.from_authentication ~env:(fun n -> if n="K2" then Some "v1149" else None) (Au1149.api_key ["K1";"K2"]) None) []);
+  p1149 "auth api_key env none" (apply (Au1149.from_authentication ~env:(fun _ -> Some "env1149") (Au1149.api_key ["K1149"]) None) []);
+  p1149 "auth api_key explicit none" (apply (Au1149.from_authentication ~env:(fun _ -> Some "env1149") (Au1149.api_key ["K"]) (Some (Some "tok1149"))) []);
+  p1149 "auth custom error" (apply (Au1149.custom (fun hs -> Ok hs)) [("a1149","b1149")]);
+  p1149 "auth and_then both ok" (apply (Au1149.and_then (Au1149.header "a" "1149") (Au1149.header "a" "2298")) []);
+  p1149 "auth or_else second" (apply (Au1149.or_else (Au1149.custom (fun _ -> Error (Au1149.missing "x1149"))) (Au1149.header "c" "2298")) []);
+  p1149 "auth to_ai_error named" (let (t,m) = Au1149.to_ai_error (Au1149.missing "K1149") in t^":"^m);
+  p1149 "auth config env set" (apply (Au1149.credential_bearer (Au1149.config ~env:(fun _ -> Some "env1149") "K1149")) []);
+  (* media *)
+  p1149 "kind forms4" (String.concat "," (List.map M1149.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1149 ("detect2 "^l) (match M1149.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1149","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1149 ("ext2 "^s) (match M1149.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1149 "filetype upper ext" (match M1149.file_media_type "junk1149" "photo1149.PNG" with Some t -> t | None -> "none");
+  p1149 "filetype dotfile" (match M1149.file_media_type "junk1149" "noext1149" with Some t -> t | None -> "none");
+  let asset a = a.M1149.media_type ^ "|" ^ (match a.M1149.source with M1149.Bytes r -> "bytes:"^hex1149 r.data | M1149.Base64 r -> "b64:"^r.data | M1149.Url r -> "url:"^r.url | M1149.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1149.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1149 ("dataurl4 "^s) (tryasset (fun () -> M1149.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1149 "parse data url b64" (match M1149.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1149 ("isb64d "^String.escaped s) (b1149 (M1149.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1149 ("decodeheadd "^String.escaped s) (hex1149 (M1149.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1149 "b64 encode3" (String.concat "," (List.map M1149.base64_encode [""; "a"; "ab"; "\x00\x01"; "2298"]));
+  p1149 "make string url" (tryasset (fun () -> M1149.make (M1149.String_input "https://h/x1149.jpg")));
+  p1149 "make bytes png" (tryasset (fun () -> M1149.make (M1149.Bytes_input "GIF89a1149")));
+  p1149 "image data url" (tryasset (fun () -> M1149.image (M1149.String_input "https://h/x1149.mp4")));
+  p1149 "inline bytes2" (match M1149.inline (M1149.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1149 "inline url" (match M1149.inline (M1149.url ~media_type:"video/mp4" "https://h/i1149.mp4") with Some _ -> "some" | None -> "none");
+  p1149 "is_image forms2" (String.concat "," (List.map (fun mt -> b1149 (M1149.is_image_asset (M1149.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1149 "source b64 json" (js1149 (M1149.source_to_json (M1149.Base64 {data="QQ==";media_type="image/gif"})));
+  p1149 "source ref json" (js1149 (M1149.source_to_json (M1149.Ref {provider="openai";id="f1149";media_type=Some "image/png"})));
+  p1149 "source of json ref" (match M1149.source_of_json (parse1149 {|{"type":"url","url":"https://h/z1149.png"}|}) with Some s -> js1149 (M1149.source_to_json s) | None -> "none");
+  p1149 "asset json plain" (js1149 (M1149.asset_to_json (M1149.bytes ~media_type:"image/gif" "GIF89a")));
+  p1149 "local https ok" (match M1149.local_file_rejection (M1149.url "file:///tmp/x1149.png") with Some m -> m | None -> "none");
+  p1149 "expires set" (fo1149 (M1149.expires_at (M1149.url ~expires_at:1149. "https://h/x")));
+  p1149 "from tool file https" (asset (M1149.from_tool_file ~uri:"https://h/t1149.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1149.No_explicit -> "none" | C1149.Explicit_all -> "all" | C1149.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1149 ("gateway4 "^s) (expl (C1149.gateway_cache s)))
+    ["anthropic/claude-1149"; "azure/gpt-1149"; "vertex/gemini-1149"; "cohere/x1149"; "xai/x1149"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1149.r_tools r.C1149.r_system
+    (match r.C1149.r_messages with None -> "none" | Some C1149.Latest_user_message -> "user" | Some C1149.Latest_assistant -> "asst" | Some (C1149.Tail n) -> "tail"^string_of_int n) in
+  p1149 "resolve object tail" (resolved (C1149.resolve (Some (C1149.Object {tools=Some true;system=Some true;messages=Some (Some (C1149.Tail 0));ttl=Some "1h"}))));
+  p1149 "resolve object none-msg" (resolved (C1149.resolve (Some (C1149.Object {tools=Some true;system=Some true;messages=Some (Some C1149.Latest_assistant);ttl=Some "24h"}))));
+  p1149 "resolve absent" (resolved (C1149.resolve None));
+  p1149 "select no-explicit auto" (resolved (C1149.select_policy C1149.No_explicit None));
+  p1149 "select targets auto2" (resolved (C1149.select_policy (C1149.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1149.part = { kind; cache } in
+  let hint ttl : C1149.hint = { ttl } in
+  let req tools system messages cache explicit : C1149.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1149:C1149.part) = p1149.kind^(match p1149.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1149.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1149.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1149.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1149.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1149.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1149.messages)^"]" in
+  let msgc role kinds : C1149.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1149 "cache auto tools sys" (showreq (C1149.apply (req [C1149.Tool{name="b1149";cache=None};C1149.Namespace{name="ns1149";tools=[C1149.Tool{name="a1149";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1149.Auto) C1149.Explicit_all)));
+  p1149 "cache manual tool hint2" (showreq (C1149.with_manual (req [C1149.Tool{name="t1149";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1149.Explicit_all)
+    {C1149.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1149 "cache manual mixed oob" (showreq (C1149.with_manual (req [] [] [] None C1149.Explicit_all)
+    {C1149.tool_hints=[(-1,hint None)];system_hints=[(1149,hint None)];message_hints=[((0,1149),hint None)]}));
+  p1149 "breakpoints cap0" (let bp = C1149.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1149.max_breakpoints);
+  p1149 "cache control hint5m" (let bp = C1149.new_breakpoints () in
+    match C1149.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1149 j | None -> "none");
+  p1149 "cache control drain" (let bp = C1149.new_breakpoints ~cap:2 () in
+    let first = C1149.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1149.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1149 "places none policy" (b1149 (C1149.places_markers (req [] [] [] None C1149.No_explicit)));
+  p1149 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1149 v) (C1149.openai_ttl_fields C1149.Explicit_all (Some (C1149.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1149 "manual of applied2" (let r = C1149.apply (req [C1149.Tool{name="t1149";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1149.Auto) C1149.Explicit_all) in
+    let m = C1149.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1149 "partial to json2" (js1149 (A1149.partial_to_json {A1149.text=""}));
+  p1149 "partial of json text" (match A1149.partial_of_json (parse1149 {|{"text":"hi1149"}|}) with Some x -> x.text | None -> "none");
+  p1149 "partial of json scalar" (match A1149.partial_of_json (parse1149 {|{"text":1149}|}) with Some x -> x.text | None -> "none");
+  p1149 "with partial set" (let e = {A1149.reason_tag="Y1149";message="m1149";partial=None} in
+    match (A1149.with_partial e (Some {A1149.text=""})).partial with Some x -> x.text | None -> "none");
+  p1149 "with partial keep" (let e = {A1149.reason_tag="Y1149";message="m1149";partial=Some {A1149.text=""}} in
+    match (A1149.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1149 = A1149.Extraction in
+  p1149 "ext consts2" (E1149.provider ^ "|" ^ E1149.route_name ^ "|" ^ string_of_int (List.length E1149.answer_types));
+  p1149 "ext endpoint plain" (E1149.endpoint_path "/a/b1149/" ^ "|" ^ E1149.endpoint_path "");
+  p1149 "ext body plain" (js1149 (E1149.body ~model_id:"m1149" ~input:"" ~fields:[] ()));
+  p1149 "ext validate bogus" (match E1149.validate_fields [("f1149", parse1149 {|{"type":"bogus1149"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1149 "ext is answer3" (String.concat "," (List.map (fun t -> b1149 (E1149.is_answer_type t)) ["boolean";"estimate";"bogus1149";""]));
+  let dec t s = match E1149.decode_answer t (parse1149 s) with Ok j -> js1149 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1149 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1149}|}); ("number",{|{"value":"1149"}|});
+     ("date",{|{"value":1149}|}); ("list",{|{"value":"x1149"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1149.decode_response ~fields (parse1149 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1149 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1149 u.inputTokens^"/"^fo1149 u.outputTokens^"/"^fo1149 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1149 "ext resp two fields" (resp [("f",parse1149 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1149"}}}}|});
+  p1149 "ext resp extra answer" (resp [("f",parse1149 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1149}}}}|});
+  p1149 "ext resp empty env" (resp [("f",parse1149 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1149 = A1149.Compaction in
+  p1149 "comp part full" (match Cp1149.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1149");("encrypted",Message.String "enc1149")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1149 "comp part summary only2" (match Cp1149.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1149")]) with
+    Some c -> c.provider | None -> "none");
+  p1149 "comp part null" (match Cp1149.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1149 "comp resp with usage" (match Cp1149.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1149 (u <> None) | None -> "none");
+  p1149 "comp resp scalar" (match Cp1149.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1149 "comp can forms2" (String.concat "," (List.map (fun m -> b1149 (Cp1149.can_compact ?mechanism:m Cp1149.no_compact_api))
+    [Some "endpoint"; Some "trigger1149"; Some ""]));
+  p1149 "comp unsupported trigger2" (match Cp1149.unsupported_compaction ~provider:"p1149" ~route:"r1149" ~mechanism:"endpoint1149" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1149 "comp unsupported endpoint2" (match Cp1149.unsupported_compaction ~provider:"p1149" ~route:"r1149" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1149 = A1149.Request_encoding in
+  p1149 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1149.of_string s with Some e -> Re1149.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1149 "enc threshold2" (string_of_int (Re1149.fast_gzip_threshold / 1149));
+  p1149 "enc headers gzip" (let (hs, body) = Re1149.headers ~encoding:Re1149.Zstd "hi1149" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1149 "enc compress small" (match Re1149.compress "x1149" (Some Re1149.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1149 "enc compress none enc" (match Re1149.compress "x1149" (Some Re1149.None_encoding) with Some _ -> "some" | None -> "none");
+  p1149 "enc decompress plain" (match Re1149.decompress Re1149.Gzip "not-gzip1149" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1149 = A1149.Route_adapter in
+  let proto : (Json.t, string, int) R1149.protocol = { id="p1149";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1149.http ~name:"n1149" ~kind:"k1149" ~protocol:proto ~path:"v1149" in
+  let model = { R1149.id="m1149"; provider="prov1149"; api } in
+  let reqh = R1149.request ~model:{model with api=R1149.with_base_url api "http://h/base1149/"} ~prompt:"hi1149" in
+  p1149 "route compile slash" (match R1149.compile reqh with Ok pr -> pr.url ^ " " ^ js1149 pr.body | Error e -> e.message);
+  p1149 "route terminal ok" (match R1149.require_terminal ~route:"r1149"
+      [Turn.Text_delta{id="1";text="hi1149";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1149 "route terminal no finish" (match R1149.require_terminal ~route:"r1149"
+      [Turn.Text_delta{id="1";text="hi1149";native=None}; Turn.Text_delta{id="2";text="more1149";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1149 "route stream empty" (match R1149.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1149 "route generate finish2" (match R1149.generate ~send:(fun ~url:_ ~body:_ -> "a1149\nb1149\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1149 = List.rev !collected1149 in
+   let slice1149 a1149 b1149 =
+     List.filteri (fun i1149 _ -> i1149 >= a1149 && i1149 < b1149) all1149
+   in
+   check "D1149 1 token sub sum"
+     (slice1149 0 8 =
+      [
+        "1149.";
+        "0.";
+        "nan";
+        "1148.5";
+        "0.";
+        "-inf";
+        "None";
+        "2299." ])
+   ;
+   check "D1149 2 visible tool-result"
+     (slice1149 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3447.";
+        "{\"type\":\"error\",\"value\":\"e1149\"}";
+        "{\"type\":\"json\",\"value\":[1149]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1149 3 is-value sanitize"
+     (slice1149 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1149 4 sanitize json allow repair"
+     (slice1149 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1149 5 repair parse-partial"
+     (slice1149 32 40 =
+      [
+        "780d0a7931313439";
+        "0b1b";
+        "e29da4";
+        "\"a1149\239\191\189\"";
+        "{\"k1149\239\191\189\":\"v1149\"}";
+        "{\"a\":[{\"b1149\":[{\"c1149\":\"\239\191\1891149\"}]}]}";
+        "511 496 0 -1150 0 12 0 13";
+        "{\\\"i\\\":1149,}" ])
+   ;
+   check "D1149 6 parse-partial shapes"
+     (slice1149 40 48 =
+      [
+        "{'j':2298}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1149\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1149]";
+        "{}" ])
+   ;
+   check "D1149 7 parse-partial allow merge"
+     (slice1149 48 56 =
+      [
+        "\"x1149\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1149" ])
+   ;
+   check "D1149 8 merge cost-matches"
+     (slice1149 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1149\"";
+        "[1149]";
+        "{}";
+        "[1149e999]";
+        "[1149]";
+        "true";
+        "null" ])
+   ;
+   check "D1149 9 cost-matches ops"
+     (slice1149 64 72 =
+      [
+        "{\"a\":1149}";
+        "\"s1149\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1149}";
+        "{\"a\":{\"b\":2298}}";
+        "{\"a\":1149}" ])
+   ;
+   check "D1149 10 override factor"
+     (slice1149 72 80 =
+      [
+        "{\"a\":1149}";
+        "{\"a\":1149}";
+        "{\"a\":{\"b\":1149,\"c\":3447}}";
+        "{\"when\":{\"x\":1149},\"a\":2298}";
+        "{\"a\":1149}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1149 11 factor estimate"
+     (slice1149 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1149 12 estimate facts trim encode"
+     (slice1149 88 96 =
+      [
+        "false";
+        "{\"price\":1149,\"overrides\":null}";
+        "{\"price\":1149,\"overrides\":[\"x1149\"]}";
+        "{\"price\":1149,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2298},{\"price\":3447}]}";
+        "{\"price\":1149,\"overrides\":[{\"when\":{\"x\":{\"equals\":1149}},\"price\":2298},{\"price\":3447}]}";
+        "1.";
+        "2298.";
+        "1149." ])
+   ;
+   check "D1149 13 encode valid-url"
+     (slice1149 96 104 =
+      [
+        "1.";
+        "1149.";
+        "1.";
+        "0.";
+        "0.";
+        "2298.";
+        "2.298";
+        "2298." ])
+   ;
+   check "D1149 14 valid-url query endpoint"
+     (slice1149 104 112 =
+      [
+        "2640402.";
+        "1149.";
+        "inf";
+        "serviceTier=flex1149,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2298.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1149/api";
+        "" ])
+   ;
+   check "D1149 15 endpoint normalize"
+     (slice1149 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1149*()";
+        "x%40y%3Az1149";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1149 16 normalize fold"
+     (slice1149 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1149";
+        "http://h/p?b=";
+        "http://h/p?a=1149&a=2298";
+        "http://h/p?b=1149";
+        "http://h/apiv1149" ])
+   ;
+   check "D1149 17 fold secret auth"
+     (slice1149 128 136 =
+      [
+        "http://h/v1149?";
+        "InvalidRequest: Invalid request URL: /v1149";
+        "assistant:[text:first1149] | assistant:[call:c1149/f1149] | tool:[res:c1149/f1149={\"type\":\"text\",\"value\":\"ok1149\"}]";
+        "assistant:[call:1149/h1149] | tool:[res:1149/h1149={\"type\":\"text\",\"value\":\"ok1149\"}]";
+        "assistant:[call:1149/f,call:2298/g] | tool:[res:1149/f={\"type\":\"text\",\"value\":\"a1149\"},res:2298/g={\"type\":\"text\",\"value\":\"dup1149\"}]";
+        "system:[text:dev1149]";
+        "user:[file:{\"uri\":\"u1149.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1149/f] | tool:[res:1149/f={\"type\":\"text\",\"value\":\"x1149\"}]" ])
+   ;
+   check "D1149 18 auth headers api-key"
+     (slice1149 136 144 =
+      [
+        "assistant:[text:mid1149] | tool:[res:1149/f={\"type\":\"text\",\"value\":\"x1149\"}]";
+        "T:a1149b1149,R:r1149";
+        "none";
+        "None";
+        "t1149a,t1149b";
+        "";
+        "T:ab1149";
+        "R:r" ])
+   ;
+   check "D1149 19 auth custom media kind"
+     (slice1149 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1149";
+        "x-a=3447";
+        "X-A=1149";
+        "Ok authorization=Bearer tok1149";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1149";
+        "Ok authorization=Bearer env1149" ])
+   ;
+   check "D1149 20 media detect extension"
+     (slice1149 152 160 =
+      [
+        "Ok authorization=Bearer tok1149";
+        "Ok a1149=b1149";
+        "Ok a=2298";
+        "Ok c=2298";
+        "Authentication:Missing auth credential: K1149";
+        "Ok authorization=Bearer env1149";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1149 21 media data-url base64"
+     (slice1149 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1149 22 base64 make inline"
+     (slice1149 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1149 23 inline source asset"
+     (slice1149 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1149 24 asset gateway resolve"
+     (slice1149 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjI5OA==";
+        "application/octet-stream|url:https://h/x1149.jpg";
+        "image/gif|bytes:47494638396131313439";
+        "application/octet-stream|url:https://h/x1149.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1149 25 resolve select cache"
+     (slice1149 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1149\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1149.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1149.";
+        "audio/mpeg|url:https://h/t1149.mp3";
+        "all" ])
+   ;
+   check "D1149 26 cache manual breakpoints"
+     (slice1149 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1149 27 breakpoints places partial"
+     (slice1149 208 216 =
+      [
+        "false true none";
+        "tools[b1149,ns1149(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1149] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1149 28 partial extraction"
+     (slice1149 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1149";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1149 29 extraction decode response"
+     (slice1149 224 232 =
+      [
+        "//a/b1149/|/";
+        "{\"model\":\"m1149\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1149 30 compaction encoding"
+     (slice1149 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1149\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1149/-";
+        "none";
+        "none" ])
+   ;
+   check "D1149 31 encoding route"
+     (slice1149 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1149";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1825";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1149 32 route terminal stream"
+     (slice1149 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1149/v1149 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
