@@ -3160,6 +3160,18 @@ struct ShListFilter {
     search: Option<Str>,
 }
 
+fn sh_store_evict(wt: &ShTables, cap: i64) {
+    while len(wt.sessions) > cap {
+        let kept: Vec<ShSession> = Vec::new();
+        let i: i64 = 1;
+        while i < len(wt.sessions) {
+            kept.push(wt.sessions[i]);
+            i = i + 1;
+        }
+        wt.sessions = kept;
+    }
+}
+
 fn sh_store_list(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, filter: &ShListFilter, desc: bool, limit: i64) -> Vec<i64> {
     // G437 list merge: backend rows not cached join the list
     // (cached wins by id).
