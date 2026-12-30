@@ -138,6 +138,53 @@ let () =
   check "job.list session filter keeps both"
     (contains response.body job_id
     && contains response.body "ses_child_par91");
+  (* Job.ListQuery decode (protocol/groups/job.ts field order
+     sessionID, kind, status, descendants): a non-ses sessionID,
+     and repeated/bracket scalar keys, fail Query decode at their
+     field before the handler; earlier fields win. *)
+  let job_query query = call state "GET" ("/api/experimental/job" ^ query) in
+  let expect_query_error name query needle =
+    let response = job_query query in
+    check (name ^ " 400") (response.status = 400);
+    check (name ^ " wording") (contains response.body needle);
+    check (name ^ " kind Query")
+      (contains response.body "\"kind\":\"Query\"")
+  in
+  List.iter
+    (fun query ->
+      let response = job_query query in
+      check ("job.list legal " ^ query) (response.status = 200))
+    [ ""; "?kind=image&status=error&descendants=false";
+      "?sessionID=ses_par91&descendants=true" ];
+  expect_query_error "sessionID bad prefix" "?sessionID=bad"
+    "starting with";
+  expect_query_error "sessionID empty" "?sessionID=" "starting with";
+  expect_query_error "sessionID dup" "?sessionID=ses_a&sessionID=ses_b"
+    "Expected string";
+  expect_query_error "sessionID bracket" "?sessionID[]=ses_a"
+    "Expected string";
+  expect_query_error "sessionID bracket object" "?sessionID[foo]=ses_a"
+    "Expected string";
+  expect_query_error "sessionID plain+bracket"
+    "?sessionID=ses_a&sessionID[]=ses_b" "Expected string";
+  expect_query_error "kind dup" "?kind=shell&kind=subagent"
+    "Expected Job.Kind";
+  expect_query_error "kind bracket" "?kind[]=shell" "Expected Job.Kind";
+  expect_query_error "kind bracket index" "?kind[0]=shell"
+    "Expected Job.Kind";
+  expect_query_error "status dup" "?status=running&status=error"
+    "Expected Job.Status";
+  expect_query_error "status bracket" "?status[foo]=running"
+    "Expected Job.Status";
+  expect_query_error "descendants dup"
+    "?descendants=true&descendants=false" "true";
+  expect_query_error "descendants bracket" "?descendants[]=true" "true";
+  expect_query_error "sessionID before kind" "?kind=nope&sessionID=bad"
+    "starting with";
+  expect_query_error "kind dup before status"
+    "?kind=shell&kind=image&status=nope" "Expected Job.Kind";
+  expect_query_error "status dup before descendants"
+    "?status=running&status=error&descendants=yes" "Expected Job.Status";
   (* job.cancel reaches the codemode registry and publishes cancelled *)
   let slow_id =
     match

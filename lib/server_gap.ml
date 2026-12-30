@@ -12937,6 +12937,31 @@ let pv_validate operation (request : Http_server.request) params =
           (pv_kind_error "Query"
              (Printf.sprintf "Expected %s\n  at [%S]" expected name))
   in
+  (* Bracket forms ParsedSearchParams nests -- field[]=v,
+     field[0]=v, field[foo]=v, plain+bracket mixes -- decode a
+     scalar field as an array/object and fail its schema the same
+     way a repeated key does (session.list / model.list family in
+     server_handlers). Query keys arrive percent-decoded, so
+     encoded brackets land here too. *)
+  let q_bracket name =
+    let prefix = name ^ "[" in
+    List.exists
+      (fun (key, _) ->
+        String.length key > String.length prefix
+        && String.sub key 0 (String.length prefix) = prefix
+        && key.[String.length key - 1] = ']')
+      request.query
+  in
+  let q_scalar name expected =
+    if
+      List.length (List.filter (fun (n, _) -> n = name) request.query) > 1
+      || q_bracket name
+    then
+      Some
+        (pv_kind_error "Query"
+           (Printf.sprintf "Expected %s\n  at [%S]" expected name))
+    else None
+  in
   let q_bool name =
     match q_dup name with
     | Some _ ->
@@ -13340,13 +13365,37 @@ let pv_validate operation (request : Http_server.request) params =
                    "Expected Vcs.Mode\n  at [\"mode\"]")))
   | "experimental.job.cancel" -> q_bool "quiet"
   | "experimental.job.list" ->
+      (* Job.ListQuery (protocol/groups/job.ts) in schema field
+         order: sessionID optional Session.ID
+         (schema/session-id.ts isStartingWith "ses"), kind
+         optional Job.Kind, status optional Job.Status,
+         descendants optional BooleanFromString ("true"|"false").
+         Every field is a scalar on the wire, so a repeated or
+         bracket key decodes as an array/object and fails at its
+         field -- Expected string for sessionID, the named
+         literal schema for kind/status, the literal union for
+         descendants -- before the handler. *)
       pv_first
         [
+          q_scalar "sessionID" "string";
+          (match q "sessionID" with
+           | None -> None
+           | Some id
+             when String.length id >= 3 && String.sub id 0 3 = "ses" ->
+               None
+           | Some _ ->
+               Some
+                 (pv_kind_error "Query"
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"));
+          q_scalar "kind" "Job.Kind";
           q_enum "kind" "Job.Kind"
             [ "shell"; "subagent"; "image"; "video"; "codemode" ];
+          q_scalar "status" "Job.Status";
           q_enum "status" "Job.Status"
-            [ "running"; "completed"; "cancelled"; "error" ];
-          q_bool "descendants";
+            [ "running"; "completed"; "error"; "cancelled" ];
+          q_scalar "descendants" "\"true\" | \"false\"";
+          q_enum "descendants" "\"true\" | \"false\"" [ "true"; "false" ];
         ]
   | "shell.output" ->
       pv_first
