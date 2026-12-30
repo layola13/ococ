@@ -31,13 +31,39 @@ let turn_on port =
             ^ message
             ^ "\nfix the above, then /cxu-web on again")
       | Ok note ->
+          (* Auto-open with token: user never copies a token
+             (2026-12-30). Dialog rows are clickable: URL row
+             reopens browser, copy row copies the full URL. *)
           let url = Cxu_web_common.url port in
           let opened = Cxu_web_common.open_browser url in
-          dialog_alert ~title:"cxu-web"
-            ~message:
-              (note ^ "\n" ^ url
-              ^ if opened then "\n(browser open attempted)" else "")
-            ();
+          let rec show () =
+            match
+              dialog_select ~title:"cxu-web"
+                [ dialog_option
+                    ~description:
+                      (note
+                      ^ if opened then
+                          " · browser open attempted"
+                        else " · click to open browser")
+                    url;
+                  dialog_option
+                    ~description:"copy the full URL (with token)"
+                    "Copy URL" ]
+            with
+            | Some 0 ->
+                ignore (Cxu_web_common.open_browser url);
+                show ()
+            | Some 1 ->
+                if Cxu_web_common.copy_to_clipboard url then
+                  dialog_toast ~title:"cxu-web" "URL copied"
+                else
+                  dialog_toast ~title:"cxu-web"
+                    ~variant:"warning"
+                    "no clipboard tool (wl-copy/xclip/pbcopy)";
+                show ()
+            | _ -> ()
+          in
+          show ();
           Ok [])
 
 let command args =
@@ -48,10 +74,9 @@ let command args =
   else if lower = "url" then
     if not state.enabled then
       Error "cxu-web is off; turn on first: /cxu-web on"
-    else if Cxu_web_common.serve_answering state.port then
-      Ok [ Cxu_web_common.url state.port ]
     else
-      (* same self-heal as status: a dead URL is not an answer *)
+      (* same self-heal as status: a dead or stale-build URL
+         is not an answer *)
       match Cxu_web_common.ensure_serve state.port with
       | Ok _ -> Ok [ Cxu_web_common.url state.port ]
       | Error message ->

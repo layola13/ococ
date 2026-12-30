@@ -862,6 +862,8 @@ let is_cxu_http_path ~method_ ~path =
   | "GET", "/api/version" -> true
   | ("GET" | "PUT" | "PATCH"), "/api/thread-runtime" -> true
   | "GET", "/api/auth/config" -> true
+  | "POST", ("/api/login" | "/api/login/2fa" | "/api/register") ->
+      true
   | "GET", "/api/codex/capabilities" -> true
   | "GET", "/api/cli/installations" -> true
   | "GET", "/api/codex/cli-update/status" -> true
@@ -968,35 +970,64 @@ let relays_directory_json () =
            providers)
   | _ -> Json.Array []
 
+(* Local single-user admin (user 2026-12-30: Member login
+   email/password screen with admin@example.com rejected).
+   ococ serve is the user's own machine; there is no member
+   database. Session always carries the full admin AuthUser
+   shape so the front-end never falls into member login. *)
+let admin_user () =
+  obj
+    [ ("id", s "admin");
+      ("email", s "admin@localhost");
+      ("username", s "admin");
+      ("role", s "admin");
+      ("status", s "active");
+      ("balance", Json.Number "0");
+      ("concurrency", Json.Number "0");
+      ("totpEnabled", Json.Bool false);
+      ("allowedProviderIds", Json.Array []);
+      ("maxPermission", s "dangerBypass");
+      ("allowWrite", Json.Bool true);
+      ("allowNetwork", Json.Bool true);
+      ("allowDangerBypass", Json.Bool true);
+      ("workspaceRoot", s (Sys.getcwd ())) ]
+
+let session_json () =
+  let token =
+    Option.value (Cxu_web.ensure_token ()) ~default:""
+  in
+  obj
+    [ ("authenticated", Json.Bool true);
+      ("token", s token);
+      ("user", admin_user ());
+      ("loginRequired", Json.Bool false);
+      ( "websocket",
+        obj
+          [ ("profile", s "ococ");
+            ("path", s "/cxu-web/ws");
+            ("heartbeatIntervalMs", Json.Number "15000");
+            ("heartbeatTimeoutMs", Json.Number "45000");
+            ("handshakeTimeoutMs", Json.Number "10000");
+            ("reconnectBaseDelayMs", Json.Number "1000");
+            ("reconnectMaxDelayMs", Json.Number "15000") ] );
+      ( "legalConsent",
+        obj
+          [ ("required", Json.Bool false);
+            ("version", s "");
+            ("minReadSeconds", Json.Number "0") ] );
+      ("desktopTrustedLocal", Json.Bool true) ]
+
 let handle_http dispatch ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
   match (method_, path) with
-  | "GET", "/api/session" ->
-      let token =
-        Option.value (Cxu_web.ensure_token ()) ~default:""
-      in
-      Some
-        ( 200,
-          obj
-            [ ("authenticated", Json.Bool true);
-              ("token", s token);
-              ("user", Json.Null);
-              ("loginRequired", Json.Bool false);
-              ( "websocket",
-                obj
-                  [ ("profile", s "ococ");
-                    ("path", s "/cxu-web/ws");
-                    ("heartbeatIntervalMs", Json.Number "15000");
-                    ("heartbeatTimeoutMs", Json.Number "45000");
-                    ("handshakeTimeoutMs", Json.Number "10000");
-                    ("reconnectBaseDelayMs", Json.Number "1000");
-                    ("reconnectMaxDelayMs", Json.Number "15000") ] );
-              ( "legalConsent",
-                obj
-                  [ ("required", Json.Bool false);
-                    ("version", s "");
-                    ("minReadSeconds", Json.Number "0") ] );
-              ("desktopTrustedLocal", Json.Bool true) ] )
+  | "GET", "/api/session" -> Some (200, session_json ())
+  | "POST", ("/api/login" | "/api/login/2fa") ->
+      (* local single-user: any login attempt lands in the
+         admin session; no member password exists to check *)
+      Some (200, session_json ())
+  | "POST", "/api/register" -> Some (200, data (admin_user ()))
+  | "GET", "/api/members" ->
+      Some (200, data (Json.Array [ admin_user () ]))
   | "POST", "/api/engine/start" ->
       Some
         ( 200,

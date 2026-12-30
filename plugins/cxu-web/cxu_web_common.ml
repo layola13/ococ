@@ -206,22 +206,394 @@ let log_tail () =
     String.trim (Bytes.to_string buf)
   with _ -> ""
 
-(* Reuse a running serve on the port; otherwise spawn one
-   detached (loopback default of serve) and only report
-   success once it answers HTTP. A port held by something
-   else, a serve that exits, or a serve that never answers
-   is an explicit error, never a fake on. Spawn output goes
-   to cxu-web-serve.log so the failure is diagnosable. *)
-let ensure_serve port =
-  if serve_answering port then Ok "serve already running (reused)"
-  else if listening port then
-    Error
-      (Printf.sprintf
-         "port %d is held by a process that is not an ococ \
-          serve (no HTTP answer on /cxu-web/api/status); free \
-          the port or pick another: /cxu-web on <port>"
-         port)
-  else
+(* ---- stale-serve detection (user 2026-12-30) ----
+   Upgraded binary + old serve still listening on the port:
+   /cxu-web on said "serve already running (reused)" and the
+   browser kept hitting the pre-upgrade build (0.1.234 .map
+   boot crash under a 0.1.239 TUI). Reuse is only allowed
+   when the answering serve proves it is the current build:
+   exchange the entry token for the session cookie, read
+   /cxu-web/api/status, compare version (installed binary
+   --help / plugin VERSION) and front-end asset digest.
+   Missing/mismatched identity (every pre-0.1.240 serve) is
+   stale: kill the listener and spawn the current binary. *)
+
+let http_get port path cookie =
+  try
+    let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Unix.connect sock
+      (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+    let request =
+      "GET " ^ path ^ " HTTP/1.0\r\nHost: 127.0.0.1\r\n"
+      ^ (match cookie with
+         | Some c -> "Cookie: " ^ c ^ "\r\n"
+         | None -> "")
+      ^ "Connection: close\r\n\r\n"
+    in
+    ignore
+      (Unix.write sock (Bytes.of_string request) 0
+         (String.length request));
+    let buf = Buffer.create 4096 in
+    let chunk = Bytes.create 4096 in
+    let rec read_all () =
+      let ready, _, _ = Unix.select [ sock ] [] [] 2.0 in
+      match ready with
+      | [] -> ()
+      | _ ->
+          let n = Unix.read sock chunk 0 4096 in
+          if n > 0 && Buffer.length buf < 262144 then begin
+            Buffer.add_subbytes buf chunk 0 n;
+            read_all ()
+          end
+    in
+    read_all ();
+    Unix.close sock;
+    let raw = Buffer.contents buf in
+    let status =
+      if String.length raw >= 12 && String.sub raw 0 5 = "HTTP/"
+      then int_of_string_opt (String.sub raw 9 3)
+      else None
+    in
+    match status with
+    | None -> None
+    | Some code ->
+        let split =
+          let rec find i =
+            if i + 4 > String.length raw then String.length raw
+            else if String.sub raw i 4 = "\r\n\r\n" then i
+            else find (i + 1)
+          in
+          find 0
+        in
+        let headers = String.sub raw 0 split in
+        let body =
+          if split + 4 <= String.length raw then
+            String.sub raw (split + 4)
+              (String.length raw - split - 4)
+          else ""
+        in
+        Some (code, headers, body)
+  with _ -> None
+
+let cookie_of_headers headers =
+  String.split_on_char '\n' headers
+  |> List.filter_map (fun line ->
+         let line = String.trim line in
+         let lower = String.lowercase_ascii line in
+         if
+           String.length lower > 11
+           && String.sub lower 0 11 = "set-cookie:"
+         then
+           let value =
+             String.trim
+               (String.sub line 11 (String.length line - 11))
+           in
+           Some
+             (match String.index_opt value ';' with
+              | Some i -> String.sub value 0 i
+              | None -> value)
+         else None)
+  |> function
+  | [] -> None
+  | cookies -> Some (String.concat "; " cookies)
+
+let read_trimmed path =
+  try
+    let ic = open_in_bin path in
+    let len = in_channel_length ic in
+    let buf = Bytes.create len in
+    really_input ic buf 0 len;
+    close_in ic;
+    let text = String.trim (Bytes.to_string buf) in
+    if text = "" then None else Some text
+  with _ -> None
+
+let version_of_binary bin =
+  try
+    let rd, wr = Unix.pipe () in
+    let devnull = Unix.openfile "/dev/null" [ Unix.O_RDWR ] 0 in
+    let pid =
+      Unix.create_process bin [| bin; "--help" |] devnull wr
+        devnull
+    in
+    Unix.close wr;
+    Unix.close devnull;
+    let buf = Buffer.create 2048 in
+    let chunk = Bytes.create 2048 in
+    let rec drain () =
+      let ready, _, _ = Unix.select [ rd ] [] [] 2.0 in
+      match ready with
+      | [] -> ()
+      | _ ->
+          let n = Unix.read rd chunk 0 2048 in
+          if n > 0 then begin
+            Buffer.add_subbytes buf chunk 0 n;
+            if Buffer.length buf < 65536 then drain ()
+          end
+    in
+    drain ();
+    Unix.close rd;
+    (try ignore (Unix.waitpid [] pid) with _ -> ());
+    let text = Buffer.contents buf in
+    let marker = "opencode-fast " in
+    let rec find i =
+      if i + String.length marker > String.length text then None
+      else if String.sub text i (String.length marker) = marker
+      then
+        let rest =
+          String.sub text (i + String.length marker)
+            (String.length text - i - String.length marker)
+        in
+        let stop =
+          let rec scan j =
+            if j >= String.length rest then j
+            else
+              match rest.[j] with
+              | '0' .. '9' | '.' -> scan (j + 1)
+              | _ -> j
+          in
+          scan 0
+        in
+        if stop = 0 then None
+        else Some (String.sub rest 0 stop)
+      else find (i + 1)
+    in
+    find 0
+  with _ -> None
+
+let expected_version () =
+  match find_binary () with
+  | Some bin -> (
+      match version_of_binary bin with
+      | Some _ as v -> v
+      | None ->
+          let exe_dir = Filename.dirname Sys.executable_name in
+          (match
+             read_trimmed (Filename.concat exe_dir "VERSION")
+           with
+           | Some _ as v -> v
+           | None ->
+               read_trimmed
+                 (Filename.concat (config_dir ())
+                    "plugins/cxu-web/VERSION")))
+  | None -> None
+
+let expected_build () =
+  let exe_dir = Filename.dirname Sys.executable_name in
+  let candidates =
+    [ Filename.concat (config_dir ())
+        "plugins/cxu/web/assets/index.html";
+      Filename.concat exe_dir "../cxu/web/assets/index.html";
+      Filename.concat (config_dir ())
+        "plugins/cxu-web/assets/index.html" ]
+  in
+  match List.find_opt Sys.file_exists candidates with
+  | Some path -> (
+      try Some (Digest.to_hex (Digest.file path)) with _ -> None)
+  | None -> None
+
+type identity = Current | Stale of string
+
+let serve_identity port =
+  let state = load () in
+  let token =
+    match state.token with
+    | Some _ as t -> t
+    | None ->
+        let fresh = fresh_token () in
+        (match save { state with token = Some fresh } with
+         | Ok () -> Some fresh
+         | Error _ -> None)
+  in
+  match token with
+  | None -> Stale "no entry token to verify serve build"
+  | Some token -> (
+      match
+        http_get port ("/cxu-web?token=" ^ token) None
+      with
+      | None -> Stale "serve did not answer token entry"
+      | Some (_, headers, _) -> (
+          match
+            http_get port "/cxu-web/api/status"
+              (cookie_of_headers headers)
+          with
+          | Some (200, _, body) -> (
+              match Json.parse body with
+              | Ok json ->
+                  let version =
+                    match Json.find "version" json with
+                    | Some (Json.String v) -> Some v
+                    | _ -> None
+                  in
+                  let build =
+                    match Json.find "build" json with
+                    | Some (Json.String b) when b <> "" -> Some b
+                    | _ -> None
+                  in
+                  (match (expected_version (), version) with
+                   | Some expected, Some actual
+                     when expected <> actual ->
+                       Stale
+                         (Printf.sprintf
+                            "serve version %s, installed %s"
+                            actual expected)
+                   | Some _, None ->
+                       Stale
+                         "serve predates build identity \
+                          (pre-0.1.240)"
+                   | _ -> (
+                       match (expected_build (), build) with
+                       | Some expected, Some actual
+                         when expected <> actual ->
+                           Stale
+                             "serve front-end asset digest \
+                              differs from installed plugin"
+                       | _ -> Current))
+              | Error _ -> Stale "status is not JSON")
+          | Some (code, _, _) ->
+              Stale
+                (Printf.sprintf
+                   "status HTTP %d after token entry" code)
+          | None -> Stale "status did not answer"))
+
+let listening_pids port =
+  let from_proc () =
+    let inodes = ref [] in
+    List.iter
+      (fun file ->
+        match read_trimmed file with
+        | None -> ()
+        | Some text ->
+            String.split_on_char '\n' text
+            |> List.iter (fun line ->
+                   let fields =
+                     String.split_on_char ' ' line
+                     |> List.filter (fun f -> f <> "")
+                   in
+                   match fields with
+                   | _ :: local :: _ :: state :: _ :: _ :: _
+                     :: _ :: _ :: inode :: _
+                     when state = "0A" -> (
+                       match String.rindex_opt local ':' with
+                       | Some i ->
+                           let hex =
+                             String.sub local (i + 1)
+                               (String.length local - i - 1)
+                           in
+                           (match int_of_string_opt ("0x" ^ hex) with
+                            | Some p when p = port ->
+                                inodes := inode :: !inodes
+                            | _ -> ())
+                       | None -> ())
+                   | _ -> ()))
+      [ "/proc/net/tcp"; "/proc/net/tcp6" ];
+    if !inodes = [] then []
+    else
+      try
+        Sys.readdir "/proc" |> Array.to_list
+        |> List.filter_map (fun name ->
+               match int_of_string_opt name with
+               | None -> None
+               | Some pid -> (
+                   try
+                     let fds =
+                       Sys.readdir
+                         (Printf.sprintf "/proc/%d/fd" pid)
+                     in
+                     let hit =
+                       Array.exists
+                         (fun fd ->
+                           try
+                             let target =
+                               Unix.readlink
+                                 (Printf.sprintf
+                                    "/proc/%d/fd/%s" pid fd)
+                             in
+                             List.exists
+                               (fun inode ->
+                                 target
+                                 = "socket:[" ^ inode ^ "]")
+                               !inodes
+                           with _ -> false)
+                         fds
+                     in
+                     if hit then Some pid else None
+                   with _ -> None))
+      with _ -> []
+  in
+  match from_proc () with
+  | [] -> (
+      (* macOS / no /proc: lsof names the listener *)
+      try
+        let ic =
+          Unix.open_process_in
+            (Printf.sprintf
+               "lsof -ti tcp:%d -sTCP:LISTEN 2>/dev/null" port)
+        in
+        let pids = ref [] in
+        (try
+           while true do
+             match int_of_string_opt (String.trim (input_line ic)) with
+             | Some pid -> pids := pid :: !pids
+             | None -> ()
+           done
+         with End_of_file -> ());
+        ignore (Unix.close_process_in ic);
+        !pids
+      with _ -> [])
+  | pids -> pids
+
+let pid_is_serve pid =
+  match read_trimmed (Printf.sprintf "/proc/%d/cmdline" pid) with
+  | None -> true (* no /proc: status already proved ococ *)
+  | Some cmdline ->
+      let rec contains i =
+        if i + 5 > String.length cmdline then false
+        else if String.sub cmdline i 5 = "serve" then true
+        else contains (i + 1)
+      in
+      contains 0
+
+let kill_stale_serve port =
+  let pids =
+    listening_pids port
+    |> List.filter (fun pid ->
+           pid <> Unix.getpid () && pid_is_serve pid)
+  in
+  match pids with
+  | [] ->
+      Error
+        (Printf.sprintf
+           "stale serve on port %d but its pid was not found; \
+            stop it manually, then /cxu-web on"
+           port)
+  | _ ->
+      List.iter
+        (fun pid -> try Unix.kill pid Sys.sigterm with _ -> ())
+        pids;
+      let rec wait n =
+        if not (listening port) then Ok ()
+        else if n <= 0 then begin
+          List.iter
+            (fun pid -> try Unix.kill pid Sys.sigkill with _ -> ())
+            pids;
+          Unix.sleepf 0.5;
+          if listening port then
+            Error
+              (Printf.sprintf
+                 "stale serve on port %d did not stop; kill it \
+                  manually, then /cxu-web on"
+                 port)
+          else Ok ()
+        end
+        else begin
+          Unix.sleepf 0.2;
+          wait (n - 1)
+        end
+      in
+      wait 25
+
+let spawn_serve port =
     match find_binary () with
     | None ->
         Error
@@ -280,6 +652,34 @@ let ensure_serve port =
           wait 50
         with exn -> Error (Printexc.to_string exn))
 
+(* Reuse only a serve that proves it is the current build;
+   a stale (pre-upgrade) serve is stopped and respawned from
+   the installed binary. A port held by something else, a
+   serve that exits, or a serve that never answers is an
+   explicit error, never a fake on. *)
+let ensure_serve port =
+  if serve_answering port then
+    match serve_identity port with
+    | Current -> Ok "serve already running (reused, current build)"
+    | Stale why -> (
+        match kill_stale_serve port with
+        | Error message -> Error message
+        | Ok () -> (
+            match spawn_serve port with
+            | Ok _ ->
+                Ok
+                  ("stale serve restarted with current build ("
+                  ^ why ^ ")")
+            | Error message -> Error message))
+  else if listening port then
+    Error
+      (Printf.sprintf
+         "port %d is held by a process that is not an ococ \
+          serve (no HTTP answer on /cxu-web/api/status); free \
+          the port or pick another: /cxu-web on <port>"
+         port)
+  else spawn_serve port
+
 let url port =
   let path =
     match (load ()).token with
@@ -322,15 +722,10 @@ let status_lines () =
         state.port;
       "turn on: /cxu-web on";
       "state: " ^ state_path () ]
-  else if serve_answering state.port then
-    [ "cxu-web: on";
-      Printf.sprintf "port: %d (serve listening)" state.port;
-      "url: " ^ url state.port;
-      "state: " ^ state_path () ]
   else
     match ensure_serve state.port with
     | Ok note ->
-        [ "cxu-web: on (serve was down, restarted)";
+        [ "cxu-web: on";
           Printf.sprintf "port: %d (serve listening, %s)"
             state.port note;
           "url: " ^ url state.port;
@@ -343,3 +738,34 @@ let status_lines () =
           "restart failed: " ^ message;
           "recover: /cxu-web on (retry) or /cxu-web off";
           "state: " ^ state_path () ]
+
+
+let copy_to_clipboard text =
+  let tools =
+    [ ("wl-copy", [| "wl-copy" |]);
+      ("xclip", [| "xclip"; "-selection"; "clipboard" |]);
+      ("xsel", [| "xsel"; "--clipboard"; "--input" |]);
+      ("pbcopy", [| "pbcopy" |]);
+      ("clip.exe", [| "clip.exe" |]) ]
+  in
+  let find name =
+    let path = Option.value (Sys.getenv_opt "PATH") ~default:"" in
+    List.exists
+      (fun dir -> Sys.file_exists (Filename.concat dir name))
+      (String.split_on_char ':' path)
+  in
+  match List.find_opt (fun (name, _) -> find name) tools with
+  | None -> false
+  | Some (bin, argv) -> (
+      try
+        let rd, wr = Unix.pipe () in
+        let devnull = Unix.openfile "/dev/null" [ Unix.O_RDWR ] 0 in
+        let pid = Unix.create_process bin argv rd devnull devnull in
+        Unix.close rd;
+        ignore (Unix.write wr (Bytes.of_string text) 0 (String.length text));
+        Unix.close wr;
+        Unix.close devnull;
+        match Unix.waitpid [] pid with
+        | _, Unix.WEXITED 0 -> true
+        | _ -> false
+      with _ -> false)

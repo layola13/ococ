@@ -435,7 +435,11 @@ let parse_request raw =
                                     (n, existing ^ separator ^ value)
                                   else (n, v))
                                 acc)
-                        [] parsed
+                        []
+                        (List.filter
+                           (fun (name, _) ->
+                             name <> "x-ococ-remote-loopback")
+                           parsed)
                     in
                     let chunked =
                       match List.assoc_opt "transfer-encoding" headers with
@@ -794,6 +798,14 @@ let cookie_authorized request expected =
                         username = "opencode" }
              | None -> false)
   | _ -> false
+
+(* Peer loopback marker: handle_client injects this header
+   from getpeername; parse_request strips any client-sent
+   copy, so it cannot be spoofed over the wire. Gates the
+   cxu-web no-password local entry. *)
+let remote_loopback (request : request) =
+  List.assoc_opt "x-ococ-remote-loopback" request.headers
+  = Some "1"
 
 let authorized ?password request =
   match password with
@@ -1235,7 +1247,12 @@ let web_ui_response ?password request =
     let location =
       match List.assoc_opt "token" request.query with
       | Some token -> "/cxu-web?token=" ^ token
-      | None -> "/cxu-web"
+      | None ->
+          if remote_loopback request then
+            match Cxu_web.ensure_token () with
+            | Some token -> "/cxu-web?token=" ^ token
+            | None -> "/cxu-web"
+          else "/cxu-web"
     in
     Some
       { status = 302;
@@ -1247,9 +1264,40 @@ let web_ui_response ?password request =
        2026-12-28): shell before auth like the original web
        UI, /cxu-web/api/* behind the serve auth, everything
        404 while the plugin is off (Cxu_web.enabled gate). *)
-    if Cxu_web.is_api_path normalized
-       && not (authorized ?password request)
+    if
+      Cxu_web.is_api_path normalized
+      && not (authorized ?password request)
+      && not
+           (remote_loopback request
+           && Cxu_web_api.credential_ok ~headers:request.headers
+                ~query:request.query)
     then Some (unauthorized request)
+    else if
+      (normalized = "/cxu-web" || normalized = "/cxu-web/")
+      && (request.method_ = "GET" || request.method_ = "HEAD")
+      && remote_loopback request
+      && Cxu_web.enabled ()
+      && not (authorized ?password request)
+      && not
+           (match List.assoc_opt "token" request.query with
+            | Some token -> Cxu_web.token_ok token
+            | None -> false)
+    then
+      (* Local no-password entry (user 2026-12-30: cxu-web
+         asked for a login password when the token cookie
+         never landed / plain /cxu-web opened). Loopback
+         peers only: mint/ensure the entry token and bounce
+         through the token exchange, which plants the session
+         cookie. Remote peers keep password/token auth. *)
+      match Cxu_web.ensure_token () with
+      | Some token ->
+          Some
+            { status = 302;
+              headers =
+                [ ("location", "/cxu-web?token=" ^ token);
+                  ("cache-control", "no-store") ];
+              body = "" }
+      | None -> None
     else if
       (normalized = "/cxu-web" || normalized = "/cxu-web/")
       && (request.method_ = "GET" || request.method_ = "HEAD")
@@ -1873,8 +1921,9 @@ and handle_inner_dispatch ?password ~(handler : handler) request =
     Cxu_web.enabled ()
     && Cxu_web_api.is_cxu_http_path ~method_:request.method_
          ~path:request.path
-    && Cxu_web_api.credential_ok ~headers:request.headers
-         ~query:request.query
+    && (remote_loopback request
+       || Cxu_web_api.credential_ok ~headers:request.headers
+            ~query:request.query)
     && not (request_site_rejected request)
   then
     match
@@ -3322,8 +3371,28 @@ let upgrade_hook : (request -> Unix.file_descr -> bool) ref =
 (* One thread per connection; keep-alive loops until the client
    closes or asks to close. Parse failures are Node's bare 400,
    oversized headers its bare 431. *)
+let peer_is_loopback client =
+  try
+    match Unix.getpeername client with
+    | Unix.ADDR_INET (addr, _) ->
+        let text = Unix.string_of_inet_addr addr in
+        text = "::1" || text = "::ffff:127.0.0.1"
+        || (String.length text >= 4
+            && String.sub text 0 4 = "127.")
+        || (String.length text >= 12
+            && String.sub text 0 12 = "::ffff:127.")
+    | Unix.ADDR_UNIX _ -> true
+  with _ -> false
+
+let mark_loopback (request : request) client =
+  if peer_is_loopback client then
+    { request with
+      headers = ("x-ococ-remote-loopback", "1") :: request.headers }
+  else request
+
 let handle_client ?password ~(handler : handler) client =
   let upgraded = ref false in
+  let remote_loopback = peer_is_loopback client in
   (try
      let rec loop () =
        match
@@ -3338,9 +3407,25 @@ let handle_client ?password ~(handler : handler) client =
        | Ok request when request.method_ = "CONNECT" ->
            (* No connect handler: Node destroys the socket. *)
            ()
-       | Ok request when !upgrade_hook request client ->
+       | Ok request
+         when !upgrade_hook
+                { request with
+                  headers =
+                    (if remote_loopback then
+                       ("x-ococ-remote-loopback", "1")
+                       :: request.headers
+                     else request.headers) }
+                client ->
            upgraded := true
        | Ok request ->
+           let request =
+             { request with
+               headers =
+                 (if remote_loopback then
+                    ("x-ococ-remote-loopback", "1")
+                    :: request.headers
+                  else request.headers) }
+           in
            let keep_alive = keep_alive_of_request request in
            write_all client
              (render_response ~keep_alive

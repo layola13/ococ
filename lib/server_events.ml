@@ -2240,6 +2240,9 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                (Http_server.render_response
                   { Http_server.status = 400; headers = []; body = "" })
          | Ok request -> (
+             let request =
+               Http_server.mark_loopback request client
+             in
              let matched =
                Protocol.match_route ~method_:request.method_
                  ~path:request.path

@@ -926,11 +926,25 @@ let providers_json () =
       Json.Array (List.map project_provider providers)
   | _ -> Json.Array []
 
+(* Internal build identity for stale-serve detection (user
+   2026-12-30: upgraded to 0.1.239 but /cxu-web on reused the
+   pre-upgrade serve on the port, so the browser kept hitting
+   the old build's .map boot crash). The plugin compares
+   version + front-end asset digest against the installed
+   binary/plugin and restarts a mismatched serve instead of
+   reusing it. Bump with lib/cli.ml + lib/tui_app.ml. *)
+let internal_version = "0.1.240"
+
+let build_digest () =
+  try Digest.to_hex (Digest.file (asset_path ())) with _ -> ""
+
 let status_json ~enabled ~recovery =
   Json.Object
     [ ("enabled", Json.Bool enabled);
       ("port", Json.Number (string_of_int (port ())));
       ("recovery", Json.Bool recovery);
+      ("version", Json.String internal_version);
+      ("build", Json.String (build_digest ()));
       ( "webContainer",
         Json.Bool (Image_web_preview.is_web_container ()) ) ]
 
