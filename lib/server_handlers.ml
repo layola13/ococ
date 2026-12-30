@@ -6971,7 +6971,31 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
                  [ 8; 13; 18; 23 ]
             && String.for_all
                  (fun c -> c = '-' || hex c)
-                 value) ]
+                 value);
+        (* InstructionEntry.Key (schema/instruction-entry.ts):
+           the only pattern-checked param the table above did
+           not cover, so a bad key was stored by put and
+           silently no-oped by remove instead of failing
+           params decode before the handler. *)
+        (if
+           route.operation
+           = "experimental.session.instructions.entry.put"
+           || route.operation
+              = "experimental.session.instructions.entry.remove"
+         then
+           check "key"
+             "a string matching the RegExp ^[a-z0-9][a-z0-9._-]*$"
+             (fun value ->
+               String.length value >= 1
+               && (let c = value.[0] in
+                   (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+               && String.for_all
+                    (fun c ->
+                      (c >= 'a' && c <= 'z')
+                      || (c >= '0' && c <= '9')
+                      || c = '.' || c = '_' || c = '-')
+                    value)
+         else None) ]
   in
   (* Query decode for required query keys / enums. *)
   let query_pattern_error =
