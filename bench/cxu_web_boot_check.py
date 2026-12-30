@@ -17,7 +17,7 @@ Exit 0 only if main UI markers render and no UI-RENDER /
 could-not-start text appears.
 """
 import json, os, shutil, socket, subprocess, sys, tempfile, time
-import urllib.request
+import urllib.request, urllib.error
 
 BOOT_MJS = r"""
 import { chromium } from "playwright-core";
@@ -65,19 +65,29 @@ def main():
     token = "bootchecktoken0123456789abcdef"
     with open(os.path.join(cfg, "cxu-web.json"), "w") as f:
         json.dump({"enabled": True, "port": port, "token": token}, f)
-    env = dict(os.environ, HOME=home, OPENCODE_SERVER_PASSWORD="bootpw")
+    env = dict(os.environ, HOME=home, OPENCODE_SERVER_PASSWORD="bootpw",
+               XDG_CONFIG_HOME=os.path.join(home, ".config"),
+               XDG_DATA_HOME=os.path.join(home, ".local", "share"),
+               XDG_CACHE_HOME=os.path.join(home, ".cache"),
+               XDG_STATE_HOME=os.path.join(home, ".local", "state"))
     proc = subprocess.Popen([binary, "serve", "--port", str(port)],
                             cwd=os.path.join(tmp, "proj"), env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         for _ in range(60):
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/cxu-web", timeout=2)
                 break
+            except urllib.error.HTTPError:
+                break
             except Exception:
                 time.sleep(0.5)
         else:
-            print("serve did not come up"); return 1
+            print("serve did not come up")
+            proc.terminate()
+            try: print(proc.stdout.read().decode()[-2000:])
+            except Exception: pass
+            return 1
         js = os.path.join(tmp, "js"); os.makedirs(js)
         with open(os.path.join(js, "boot.mjs"), "w") as f: f.write(BOOT_MJS)
         subprocess.run(["npm", "init", "-y"], cwd=js, check=True,
