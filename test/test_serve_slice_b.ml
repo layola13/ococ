@@ -40299,4 +40299,798 @@ let () =
         "Ok[1] Tool_call c1172 f {} native=google={\"thoughtSignature\":\"cs1172\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1172 native=google={\"thoughtSignature\":\"rs1172\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1172\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1173 Ai_core two-hundred-twenty-first deep
+     boundary remainder: rotation D1170 Ai_core
+     two-hundred-twentieth/D1171 Provider_openai
+     two-hundred-twentieth/D1172 Provider_gemini
+     two-hundred-twentieth, this Ai_core
+     two-hundred-twenty-first, next D1174
+     Provider_openai two-hundred-twenty-first;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1170-D1172 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred twenty prior faces still has
+     a full remainder (167/256 values differ
+     from D1170 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1170 with
+     1173/2346 values (gen1173 flips 190/190
+     gen572 pairs forward a->b, opposite D1170
+     direction, same as D1167; pair142 reverse
+     per D1170 state, four-tier missing measured,
+     see gen1173.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1173 = Ai_core in
+   let module M1173 = Ai_core.Media in
+   let module C1173 = Ai_core.Cache_policy in
+   let js1173 = Json.to_string in
+   let parse1173 s1173 =
+     match Json.parse s1173 with Ok j1173 -> j1173 | Error _ -> failwith s1173
+   in
+   let b1173 = string_of_bool in
+   let mjs1173 =
+     let rec go1173 = function
+       | Message.Null -> "null"
+       | Message.Bool x1173 -> string_of_bool x1173
+       | Message.Int i1173 -> string_of_int i1173
+       | Message.Float f1173 -> string_of_float f1173
+       | Message.String s1173 -> "\"" ^ s1173 ^ "\""
+       | Message.Array xs1173 ->
+           "[" ^ String.concat "," (List.map go1173 xs1173) ^ "]"
+       | Message.Object fs1173 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1173, v1173) -> "\"" ^ k1173 ^ "\":" ^ go1173 v1173) fs1173)
+           ^ "}"
+     in
+     go1173
+   in
+   let fo1173 = function None -> "None" | Some f1173 -> string_of_float f1173 in
+   let hex1173 s1173 =
+     String.concat ""
+       (List.init (String.length s1173)
+          (fun i1173 -> Printf.sprintf "%02x" (Char.code s1173.[i1173])))
+   in
+   let collected1173 = ref [] in
+   let p1173 _label1173 v1173 = collected1173 := v1173 :: !collected1173 in
+  (
+  (* token *)
+  p1173 "sub zero neg" (fo1173 (A1173.subtract_tokens (Some 0.) (Some (-1173.))));
+  p1173 "sub inf neginf" (fo1173 (A1173.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1173 "sub nan" (fo1173 (A1173.subtract_tokens (Some nan) (Some nan)));
+  p1173 "sub tiny" (fo1173 (A1173.subtract_tokens (Some 2346.) (Some 1173.5)));
+  p1173 "sum frac pair" (fo1173 (A1173.sum_tokens [Some 1173.5; Some (-1173.5); None]));
+  p1173 "sum big" (fo1173 (A1173.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1173 "sum two none" (fo1173 (A1173.sum_tokens [None; None]));
+  p1173 "sum cancel" (fo1173 (A1173.sum_tokens [Some 2.173; Some (-1.173); Some 2346.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1173 "visible neg o" (string_of_float (A1173.visible_output_tokens (usage (Some 2346.) (Some 2346.))));
+  p1173 "visible r half" (string_of_float (A1173.visible_output_tokens (usage (Some (-1173.)) (Some 0.))));
+  p1173 "visible neg pos r" (string_of_float (A1173.visible_output_tokens (usage None None)));
+  p1173 "visible none r" (string_of_float (A1173.visible_output_tokens (usage (Some 1173.) (Some (-2346.)))));
+  (* tool result *)
+  p1173 "trv text type" (js1173 (A1173.tool_result_value ~result_type:"error" (Json.String "e1173")));
+  p1173 "trv default type" (js1173 (A1173.tool_result_value (Json.Array [Json.Number "1173"])));
+  p1173 "trv empty type" (js1173 (A1173.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1173 "trv caps error" (js1173 (A1173.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1173 ("is_trv2 "^s) (b1173 (A1173.is_tool_result_value (parse1173 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1173"}|};
+     {|{"type":"content","value":1173}|}; {|{"type":"content","value":[{"type":"file","uri":"u1173"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1173|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1173 ("san2 "^l) (hex1173 (A1173.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1173");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1173 "sanjson str top" (js1173 (A1173.sanitize_json (Json.String "a1173\xed\xb0\x80")));
+  p1173 "sanjson key surrogate" (js1173 (A1173.sanitize_json (Json.Object [("k1173\xed\xa0\x80",Json.String "v1173")])));
+  p1173 "sanjson nested arr" (js1173 (A1173.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1173",Json.Array [Json.Object [("c1173",Json.String "\xed\xb0\x801173")]])]])])));
+  (* allow *)
+  p1173 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1173.Allow.atom lor A1173.Allow.collection) (A1173.Allow.all land A1173.Allow.special) (A1173.Allow.bool land A1173.Allow.str) (lnot 1173) (A1173.Allow.infinity land A1173.Allow.neg_infinity) (A1173.Allow.arr lor A1173.Allow.obj) (A1173.Allow.num land A1173.Allow.bool) (A1173.Allow.str lor A1173.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1173 ("repair2 "^String.escaped s) (String.escaped (A1173.repair_json s)))
+    [{|{"i":1173,}|}; "{'j':2346}"; {|"\udc00\ud800"|}; {|"\u1173"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1173 (match allow with None -> A1173.parse_partial s | Some a -> A1173.parse_partial ~allow:a s)
+    with A1173.Partial_json m -> "Partial:"^m | A1173.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1173 ("pp2 "^String.escaped s) (pp s))
+    ["0x1173"; "[1173,2346)"; {|{"a":1173)}|}; "\"x1173\"z"; "[1173:2346]"; "null1173"; "true1173"; "false1173";
+     "[.1173]"; "+1173"; "1173e+"; ".1173"; "\"t1173"; "[1173,2346;]"; {|{'a':1173}|};
+     "[1173e999]"; "\t[1173]\r"];
+  p1173 "pp allow num str2" (pp ~allow:A1173.Allow.num "true");
+  p1173 "pp allow str num2" (pp ~allow:A1173.Allow.str "null");
+  p1173 "pp allow arr obj2" (pp ~allow:A1173.Allow.arr "{\"a\":1173}");
+  p1173 "pp allow obj arr2" (pp ~allow:A1173.Allow.obj "\"s1173\"");
+  p1173 "pp allow inf neg2" (pp ~allow:A1173.Allow.infinity "-Infinity");
+  p1173 "pp allow neginf pos2" (pp ~allow:A1173.Allow.neg_infinity "Infinity");
+  p1173 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1173 "pp allow atom arr2" (pp ~allow:A1173.Allow.atom "{\"a\":1173}");
+  (* merge *)
+  p1173 "merge patch scalar over obj" (js1173 (A1173.merge_json (parse1173 {|{"a":1173}|}) (parse1173 {|{"a":{"b":2346}}|})));
+  p1173 "merge arr over arr" (js1173 (A1173.merge_json (parse1173 {|{"a":[1173]}|}) (parse1173 {|{"a":1173}|})));
+  p1173 "merge empty obj patch" (js1173 (A1173.merge_json (parse1173 {|{"a":1173}|}) (parse1173 {|{}|})));
+  p1173 "merge null base" (js1173 (A1173.merge_json Json.Null (parse1173 {|{"a":1173}|})));
+  p1173 "merge deep keep sibling" (js1173 (A1173.merge_json (parse1173 {|{"a":{"b":1173,"c":2346}}|}) (parse1173 {|{"a":{"c":3519}}|})));
+  p1173 "merge when in patch only" (js1173 (A1173.merge_json (parse1173 {|{"when":{"x":1173},"a":1173}|}) (parse1173 {|{"a":2346}|})));
+  p1173 "merge num base obj patch" (js1173 (A1173.merge_json (Json.String "s1173") (parse1173 {|{"a":1173}|})));
+  (* cost_matches *)
+  let cm w facts = match A1173.cost_matches (parse1173 w) facts with None -> "None" | Some v -> b1173 v in
+  p1173 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1173 "cm all both true" (cm {|{"all":[{"x":{"equals":1173}},{"y":{"equals":2346}}]}|} [("x",A1173.Fact_number 1173.);("y",A1173.Fact_number 1173.)]);
+  p1173 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1173}},{"y":{"equals":2346}}]}|} [("y",A1173.Fact_number 2346.)]);
+  p1173 "cm not missing" (cm {|{"not":{"x":{"equals":1173}}}|} [("x",A1173.Fact_number 1173.)]);
+  p1173 "cm not scalar" (cm {|{"not":"x1173"}|} []);
+  p1173 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1173.Fact_number 1173.)]);
+  p1173 "cm equals num vs str" (cm {|{"x":{"equals":1173}}|} [("x",A1173.Fact_string "1173")]);
+  p1173 "cm in nums" (cm {|{"x":{"in":[1173,2346]}}|} [("x",A1173.Fact_number 2346.)]);
+  p1173 "cm lt str bound" (cm {|{"x":{"lt":1173}}|} [("x",A1173.Fact_number 1173.)]);
+  p1173 "cm gte eq bound" (cm {|{"x":{"gte":2346}}|} [("x",A1173.Fact_number 1173.)]);
+  p1173 "cm lte over" (cm {|{"x":{"lte":2346}}|} [("x",A1173.Fact_number 2346.)]);
+  p1173 "cm unknown key cond" (cm {|{"x":{"neq":1173}}|} [("x",A1173.Fact_number 2346.)]);
+  (* override/factor *)
+  p1173 "override overrides null" (js1173 (A1173.cost_override (parse1173 {|{"price":1173,"overrides":null}|}) []));
+  p1173 "override string item" (js1173 (A1173.cost_override (parse1173 {|{"price":1173,"overrides":["x1173"]}|}) []));
+  p1173 "override no when match" (js1173 (A1173.cost_override (parse1173 {|{"price":1173,"overrides":[{"when":{"x":{"equals":1}},"price":2346},{"price":3519}]}|}) []));
+  p1173 "override when missing fact" (js1173 (A1173.cost_override (parse1173 {|{"price":1173,"overrides":[{"when":{"x":{"equals":1173}},"price":2346},{"price":3519}]}|}) []));
+  let cf f path = string_of_float (A1173.cost_factor_at (parse1173 f) path) in
+  p1173 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1173 "cf deep num" (cf {|{"a":{"b":2346}}|} ["a";"b"]);
+  p1173 "cf scalar mid path" (cf {|{"a":1173}|} ["a";"b"]);
+  p1173 "cf numeric string" (cf {|{"a":"x1173"}|} ["a"]);
+  p1173 "cf empty path obj" (cf {|1173|} []);
+  p1173 "cf arr leaf" (cf {|{"a":[1173,2346]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1173.estimate_cost (parse1173 cost) u facts) in
+  let u = A1173.empty_cost_usage in
+  p1173 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2346.; cache_read_input_tokens=Some 2346.} []);
+  p1173 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1173 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1173.; reasoning_tokens=Some 2346.} []);
+  p1173 "est websearch zero" (est {|{"webSearch":{"price":1173}}|} {u with web_searches=Some 2.} []);
+  p1173 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1173}]}|}
+    {u with input_tokens=Some 1173.} [("x",A1173.Fact_number 1.)]);
+  p1173 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1173}}}|} {u with media=[("audio","input",[("seconds",2346.)])]} []);
+  p1173 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1173000.; input_tokens=Some 2346.} []);
+  p1173 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1173.Fact_string s->s|A1173.Fact_number n->string_of_float n|A1173.Fact_bool x->b1173 x))
+    (A1173.cost_facts ~usage:usg ~body:(parse1173 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1173 "facts tier string" (facts {|{"service_tier":"flex1173","speed":"fast1173"}|} Turn.empty_usage None);
+  p1173 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1173 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2346.; cacheReadInputTokens=Some 2346.} None);
+  p1173 "trim no slash" (String.escaped (A1173.trim_base_url "http://h1173/api/"));
+  p1173 "trim empty" (String.escaped (A1173.trim_base_url "/"));
+  p1173 "encode reserved" (A1173.encode_uri_component "a+b=c&d");
+  p1173 "encode tilde bang" (A1173.encode_uri_component "!1173*()");
+  p1173 "encode space pct" (A1173.encode_uri_component "x@y:z1173");
+  List.iter (fun s -> p1173 ("valid2 "^s) (b1173 (A1173.valid_url s)))
+    ["http://h1173:80/x"; "wss://h/x1173"; "https://h/%2"; "http://h1173-";
+     "https://h/p#1173"; "http://[::1]"; "http://h:0"; "http://.h1173"];
+  p1173 "query append second" (A1173.apply_query "http://h/p#frag" [("z",["1173"])]);
+  p1173 "query empty val" (A1173.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1173 "query dup keys list" (A1173.apply_query "http://h/p?a=0" [("a",["1173";"2346"])]);
+  p1173 "query multi vals2" (A1173.apply_query "http://h/p" [("a",[]);("b",["1173"])]);
+  p1173 "render slash path" (match A1173.endpoint_render ~base_url:"http://h/api/" ~path:"v1173" () with Ok s->s|Error e->e);
+  p1173 "render query list" (match A1173.endpoint_render ~base_url:"http://h/" ~path:"/v1173" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1173 "render no base path" (match A1173.endpoint_render ~base_url:"" ~path:"/v1173" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1173.history_message = { role; content } in
+  let call id name ns pe = A1173.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1173.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1173.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1173.History_text t -> "text:"^t | A1173.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1173.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1173 r.result | A1173.History_file j -> "file:"^js1173 j) m.content)^"]") msgs) in
+  let txt v = parse1173 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1173 "norm call result same msg" (show (A1173.normalize_tool_history [msg "assistant" [A1173.History_text "first1173"]; msg "assistant" [call "c1173" "f1173" None false];
+    msg "tool" [res "c1173" "f1173" None false (txt "ok1173")]]));
+  p1173 "norm pe call only" (show (A1173.normalize_tool_history [msg "assistant" [call "1173" "h1173" (Some "ns1173") true]; msg "tool" [res "1173" "h1173" (Some "ns1173") true (txt "ok1173")]]));
+  p1173 "norm dup result" (show (A1173.normalize_tool_history [msg "assistant" [call "1173" "f" None false; call "2346" "g" None true];
+    msg "tool" [res "1173" "f" None false (txt "a1173"); res "2346" "g" None true (txt "dup1173")]]));
+  p1173 "norm system only" (show (A1173.normalize_tool_history [msg "system" [A1173.History_text "dev1173"]]));
+  p1173 "norm file part" (show (A1173.normalize_tool_history [msg "user" [A1173.History_file (parse1173 {|{"uri":"u1173.png","mime":"image/png"}|})]]));
+  p1173 "norm ns mismatch" (show (A1173.normalize_tool_history [msg "assistant" [call "1173" "f" (Some "a1173") false];
+    msg "tool" [res "1173" "f" None false (txt "x1173")]]));
+  p1173 "norm assistant mid" (show (A1173.normalize_tool_history [msg "assistant" [A1173.History_text "mid1173"]; msg "tool" [res "1173" "f" None false (txt "x1173")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1173.Fold_text t -> "T:"^t.text | A1173.Fold_reasoning r -> "R:"^r.text
+    | A1173.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1173.Fold_tool_result r -> "Res:"^r.id
+    | A1173.Fold_compaction c -> "Comp:"^c.provider) (A1173.fold_content st)) in
+  let fold evs = let st = A1173.fold_empty () in List.iter (fun e -> ignore (A1173.fold_reduce st e)) evs; st in
+  p1173 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1173";text="a1173";native=None};
+    Turn.Reasoning_delta{id="2346";text="r1173";native=None}; Turn.Text_delta{id="1173";text="b1173";native=None}]));
+  p1173 "fold complete stop" (match A1173.fold_complete (fold [Turn.Text_delta{id="1";text="yo1173";native=None};
+    Turn.Text_delta{id="1";text="more1173";native=None}]) with Some _ -> "some" | None -> "none");
+  p1173 "fold partial reasoning" (match A1173.partial_of_fold (fold [Turn.Reasoning_delta{id="1173";text="part1173";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1173 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1173a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1173b";name="g1173";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1173.fold_tool_call) -> c.id) (A1173.fold_tool_calls st)));
+  p1173 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1173 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1173";native=None}]));
+  p1173 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1173 = A1173.Auth in
+  p1173 "secret placeholder2" (b1173 (A1173.Secret.is_placeholder (A1173.Secret.make "placeholder1173")) ^ b1173 (A1173.Secret.is_placeholder (A1173.Secret.make ""))
+    ^ A1173.Secret.to_string (A1173.Secret.make "sk-1173") ^ js1173 (A1173.Secret.to_json (A1173.Secret.make "sk-1173")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1173.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1173 "auth get header exact" (match Au1173.get_header [("X-A","1173");("x-a","2346")] "x-a" with Some v -> v | None -> "none");
+  p1173 "auth set replace dup" (hdrs (Au1173.set_header [("X-A","1173");("x-a","2346")] "X-A" "3519"));
+  p1173 "auth remove exact" (hdrs (Au1173.remove_header [("X-A","1173");("X-B","2346")] "x-b"));
+  p1173 "auth bearer value" (apply (Au1173.bearer "tok1173") []);
+  p1173 "auth header empty name" (apply (Au1173.header "X-1173" "") []);
+  p1173 "auth api_key env first" (apply (Au1173.from_authentication ~env:(fun n -> if n="K2" then Some "v1173" else None) (Au1173.api_key ["K1";"K2"]) None) []);
+  p1173 "auth api_key env none" (apply (Au1173.from_authentication ~env:(fun _ -> Some "env1173") (Au1173.api_key ["K1173"]) None) []);
+  p1173 "auth api_key explicit none" (apply (Au1173.from_authentication ~env:(fun _ -> Some "env1173") (Au1173.api_key ["K"]) (Some (Some "tok1173"))) []);
+  p1173 "auth custom error" (apply (Au1173.custom (fun hs -> Ok hs)) [("a1173","b1173")]);
+  p1173 "auth and_then both ok" (apply (Au1173.and_then (Au1173.header "a" "1173") (Au1173.header "a" "2346")) []);
+  p1173 "auth or_else second" (apply (Au1173.or_else (Au1173.custom (fun _ -> Error (Au1173.missing "x1173"))) (Au1173.header "c" "2346")) []);
+  p1173 "auth to_ai_error named" (let (t,m) = Au1173.to_ai_error (Au1173.missing "K1173") in t^":"^m);
+  p1173 "auth config env set" (apply (Au1173.credential_bearer (Au1173.config ~env:(fun _ -> Some "env1173") "K1173")) []);
+  (* media *)
+  p1173 "kind forms4" (String.concat "," (List.map M1173.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1173 ("detect2 "^l) (match M1173.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1173","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1173 ("ext2 "^s) (match M1173.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1173 "filetype upper ext" (match M1173.file_media_type "junk1173" "photo1173.PNG" with Some t -> t | None -> "none");
+  p1173 "filetype dotfile" (match M1173.file_media_type "junk1173" "noext1173" with Some t -> t | None -> "none");
+  let asset a = a.M1173.media_type ^ "|" ^ (match a.M1173.source with M1173.Bytes r -> "bytes:"^hex1173 r.data | M1173.Base64 r -> "b64:"^r.data | M1173.Url r -> "url:"^r.url | M1173.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1173.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1173 ("dataurl4 "^s) (tryasset (fun () -> M1173.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1173 "parse data url b64" (match M1173.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1173 ("isb64d "^String.escaped s) (b1173 (M1173.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1173 ("decodeheadd "^String.escaped s) (hex1173 (M1173.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1173 "b64 encode3" (String.concat "," (List.map M1173.base64_encode [""; "a"; "ab"; "\x00\x01"; "2346"]));
+  p1173 "make string url" (tryasset (fun () -> M1173.make (M1173.String_input "https://h/x1173.jpg")));
+  p1173 "make bytes png" (tryasset (fun () -> M1173.make (M1173.Bytes_input "GIF89a1173")));
+  p1173 "image data url" (tryasset (fun () -> M1173.image (M1173.String_input "https://h/x1173.mp4")));
+  p1173 "inline bytes2" (match M1173.inline (M1173.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1173 "inline url" (match M1173.inline (M1173.url ~media_type:"video/mp4" "https://h/i1173.mp4") with Some _ -> "some" | None -> "none");
+  p1173 "is_image forms2" (String.concat "," (List.map (fun mt -> b1173 (M1173.is_image_asset (M1173.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1173 "source b64 json" (js1173 (M1173.source_to_json (M1173.Base64 {data="QQ==";media_type="image/gif"})));
+  p1173 "source ref json" (js1173 (M1173.source_to_json (M1173.Ref {provider="openai";id="f1173";media_type=Some "image/png"})));
+  p1173 "source of json ref" (match M1173.source_of_json (parse1173 {|{"type":"url","url":"https://h/z1173.png"}|}) with Some s -> js1173 (M1173.source_to_json s) | None -> "none");
+  p1173 "asset json plain" (js1173 (M1173.asset_to_json (M1173.bytes ~media_type:"image/gif" "GIF89a")));
+  p1173 "local https ok" (match M1173.local_file_rejection (M1173.url "file:///tmp/x1173.png") with Some m -> m | None -> "none");
+  p1173 "expires set" (fo1173 (M1173.expires_at (M1173.url ~expires_at:1173. "https://h/x")));
+  p1173 "from tool file https" (asset (M1173.from_tool_file ~uri:"https://h/t1173.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1173.No_explicit -> "none" | C1173.Explicit_all -> "all" | C1173.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1173 ("gateway4 "^s) (expl (C1173.gateway_cache s)))
+    ["anthropic/claude-1173"; "azure/gpt-1173"; "vertex/gemini-1173"; "cohere/x1173"; "xai/x1173"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1173.r_tools r.C1173.r_system
+    (match r.C1173.r_messages with None -> "none" | Some C1173.Latest_user_message -> "user" | Some C1173.Latest_assistant -> "asst" | Some (C1173.Tail n) -> "tail"^string_of_int n) in
+  p1173 "resolve object tail" (resolved (C1173.resolve (Some (C1173.Object {tools=Some true;system=Some true;messages=Some (Some (C1173.Tail 0));ttl=Some "1h"}))));
+  p1173 "resolve object none-msg" (resolved (C1173.resolve (Some (C1173.Object {tools=Some true;system=Some true;messages=Some (Some C1173.Latest_assistant);ttl=Some "24h"}))));
+  p1173 "resolve absent" (resolved (C1173.resolve None));
+  p1173 "select no-explicit auto" (resolved (C1173.select_policy C1173.No_explicit None));
+  p1173 "select targets auto2" (resolved (C1173.select_policy (C1173.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1173.part = { kind; cache } in
+  let hint ttl : C1173.hint = { ttl } in
+  let req tools system messages cache explicit : C1173.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1173:C1173.part) = p1173.kind^(match p1173.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1173.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1173.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1173.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1173.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1173.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1173.messages)^"]" in
+  let msgc role kinds : C1173.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1173 "cache auto tools sys" (showreq (C1173.apply (req [C1173.Tool{name="b1173";cache=None};C1173.Namespace{name="ns1173";tools=[C1173.Tool{name="a1173";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1173.Auto) C1173.Explicit_all)));
+  p1173 "cache manual tool hint2" (showreq (C1173.with_manual (req [C1173.Tool{name="t1173";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1173.Explicit_all)
+    {C1173.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1173 "cache manual mixed oob" (showreq (C1173.with_manual (req [] [] [] None C1173.Explicit_all)
+    {C1173.tool_hints=[(-1,hint None)];system_hints=[(1173,hint None)];message_hints=[((0,1173),hint None)]}));
+  p1173 "breakpoints cap0" (let bp = C1173.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1173.max_breakpoints);
+  p1173 "cache control hint5m" (let bp = C1173.new_breakpoints () in
+    match C1173.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1173 j | None -> "none");
+  p1173 "cache control drain" (let bp = C1173.new_breakpoints ~cap:2 () in
+    let first = C1173.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1173.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1173 "places none policy" (b1173 (C1173.places_markers (req [] [] [] None C1173.No_explicit)));
+  p1173 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1173 v) (C1173.openai_ttl_fields C1173.Explicit_all (Some (C1173.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1173 "manual of applied2" (let r = C1173.apply (req [C1173.Tool{name="t1173";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1173.Auto) C1173.Explicit_all) in
+    let m = C1173.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1173 "partial to json2" (js1173 (A1173.partial_to_json {A1173.text=""}));
+  p1173 "partial of json text" (match A1173.partial_of_json (parse1173 {|{"text":"hi1173"}|}) with Some x -> x.text | None -> "none");
+  p1173 "partial of json scalar" (match A1173.partial_of_json (parse1173 {|{"text":1173}|}) with Some x -> x.text | None -> "none");
+  p1173 "with partial set" (let e = {A1173.reason_tag="Y1173";message="m1173";partial=None} in
+    match (A1173.with_partial e (Some {A1173.text=""})).partial with Some x -> x.text | None -> "none");
+  p1173 "with partial keep" (let e = {A1173.reason_tag="Y1173";message="m1173";partial=Some {A1173.text=""}} in
+    match (A1173.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1173 = A1173.Extraction in
+  p1173 "ext consts2" (E1173.provider ^ "|" ^ E1173.route_name ^ "|" ^ string_of_int (List.length E1173.answer_types));
+  p1173 "ext endpoint plain" (E1173.endpoint_path "/a/b1173/" ^ "|" ^ E1173.endpoint_path "");
+  p1173 "ext body plain" (js1173 (E1173.body ~model_id:"m1173" ~input:"" ~fields:[] ()));
+  p1173 "ext validate bogus" (match E1173.validate_fields [("f1173", parse1173 {|{"type":"bogus1173"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1173 "ext is answer3" (String.concat "," (List.map (fun t -> b1173 (E1173.is_answer_type t)) ["boolean";"estimate";"bogus1173";""]));
+  let dec t s = match E1173.decode_answer t (parse1173 s) with Ok j -> js1173 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1173 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1173}|}); ("number",{|{"value":"1173"}|});
+     ("date",{|{"value":1173}|}); ("list",{|{"value":"x1173"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1173.decode_response ~fields (parse1173 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1173 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1173 u.inputTokens^"/"^fo1173 u.outputTokens^"/"^fo1173 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1173 "ext resp two fields" (resp [("f",parse1173 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1173"}}}}|});
+  p1173 "ext resp extra answer" (resp [("f",parse1173 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1173}}}}|});
+  p1173 "ext resp empty env" (resp [("f",parse1173 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1173 = A1173.Compaction in
+  p1173 "comp part full" (match Cp1173.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1173");("encrypted",Message.String "enc1173")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1173 "comp part summary only2" (match Cp1173.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1173")]) with
+    Some c -> c.provider | None -> "none");
+  p1173 "comp part null" (match Cp1173.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1173 "comp resp with usage" (match Cp1173.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1173 (u <> None) | None -> "none");
+  p1173 "comp resp scalar" (match Cp1173.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1173 "comp can forms2" (String.concat "," (List.map (fun m -> b1173 (Cp1173.can_compact ?mechanism:m Cp1173.no_compact_api))
+    [Some "endpoint"; Some "trigger1173"; Some ""]));
+  p1173 "comp unsupported trigger2" (match Cp1173.unsupported_compaction ~provider:"p1173" ~route:"r1173" ~mechanism:"endpoint1173" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1173 "comp unsupported endpoint2" (match Cp1173.unsupported_compaction ~provider:"p1173" ~route:"r1173" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1173 = A1173.Request_encoding in
+  p1173 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1173.of_string s with Some e -> Re1173.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1173 "enc threshold2" (string_of_int (Re1173.fast_gzip_threshold / 1173));
+  p1173 "enc headers gzip" (let (hs, body) = Re1173.headers ~encoding:Re1173.Zstd "hi1173" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1173 "enc compress small" (match Re1173.compress "x1173" (Some Re1173.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1173 "enc compress none enc" (match Re1173.compress "x1173" (Some Re1173.None_encoding) with Some _ -> "some" | None -> "none");
+  p1173 "enc decompress plain" (match Re1173.decompress Re1173.Gzip "not-gzip1173" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1173 = A1173.Route_adapter in
+  let proto : (Json.t, string, int) R1173.protocol = { id="p1173";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1173.http ~name:"n1173" ~kind:"k1173" ~protocol:proto ~path:"v1173" in
+  let model = { R1173.id="m1173"; provider="prov1173"; api } in
+  let reqh = R1173.request ~model:{model with api=R1173.with_base_url api "http://h/base1173/"} ~prompt:"hi1173" in
+  p1173 "route compile slash" (match R1173.compile reqh with Ok pr -> pr.url ^ " " ^ js1173 pr.body | Error e -> e.message);
+  p1173 "route terminal ok" (match R1173.require_terminal ~route:"r1173"
+      [Turn.Text_delta{id="1";text="hi1173";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1173 "route terminal no finish" (match R1173.require_terminal ~route:"r1173"
+      [Turn.Text_delta{id="1";text="hi1173";native=None}; Turn.Text_delta{id="2";text="more1173";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1173 "route stream empty" (match R1173.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1173 "route generate finish2" (match R1173.generate ~send:(fun ~url:_ ~body:_ -> "a1173\nb1173\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1173 = List.rev !collected1173 in
+   let slice1173 a1173 b1173 =
+     List.filteri (fun i1173 _ -> i1173 >= a1173 && i1173 < b1173) all1173
+   in
+   check "D1170 1 token sub sum"
+     (slice1173 0 8 =
+      [
+        "1173.";
+        "0.";
+        "nan";
+        "1172.5";
+        "0.";
+        "-inf";
+        "None";
+        "2347." ])
+   ;
+   check "D1170 2 visible tool-result"
+     (slice1173 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "3519.";
+        "{\"type\":\"error\",\"value\":\"e1173\"}";
+        "{\"type\":\"json\",\"value\":[1173]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1170 3 is-value sanitize"
+     (slice1173 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1170 4 sanitize json allow repair"
+     (slice1173 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1170 5 repair parse-partial"
+     (slice1173 32 40 =
+      [
+        "780d0a7931313733";
+        "0b1b";
+        "e29da4";
+        "\"a1173\239\191\189\"";
+        "{\"k1173\239\191\189\":\"v1173\"}";
+        "{\"a\":[{\"b1173\":[{\"c1173\":\"\239\191\1891173\"}]}]}";
+        "511 496 0 -1174 0 12 0 13";
+        "{\\\"i\\\":1173,}" ])
+   ;
+   check "D1170 6 parse-partial shapes"
+     (slice1173 40 48 =
+      [
+        "{'j':2346}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1173\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1173]";
+        "{}" ])
+   ;
+   check "D1170 7 parse-partial allow merge"
+     (slice1173 48 56 =
+      [
+        "\"x1173\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1173" ])
+   ;
+   check "D1170 8 merge cost-matches"
+     (slice1173 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1173\"";
+        "[1173]";
+        "{}";
+        "[1173e999]";
+        "[1173]";
+        "true";
+        "null" ])
+   ;
+   check "D1170 9 cost-matches ops"
+     (slice1173 64 72 =
+      [
+        "{\"a\":1173}";
+        "\"s1173\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1173}";
+        "{\"a\":{\"b\":2346}}";
+        "{\"a\":1173}" ])
+   ;
+   check "D1170 10 override factor"
+     (slice1173 72 80 =
+      [
+        "{\"a\":1173}";
+        "{\"a\":1173}";
+        "{\"a\":{\"b\":1173,\"c\":3519}}";
+        "{\"when\":{\"x\":1173},\"a\":2346}";
+        "{\"a\":1173}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1170 11 factor estimate"
+     (slice1173 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1170 12 estimate facts trim encode"
+     (slice1173 88 96 =
+      [
+        "false";
+        "{\"price\":1173,\"overrides\":null}";
+        "{\"price\":1173,\"overrides\":[\"x1173\"]}";
+        "{\"price\":1173,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2346},{\"price\":3519}]}";
+        "{\"price\":1173,\"overrides\":[{\"when\":{\"x\":{\"equals\":1173}},\"price\":2346},{\"price\":3519}]}";
+        "1.";
+        "2346.";
+        "1173." ])
+   ;
+   check "D1170 13 encode valid-url"
+     (slice1173 96 104 =
+      [
+        "1.";
+        "1173.";
+        "1.";
+        "0.";
+        "0.";
+        "2346.";
+        "2.346";
+        "2346." ])
+   ;
+   check "D1170 14 valid-url query endpoint"
+     (slice1173 104 112 =
+      [
+        "2751858.";
+        "1173.";
+        "inf";
+        "serviceTier=flex1173,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2346.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1173/api";
+        "" ])
+   ;
+   check "D1170 15 endpoint normalize"
+     (slice1173 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1173*()";
+        "x%40y%3Az1173";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1170 16 normalize fold"
+     (slice1173 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1173";
+        "http://h/p?b=";
+        "http://h/p?a=1173&a=2346";
+        "http://h/p?b=1173";
+        "http://h/apiv1173" ])
+   ;
+   check "D1170 17 fold secret auth"
+     (slice1173 128 136 =
+      [
+        "http://h/v1173?";
+        "InvalidRequest: Invalid request URL: /v1173";
+        "assistant:[text:first1173] | assistant:[call:c1173/f1173] | tool:[res:c1173/f1173={\"type\":\"text\",\"value\":\"ok1173\"}]";
+        "assistant:[call:1173/h1173] | tool:[res:1173/h1173={\"type\":\"text\",\"value\":\"ok1173\"}]";
+        "assistant:[call:1173/f,call:2346/g] | tool:[res:1173/f={\"type\":\"text\",\"value\":\"a1173\"},res:2346/g={\"type\":\"text\",\"value\":\"dup1173\"}]";
+        "system:[text:dev1173]";
+        "user:[file:{\"uri\":\"u1173.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1173/f] | tool:[res:1173/f={\"type\":\"text\",\"value\":\"x1173\"}]" ])
+   ;
+   check "D1170 18 auth headers api-key"
+     (slice1173 136 144 =
+      [
+        "assistant:[text:mid1173] | tool:[res:1173/f={\"type\":\"text\",\"value\":\"x1173\"}]";
+        "T:a1173b1173,R:r1173";
+        "none";
+        "None";
+        "t1173a,t1173b";
+        "";
+        "T:ab1173";
+        "R:r" ])
+   ;
+   check "D1170 19 auth custom media kind"
+     (slice1173 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1173";
+        "x-a=3519";
+        "X-A=1173";
+        "Ok authorization=Bearer tok1173";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1173";
+        "Ok authorization=Bearer env1173" ])
+   ;
+   check "D1170 20 media detect extension"
+     (slice1173 152 160 =
+      [
+        "Ok authorization=Bearer tok1173";
+        "Ok a1173=b1173";
+        "Ok a=2346";
+        "Ok c=2346";
+        "Authentication:Missing auth credential: K1173";
+        "Ok authorization=Bearer env1173";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1170 21 media data-url base64"
+     (slice1173 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1170 22 base64 make inline"
+     (slice1173 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1170 23 inline source asset"
+     (slice1173 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1170 24 asset gateway resolve"
+     (slice1173 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjM0Ng==";
+        "application/octet-stream|url:https://h/x1173.jpg";
+        "image/gif|bytes:47494638396131313733";
+        "application/octet-stream|url:https://h/x1173.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1170 25 resolve select cache"
+     (slice1173 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1173\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1173.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1173.";
+        "audio/mpeg|url:https://h/t1173.mp3";
+        "all" ])
+   ;
+   check "D1170 26 cache manual breakpoints"
+     (slice1173 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1170 27 breakpoints places partial"
+     (slice1173 208 216 =
+      [
+        "false true none";
+        "tools[b1173,ns1173(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1173] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1170 28 partial extraction"
+     (slice1173 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1173";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1170 29 extraction decode response"
+     (slice1173 224 232 =
+      [
+        "//a/b1173/|/";
+        "{\"model\":\"m1173\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1170 30 compaction encoding"
+     (slice1173 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1173\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1173/-";
+        "none";
+        "none" ])
+   ;
+   check "D1170 31 encoding route"
+     (slice1173 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1173";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1787";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1170 32 route terminal stream"
+     (slice1173 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1173/v1173 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
