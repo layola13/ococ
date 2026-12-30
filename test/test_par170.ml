@@ -108,6 +108,61 @@ let () =
   check "token empty wording"
     (contains response.body
        "Expected a string matching the RegExp ^[a-zA-Z0-9_-]+$");
+  (* query decode: name/ticket are scalars (protocol/groups/
+     mcp.ts McpClientQuery), so bracket keys and plain+bracket
+     mixes fail Expected string like a repeated key, on token
+     and client alike; ticket only exists in the client schema,
+     so a repeated ticket stays an ignored unknown key on
+     token. Bracket-only name is not Missing key. *)
+  List.iter
+    (fun (label, method_, path) ->
+      let response = call method_ path ~body:"{}" () in
+      check (label ^ " status") (response.status = 400);
+      check (label ^ " wording")
+        (contains response.body "Expected string"
+        && contains response.body {|"kind":"Query"|}
+        && not (contains response.body "Missing key")))
+    [
+      ("token name[]", "POST", "/api/experimental/client-mcp/token?name[]=x");
+      ( "token name[foo]",
+        "POST",
+        "/api/experimental/client-mcp/token?name[foo]=x" );
+      ( "token name[a][b]",
+        "POST",
+        "/api/experimental/client-mcp/token?name[a][b]=x" );
+      ( "token plain+bracket",
+        "POST",
+        "/api/experimental/client-mcp/token?name=demo&name[]=x" );
+      ( "token pct bracket",
+        "POST",
+        "/api/experimental/client-mcp/token?name%5B%5D=x" );
+      ("client name[]", "GET", "/api/experimental/client-mcp?name[]=x");
+      ( "client plain+bracket",
+        "GET",
+        "/api/experimental/client-mcp?name=demo&name[]=x" );
+      ( "client dup ticket",
+        "GET",
+        "/api/experimental/client-mcp?name=demo&ticket=a&ticket=b" );
+      ( "client ticket[]",
+        "GET",
+        "/api/experimental/client-mcp?name=demo&ticket[]=a" );
+      ( "client ticket plain+bracket",
+        "GET",
+        "/api/experimental/client-mcp?name=demo&ticket=a&ticket[]=b" );
+    ];
+  (* name decodes before ticket: bracket name beats dup ticket *)
+  let response =
+    call "GET" "/api/experimental/client-mcp?name[]=x&ticket=a&ticket=b" ()
+  in
+  check "client name before ticket"
+    (response.status = 400 && contains response.body {|\"name\"|});
+  (* ticket unknown on token: repeated ticket does not fail
+     decode (the 403 gate answers instead, no ticket header) *)
+  let response =
+    call "POST" "/api/experimental/client-mcp/token?name=demo&ticket=a&ticket=b"
+      ~body:"{}" ()
+  in
+  check "token dup ticket ignored" (response.status = 403);
   (* app sessionID prefix decode before the apps gate *)
   List.iter
     (fun (label, path, body) ->

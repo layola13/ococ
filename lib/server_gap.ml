@@ -2999,14 +2999,35 @@ let connect_mcp_client state ~password request fd =
               ("kind", Json.String "Query");
             ]))
   in
+  (* Bracket keys (name[]=, ticket[foo]=, plain+bracket mixes)
+     decode a scalar field as an array/object, same convention
+     as pv_validate's q_scalar. Query keys arrive
+     percent-decoded, so encoded brackets land here too. *)
+  let bracket_key name =
+    let prefix = name ^ "[" in
+    List.exists
+      (fun (key, _) ->
+        String.length key > String.length prefix
+        && String.sub key 0 (String.length prefix) = prefix
+        && key.[String.length key - 1] = ']')
+      request.query
+  in
+  let repeated name =
+    List.length (List.filter (fun (n, _) -> n = name) request.query) > 1
+  in
   if
     ticket = None
     && password <> None
     && not (Http_server.authorized ?password request)
   then Error (Http_server.unauthorized request)
-  else if
-    List.length (List.filter (fun (n, _) -> n = "name") request.query) > 1
-  then name_error "Expected string\n  at [\"name\"]"
+  else if List.mem_assoc "location" request.query then
+    (* McpClientQuery field order: location (object) decodes
+       before name/ticket; a bare scalar location= fails
+       Expected object, like the generic location layer on the
+       non-socket operations. *)
+    name_error "Expected object\n  at [\"location\"]"
+  else if repeated "name" || bracket_key "name" then
+    name_error "Expected string\n  at [\"name\"]"
   else
     match Http_server.query_param request "name" with
     | None -> name_error "Missing key\n  at [\"name\"]"
@@ -3022,7 +3043,11 @@ let connect_mcp_client state ~password request fd =
         name_error
           "Expected a string matching the RegExp ^[a-zA-Z0-9_-]+$\n  at [\"name\"]"
     | Some name ->
-        if not (Pty_socket.origin_allowed request) then
+        if repeated "ticket" || bracket_key "ticket" then
+          (* ticket is the last McpClientQuery field: its scalar
+             decode fails before the origin/ticket gates. *)
+          name_error "Expected string\n  at [\"ticket\"]"
+        else if not (Pty_socket.origin_allowed request) then
           Error (ws_empty 403)
         else
           let directory = ws_directory state request in
@@ -13085,7 +13110,16 @@ let pv_validate operation (request : Http_server.request) params =
             pv_req_string p "name";
             pv_json_record ~null_ok:true p "arguments" ])
   | "experimental.mcp.clientToken" | "experimental.mcp.client" -> (
-      match q_dup "name" with
+      (* McpClientQuery (protocol/groups/mcp.ts) in schema field
+         order: location (generic layer), then name required
+         pattern String, then -- client only -- ticket optional
+         String. Both scalars on the wire, so a repeated or
+         bracket key (name[]=, name[foo]=, plain+bracket mixes)
+         decodes as an array/object and fails Expected string
+         before the handler, same wording as the duplicate-key
+         case. ticket is not in the clientToken schema, so it
+         stays an ignored unknown key there. *)
+      match q_scalar "name" "string" with
       | Some _ as dup -> dup
       | None -> (
       match q "name" with
@@ -13098,7 +13132,10 @@ let pv_validate operation (request : Http_server.request) params =
                     (c >= 'a' && c <= 'z')
                     || (c >= 'A' && c <= 'Z')
                     || (c >= '0' && c <= '9') || c = '_' || c = '-')
-                  name -> None
+                  name ->
+          if operation = "experimental.mcp.client" then
+            q_scalar "ticket" "string"
+          else None
       | Some _ ->
           Some
             (pv_kind_error "Query"
