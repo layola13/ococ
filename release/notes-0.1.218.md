@@ -32,3 +32,5 @@ Contents otherwise identical to 0.1.217. Lite content stays the
 Re-run after this release:
   curl -fsSL https://raw.githubusercontent.com/layola13/ococ/main/install.sh | bash
 or download install.sh from this release and `bash install.sh`.
+
+Trigger: notes-path push (API tags do not fire workflows).

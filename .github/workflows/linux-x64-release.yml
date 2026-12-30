@@ -21,6 +21,10 @@ on:
         default: 'true'
   push:
     tags: ['v2.6.6-0.1.*']
+    # API-created tags (fine-token helper) do not trigger workflows;
+    # a bump commit adding release/notes-<ver>.md on main does.
+    branches: [main]
+    paths: ['release/notes-0.1.*.md']
 permissions:
   contents: write
 jobs:
