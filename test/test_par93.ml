@@ -265,6 +265,46 @@ let () =
       "subpath"; "cursor" ];
   let r = call "/api/session?bogus=1&bogus=2&limit=1" in
   check "unknown params ignored" (r.Http_server.status = 200);
+  (* Bracket forms nest in ParsedSearchParams: every SessionsQuery
+     field is a scalar string, so field[]= / field[foo]= decodes
+     as array/object and fails Expected string at that field, in
+     schema field order; unknown bracket keys stay excess. *)
+  List.iter
+    (fun (path, field) ->
+      let r = call path in
+      check ("bracket " ^ path)
+        (r.Http_server.status = 400
+        && contains r.Http_server.body
+             (Printf.sprintf "Expected string\\n  at [\\\"%s\\\"]" field)))
+    [
+      ("/api/session?limit[]=1", "limit");
+      ("/api/session?limit[0]=1", "limit");
+      ("/api/session?limit[foo]=1", "limit");
+      ("/api/session?limit%5B%5D=1", "limit");
+      ("/api/session?limit=5&limit[]=6", "limit");
+      ("/api/session?order[]=asc", "order");
+      ("/api/session?order=asc&order[foo]=desc", "order");
+      ("/api/session?search[foo]=x", "search");
+      ("/api/session?parentID[]=null", "parentID");
+      ("/api/session?archived[0]=true", "archived");
+      ("/api/session?directory[]=/tmp", "directory");
+      ("/api/session?project[foo]=p", "project");
+      ("/api/session?subpath[]=x", "subpath");
+      ("/api/session?cursor[]=x", "cursor");
+      (* field order: earlier scalar value errors beat later
+         brackets, earlier brackets beat later value errors and
+         the cursor parse *)
+      ("/api/session?search[]=x&parentID=bogus", "search");
+      ("/api/session?directory[]=x&cursor=garbage", "directory");
+    ];
+  let r = call "/api/session?limit=abc&order[]=asc" in
+  check "limit value before order bracket"
+    (contains r.Http_server.body "Expected an integer");
+  let r = call "/api/session?order=bogus&search[]=x" in
+  check "order value before search bracket"
+    (contains r.Http_server.body "[\\\"order\\\"]");
+  let r = call "/api/session?foo[]=1&foo[bar]=2&location=scalar" in
+  check "unknown bracket keys ignored" (r.Http_server.status = 200);
   let r = call "/api/session?limit=0&archived=yes" in
   check "limit validated before archived"
     (contains r.Http_server.body "[\\\"limit\\\"]");

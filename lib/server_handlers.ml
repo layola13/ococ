@@ -736,10 +736,25 @@ let session_list ctx request =
      parentID, archived, directory, project, subpath, cursor -- so
      an invalid filter is a 400 even beside a cursor that would
      make the handler ignore it, and a repeated parameter decodes
-     as an array where a string is expected. *)
+     as an array where a string is expected. Every field is a
+     scalar string on the wire (limit NumberFromString, order and
+     archived literal unions, parentID a ses-prefixed string), so
+     the bracket forms ParsedSearchParams nests -- limit[]=1,
+     order[foo]=asc, plain+bracket mixes -- decode the field as
+     an array/object and fail the same way at that field, in
+     field order (same family as model.list types brackets). *)
   let q name = Http_server.query_param request name in
+  let q_bracket name =
+    let prefix = name ^ "[" in
+    List.exists
+      (fun (key, _) ->
+        String.length key > String.length prefix
+        && String.sub key 0 (String.length prefix) = prefix
+        && key.[String.length key - 1] = ']')
+      request.Http_server.query
+  in
   let q_dup name =
-    if duplicate_query request name then
+    if duplicate_query request name || q_bracket name then
       Error
         (kind_error "Query"
            (Printf.sprintf "Expected string\n  at [%S]" name))
