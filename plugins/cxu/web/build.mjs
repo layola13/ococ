@@ -100,6 +100,11 @@ const common = {
   platform: "browser",
   target: "es2022",
   format: "iife",
+  // Copied sources use the automatic JSX runtime (tsconfig jsx: react-jsx)
+  // and most .tsx files do not import React. esbuild defaults to the
+  // classic transform, which emits bare React.createElement and crashes
+  // at boot with "React is not defined" (0.1.233).
+  jsx: "automatic",
   write: false,
   outdir: join(webRoot, "dist"),
   charset: "utf8",
