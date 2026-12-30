@@ -5422,6 +5422,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          inserted literally at the filter cursor -- a pasted
          newline must not submit the prompt or select *)
       let pasting = ref false in
+      let prompt_pristine =
+        ref
+          (request.kind = "prompt"
+           && Option.value request.value ~default:"" <> "")
+      in
       let paste_buffer = Buffer.create 256 in
       let insert_paste dialog text =
         let text =
@@ -5742,6 +5747,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     ]
                 else Json.Null
             | _ ->
+                let dialog =
+                  match key with
+                  | Tui_dialog.Char _ when !prompt_pristine ->
+                      prompt_pristine := false;
+                      { dialog with Tui_dialog.filter = ""; filter_cursor = 0 }
+                  | _ ->
+                      prompt_pristine := false;
+                      dialog
+                in
                 let dialog, action =
                   Tui_dialog.step_bound (!state).screens.keybinds
                     (Tui_app.event_key_string event) dialog key
