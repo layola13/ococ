@@ -16,6 +16,11 @@
      400 InvalidRequestError kind Query before payload decode.
      Credential operations have no location query and ignore
      it, as before.
+   - The gap pv_validate duplicate of that branch only knew
+     the bare scalar; the bracket forms the generic location
+     layer rejects (location[], location[directory][]) still
+     passed on integration operations through this entry.
+     Synced to the same LocationQuery shapes/wording.
    - /auth/connect/<code>/ (trailing slashes) answered bare
      404 when authorized; the original router still matches
      server.connect and redeems the code, while the pairing
@@ -104,6 +109,60 @@ let () =
   check "object location ok" (ok.status = 200);
   let cred = call "GET" "/api/credential?location=/tmp" in
   check "credential scalar location ignored" (cred.status = 200);
+  (* bracket location forms on the gap pv_validate duplicate
+     branch, synced with the generic location layer (par196):
+     location[]/location[0] fail Expected object at
+     ["location"]; location[directory][]/[x] and plain+bracket
+     mixes fail Expected string at ["location"]["directory"],
+     before payload decode; repeated plain, unknown subkeys
+     and credential bracket forms still pass. *)
+  let obj_w = "Expected object\\n  at [\\\"location\\\"]" in
+  let dir_w = "Expected string\\n  at [\\\"location\\\"][\\\"directory\\\"]" in
+  let rejected wording (method_, path, body) =
+    let resp = call ~body method_ path in
+    check ("bracket location 400 " ^ path)
+      (resp.status = 400 && contains resp.body wording
+      && contains resp.body "\"kind\":\"Query\"")
+  in
+  List.iter (rejected obj_w)
+    [ ("GET", "/api/integration?location[]=/tmp", "");
+      ("GET", "/api/integration/anthropic?location[0]=/tmp", "");
+      ("POST", "/api/integration/anthropic/connect/key?location[1]=/tmp",
+       "{\"key\":\"sk-a\"}");
+      ("GET", "/api/integration/anthropic/connect/oauth/att-x?location[]=/tmp", "");
+      ("POST", "/api/experimental/integration/wellknown?location[]=/tmp",
+       "{\"url\":\"http://127.0.0.1:9/x\"}");
+      (* outer array beats nested directory *)
+      ("GET", "/api/integration?location[]=/tmp&location[directory][]=/tmp", "");
+      (* encoded brackets *)
+      ("GET", "/api/integration/anthropic?location%5B%5D=/tmp", "");
+      (* query beats payload decode *)
+      ("POST", "/api/integration/anthropic/connect/key?location[]=/tmp", "{}") ];
+  List.iter (rejected dir_w)
+    [ ("GET", "/api/integration?location[directory][]=/tmp", "");
+      ("GET", "/api/integration/anthropic?location[directory][x]=/tmp", "");
+      ("POST",
+       "/api/integration/anthropic/connect/key?location[directory]=/tmp&location[directory][]=/etc",
+       "{\"key\":\"sk-a\"}");
+      ("DELETE",
+       "/api/integration/anthropic/connect/command/att-x?location[directory][0]=/tmp",
+       "");
+      ("POST", "/api/experimental/integration/wellknown?location[directory][]=/tmp",
+       "{\"url\":\"http://127.0.0.1:9/x\"}");
+      ("GET", "/api/integration?location%5Bdirectory%5D%5B%5D=/tmp", "") ];
+  List.iter
+    (fun (method_, path, body) ->
+      let resp = call ~body method_ path in
+      check ("bracket location ok " ^ path) (resp.status = 200))
+    [ ("GET", "/api/integration/anthropic?location[directory]=", "");
+      ("GET",
+       "/api/integration/anthropic?location[directory]=&location[directory]=/etc",
+       "");
+      ("GET", "/api/integration/anthropic?location[workspaceID]=ws1", "");
+      ("GET", "/api/integration/anthropic?location[workspaceID][]=ws1", "");
+      ("GET", "/api/integration/anthropic?location[unknown][x]=1", "");
+      ("GET", "/api/credential?location[]=/tmp", "");
+      ("GET", "/api/credential?location[directory][]=/tmp", "") ];
   (* pairing connect trailing slash *)
   let pair = call ~body:"{}" "POST" "/api/pair" in
   check "pair issued" (pair.status = 200);

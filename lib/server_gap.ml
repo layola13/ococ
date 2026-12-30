@@ -12881,28 +12881,88 @@ let pv_validate operation (request : Http_server.request) params =
                segment <> "" && strict_decode_uri segment = None)
     | _ -> false
   in
+  (* Integration query schema (LocationQuery,
+     protocol/groups/location.ts): location is an optional
+     object whose only field is directory, an optional String.
+     This duplicate branch stays in sync with the generic
+     location layer in server_handlers: a bare scalar
+     location=... and the array bracket forms
+     location[]=/location[0]= fail Expected object at
+     ["location"], while location[directory][]=/
+     location[directory][x]= and plain+bracket mixes fail
+     Expected string at ["location"]["directory"], before
+     payload/handler, on every integration operation including
+     wellknown (par195 dual-serve for the scalar; bracket
+     wording by the same schema, as in the location layer).
+     Repeated plain location[directory] stays first-wins and
+     unknown subkeys (workspaceID, bracket or not) are excess
+     properties. Credential operations have no location query
+     and ignore all forms. Outer shape first; query keys
+     arrive percent-decoded, so encoded brackets land here. *)
+  let integration_location_error =
+    if
+      match operation with
+      | "integration.list" | "integration.get"
+      | "integration.connect.key" | "integration.connect.external"
+      | "integration.oauth.connect" | "integration.oauth.status"
+      | "integration.oauth.complete" | "integration.oauth.cancel"
+      | "integration.command.connect" | "integration.command.status"
+      | "integration.command.cancel"
+      | "experimental.integration.wellknown.add" -> true
+      | _ -> false
+    then
+      let location_shape key =
+        if key = "location" then `Object
+        else if
+          String.length key > 9
+          && String.sub key 0 9 = "location["
+        then
+          match String.index_from_opt key 9 ']' with
+          | None -> `Ignore
+          | Some close ->
+              let inner = String.sub key 9 (close - 9) in
+              let rest =
+                String.sub key (close + 1)
+                  (String.length key - close - 1)
+              in
+              if
+                rest = ""
+                && (inner = ""
+                   || String.for_all
+                        (fun c -> c >= '0' && c <= '9')
+                        inner)
+              then `Object
+              else if
+                inner = "directory" && String.length rest >= 2
+                && rest.[0] = '['
+                && rest.[String.length rest - 1] = ']'
+              then `Directory
+              else `Ignore
+        else `Ignore
+      in
+      if
+        List.exists
+          (fun (key, _) -> location_shape key = `Object)
+          request.query
+      then
+        Some
+          (pv_kind_error "Query"
+             "Expected object\n  at [\"location\"]")
+      else if
+        List.exists
+          (fun (key, _) -> location_shape key = `Directory)
+          request.query
+      then
+        Some
+          (pv_kind_error "Query"
+             "Expected string\n  at [\"location\"][\"directory\"]")
+      else None
+    else None
+  in
   if mcp_bad_segment || project_bad_segment || auth_bad_segment then
     Some { Http_server.status = 404; headers = []; body = "" }
-  else if
-    (* Integration query schema: location is an object
-       (location[directory]=...); a bare scalar location=...
-       fails query decode before payload/handler, on every
-       integration operation including wellknown (par195
-       dual-serve). Credential operations have no location
-       query and ignore it. *)
-    (match operation with
-     | "integration.list" | "integration.get"
-     | "integration.connect.key" | "integration.connect.external"
-     | "integration.oauth.connect" | "integration.oauth.status"
-     | "integration.oauth.complete" | "integration.oauth.cancel"
-     | "integration.command.connect" | "integration.command.status"
-     | "integration.command.cancel"
-     | "experimental.integration.wellknown.add" -> true
-     | _ -> false)
-    && List.mem_assoc "location" request.query
-  then
-    Some
-      (pv_kind_error "Query" "Expected object\n  at [\"location\"]")
+  else if integration_location_error <> None then
+    integration_location_error
   else
   let with_payload checks =
     match pv_payload request with
