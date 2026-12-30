@@ -3774,6 +3774,49 @@ fn hs_port_of_socket(host: &HsHost, fd: i64) -> i64 {
 }
 
 fn hs_accept_one(host: &HsHost, password: Option<Str>, listener: i64) -> bool {
+    let lidx: i64 = hs_fd_index(host, listener);
+    if lidx >= 0 && host.fds[lidx].real_handle != 0 {
+        let stream: u64 = 0;
+        let astatus: i32 = sa_std_net_tcp_accept(host.fds[lidx].real_handle, &stream);
+        if astatus != 0 { return false; };
+        let client: i64 = host.next_fd_id;
+        host.next_fd_id = client + 1;
+        host.fds.push(HsFd {
+            id: client, events: Vec::new(), next_event: 0, now_ms: 0,
+            writes: Vec::new(), write_fail: false, closed: false,
+            port: 0, is_listener: false, real_handle: stream
+        });
+        let cidx: i64 = hs_fd_index(host, client);
+        let reading: bool = true;
+        while reading {
+            let raw: Vec<u8> = Vec::new();
+            let zi: i64 = 0;
+            while zi < 8192 { raw.push(0); zi = zi + 1; }
+            let buf: Str = str_from_vec(raw);
+            let got: u64 = 0;
+            let rstatus: i32 = sa_std_net_tcp_stream_read(stream, buf.ptr as ptr, 8192, &got);
+            if rstatus != 0 || got == 0 {
+                host.fds[cidx].events.push(HsFdEvent { at_ms: 0, kind: 1, data: hs_s(""), offset: 0, gate: 0 });
+                reading = false;
+            } else {
+                let chunk: Str = Str { ptr: buf.ptr, len: got };
+                host.fds[cidx].events.push(HsFdEvent { at_ms: 0, kind: 0, data: chunk, offset: 0, gate: 0 });
+                if got < 8192 {
+                    host.fds[cidx].events.push(HsFdEvent { at_ms: 0, kind: 1, data: hs_s(""), offset: 0, gate: 0 });
+                    reading = false;
+                };
+            };
+        }
+        hs_handle_client(host, password, client);
+        let wi: i64 = 0;
+        while wi < len(host.fds[cidx].writes) {
+            let out: Str = host.fds[cidx].writes[wi];
+            let written: u64 = 0;
+            let _wstatus: i32 = sa_std_net_tcp_stream_write(stream, out.ptr as ptr, out.len, &written);
+            wi = wi + 1;
+        }
+        return true;
+    };
     if len(host.accept_queue) == 0 { return false; };
     let client: i64 = host.accept_queue[0];
     let i: i64 = 0;
