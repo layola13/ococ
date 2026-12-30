@@ -40709,7 +40709,7 @@ let () =
    let slice1173 a1173 b1173 =
      List.filteri (fun i1173 _ -> i1173 >= a1173 && i1173 < b1173) all1173
    in
-   check "D1170 1 token sub sum"
+   check "D1173 1 token sub sum"
      (slice1173 0 8 =
       [
         "1173.";
@@ -40721,7 +40721,7 @@ let () =
         "None";
         "2347." ])
    ;
-   check "D1170 2 visible tool-result"
+   check "D1173 2 visible tool-result"
      (slice1173 8 16 =
       [
         "0.";
@@ -40733,7 +40733,7 @@ let () =
         "{\"type\":\"text\",\"value\":false}";
         "{\"type\":\"JSON\",\"value\":{}}" ])
    ;
-   check "D1170 3 is-value sanitize"
+   check "D1173 3 is-value sanitize"
      (slice1173 16 24 =
       [
         "false";
@@ -40745,7 +40745,7 @@ let () =
         "false";
         "false" ])
    ;
-   check "D1170 4 sanitize json allow repair"
+   check "D1173 4 sanitize json allow repair"
      (slice1173 24 32 =
       [
         "false";
@@ -40757,7 +40757,7 @@ let () =
         "f0908080";
         "61efbfbdefbfbd62" ])
    ;
-   check "D1170 5 repair parse-partial"
+   check "D1173 5 repair parse-partial"
      (slice1173 32 40 =
       [
         "780d0a7931313733";
@@ -40769,7 +40769,7 @@ let () =
         "511 496 0 -1174 0 12 0 13";
         "{\\\"i\\\":1173,}" ])
    ;
-   check "D1170 6 parse-partial shapes"
+   check "D1173 6 parse-partial shapes"
      (slice1173 40 48 =
       [
         "{'j':2346}";
@@ -40781,7 +40781,7 @@ let () =
         "[1173]";
         "{}" ])
    ;
-   check "D1170 7 parse-partial allow merge"
+   check "D1173 7 parse-partial allow merge"
      (slice1173 48 56 =
       [
         "\"x1173\"";
@@ -40793,7 +40793,7 @@ let () =
         "Malformed:invalid number at position 0";
         "1173" ])
    ;
-   check "D1170 8 merge cost-matches"
+   check "D1173 8 merge cost-matches"
      (slice1173 56 64 =
       [
         "Malformed:invalid number at position 0";
@@ -40805,7 +40805,7 @@ let () =
         "true";
         "null" ])
    ;
-   check "D1170 9 cost-matches ops"
+   check "D1173 9 cost-matches ops"
      (slice1173 64 72 =
       [
         "{\"a\":1173}";
@@ -40817,7 +40817,7 @@ let () =
         "{\"a\":{\"b\":2346}}";
         "{\"a\":1173}" ])
    ;
-   check "D1170 10 override factor"
+   check "D1173 10 override factor"
      (slice1173 72 80 =
       [
         "{\"a\":1173}";
@@ -40829,7 +40829,7 @@ let () =
         "false";
         "None" ])
    ;
-   check "D1170 11 factor estimate"
+   check "D1173 11 factor estimate"
      (slice1173 80 88 =
       [
         "false";
@@ -40841,7 +40841,7 @@ let () =
         "false";
         "true" ])
    ;
-   check "D1170 12 estimate facts trim encode"
+   check "D1173 12 estimate facts trim encode"
      (slice1173 88 96 =
       [
         "false";
@@ -40853,7 +40853,7 @@ let () =
         "2346.";
         "1173." ])
    ;
-   check "D1170 13 encode valid-url"
+   check "D1173 13 encode valid-url"
      (slice1173 96 104 =
       [
         "1.";
@@ -40865,7 +40865,7 @@ let () =
         "2.346";
         "2346." ])
    ;
-   check "D1170 14 valid-url query endpoint"
+   check "D1173 14 valid-url query endpoint"
      (slice1173 104 112 =
       [
         "2751858.";
@@ -40877,7 +40877,7 @@ let () =
         "http://h1173/api";
         "" ])
    ;
-   check "D1170 15 endpoint normalize"
+   check "D1173 15 endpoint normalize"
      (slice1173 112 120 =
       [
         "a%2Bb%3Dc%26d";
@@ -40889,7 +40889,7 @@ let () =
         "true";
         "true" ])
    ;
-   check "D1170 16 normalize fold"
+   check "D1173 16 normalize fold"
      (slice1173 120 128 =
       [
         "true";
@@ -40901,7 +40901,7 @@ let () =
         "http://h/p?b=1173";
         "http://h/apiv1173" ])
    ;
-   check "D1170 17 fold secret auth"
+   check "D1173 17 fold secret auth"
      (slice1173 128 136 =
       [
         "http://h/v1173?";
@@ -40913,7 +40913,7 @@ let () =
         "user:[file:{\"uri\":\"u1173.png\",\"mime\":\"image/png\"}]";
         "assistant:[call:1173/f] | tool:[res:1173/f={\"type\":\"text\",\"value\":\"x1173\"}]" ])
    ;
-   check "D1170 18 auth headers api-key"
+   check "D1173 18 auth headers api-key"
      (slice1173 136 144 =
       [
         "assistant:[text:mid1173] | tool:[res:1173/f={\"type\":\"text\",\"value\":\"x1173\"}]";
@@ -40925,7 +40925,7 @@ let () =
         "T:ab1173";
         "R:r" ])
    ;
-   check "D1170 19 auth custom media kind"
+   check "D1173 19 auth custom media kind"
      (slice1173 144 152 =
       [
         "falsefalse<redacted>\"<redacted>\"";
@@ -40937,7 +40937,7 @@ let () =
         "Ok authorization=Bearer v1173";
         "Ok authorization=Bearer env1173" ])
    ;
-   check "D1170 20 media detect extension"
+   check "D1173 20 media detect extension"
      (slice1173 152 160 =
       [
         "Ok authorization=Bearer tok1173";
@@ -40949,7 +40949,7 @@ let () =
         "image,audio,video,other,document,image";
         "image/gif" ])
    ;
-   check "D1170 21 media data-url base64"
+   check "D1173 21 media data-url base64"
      (slice1173 160 168 =
       [
         "audio/wav";
@@ -40961,7 +40961,7 @@ let () =
         "webm";
         "txt" ])
    ;
-   check "D1170 22 base64 make inline"
+   check "D1173 22 base64 make inline"
      (slice1173 168 176 =
       [
         "gif";
@@ -40973,7 +40973,7 @@ let () =
         "Invalid:Media data URLs must contain a MIME type and base64 data";
         "image/gif|b64:R0lG" ])
    ;
-   check "D1170 23 inline source asset"
+   check "D1173 23 inline source asset"
      (slice1173 176 184 =
       [
         "true";
@@ -40985,7 +40985,7 @@ let () =
         "ffff";
         "41424344" ])
    ;
-   check "D1170 24 asset gateway resolve"
+   check "D1173 24 asset gateway resolve"
      (slice1173 184 192 =
       [
         "";
@@ -40997,7 +40997,7 @@ let () =
         "none";
         "true,false,true,false" ])
    ;
-   check "D1170 25 resolve select cache"
+   check "D1173 25 resolve select cache"
      (slice1173 192 200 =
       [
         "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
@@ -41009,7 +41009,7 @@ let () =
         "audio/mpeg|url:https://h/t1173.mp3";
         "all" ])
    ;
-   check "D1170 26 cache manual breakpoints"
+   check "D1173 26 cache manual breakpoints"
      (slice1173 200 208 =
       [
         "none";
@@ -41021,7 +41021,7 @@ let () =
         "true true tail1";
         "false false none" ])
    ;
-   check "D1170 27 breakpoints places partial"
+   check "D1173 27 breakpoints places partial"
      (slice1173 208 216 =
       [
         "false true none";
@@ -41033,7 +41033,7 @@ let () =
         "none/none";
         "false" ])
    ;
-   check "D1170 28 partial extraction"
+   check "D1173 28 partial extraction"
      (slice1173 216 224 =
       [
         "";
@@ -41045,7 +41045,7 @@ let () =
         "";
         "cloudflare-workers-ai|Cloudflare Run|9" ])
    ;
-   check "D1170 29 extraction decode response"
+   check "D1173 29 extraction decode response"
      (slice1173 224 232 =
       [
         "//a/b1173/|/";
@@ -41057,7 +41057,7 @@ let () =
         "Error";
         "Error" ])
    ;
-   check "D1170 30 compaction encoding"
+   check "D1173 30 compaction encoding"
      (slice1173 232 240 =
       [
         "Error";
@@ -41069,7 +41069,7 @@ let () =
         "none";
         "none" ])
    ;
-   check "D1170 31 encoding route"
+   check "D1173 31 encoding route"
      (slice1173 240 248 =
       [
         "0/true";
@@ -41081,7 +41081,7 @@ let () =
         "1787";
         "content-type=application/json,content-encoding=zstd|19" ])
    ;
-   check "D1170 32 route terminal stream"
+   check "D1173 32 route terminal stream"
      (slice1173 248 256 =
       [
         "25";
