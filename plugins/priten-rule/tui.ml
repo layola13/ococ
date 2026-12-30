@@ -442,7 +442,7 @@ and panel () =
     else Priten_common.tr "statusOff" "Status: off"
   in
   match
-    dialog_select
+    dialog_select ~current:1
       ~title:(Priten_common.tr "title" "priten auto · auto follow-up")
       [
         opt
@@ -483,8 +483,7 @@ and panel () =
         opt (Priten_common.tr "about" "About auto follow-up");
       ]
   with
-  | Some 0 -> panel ()
-  | Some 1 -> (
+  | Some 0 | Some 1 -> (
       (* List first (user 2026-12-29), same picker as
          /cxu-save: existing models grouped by provider with
          filter search; custom entry is the first row. *)
@@ -572,7 +571,14 @@ let command input =
   in
   match word with
   | "" -> panel ()
-  | "on" when rest = "" -> panel ()
+  | "on" when rest = "" -> (
+      sync ~force:true ();
+      match (current_mirror ()).model with
+      | Some model -> enable model
+      | None ->
+          dialog_toast ~variant:"info"
+            "priten auto: choose a generation model first, then Test & enable";
+          panel ())
   | "on" -> enable rest
   | "off" -> disable ()
   | "status" -> Ok [ status_text () ]

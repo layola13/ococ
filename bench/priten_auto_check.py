@@ -230,10 +230,12 @@ def main():
         check("status off default", wait_for("priten auto: off", 20), plain()[-800:])
 
         # panel: hand-typed custom model + test button + enable
-        send_slash("/priten-rule")
-        check("panel opens", wait_for("Custom provider/model", 25), plain()[-800:])
+        send_slash("/priten-rule on")
+        check("panel opens", wait_for("Choose model", 25), plain()[-800:])
         check("panel cost split", "cheap" in plain()[-4000:] or "成本" in plain()[-4000:])
-        send("\r")  # status row disabled: custom entry is preselected
+        send("\r")  # Choose model preselected (not Status row)
+        check("model list", wait_for("Custom provider/model", 15), plain()[-800:])
+        send("\r")  # custom entry first row
         pump(1.5)
         send("mock/custom-cheap\r")
         check("test & enable action", wait_for("Test & enable", 15), plain()[-800:])
@@ -245,7 +247,7 @@ def main():
         pump(1.5)
         check("back to actions", wait_for("Test & enable", 15))
         send("\r")  # Test & enable (first row)
-        check("enable toast", wait_for("priten auto: on", 25), plain()[-800:])
+        check("enable toast", wait_for("on · mock/custom-cheap", 25), plain()[-800:])
         check("probe hit custom-cheap",
               any(m == "custom-cheap" and k == "probe" for m, k, _ in requests),
               requests)
@@ -369,7 +371,7 @@ def main():
         send_slash("/priten-rule status")
         check("new session status off", wait_for("priten auto: off", 15), plain()[-800:])
         send_slash("/priten-auto")
-        check("priten-auto panel", wait_for("Custom provider/model", 25), plain()[-800:])
+        check("priten-auto panel", wait_for("Choose model", 25), plain()[-800:])
         send("\x1b")
         pump(1)
     finally:
