@@ -15703,6 +15703,15 @@ let request_permission state (request : Permission.request) =
    is open or auto-shown wide, never on the first frame.
    Unavailable readings render as an em dash. *)
 let host_rows_of_metrics (m : Host_metrics.t) =
+  let open Tui_sidebar in
+  (* cxu progressColor: >=85 bad, >=65 warn, else ok;
+     unavailable muted (never invented green) *)
+  let level_of_percent = function
+    | None -> Host_muted
+    | Some value when value >= 85. -> Host_bad
+    | Some value when value >= 65. -> Host_warn
+    | Some _ -> Host_ok
+  in
   let pct = function
     | Some value -> Printf.sprintf "%.0f%%" value
     | None -> "\u{2014}"
@@ -15718,15 +15727,34 @@ let host_rows_of_metrics (m : Host_metrics.t) =
     | None -> "\u{2014}"
   in
   let fps, _frame_ms = !debug_fps_stats in
-  [ Printf.sprintf "CPU %s \u{00b7} RAM %s" (pct m.cpu_percent)
-      (pct m.mem_percent);
-    Printf.sprintf "APP %s \u{00b7} %s \u{00b7} %.0f FPS"
-      (pct m.app_cpu_percent) (bytes m.app_rss) fps;
-    Printf.sprintf "Disk %s \u{00b7} %s free" (pct m.disk_percent)
-      (bytes m.disk_free);
-    (match m.load_avg with
-     | Some (a, b, c) -> Printf.sprintf "Load %.2f / %.2f / %.2f" a b c
-     | None -> "Load \u{2014}") ]
+  (* cxu fpsColor: >=50 ok, >=30 warn, else bad *)
+  let fps_level =
+    if fps >= 50. then Host_ok
+    else if fps >= 30. then Host_warn
+    else Host_bad
+  in
+  let load_level =
+    match (m.load_avg, m.cores) with
+    | Some (a, _, _), Some cores when cores > 0 ->
+        level_of_percent (Some (a /. float_of_int cores *. 100.))
+    | _ -> Host_muted
+  in
+  [ [ ("CPU ", Host_base);
+      (pct m.cpu_percent, level_of_percent m.cpu_percent);
+      (" \u{00b7} RAM ", Host_base);
+      (pct m.mem_percent, level_of_percent m.mem_percent) ];
+    [ ("APP ", Host_muted);
+      (pct m.app_cpu_percent, level_of_percent m.app_cpu_percent);
+      (" \u{00b7} " ^ bytes m.app_rss ^ " \u{00b7} ", Host_muted);
+      (Printf.sprintf "%.0f FPS" fps, fps_level) ];
+    [ ("Disk ", Host_muted);
+      (pct m.disk_percent, level_of_percent m.disk_percent);
+      (" \u{00b7} " ^ bytes m.disk_free ^ " free", Host_muted) ];
+    [ ("Load ", Host_muted);
+      ( (match m.load_avg with
+         | Some (a, b, c) -> Printf.sprintf "%.2f / %.2f / %.2f" a b c
+         | None -> "\u{2014}"),
+        load_level ) ] ]
 
 let host_refresh_at = ref 0.
 
@@ -22217,7 +22245,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
       let version =
         (if state.screens.highlights_version = "" then "2.6.6"
          else state.screens.highlights_version)
-        ^ " \194\183 0.1.224"
+        ^ " \194\183 0.1.225"
       in
       let home_footer =
         if terminal_height >= 14 && terminal_width >= 44 then

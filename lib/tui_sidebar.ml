@@ -203,6 +203,11 @@ let mcp_status_label = function
   | Needs_auth -> (I18n.tr "Sign in")
   | Other_mcp status -> status
 
+(* Host metric severity, cxu getProgressColor thresholds
+   (user 2026-12-30): <65 ok/green, 65-84 warn/yellow,
+   >=85 bad/red; unavailable stays muted. *)
+type host_level = Host_ok | Host_warn | Host_bad | Host_muted | Host_base
+
 type sidebar = {
   visible : bool;
   (* component/session-frame.tsx sidebarOpen: set only by an
@@ -232,7 +237,7 @@ type sidebar = {
   (* host performance rows (user 2026-12-29), preformatted by
      the caller from Host_metrics at 1Hz; empty hides the
      section, unavailable readings arrive as em dashes *)
-  host_rows : string list;
+  host_rows : (string * host_level) list list;
   host_open : bool;
   todos : todo list;
   todo_open : bool;
@@ -549,16 +554,29 @@ let todo_section ?color ~width s =
     in
     sidebar_header ?color ~inner:(width - 5) ~width s header :: rows
 
+let host_level_color s = function
+  | Host_ok -> s.theme.text_feedback_success.base
+  | Host_warn -> s.theme.text_feedback_warning.base
+  | Host_bad -> s.theme.text_feedback_error.base
+  | Host_muted -> s.theme.text_muted
+  | Host_base -> s.theme.text_base
+
 let host_section ?color ~width s =
   if s.host_rows = [] then []
   else
+    let segments row =
+      List.map
+        (fun (text, level) -> (text, host_level_color s level, false))
+        row
+    in
     let header =
       [ ((if s.host_open then "\u{25bc}" else "\u{25b6}") ^ " ",
          s.theme.text_base, false);
         (I18n.tr "Host", s.theme.text_base, true) ]
       @ (if not s.host_open then
-           [ (" (" ^ List.hd s.host_rows ^ ")",
-              s.theme.text_muted, false) ]
+           (" (", s.theme.text_muted, false)
+           :: segments (List.hd s.host_rows)
+           @ [ (")", s.theme.text_muted, false) ]
          else [])
     in
     let rows =
@@ -566,8 +584,8 @@ let host_section ?color ~width s =
       else
         List.map
           (fun row ->
-            sidebar_line ?color ~inner:(width - 5) ~width s
-              s.theme.text_muted false row)
+            sidebar_header ?color ~inner:(width - 5) ~width s
+              (segments row))
           s.host_rows
     in
     sidebar_header ?color ~inner:(width - 5) ~width s header :: rows

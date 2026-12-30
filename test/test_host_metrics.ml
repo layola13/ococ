@@ -67,9 +67,19 @@ let () =
   let sidebar =
     Tui_sidebar.create_sidebar ~color_enabled:false
       ~host_rows:
-        [ "CPU 52% \u{00b7} RAM 81%";
-          "APP 0.1% \u{00b7} 100.8 MB \u{00b7} 50 FPS";
-          "Disk 2% \u{00b7} 7.3 GB free"; "Load 1.00 / 2.00 / 3.00" ]
+        [ [ ("CPU ", Tui_sidebar.Host_base);
+            ("52%", Tui_sidebar.Host_ok);
+            (" \u{00b7} RAM ", Tui_sidebar.Host_base);
+            ("81%", Tui_sidebar.Host_warn) ];
+          [ ("APP ", Tui_sidebar.Host_base);
+            ("90%", Tui_sidebar.Host_bad);
+            (" \u{00b7} 100.8 MB \u{00b7} ", Tui_sidebar.Host_muted);
+            ("50 FPS", Tui_sidebar.Host_ok) ];
+          [ ("Disk ", Tui_sidebar.Host_base);
+            ("2%", Tui_sidebar.Host_ok);
+            (" \u{00b7} 7.3 GB free", Tui_sidebar.Host_muted) ];
+          [ ("Load ", Tui_sidebar.Host_base);
+            ("1.00 / 2.00 / 3.00", Tui_sidebar.Host_muted) ] ]
       ()
   in
   let text =
@@ -86,6 +96,33 @@ let () =
   check "host header" (contains "Host");
   check "host cpu row" (contains "CPU 52%");
   check "host app row" (contains "100.8 MB");
+  (* cxu 65/85 coloring: ok/warn/bad values carry the theme
+     success/warning/error fg codes, not the muted grey *)
+  let colored =
+    String.concat "\n"
+      (Tui_sidebar.render_sidebar ~height:30
+         { sidebar with color_enabled = true })
+  in
+  let has needle =
+    let n = String.length needle and h = String.length colored in
+    let rec go i =
+      i + n <= h && (String.sub colored i n = needle || go (i + 1))
+    in
+    go 0
+  in
+  let theme = Tui_theme.default in
+  (* combined SGR merges fg+bg into one sequence; match the
+     fg parameter run without its trailing m *)
+  let fg_param c =
+    let code = Tui_theme.fg_code c in
+    String.sub code 0 (String.length code - 1)
+  in
+  check "host ok green"
+    (has (fg_param theme.text_feedback_success.base));
+  check "host warn yellow"
+    (has (fg_param theme.text_feedback_warning.base));
+  check "host bad red"
+    (has (fg_param theme.text_feedback_error.base));
   let folded = Tui_sidebar.toggle_host sidebar in
   check "host folds" (not folded.host_open);
   let folded_text =
