@@ -2335,6 +2335,31 @@ let refresh_catalog_lists ctx =
         ctx.default_model <- default_model
       with _ -> ())
 
+(* model.list ListQuery (protocol/groups/model.ts): LocationQuery
+   fields first, then types optional ArrayEnsure(Model.Type).
+   Model.Type is Literals[chat, decision, image, video, realtime,
+   embedding, transcription, speech] | String, so every scalar
+   types value decodes -- a repeated types key is the array form,
+   and a bogus/comma/empty value simply matches no model. The
+   bracket forms ParsedSearchParams nests decode the same way:
+   types[]=image and types[0]=image are array elements, while
+   types[foo]=bar decodes types as an object and fails query
+   decode at ["types"] (see pv_validate). *)
+let model_types_key name =
+  if name = "types" then `Value
+  else if
+    String.length name >= 7
+    && String.sub name 0 6 = "types["
+    && name.[String.length name - 1] = ']'
+  then
+    let inner = String.sub name 6 (String.length name - 7) in
+    if
+      inner = ""
+      || String.for_all (fun c -> c >= '0' && c <= '9') inner
+    then `Value
+    else `Object
+  else `Ignore
+
 let model_list ctx request =
   refresh_catalog_lists ctx;
   (* ArrayEnsure: each types value is one type, commas not split.
@@ -2342,7 +2367,7 @@ let model_list ctx request =
   let types =
     request.Http_server.query
     |> List.filter_map (fun (name, value) ->
-           if name = "types" then Some value else None)
+           if model_types_key name = `Value then Some value else None)
   in
   let type_of model =
     match Json.find "type" model with
@@ -6453,6 +6478,18 @@ let pv_validate operation (request : Http_server.request) =
       then q_error "Expected Project.ID\n  at [\"projectID\"]"
       else None
   | "session.form.cancel" -> q_dup "message"
+  | "model.list" ->
+      (* ListQuery field order: location (generic scalar-location
+         layer in handler, ahead of this) then types. Every scalar
+         types value decodes (Model.Type includes String) and a
+         repeated types key is the ArrayEnsure array form; only
+         the object bracket form (types[foo]=bar) fails decode. *)
+      if
+        List.exists
+          (fun (name, _) -> model_types_key name = `Object)
+          request.query
+      then q_error "Expected Model.Type\n  at [\"types\"]"
+      else None
   | "fs.list" -> q_dup "path"
   (* fs.find query decode (duplicate query/type/limit in schema
      field order) lives in Server_gap.pv_validate; a duplicate

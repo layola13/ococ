@@ -344,4 +344,51 @@ let () =
       "/api/fs/find?query=a&type=directory";
       "/api/fs/find?query=a&foo=1&foo=2";
     ];
+  (* model.list ListQuery decode: location first, then types
+     optional ArrayEnsure(Model.Type); Model.Type includes String,
+     so repeated types is the array form and bogus/comma/empty
+     scalars decode and match nothing. Bracket array forms
+     (types[]=, types[0]=) filter like repeated types; the object
+     bracket form (types[foo]=) fails Query decode at ["types"],
+     behind a scalar location (schema field order). *)
+  let model_ids path =
+    match field "data" (json_of (call "GET" path ())) with
+    | Some (Json.Array items) ->
+        List.filter_map
+          (fun item ->
+            match field "id" item with
+            | Some (Json.String id) -> Some id
+            | _ -> None)
+          items
+    | _ -> failwith ("model data shape " ^ path)
+  in
+  List.iter
+    (fun (path, ids) ->
+      assert_true ("model.list types " ^ path) (model_ids path = ids))
+    [
+      ("/api/model?types=chat&types=image", [ "gpt-x"; "img-x" ]);
+      ("/api/model?types=image&types=chat", [ "img-x"; "gpt-x" ]);
+      ("/api/model?types=bogus", []);
+      ("/api/model?types=chat,image", []);
+      ("/api/model?types=", []);
+      ("/api/model?types%5B%5D=image", [ "img-x" ]);
+      ("/api/model?types%5B0%5D=image", [ "img-x" ]);
+      ("/api/model?types%5B%5D=image&types%5B%5D=chat", [ "img-x"; "gpt-x" ]);
+    ];
+  List.iter
+    (fun (path, field_name, absent) ->
+      let r = call "GET" path () in
+      assert_true ("model.list types object " ^ path)
+        (r.status = 400
+         && contains r.body "\"kind\":\"Query\""
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field_name)
+         && not (contains r.body (Printf.sprintf "[\\\"%s\\\"]" absent))))
+    [
+      ("/api/model?types%5Bfoo%5D=bar", "types", "location");
+      ("/api/model?types%5Bfoo%5D%5Bbar%5D=baz", "types", "location");
+      ( "/api/model?location=/tmp&types%5Bfoo%5D=bar",
+        "location", "types" );
+      ( "/api/model?types%5Bfoo%5D=bar&location=/tmp",
+        "location", "types" );
+    ];
   print_endline "test_server_handlers ok"
