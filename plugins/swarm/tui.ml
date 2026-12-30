@@ -2121,6 +2121,31 @@ let compute_slot_texts () =
         int_of_float (Unix.gettimeofday () *. 2.)
         mod Array.length frames)
     in
+    (* display scope: active workers always, terminal
+       (done/error/killed/idle) only while recent. A spawn
+       failure / interrupted worker from hours ago must not
+       occupy the preview/sidebar forever as residue (user
+       2026-12-30 screenshot: failed claims at 195:00); old
+       terminal workers fold into the more count and stay
+       reachable in the /swarm panel. Legacy records with
+       no finish/update timestamp count as old. *)
+    let now_ms = int_of_float (Unix.gettimeofday () *. 1000.) in
+    let recent_window_ms = 10 * 60 * 1000 in
+    let display_visible =
+      List.filter
+        (fun (w : S.worker) ->
+          match w.state with
+          | "running" | "creating" | "queued" -> true
+          | _ ->
+              let settled_at =
+                match w.finished_at with
+                | Some t -> t
+                | None -> w.updated_at
+              in
+              settled_at > 0 && now_ms - settled_at < recent_window_ms)
+        visible
+    in
+    let hidden_old = List.length visible - List.length display_visible in
     let indicator =
       if active = 0 then []
       else
@@ -2132,14 +2157,14 @@ let compute_slot_texts () =
         ]
     in
     let sidebar =
-      if visible = [] || not (sidebar_plugin_enabled "swarm")
+      if display_visible = [] || not (sidebar_plugin_enabled "swarm")
       then []
       else
         let collapsed = sidebar_collapsed () in
         let header =
           Printf.sprintf "\240\159\144\157 \027[1mSwarm\027[0m %s  %d active / %d"
             (if collapsed then "▶" else "▼")
-            active (List.length visible)
+            active (List.length display_visible)
         in
         let rows =
           if collapsed then []
@@ -2157,7 +2182,7 @@ let compute_slot_texts () =
             let ordered =
               List.stable_sort
                 (fun a b -> compare (rank a) (rank b))
-                visible
+                display_visible
             in
             List.map
               (fun (w : S.worker) ->
@@ -2172,10 +2197,10 @@ let compute_slot_texts () =
                 in
                 Printf.sprintf "  %s %s [%s]" icon w.name w.state)
               (List.filteri (fun i _ -> i < 8) ordered)
-            @ (if List.length visible > 8 then
+            @ (if List.length display_visible + hidden_old > 8 then
                  [
                    Printf.sprintf "  +%d more (/swarm)"
-                     (List.length visible - 8);
+                     (List.length display_visible + hidden_old - 8);
                  ]
                else [])
         in
@@ -2195,7 +2220,7 @@ let compute_slot_texts () =
        indicator/sidebar: a new conversation / home must
        not show another session's swarm (user 2026-12-30).
        No fallback to all running workers. *)
-    let preview_visible = visible in
+    let preview_visible = display_visible in
     let preview =
       if preview_visible = [] then []
       else
@@ -2205,7 +2230,9 @@ let compute_slot_texts () =
             (fun (e : S.board_entry) ->
               List.mem e.from_ names || List.mem e.to_ names
               || List.mem e.task_id names
-              || e.from_ = "coordinator")
+              || (e.from_ = "coordinator"
+                  && e.board_created_at > 0
+                  && now_ms - e.board_created_at < recent_window_ms))
             st.board
         in
         let latest = match List.rev board with e :: _ -> Some e | [] -> None in
@@ -2238,11 +2265,15 @@ let compute_slot_texts () =
         let elapsed (w : S.worker) =
           match w.started_at with
           | Some started when started > 0 ->
-              let secs =
-                max 0
-                  (int_of_float (Unix.gettimeofday ())
-                   - started / 1000)
+              (* terminal workers freeze at finish time; the
+                 old now-started kept counting to 195:00 on
+                 a long-dead spawn failure *)
+              let ended_ms =
+                match w.finished_at with
+                | Some finished when finished > started -> finished
+                | _ -> now_ms
               in
+              let secs = max 0 ((ended_ms - started) / 1000) in
               Printf.sprintf " %d:%02d" (secs / 60) (secs mod 60)
           | _ -> ""
         in
@@ -2264,10 +2295,12 @@ let compute_slot_texts () =
             (List.filteri (fun i _ -> i < 3) ordered)
         in
         let more =
-          if List.length preview_visible > 3 then
+          let folded =
+            max 0 (List.length preview_visible - 3) + hidden_old
+          in
+          if folded > 0 then
             [
-              Printf.sprintf "  \226\134\147 %d more (/swarm)"
-                (List.length preview_visible - 3);
+              Printf.sprintf "  \226\134\147 %d more (/swarm)" folded;
             ]
           else []
         in

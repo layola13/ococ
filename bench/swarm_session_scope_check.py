@@ -5,7 +5,7 @@
 # only in the explicit global view, labelled.
 # Build plugins/swarm first (tui), then run this; all checks
 # must print PASS. Mock host only (dialog protocol), no network.
-import json, os, pathlib, subprocess, tempfile
+import json, os, pathlib, subprocess, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TUI = os.environ.get(
@@ -101,9 +101,10 @@ check("new conversation hidden count", "3 other" in str(d2[0]))
 # session preview binding (user 2026-12-30): preview only in the
 # coordinator session that started the swarm; a new
 # conversation/home must not show another session's preview.
-def slot_preview(ses):
+def slot_preview(ses, env_override=None):
     p = subprocess.Popen([TUI], stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, text=True, env=env)
+                         stdout=subprocess.PIPE, text=True,
+                         env=env_override or env)
     p.stdout.readline()  # ready
     p.stdin.write(json.dumps(
         {"type": "slot_render",
@@ -130,6 +131,63 @@ check("no session preview in new conversation",
       slot_preview("ses_brand_new") == [])
 check("no session preview without session",
       slot_preview("") == [])
+
+# stale terminal residue (user 2026-12-30): spawn-failed /
+# interrupted claims from hours ago must not occupy the
+# preview; recent failures still show, old ones fold away.
+now_ms = int(time.time() * 1000)
+stale = {
+    "config": {"maxWorkers": 12, "threads": 0},
+    "workers": [
+        {"name": "old-spawn-fail", "role": "worker", "state": "error",
+         "coordinatorSessionID": "ses_mine",
+         "task": "old", "startedAt": now_ms - 195 * 60000,
+         "finishedAt": now_ms - 195 * 60000 + 5000,
+         "updatedAt": now_ms - 195 * 60000 + 5000,
+         "outputTail": "swarm: host session.spawn failed"},
+        {"name": "old-interrupted", "role": "worker", "state": "killed",
+         "interrupted": True, "coordinatorSessionID": "ses_mine",
+         "task": "old2", "startedAt": now_ms - 190 * 60000,
+         "finishedAt": now_ms - 189 * 60000,
+         "updatedAt": now_ms - 189 * 60000},
+        {"name": "fresh-fail", "role": "worker", "state": "error",
+         "coordinatorSessionID": "ses_mine", "task": "fresh",
+         "startedAt": now_ms - 120000,
+         "finishedAt": now_ms - 60000,
+         "updatedAt": now_ms - 60000,
+         "outputTail": "boom"},
+        {"name": "live-one", "role": "worker", "state": "running",
+         "coordinatorSessionID": "ses_mine", "task": "live",
+         "startedAt": now_ms - 60000, "updatedAt": now_ms},
+        {"name": "only-old", "role": "worker", "state": "error",
+         "coordinatorSessionID": "ses_old_only", "task": "gone",
+         "startedAt": now_ms - 300 * 60000,
+         "finishedAt": now_ms - 299 * 60000,
+         "updatedAt": now_ms - 299 * 60000,
+         "outputTail": "swarm: host session.spawn failed"},
+    ],
+    "retiredNames": [],
+    "board": [{"seq": 1, "channel": "swarm", "kind": "interrupted",
+               "from": "coordinator", "to": "", "taskId": "",
+               "text": "worker old-interrupted interrupted",
+               "createdAt": now_ms - 189 * 60000}],
+    "schedules": [], "nextSeq": 2, "nextWorker": 6, "nextSchedule": 1,
+}
+sp2 = os.path.join(tmp, "swarm-stale.json")
+pathlib.Path(sp2).write_text(json.dumps(stale))
+env2 = dict(os.environ, OPENCODE_SWARM_STATE=sp2)
+texts = slot_preview("ses_mine", env2)
+joined = "\n".join(t.get("text", "") for t in texts)
+check("running worker in preview", "live-one" in joined, joined)
+check("recent failure still in preview", "fresh-fail" in joined, joined)
+check("old spawn-failed not in preview",
+      "old-spawn-fail" not in joined, joined)
+check("old interrupted not in preview",
+      "old-interrupted" not in joined, joined)
+check("old failures folded into more", "2 more" in joined, joined)
+check("no 195-minute elapsed residue", "195:" not in joined, joined)
+check("only old failures -> no preview at all",
+      slot_preview("ses_old_only", env2) == [])
 
 print("FAILURES:", failures if failures else "none")
 raise SystemExit(1 if failures else 0)
