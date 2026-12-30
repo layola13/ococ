@@ -42,6 +42,8 @@
 @import "../../float_bits_util/src/float_bits_util.sla";
 @import "sa_std/net.sai";
 @import "../../web_bundle/src/web_bundle.sla";
+@import "../../openapi/src/openapi.sla";
+@import "../../env_util/src/env_util.sla";
 
 // ---- small helpers ----
 
@@ -1316,6 +1318,19 @@ struct HsHost {
     routes_ready: bool,
 }
 
+fn hs_real_env() -> Vec<EnvPair> {
+    let env: Vec<EnvPair> = Vec::new();
+    match sys_getenv_opt(hs_s("PATH")) {
+        Some(v) => { env.push(EnvPair { key: hs_s("PATH"), value: v }); },
+        None => {}
+    };
+    match sys_getenv_opt(hs_s("HOME")) {
+        Some(v) => { env.push(EnvPair { key: hs_s("HOME"), value: v }); },
+        None => {}
+    };
+    return env;
+}
+
 fn hs_host_new() -> HsHost {
     // G392: fresh host serves the real embedded Web_bundle.files;
     // the differential harness resets to the oracle stub bundle.
@@ -1326,6 +1341,9 @@ fn hs_host_new() -> HsHost {
         assets.push(hs_pair(bundle[bi].path, bundle[bi].content));
         bi = bi + 1;
     }
+    let oa_env: Vec<EnvPair> = hs_real_env();
+    let oa_doc: OaTextOut = oa_document_text(oa_cache_empty(), oa_env);
+    let oa_shell: OaTextOut = oa_web_shell_text(oa_doc.cache, oa_env);
     return HsHost {
         server_port: None,
         stream_counter: 0,
@@ -1339,8 +1357,8 @@ fn hs_host_new() -> HsHost {
         argv0: hs_s("/hs/oracle"),
         cwd: hs_s("/hs"),
         fs_files: Vec::new(),
-        openapi_document: None,
-        openapi_shell: None,
+        openapi_document: oa_doc.text,
+        openapi_shell: oa_shell.text,
         cors_origins: Vec::new(),
         date_now: hs_s("Wed, 01 Jan 2025 00:00:00 GMT"),
         gzip_mode: 0,

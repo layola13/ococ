@@ -1529,6 +1529,8 @@ fn main() {
     host.web_assets = Vec::new();
     host.web_assets.push(hs_pair(hs_s("index.html"), hs_s("STUB-INDEX")));
     host.web_assets.push(hs_pair(hs_s("app.js"), hs_s("STUB-JS")));
+    host.openapi_document = None;
+    host.openapi_shell = None;
     host.exe_name = hs_s("/hs/oracle/oracle");
     host.argv0 = hs_s("/hs/oracle/oracle");
     host.cwd = hs_s("/hs/oracle");
