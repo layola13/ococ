@@ -3364,6 +3364,13 @@ fn sh_exec_is_active(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, 
     return sh_strs_contains(&wt.exec_active, sid);
 }
 
+// claim: 0 Owned, 1 Adopted(coalesced), 2 Busy-interrupted.
+fn sh_exec_claim(wt: &ShTables, sid: Str) -> i64 {
+    if sh_strs_contains(&wt.exec_interrupted, sid) { return 2; };
+    if sh_exec_begin(wt, sid) { return 0; };
+    return 1;
+}
+
 fn sh_env_get(wt: &ShTables, sid: Str) -> Vec<ShPair> {
     let i: i64 = 0;
     while i < len(wt.env_vars) {
