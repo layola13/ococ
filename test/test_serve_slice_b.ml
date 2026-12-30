@@ -7260,4 +7260,821 @@ let () =
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D1132 Provider_openai two-hundred-seventh
+     deep boundary remainder: rotation D1129
+     openai two-hundred-sixth/D1130 gemini
+     two-hundred-sixth/D1131 ai_core
+     two-hundred-seventh, this openai
+     two-hundred-seventh, next D1133
+     Provider_gemini two-hundred-seventh;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1129-D1131 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_openai 2004
+     lines with two-hundred-five prior faces
+     still has a full remainder (159/256
+     values differ from D1129 after rotation
+     numeric normalization, generic-numeric
+     137/256), so Provider_openai
+     two-hundred-seventh is taken.
+     Pins flipped spellings/shapes with
+     1132/2264 values (255/255 gen573 shapes
+     flipped reverse b->a, same as D1126
+     direction, opposite D1129, no exceptions,
+     four-tier missing verdict forward-noexc
+     252, reverse-noexc 0, forward+single best
+     251 pair0, reverse+single best 0 pair229;
+     e/DBL_MIN literals measured in body1129,
+     neither contains ren source 1129, reverse
+     flip gives pi/DBL_MAX, see gen1132.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body1132.inc /
+     labels1132.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module P1132 = Provider_openai in
+  let js1132 = P1132.json_to_string in
+  let obj1132 f1132 = Message.Object f1132 in
+  let str1132 s1132 = Message.String s1132 in
+  let so1132 = function None -> "None" | Some s1132 -> "Some " ^ s1132 in
+  let fo1132 = function
+    | None -> "None" | Some f1132 -> "Some " ^ string_of_float f1132 in
+  let io1132 = function
+    | None -> "None" | Some i1132 -> "Some " ^ string_of_int i1132 in
+  let b1132 = string_of_bool in
+  let req1132 ?(provider1132 = "openai") ?(base_url1132 = "")
+      ?(model1132 = "m1132") msgs1132 =
+    { (P1132.default_request ~provider:provider1132 ~model:model1132 msgs1132)
+      with P1132.base_url = base_url1132 } in
+  let err1132 (e1132 : P1132.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e1132.problem e1132.message (io1132 e1132.status) (so1132 e1132.code)
+      (so1132 e1132.body)
+      (match e1132.http with
+       | None -> "None"
+       | Some h1132 ->
+           h1132.Provider_error.url ^ "/" ^ string_of_int h1132.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k1132, v1132) -> k1132 ^ "=" ^ v1132) h1132.headers))
+      (io1132 e1132.retry_after_ms) (so1132 e1132.cause) in
+  let usage1132 = function
+    | None -> "None"
+    | Some (u1132 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo1132 u1132.inputTokens) (fo1132 u1132.outputTokens)
+          (fo1132 u1132.nonCachedInputTokens) (fo1132 u1132.cacheReadInputTokens)
+          (fo1132 u1132.cacheWriteInputTokens) (fo1132 u1132.reasoningTokens)
+          (fo1132 u1132.totalTokens) (fo1132 u1132.cost_usd)
+          (match u1132.cost_source with None -> "-" | Some s1132 -> s1132) in
+  let ev1132 = function
+    | Turn.Text_start t1132 -> "Text_start " ^ t1132.id
+    | Turn.Text_delta t1132 -> "Text_delta " ^ t1132.id ^ " " ^ t1132.text
+    | Turn.Text_end t1132 -> "Text_end " ^ t1132.id
+    | Turn.Reasoning_start t1132 -> "Reasoning_start " ^ t1132.id
+    | Turn.Reasoning_delta t1132 ->
+        "Reasoning_delta " ^ t1132.id ^ " " ^ t1132.text
+    | Turn.Reasoning_end t1132 -> "Reasoning_end " ^ t1132.id
+    | Turn.Tool_input_start t1132 -> "Tool_input_start " ^ t1132.id ^ " " ^ t1132.name
+    | Turn.Tool_input_delta t1132 ->
+        "Tool_input_delta " ^ t1132.id ^ " " ^ t1132.name ^ " " ^ t1132.text
+    | Turn.Tool_input_end t1132 -> "Tool_input_end " ^ t1132.id ^ " " ^ t1132.name
+    | Turn.Tool_input_error t1132 ->
+        "Tool_input_error " ^ t1132.id ^ " " ^ t1132.name ^ " raw=" ^ t1132.raw
+    | Turn.Tool_call t1132 ->
+        "Tool_call " ^ t1132.id ^ " " ^ t1132.name ^ " " ^ js1132 t1132.input
+        ^ " pe=" ^ (match t1132.providerExecuted with
+                    | None -> "-" | Some x1132 -> b1132 x1132)
+        ^ " nat=" ^ (match t1132.native with
+                     | None -> "-" | Some ns1132 -> js1132 (obj1132 ns1132))
+    | Turn.Finish t1132 ->
+        "Finish " ^ Turn.finish_reason_to_string t1132.finish.Turn.reason
+        ^ " raw=" ^ Option.value t1132.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage1132 t1132.usage
+    | Turn.Raw r1132 -> "Raw " ^ js1132 r1132
+    | _ -> "Other" in
+  let evs1132 = function
+    | Ok es1132 ->
+        "Ok[" ^ string_of_int (List.length es1132) ^ "] "
+        ^ String.concat " | " (List.map ev1132 es1132)
+    | Error e1132 -> "Error " ^ err1132 e1132 in
+  let seq1132 ?(require1132 = true) ?(raw1132 = false) payloads1132 =
+    let parser1132 =
+      P1132.create_parser ~require_finish_reason:require1132
+        ~include_raw:raw1132 () in
+    let steps1132 =
+      List.map (fun p1132 -> evs1132 (P1132.step parser1132 p1132)) payloads1132 in
+    String.concat " ;; " steps1132
+    ^ " ;; finish: " ^ evs1132 (P1132.finish_events parser1132) in
+  let sse1132 ?(require1132 = true) ?(raw1132 = false) body1132 =
+    evs1132
+      (P1132.parse_sse ~require_finish_reason:require1132 ~include_raw:raw1132
+         body1132) in
+  let expl1132 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t1132 ->
+        "targets[" ^ String.concat "," t1132.targets ^ "]cap="
+        ^ io1132 t1132.max_breakpoints in
+  let asset1132 source1132 mt1132 : Ai_core.Media.asset =
+    { source = source1132; media_type = mt1132 } in
+  let bytes1132 mt1132 data1132 =
+    asset1132 (Ai_core.Media.Bytes { data = data1132; media_type = mt1132 }) mt1132 in
+  let b64_1132 mt1132 data1132 =
+    asset1132 (Ai_core.Media.Base64 { data = data1132; media_type = mt1132 }) mt1132 in
+  let url1132 mt1132 u1132 =
+    asset1132
+      (Ai_core.Media.Url { url = u1132; media_type = Some mt1132; expires_at = None })
+      mt1132 in
+  let ref1132 mt1132 =
+    asset1132
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt1132 })
+      mt1132 in
+  let try1132 f1132 = try js1132 (f1132 ()) with Failure m1132 -> "Failure:" ^ m1132 in
+  let text1132 t1132 = Ai_core.Content_part.Text t1132 in
+  let med1132 ?filename1132 a1132 =
+    Ai_core.Content_part.Media { asset = a1132; filename = filename1132; native = None } in
+  let marker1132 = Some (obj1132 [ ("type", str1132 "ephemeral") ]) in
+  let asst1132 ?(text1132 = "") ?reasoning1132 ?(parts1132 = []) ?(calls1132 = []) () =
+    P1132.Assistant
+      { text = text1132; reasoning = reasoning1132; reasoning_parts = parts1132;
+        tool_calls = calls1132 } in
+  let call1132 id1132 name1132 input1132 : P1132.tool_call =
+    { id = id1132; name = name1132; input = input1132; native = None } in
+  let tool1132 name1132 =
+    P1132.make_tool ~name:name1132 ~description:"d" ~input_schema:(obj1132 []) () in
+  let body1132 r1132 = try1132 (fun () -> P1132.body r1132) in
+  let schema1132 =
+    obj1132
+      [ ("type", str1132 "object");
+        ("properties", obj1132 [ ("input", obj1132 [ ("type", str1132 "string") ]) ]);
+        ("required", Message.Array [ str1132 "input" ]) ] in
+  let ff1132 name1132 =
+    P1132.make_tool ~name:name1132 ~description:"d" ~input_schema:schema1132
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl1132 r1132 = expl1132 (P1132.explicit_of_request r1132) in
+  let fr1132 r1132 =
+    match P1132.map_finish_reason r1132 with
+    | Ok f1132 -> Turn.finish_reason_to_string f1132
+    | Error e1132 -> "Error:" ^ e1132.problem ^ ":" ^ e1132.message in
+   let collected1132 = ref [] in
+   let p1132 _label1132 value1132 = collected1132 := value1132 :: !collected1132 in
+  (
+  p1132 "consts rev" (P1132.adapter ^ "|" ^ P1132.path ^ "|" ^ P1132.default_base_url);
+  p1132 "body empty model slash" (body1132 (req1132 ~model1132:"1132~Model?1132&z=2264" []));
+  p1132 "js float 0" (js1132 (Message.Float (1132.875)));
+  p1132 "js float 1" (js1132 (Message.Float (-1132.1132)));
+  p1132 "js float 2" (js1132 (Message.Float (-11.32e12)));
+  p1132 "js float 3" (js1132 (Message.Float (2.264e13)));
+  p1132 "js float 4" (js1132 (Message.Float (2264.1132)));
+  p1132 "js float 5" (js1132 (Message.Float (3e-323)));
+  p1132 "js float 6" (js1132 (Message.Float (-11.32e-308)));
+  p1132 "js float 7" (js1132 (Message.Float (1.7976931348623157e308)));
+  p1132 "mj '00'" (js1132 (P1132.message_of_json (Json.Number "001132")));
+  p1132 "mj '-00'" (js1132 (P1132.message_of_json (Json.Number "-1132.5")));
+  p1132 "mj '+2'" (js1132 (P1132.message_of_json (Json.Number "1132e-3")));
+  p1132 "mj '007'" (js1132 (P1132.message_of_json (Json.Number "1132__1132")));
+  p1132 "mj '2.'" (js1132 (P1132.message_of_json (Json.Number ".1132e2")));
+  p1132 "mj '.25'" (js1132 (P1132.message_of_json (Json.Number "+.1132")));
+  p1132 "mj '2e'" (js1132 (P1132.message_of_json (Json.Number "1132E")));
+  p1132 "mj '2e-'" (js1132 (P1132.message_of_json (Json.Number "1132E-")));
+  p1132 "mj '0x1f'" (js1132 (P1132.message_of_json (Json.Number "0o17")));
+  p1132 "mj '2_000'" (js1132 (P1132.message_of_json (Json.Number "_1132")));
+  p1132 "jom 0.2" (Json.to_string (P1132.json_of_message (Message.Float (-0.))));
+  p1132 "jom 2e6" (Json.to_string (P1132.json_of_message (Message.Float (11.32e6))));
+  p1132 "jom 2e7" (Json.to_string (P1132.json_of_message (Message.Float (-11.32e7))));
+  p1132 "jom -2e-7" (Json.to_string (P1132.json_of_message (Message.Float (3.141592653589793))));
+  p1132 "jom 5.49123411328113223" (Json.to_string (P1132.json_of_message (Message.Float (-. nan))));
+  p1132 "jom nan" (Json.to_string (P1132.json_of_message (Message.Float (infinity))));
+  p1132 "jom infinity" (Json.to_string (P1132.json_of_message (Message.Float (11321132.1132))));
+  p1132 "jom neg_infinity" (Json.to_string (P1132.json_of_message (Message.Float (113211321132113211321132.))));
+  p1132 "field shape" (js1132 (obj1132 (P1132.opt_field "zz1132" (Some (Message.Array [])) [("yy1132", Message.Bool true)])));
+  p1132 "field shape" (io1132 (P1132.int_field "mm1132" (obj1132 [("mm1132", str1132 "1132")])));
+  p1132 "native header" ((match P1132.native_header (Some [("a", obj1132 [("header", Message.Bool true)])]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "native header" ((match P1132.native_header (Some [("a", Message.Int 1132)]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "native header" ((match P1132.native_header (Some [("a", obj1132 [("header", Message.Float 11.32)]); ("b", obj1132 [("header", Message.Array [str1132 "h1132"])])]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "native header" ((match P1132.native_header (Some [("a", obj1132 [("HEADER", str1132 "cap1132")])]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "native header" ((match P1132.native_header (Some [("a", obj1132 [("header", obj1132 [("y1132", Message.Int 2264)])])]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "native header" ((match P1132.native_header (Some [("k1132", obj1132 [("header", obj1132 [("header", str1132 "2264")])])]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "native header" ((match P1132.native_header (Some [("a", obj1132 [("header", str1132 "first1132"); ("header", str1132 "second1132")])]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "native header" ((match P1132.native_header (Some [("header", str1132 "bare1132")]) with None -> "None" | Some j1132 -> Json.to_string j1132));
+  p1132 "audio audio/aac1132" (P1132.audio_format "audio/wav1132");
+  p1132 "audio audio/x-aac1132" (P1132.audio_format "audio/x-wav1132");
+  p1132 "audio audio/xx-aac1132" (P1132.audio_format "audio/vnd.wav1132");
+  p1132 "audio audio/X-AAC1132" (P1132.audio_format "Audio/Wav1132");
+  p1132 "audio aac" (P1132.audio_format "wav");
+  p1132 "audio x-flac" (P1132.audio_format "x-wav");
+  p1132 "audio audio/vnd.wave;codecs=1132" (P1132.audio_format "audio/webm;codecs=1132");
+  p1132 "audio audio/" (P1132.audio_format "audio/1132");
+  p1132 "audio /" (P1132.audio_format "/1132");
+  p1132 "audio " (P1132.audio_format "");
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (bytes1132 "image/avif1132" "zz1132") None));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (b64_1132 "image/tiff1132" "SUkq") (Some "x1132.tiff")));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (url1132 "video/mkv1132" "http://v1132") None));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (bytes1132 "video/avi1132" "zz1132") None));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (ref1132 "audio/wav1132") None));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (ref1132 "image/png1132") (Some "n1132.png")));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (bytes1132 "text/md1132" "#1132") None));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (url1132 "audio/wav" "http://j1132") None));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (bytes1132 "audio/flac1132" "zz1132") (Some "a1132.flac")));
+  p1132 "media" (try1132 (fun () -> P1132.lower_media_part (b64_1132 "audio/aac1132" "RklG") None));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content None [text1132 "c1132"; text1132 "d1132"; text1132 "e1132"]));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content marker1132 [med1132 (bytes1132 "image/png" "zz"); text1132 "m1132"]));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content None [med1132 (url1132 "image/jpeg" "http://j"); med1132 (url1132 "image/png" "http://i")]));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content marker1132 [med1132 (url1132 "image/gif" "http://g")]));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content None [text1132 " "]));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content None [med1132 (url1132 "image/png" "http://i"); med1132 (url1132 "image/gif" "http://g"); text1132 "after1132"]));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content marker1132 [text1132 "y1132"; text1132 "z1132"]));
+  p1132 "luc" (try1132 (fun () -> P1132.lower_user_content (Some (obj1132 [("type", str1132 "ephemeral"); ("ttl", Message.Int 1132)])) [text1132 "b1132"]));
+  p1132 "wrap lower" (P1132.wrap_system_update "&amp;1132;");
+  p1132 "wrap lower" (P1132.wrap_system_update "'1132' & \"x\"");
+  p1132 "wrap lower" (P1132.wrap_system_update "&lt;1132&gt;");
+  p1132 "wrap lower" (try1132 (fun () -> P1132.lower_message (P1132.System "\n1132")));
+  p1132 "wrap lower" (try1132 (fun () -> P1132.lower_message (P1132.User "  u1132  ")));
+  p1132 "wrap lower" (try1132 (fun () -> P1132.lower_message (P1132.System_update "\t")));
+  p1132 "wrap lower" (try1132 (fun () -> P1132.lower_message ~groq:true (P1132.System_update "")));
+  p1132 "wrap lower" (try1132 (fun () -> P1132.lower_message (P1132.User_content [text1132 ""])));
+  p1132 "wrap lower" (try1132 (fun () -> P1132.lower_message (P1132.User_content [text1132 "h1132"])));
+  p1132 "wrap lower" (try1132 (fun () -> P1132.lower_message ~custom:(P1132.custom_tools [ff1132 "g1132"] ["text"]) (P1132.User "u1132")));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message (asst1132 ~reasoning1132:"r1132" ~text1132:"" ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message (asst1132 ~text1132:"" ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message ~groq:true (asst1132 ~text1132:"t1132" ~reasoning1132:"r1132" ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message (asst1132 ~calls1132:[call1132 "1132" "f1132" (Message.Array [])] ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message (asst1132 ~text1132:"t" ~calls1132:[call1132 "1" "f" (str1132 "raw1132")] ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message (asst1132 ~calls1132:[call1132 "1" "f" (Message.Bool true); call1132 "22" "g" (Message.Float (-11.32))] ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message ~custom:(P1132.custom_tools [ff1132 "f1132"] ["text"]) (asst1132 ~calls1132:[call1132 "1" "f" (obj1132 [("input", str1132 "")])] ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message ~custom:(P1132.custom_tools [ff1132 "f1132"] ["text"]) (asst1132 ~calls1132:[call1132 "1" "f" (obj1132 [("input", Message.Int 1132)])] ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message ~custom:(P1132.custom_tools [ff1132 "f1132"] ["text"]) (asst1132 ~calls1132:[call1132 "1" "g" (obj1132 [("input", Message.Array [])])] ())));
+  p1132 "assistant" (try1132 (fun () -> P1132.lower_message (asst1132 ~parts1132:[("q1132", Some [("openai", obj1132 [("k1132", str1132 "v1132")])]); ("p1132", None)] ~text1132:"t1132" ())));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Tool_result {id="y1132"; content="s1132"})));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Tool_result {id=""; content=""})));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Tool_result_content {id="1"; content=[text1132 "cap1132 head"; med1132 (url1132 "image/png" "http://i")]})));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Tool_result_content {id="1"; content=[text1132 "only1132"; text1132 "more1132"]})));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Assistant_content [text1132 ""])));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Assistant_content [med1132 (url1132 "image/png" "http://i"); text1132 "a1132"])));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Assistant_compaction {provider="r1132"; id=Some "i1132"; encrypted=None; text=Some "t1132"})));
+  p1132 "toolcontent" (try1132 (fun () -> P1132.lower_message (P1132.Effort_update (Some "high1132"))));
+  p1132 "cached" (try1132 (fun () -> P1132.lower_message_cached None (P1132.System "s1132")));
+  p1132 "cached" (try1132 (fun () -> P1132.lower_message_cached marker1132 (P1132.User_content [text1132 "c1132"])));
+  p1132 "cached" (try1132 (fun () -> P1132.lower_message_cached None (P1132.User "u1132")));
+  p1132 "cached" (try1132 (fun () -> P1132.lower_message_cached marker1132 (P1132.User_content [text1132 "b1132"; text1132 "a1132"])));
+  p1132 "cached" (try1132 (fun () -> P1132.lower_message_cached None (asst1132 ~text1132:"t1132" ~reasoning1132:"r1132" ())));
+  p1132 "cached" (try1132 (fun () -> P1132.lower_message_cached None (P1132.Tool_result {id="1"; content="r1132"})));
+  p1132 "cached" (js1132 (Message.Array (P1132.lower_messages_cached None (P1132.User "u1132"))));
+  p1132 "cached" (js1132 (Message.Array (P1132.lower_messages_cached marker1132 (P1132.Tool_result_content {id="1"; content=[text1132 "a1132"; text1132 "b1132"]}))));
+  p1132 "cached" (js1132 (Message.Array (P1132.lower_messages_cached marker1132 (P1132.User_content [med1132 (url1132 "image/png" "http://i")]))));
+  p1132 "cached" (try1132 (fun () -> P1132.lower_message_cached None (P1132.System_update "x1132")));
+  p1132 "has tool" (b1132 (P1132.has_tool_history [P1132.User "u1132"; P1132.Tool_result {id="1"; content="r1132"}]));
+  p1132 "has tool" (b1132 (P1132.has_tool_history [asst1132 ~text1132:"t1132" ()]));
+  p1132 "has tool" (b1132 (P1132.has_tool_history [P1132.System "s1132"]));
+  p1132 "has tool" (b1132 (P1132.has_tool_history [P1132.Assistant_content [text1132 "a1132"]]));
+  p1132 "has tool" (b1132 (P1132.has_tool_history [asst1132 ~reasoning1132:"r1132" ()]));
+  p1132 "has tool" (b1132 (P1132.has_tool_history [P1132.Tool_result_content {id="1"; content=[text1132 "r1132"]}; P1132.User "u1132"]));
+  p1132 "contains" (b1132 (P1132.contains_sub "11325" "05"));
+  p1132 "contains" (b1132 (P1132.contains_sub "abc1132" "c5"));
+  p1132 "contains" (b1132 (P1132.contains_sub "1132" ""));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"groq-1132" ~base_url1132:"" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"groq1132" ~base_url1132:"" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"groq1132" ~base_url1132:"" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"openrouter-1132" ~base_url1132:"" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"openrouter1132" ~base_url1132:"" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"openrouter1132" ~base_url1132:"" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"together-1132" ~base_url1132:"" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"together1132" ~base_url1132:"" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"together1132" ~base_url1132:"" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"fireworks-1132" ~base_url1132:"" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"fireworks1132" ~base_url1132:"" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"fireworks1132" ~base_url1132:"" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"cerebras-1132" ~base_url1132:"" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"cerebras1132" ~base_url1132:"" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"cerebras1132" ~base_url1132:"" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"xai-1132" ~base_url1132:"" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"xai1132" ~base_url1132:"" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"xai1132" ~base_url1132:"" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"perplexity-1132" ~base_url1132:"" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"perplexity1132" ~base_url1132:"" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"perplexity1132" ~base_url1132:"" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"x" ~base_url1132:"https://api.deepseek.com/v1" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"x" ~base_url1132:"https://api.deepseek.com/v1" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"x" ~base_url1132:"https://api.deepseek.com/v1" [])));
+  p1132 "detect" (P1132.max_tokens_field (req1132 ~provider1132:"x" ~base_url1132:"https://api.moonshot.ai/v1" []) ^ "/" ^ b1132 (P1132.supports_store (req1132 ~provider1132:"x" ~base_url1132:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b1132 (P1132.supports_strict_mode (req1132 ~provider1132:"x" ~base_url1132:"https://api.z.ai/api/paas/v4" [])));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"openai" ~base_url1132:"" ~model1132:"gpt-1132-mini" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"digitalocean" ~base_url1132:"" ~model1132:"claude-1132" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"openrouter" ~base_url1132:"" ~model1132:"anthropic/claude-1132-sonnet" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"openrouter" ~base_url1132:"" ~model1132:"openai/gpt-1132" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"alibaba" ~base_url1132:"" ~model1132:"qwen3-1132" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"alibaba" ~base_url1132:"" ~model1132:"qwq-1132-max" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"alibaba" ~base_url1132:"" ~model1132:"glm-1132-air" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"x" ~base_url1132:"https://openrouter.ai/api/v1" ~model1132:"google/gemini-1132-pro" []));
+  p1132 "explicit" (show_expl1132 (req1132 ~provider1132:"x" ~base_url1132:"https://inference.do-ai.run/v1" ~model1132:"m1132" []));
+  p1132 "split" ((let (s1132,o1132,r1132)=P1132.split_system [P1132.System "a1132"; P1132.System "b1132"] in String.concat "+" s1132 ^ "@" ^ string_of_int o1132 ^ "/" ^ string_of_int (List.length r1132)));
+  p1132 "split" ((let (s1132,o1132,r1132)=P1132.split_system [P1132.User "u"; P1132.System "a1132"; P1132.System_update "x1132"] in String.concat "+" s1132 ^ "@" ^ string_of_int o1132 ^ "/" ^ string_of_int (List.length r1132)));
+  p1132 "split" ((let (s1132,o1132,r1132)=P1132.split_system [P1132.System_update "x1132"; P1132.User "u"] in String.concat "+" s1132 ^ "@" ^ string_of_int o1132 ^ "/" ^ string_of_int (List.length r1132)));
+  p1132 "split" ((let (s1132,o1132,r1132)=P1132.split_system [P1132.System "d1132"; P1132.User "u"; P1132.System ""] in String.concat "+" s1132 ^ "@" ^ string_of_int o1132 ^ "/" ^ string_of_int (List.length r1132)));
+  p1132 "abstract" ((let a1132=P1132.abstract_message (P1132.System_update "s1132") in a1132.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1132 -> pt1132.Ai_core.Cache_policy.kind) a1132.content)));
+  p1132 "abstract" ((let a1132=P1132.abstract_message (P1132.User_content [text1132 "u1132"]) in a1132.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1132 -> pt1132.Ai_core.Cache_policy.kind) a1132.content)));
+  p1132 "abstract" ((let a1132=P1132.abstract_message (P1132.Tool_result_content {id="1"; content=[text1132 "r1132"]}) in a1132.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1132 -> pt1132.Ai_core.Cache_policy.kind) a1132.content)));
+  p1132 "abstract" ((let a1132=P1132.abstract_message (asst1132 ~text1132:"a1132" ()) in a1132.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1132 -> pt1132.Ai_core.Cache_policy.kind) a1132.content)));
+  p1132 "abstract" ((let a1132=P1132.abstract_message (P1132.Effort_update (Some "low1132")) in a1132.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1132 -> pt1132.Ai_core.Cache_policy.kind) a1132.content)));
+  p1132 "cache" ((let (mm1132,tm1132)=P1132.cache_markers (req1132 [P1132.System "s1132"; P1132.User "u1132"]) in string_of_int (List.length mm1132) ^ "/" ^ string_of_int (List.length tm1132)));
+  p1132 "cache" ((let (mm1132,tm1132)=P1132.cache_markers { (req1132 ~provider1132:"openrouter" [P1132.User "u"; P1132.System "s"]) with P1132.tools=[tool1132 "f1132"; tool1132 "g1132"] } in String.concat "," (List.map (fun (i1132,m1132)->string_of_int i1132 ^ "=" ^ (match m1132 with None->"-"|Some v1132->js1132 v1132)) mm1132) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v1132->js1132 v1132) tm1132)));
+  p1132 "cache" ((let p1132=P1132.cache_placement { (req1132 ~provider1132:"digitalocean" [P1132.User "u"]) with P1132.tools=[tool1132 "f1132"] } in string_of_int (List.length p1132.system_hints) ^ "/" ^ string_of_int (List.length p1132.message_hints) ^ "/" ^ string_of_int (List.length p1132.tool_hints)));
+  p1132 "cache" (body1132 { (req1132 ~provider1132:"openrouter" [P1132.User "u"]) with P1132.tools=[tool1132 "f1132"; tool1132 "g1132"] });
+  p1132 "cache" (body1132 { (req1132 [P1132.System "s"; P1132.User "u"]) with P1132.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p1132 "cache" (body1132 { (req1132 [P1132.System "s"; P1132.User "u"]) with P1132.cache=None; cache_marker_writer=Some true });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.max_tokens=Some 0 });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.temperature=Some 2.264 });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.top_p=Some 2.264; frequency_penalty=Some (-1.132); presence_penalty=Some 1.132 });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.seed=Some (-1132); stop=Some ["b1132"; "c1132"] });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.reasoning_effort=Some "high1132" });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.store=Some false });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.parallel_tool_calls=Some true });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex1132"; verbosity=Some "high1132" });
+  p1132 "body opts" (body1132 { (req1132 [P1132.User "u"]) with P1132.stream_usage=false });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[] });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[tool1132 "g1132"; tool1132 "f1132"]; tool_choice=Some P1132.Required });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[tool1132 "g1132"]; tool_choice=Some P1132.Auto });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[tool1132 "f1132"; tool1132 "g1132"]; tool_choice=Some P1132.None_choice });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[tool1132 "f1132"]; tool_choice=Some (P1132.Function "f1132") });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tool_choice=Some P1132.Required });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tool_choice=Some (P1132.Function "z1132") });
+  p1132 "body tools" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[P1132.make_tool ~name:"n1132" ~description:"d1132" ~input_schema:(obj1132 []) ()] });
+  p1132 "body tools" (body1132 { (req1132 ~provider1132:"groq" [P1132.User "u"]) with P1132.groq=false; tools=[tool1132 "f1132"] });
+  p1132 "body msgs" (body1132 (req1132 [P1132.User "u1132"; asst1132 ~text1132:"a1132" (); P1132.System "s1132"]));
+  p1132 "body msgs" (body1132 (req1132 [P1132.System_update "x1132"; P1132.User "u"]));
+  p1132 "body msgs" (body1132 (req1132 [P1132.System_update "x1132"; P1132.System "s1132"; P1132.User "u"]));
+  p1132 "body msgs" (body1132 (req1132 [P1132.System "s1132"; P1132.System ""; P1132.User "u"]));
+  p1132 "body msgs" (body1132 { (req1132 [P1132.User "u"]) with P1132.groq=true; reasoning_format=Some "parsed1132"; include_reasoning=Some true; user=None });
+  p1132 "body msgs" (body1132 { (req1132 ~model1132:"gpt-oss-1132" [P1132.User "u"]) with P1132.groq=true });
+  p1132 "body msgs" (body1132 { (req1132 [asst1132 ~reasoning1132:"r1132" ()]) with P1132.groq=true });
+  p1132 "body msgs" (body1132 (req1132 [P1132.User "u1132"; P1132.Tool_result {id="1"; content="r1132"}]));
+  p1132 "classify" (err1132 (P1132.classify ~message:"" ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"m1132" ~status:0 ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"rate_limit1132" ~status:429 ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"quota1132" ~status:403 ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"m" ~status:1132 ~code:"invalid_api_key1132" ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"m" ~status:1132 ~code:"model_not_found1132" ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"m" ~status:1132 ~retry_after_ms:0 ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"m" ~status:1132 ~headers:[("Retry-After","1132")] ~url:"https://api.openai.com/v1132" ()));
+  p1132 "classify" (err1132 (P1132.classify ~message:"context_length1132" ~status:400 ()));
+  p1132 "http ci" (err1132 (P1132.with_http (P1132.classify ~message:"m1132" ()) ~url:"https://c1132/x" ~status:0 ~headers:[]));
+  p1132 "http ci" (err1132 (P1132.with_http (P1132.classify ~message:"m1132b" ~status:1132 ()) ~url:"https://d1132" ~status:1132 ~headers:[("Z1132","w")]));
+  p1132 "http ci" (b1132 (P1132.contains_ci "World1132" "WOR"));
+  p1132 "http ci" (b1132 (P1132.contains_ci "World1132" "1132x"));
+  p1132 "http ci" (b1132 (P1132.contains_ci "a" "A"));
+  p1132 "http ci" (b1132 (P1132.contains_ci "" ""));
+  p1132 "finish stop" (fr1132 "Stop");
+  p1132 "finish length" (fr1132 "LENGTH");
+  p1132 "finish tool_calls" (fr1132 "tool_calls1132");
+  p1132 "finish content_filter" (fr1132 "content_filter1132");
+  p1132 "finish function_call" (fr1132 "function_call1132");
+  p1132 "finish eos" (fr1132 "eos");
+  p1132 "finish end_turn" (fr1132 "end_turn1132");
+  p1132 "finish max_tokens" (fr1132 "max_tokens1132");
+  p1132 "finish refusal" (fr1132 "refusal1132");
+  p1132 "usage" (fo1132 (P1132.sum_tokens [Some 11.32; Some 1132.]));
+  p1132 "usage" (fo1132 (P1132.sum_tokens [Some 1132.; Some (-1132.)]));
+  p1132 "usage" (usage1132 (P1132.map_usage (Some (obj1132 [("prompt_tokens",Message.Int 0)]))));
+  p1132 "usage" (usage1132 (P1132.map_usage None));
+  p1132 "usage" (usage1132 (P1132.map_usage (Some (obj1132 [("prompt_tokens",Message.Int 2264);("completion_tokens",Message.Int 1132);("total_tokens",Message.Int 1132)]))));
+  p1132 "usage" (usage1132 (P1132.map_usage (Some (obj1132 [("prompt_tokens",Message.Int 1132);("prompt_tokens_details",obj1132 [("cached_tokens",Message.Int 2264)])]))));
+  p1132 "usage" (usage1132 (P1132.map_usage (Some (obj1132 [("completion_tokens",Message.Int 1132);("completion_tokens_details",obj1132 [("reasoning_tokens",Message.Int 0)])]))));
+  p1132 "usage" (usage1132 (P1132.map_usage (Some (obj1132 [("prompt_tokens",str1132 "1132");("completion_tokens",Message.Float 1132.9)]))));
+  p1132 "usage" (usage1132 (P1132.map_usage (Some (obj1132 [("cost",Message.Float (-1.132))]))));
+  p1132 "reasoning" ((match P1132.reasoning_delta (obj1132 [("reasoning_content",str1132 "")]) with None->"None"|Some (k1132,t1132)->k1132^"="^t1132));
+  p1132 "reasoning" ((match P1132.reasoning_delta (obj1132 [("reasoning_text",str1132 "r1132")]) with None->"None"|Some (k1132,t1132)->k1132^"="^t1132));
+  p1132 "reasoning" ((match P1132.reasoning_delta (obj1132 [("reasoning",str1132 "r1132");("reasoning_text",str1132 "r1132b")]) with None->"None"|Some (k1132,t1132)->k1132^"="^t1132));
+  p1132 "reasoning" ((match P1132.reasoning_delta (obj1132 [("reasoning",Message.Int 1132)]) with None->"None"|Some (k1132,t1132)->k1132^"="^t1132));
+  p1132 "reasoning" (so1132 (P1132.reasoning_detail_text (obj1132 [("reasoning_details",Message.Array [obj1132 [("type",str1132 "reasoning.summary");("summary",str1132 "S1132")]])]) ~hide_summary:false));
+  p1132 "reasoning" (so1132 (P1132.reasoning_detail_text (obj1132 [("reasoning_details",Message.Array [obj1132 [("type",str1132 "reasoning.text");("text",str1132 "T1132")]])]) ~hide_summary:true));
+  p1132 "reasoning" (so1132 (P1132.reasoning_detail_text (obj1132 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p1132 "reasoning" (so1132 (P1132.reasoning_detail_text (obj1132 [("reasoning_details",Message.Array [obj1132 [("type",str1132 "reasoning.encrypted1132")]])]) ~hide_summary:false));
+  p1132 "step" (seq1132 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1132\",\"function\":{\"name\":\"f1132\",\"arguments\":\"{\\\"x\\\":1132}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1132 "step" (seq1132 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1132 "step" (seq1132 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p1132 "step" (seq1132 ["{\"error\":{\"message\":\"boom1132\",\"code\":1132}}"]);
+  p1132 "step" (seq1132 ["1132garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a1132\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1132 "step" (seq1132 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1132 "step" (seq1132 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p1132 "step" (seq1132 ["{\"choices\":[{\"delta\":\"x1132\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1132 "step" (seq1132 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r1132\",\"content\":\"a1132\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1132 "step usage" (seq1132 ["{\"usage\":{\"completion_tokens\":1132,\"completion_tokens_details\":{\"reasoning_tokens\":1132}}}"; "[DONE]"]);
+  p1132 "step usage" (seq1132 ["{\"choices\":[{\"delta\":{\"content\":\"a1132\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1132}}"; "[DONE]"]);
+  p1132 "step usage" (seq1132 ~raw1132:false ["{\"choices\":[{\"delta\":{\"content\":\"a1132\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1132 "step usage" (seq1132 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r1132\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1132 "step usage" (seq1132 ["{\"choices\":[{\"delta\":{\"content\":\"x1132\"},\"finish_reason\":\"stop1132\"}]}"; "[DONE]"]);
+  p1132 "step usage" (seq1132 ["{\"choices\":[{\"delta\":{\"content\":\"a1132\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":1.132}}"; "[DONE]"]);
+  p1132 "step tools" (seq1132 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d1132\",\"function\":{\"name\":\"g1132\",\"arguments\":\"{\\\"y\\\":1132}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1132 "step tools" (seq1132 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1132\",\"function\":{\"name\":\"f1132\",\"arguments\":\"[1132\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1132\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1132 "step tools" (seq1132 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1132\",\"function\":{\"name\":\"f1132\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c1132\",\"function\":{\"name\":\"f1132\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1132 "step tools" (seq1132 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1132\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1132 "step tools" (seq1132 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f1132\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1132 "step tools" (seq1132 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1132\",\"function\":{\"name\":\"f1132\",\"arguments\":\"[1132\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1132 "sse" (sse1132 "id:1132\ndata: {\"choices\":[{\"delta\":{\"content\":\"a1132\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1132 "sse" (sse1132 "retry:1132\ndata: {\"choices\":[{\"delta\":{\"content\":\"b1132\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p1132 "sse" (sse1132 "data:[DONE]\n\n");
+  p1132 "sse" (sse1132 "\n\n");
+  p1132 "sse" (sse1132 ~require1132:true "data: {\"choices\":[{\"delta\":{\"content\":\"a1132\"},\"finish_reason\":\"length\"}]}\n\n");
+  p1132 "sse" (sse1132 "event:error1132\ndata: {\"error\":{\"message\":\"boom1132\"}}\n\n");
+  p1132 "sse" (sse1132 "data: {\"choices\":[{\"delta\":{\"content\":\"a1132\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p1132 "sse" (sse1132 "data: {\"choices\":[{\"delta\":{\"content\":\"a1132\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1132 "custom" (String.concat "," (List.map fst (P1132.custom_tools [ff1132 "f1132"] ["grammar1132"; "text"])));
+  p1132 "custom" (String.concat "," (List.map fst (P1132.custom_tools [ff1132 "g1132"] ["text"; "grammar1132"])));
+  p1132 "custom" (String.concat "," (List.map fst (P1132.custom_tools [] ["text"])));
+  p1132 "custom" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[ff1132 "f1132"]; freeform_formats=["text"; "grammar1132"] });
+  p1132 "custom" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[ff1132 "f1132"; tool1132 "g1132"]; freeform_formats=["grammar1132"] });
+  p1132 "custom" (body1132 { (req1132 [P1132.User "u"; asst1132 ~calls1132:[call1132 "c1" "f1132" (obj1132 [("input",str1132 "bye1132")])] ()]) with P1132.tools=[ff1132 "f1132"]; freeform_formats=["text"] });
+  p1132 "tail" (body1132 (req1132 ~provider1132:"openrouter" ~base_url1132:"https://example.org" ~model1132:"m1132" [P1132.User "u"]));
+  p1132 "tail" (js1132 (Message.Array [Message.Object [("a1132", Message.Int 2264)]; str1132 "y1132"]));
+  p1132 "tail" (seq1132 ["{\"choices\":[{\"delta\":{\"content\":\"a1132\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late2264\"}}"]);
+  p1132 "tail" (usage1132 (P1132.map_usage (Some (obj1132 [("cost",Message.Float 11.32);("completion_tokens",Message.Int 1132)]))));
+  p1132 "tail" (fr1132 "stop1132");
+  p1132 "tail" (P1132.audio_format "audio/ogg;codecs=opus");
+  p1132 "tail" (try1132 (fun () -> P1132.lower_message (P1132.User_content [text1132 "cap1132"; med1132 (url1132 "image/png" "http://i")])));
+  p1132 "tail" (body1132 { (req1132 [P1132.User "u"]) with P1132.tools=[tool1132 "f1132"]; parallel_tool_calls=Some true; tool_choice=Some P1132.Auto })
+   );
+   let all1132 = List.rev !collected1132 in
+   let slice1132 a1129 b1129 =
+     List.filteri (fun i1129 _ -> i1129 >= a1129 && i1129 < b1129) all1132
+   in
+   check "D1132 1 consts rev"
+     (slice1132 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"1132~Model?1132&z=2264\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "1132.88";
+        "-1132.11";
+        "-11320000000000.0";
+        "22640000000000.0";
+        "2264.11";
+        "2.96439e-323" ])
+   ;
+   check "D1132 2 js float 6"
+     (slice1132 8 16 =
+      [
+        "-1.132e-307";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "1132";
+        "-1132.5";
+        "1.132";
+        "11321132";
+        "11.32";
+        "0.1132" ])
+   ;
+   check "D1132 3 mj '2e'"
+     (slice1132 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "1132.0";
+        "-0";
+        "1.132e+07";
+        "-1.132e+08";
+        "3.14159" ])
+   ;
+   check "D1132 4 jom 5.49123411328113223"
+     (slice1132 24 32 =
+      [
+        "-nan";
+        "inf";
+        "1.13211e+07";
+        "1.13211e+23";
+        "{\"yy1132\":true,\"zz1132\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D1132 5 native header"
+     (slice1132 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first1132\"";
+        "None";
+        "wav1132";
+        "wav1132" ])
+   ;
+   check "D1132 6 audio audio/xx-aac1132"
+     (slice1132 40 48 =
+      [
+        "vnd.wav1132";
+        "Wav1132";
+        "wav";
+        "wav";
+        "webm;codecs=1132";
+        "1132";
+        "1132";
+        "" ])
+   ;
+   check "D1132 7 media"
+     (slice1132 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif1132;base64,enoxMTMy\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff1132;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v1132\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi1132;base64,enoxMTMy\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md1132";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D1132 8 media"
+     (slice1132 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"enoxMTMy\",\"format\":\"flac1132\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac1132\"}}";
+        "\"c1132d1132e1132\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m1132\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after1132\"}]" ])
+   ;
+   check "D1132 9 luc"
+     (slice1132 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y1132\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z1132\"}]";
+        "[{\"type\":\"text\",\"text\":\"b1132\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":1132}}]";
+        "<system-update>\010&amp;amp;1132;\010</system-update>";
+        "<system-update>\010'1132' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;1132&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n1132\"}";
+        "{\"role\":\"user\",\"content\":\"  u1132  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D1132 10 wrap lower"
+     (slice1132 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h1132\"}";
+        "{\"role\":\"user\",\"content\":\"u1132\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r1132\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t1132\",\"reasoning\":\"r1132\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1132\",\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D1132 11 assistant"
+     (slice1132 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw1132\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-11.32\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":1132}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1132\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y1132\",\"content\":\"s1132\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D1132 12 toolcontent"
+     (slice1132 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap1132 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only1132\\nmore1132\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s1132\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c1132\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D1132 13 cached"
+     (slice1132 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u1132\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b1132\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a1132\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1132\",\"reasoning_content\":\"r1132\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1132\"}";
+        "[{\"role\":\"user\",\"content\":\"u1132\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a1132\\nb1132\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx1132\\n</system-update>\"}" ])
+   ;
+   check "D1132 14 has tool"
+     (slice1132 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D1132 15 contains"
+     (slice1132 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D1132 16 detect"
+     (slice1132 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D1132 17 explicit"
+     (slice1132 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a1132+b1132@2/0";
+        "@0/3";
+        "@0/2";
+        "d1132@1/2";
+        "user:text" ])
+   ;
+   check "D1132 18 abstract"
+     (slice1132 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D1132 19 cache"
+     (slice1132 144 152 =
+      [
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":2.264,\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":2.264,\"frequency_penalty\":-1.132,\"presence_penalty\":1.132,\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-1132,\"stop\":[\"b1132\",\"c1132\"],\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high1132\",\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1132 20 body opts"
+     (slice1132 152 160 =
+      [
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high1132\",\"service_tier\":\"flex1132\",\"metadata\":{}}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f1132\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1132 21 body tools"
+     (slice1132 160 168 =
+      [
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z1132\", which is not one of the request's tools";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n1132\",\"description\":\"d1132\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u1132\"},{\"role\":\"assistant\",\"content\":\"a1132\"},{\"role\":\"system\",\"content\":\"s1132\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx1132\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx1132\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s1132\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"system\",\"content\":\"s1132\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1132 22 body msgs"
+     (slice1132 168 176 =
+      [
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed1132\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r1132\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u1132\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1132\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1132 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit1132 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota1132 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1132 23 classify"
+     (slice1132 176 184 =
+      [
+        "problem=internal msg=m status=Some 1132 code=Some invalid_api_key1132 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1132 code=Some model_not_found1132 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1132 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 1132 code=None body=None http=https://api.openai.com/v1132/1132/retry-after=1132 retry=None cause=None";
+        "problem=invalid-request msg=context_length1132 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1132 status=Some 0 code=None body=None http=https://c1132/x/0/ retry=None cause=None";
+        "problem=internal msg=m1132b status=Some 1132 code=None body=None http=https://d1132/1132/z1132=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D1132 24 http ci"
+     (slice1132 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D1132 25 finish eos"
+     (slice1132 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 1143.32";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D1132 26 usage"
+     (slice1132 200 208 =
+      [
+        "in=Some 2264. out=Some 1132. nonc=Some 2264. cr=None cw=None rs=None tot=Some 1132. cost=None src=-";
+        "in=Some 1132. out=None nonc=Some 0. cr=Some 2264. cw=None rs=None tot=Some 1132. cost=None src=-";
+        "in=None out=Some 1132. nonc=None cr=None cw=None rs=Some 0. tot=Some 1132. cost=None src=-";
+        "in=None out=Some 1132.9 nonc=None cr=None cw=None rs=None tot=Some 1132.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r1132";
+        "reasoning=r1132" ])
+   ;
+   check "D1132 27 reasoning"
+     (slice1132 208 216 =
+      [
+        "None";
+        "Some S1132";
+        "Some T1132";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c1132 f1132 | Tool_input_delta c1132 f1132 {\"x\":1132} ;; Ok[3] Tool_input_end c1132 f1132 | Tool_call c1132 f1132 {\"x\":1132} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D1132 28 step"
+     (slice1132 216 224 =
+      [
+        "Error problem=internal msg=boom1132 status=Some 1132 code=None body=Some {\"error\":{\"message\":\"boom1132\",\"code\":1132}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a1132 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1132 | Text_start text-0 | Text_delta text-0 a1132 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1132 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1132. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1132. cost=None src=-" ])
+   ;
+   check "D1132 29 step usage"
+     (slice1132 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1132 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1132 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x1132 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop1132 usage=None ;; finish: Ok[1] Finish unknown raw=stop1132 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1132 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.132 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.132 src=provider";
+        "Ok[2] Tool_input_start d1132 g1132 | Tool_input_delta d1132 g1132 {\"y\":1132} ;; Ok[3] Tool_input_end d1132 g1132 | Tool_call d1132 g1132 {\"y\":1132} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c1132 f1132 | Tool_input_delta c1132 f1132 {} | Tool_input_delta c1132 f1132 {} ;; Ok[3] Tool_input_end c1132 f1132 | Tool_input_error c1132 f1132 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1132 30 step tools"
+     (slice1132 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c1132 f1132 | Tool_input_delta c1132 f1132 [1132 ;; Ok[3] Tool_input_end c1132 f1132 | Tool_input_error c1132 f1132 raw=[1132 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1132 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b1132 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1132 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom1132 status=None code=None body=Some {\"error\":{\"message\":\"boom1132\"}} http=None retry=None cause=None" ])
+   ;
+   check "D1132 31 sse"
+     (slice1132 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1132 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1132 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f1132";
+        "g1132";
+        "";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1132\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f1132\",\"input\":\"bye1132\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1132\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1132 32 tail"
+     (slice1132 248 256 =
+      [
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a1132\":2264},\"y1132\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1132 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late2264 status=None code=None body=Some {\"error\":{\"message\":\"late2264\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 1132. nonc=None cr=None cw=None rs=None tot=Some 1132. cost=Some 11.32 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1132\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m1132\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1132\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
   print_endline "test_serve_slice_b ok"
