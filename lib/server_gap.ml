@@ -13268,21 +13268,57 @@ let pv_validate operation (request : Http_server.request) params =
             ~min_message:"Expected a value greater than 0";
         ]
   | "vcs.branch.list" ->
-      q_int "limit" ~min:1 ~min_message:"Expected a value greater than 0"
+      (* BranchesQuery (protocol/groups/vcs.ts) in schema field
+         order: location (LocationQuery, generic location layer),
+         search optional String, limit optional NumberFromString
+         -> PositiveInt. Both scalar strings on the wire, so a
+         repeated key fails Expected string. *)
+      pv_first
+        [
+          q_dup "search";
+          q_dup "limit";
+          q_int "limit" ~min:1
+            ~min_message:"Expected a value greater than 0";
+        ]
   | "vcs.diff" -> (
-      match q "mode" with
-      | None ->
-          Some (pv_kind_error "Query" "Missing key\n  at [\"mode\"]")
-      | Some ("working" | "branch" | "committed") ->
-          pv_first
-            [
-              q_enum "untracked" "Vcs.Untracked" [ "files"; "folders" ];
-              q_int "context" ~min:0
-                ~min_message:"Expected a value greater than or equal to 0";
-            ]
-      | Some _ ->
+      (* DiffQuery (protocol/groups/vcs.ts) in schema field
+         order: location, mode Vcs.Mode, base optional String,
+         context optional NumberFromString -> NonNegativeInt,
+         untracked optional Vcs.Untracked. Repeated scalar keys
+         fail at their field: Expected string for base/context,
+         the named literal schema for mode/untracked. *)
+      let dup name expected =
+        if
+          List.length (List.filter (fun (n, _) -> n = name) request.query)
+          > 1
+        then
           Some
-            (pv_kind_error "Query" "Expected Vcs.Mode\n  at [\"mode\"]"))
+            (pv_kind_error "Query"
+               (Printf.sprintf "Expected %s\n  at [%S]" expected name))
+        else None
+      in
+      match dup "mode" "Vcs.Mode" with
+      | Some _ as error -> error
+      | None -> (
+          match q "mode" with
+          | None ->
+              Some (pv_kind_error "Query" "Missing key\n  at [\"mode\"]")
+          | Some ("working" | "branch" | "committed") ->
+              pv_first
+                [
+                  q_dup "base";
+                  q_dup "context";
+                  q_int "context" ~min:0
+                    ~min_message:
+                      "Expected a value greater than or equal to 0";
+                  dup "untracked" "Vcs.Untracked";
+                  q_enum "untracked" "Vcs.Untracked"
+                    [ "files"; "folders" ];
+                ]
+          | Some _ ->
+              Some
+                (pv_kind_error "Query"
+                   "Expected Vcs.Mode\n  at [\"mode\"]")))
   | "experimental.job.cancel" -> q_bool "quiet"
   | "experimental.job.list" ->
       pv_first

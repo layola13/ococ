@@ -391,4 +391,64 @@ let () =
       "/api/experimental/artifacts?provider=%20foo%20";
       "/api/experimental/artifacts?foo=1&foo=2";
     ];
+  (* Vcs BranchesQuery/DiffQuery decode (protocol/groups/vcs.ts):
+     location first (generic layer), then search/limit and
+     mode/base/context/untracked in schema field order; every
+     field is a scalar string on the wire, so a repeated key
+     fails Expected string (named literal schema for
+     mode/untracked). Validation precedes the handler, so these
+     hold whatever directory the state points at. *)
+  List.iter
+    (fun (path, wording, field) ->
+      let r = call state "GET" path () in
+      assert_true ("vcs dup " ^ path)
+        (r.status = 400 && contains r.body wording
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field)
+         && contains r.body "\"kind\":\"Query\""))
+    [
+      ("/api/vcs/branch?search=a&search=b", "Expected string", "search");
+      ("/api/vcs/branch?limit=1&limit=2", "Expected string", "limit");
+      ("/api/vcs/diff?mode=working&mode=branch", "Expected Vcs.Mode",
+       "mode");
+      ("/api/vcs/diff?mode=working&base=a&base=b", "Expected string",
+       "base");
+      ("/api/vcs/diff?mode=working&context=1&context=2",
+       "Expected string", "context");
+      ("/api/vcs/diff?mode=working&untracked=files&untracked=folders",
+       "Expected Vcs.Untracked", "untracked");
+    ];
+  (* schema field order wins over URL order *)
+  List.iter
+    (fun (path, field, absent) ->
+      let r = call state "GET" path () in
+      assert_true ("vcs field order " ^ path)
+        (r.status = 400
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field)
+         && not (contains r.body (Printf.sprintf "[\\\"%s\\\"]" absent))))
+    [
+      ("/api/vcs/branch?limit=abc&search=a&search=b", "search", "limit");
+      ("/api/vcs/branch?search=a&search=b&limit=abc", "search", "limit");
+      ("/api/vcs/diff?mode=working&context=abc&base=a&base=b", "base",
+       "context");
+      ("/api/vcs/diff?mode=working&untracked=bogus&context=abc",
+       "context", "untracked");
+      ("/api/vcs/diff?mode=working&untracked=bogus&context=1&context=2",
+       "context", "untracked");
+      ("/api/vcs/diff?mode=bogus&base=a&base=b", "mode", "base");
+    ];
+  (* well-formed vcs queries are not Query decode errors;
+     unknown repeated keys are ignored *)
+  List.iter
+    (fun path ->
+      let r = call state "GET" path () in
+      assert_true ("vcs query ok " ^ path)
+        (not (r.status = 400 && contains r.body "\"kind\":\"Query\"")))
+    [
+      "/api/vcs/branch";
+      "/api/vcs/branch?search=main&limit=5";
+      "/api/vcs/branch?foo=1&foo=2";
+      "/api/vcs/diff?mode=working";
+      "/api/vcs/diff?mode=working&context=3&untracked=files&base=main";
+      "/api/vcs/diff?mode=committed&foo=1&foo=2";
+    ];
   print_endline "test_server_gap ok"
