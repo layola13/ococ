@@ -3161,6 +3161,19 @@ struct ShListFilter {
 }
 
 fn sh_store_list(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, filter: &ShListFilter, desc: bool, limit: i64) -> Vec<i64> {
+    // G437 list merge: backend rows not cached join the list
+    // (cached wins by id).
+    let bi: i64 = 0;
+    while bi < len(wt.be_sessions) {
+        let found: bool = false;
+        let ci: i64 = 0;
+        while ci < len(wt.sessions) {
+            if str_equal(wt.sessions[ci].id, wt.be_sessions[bi].id) { found = true; };
+            ci = ci + 1;
+        }
+        if !found { wt.sessions.push(wt.be_sessions[bi]); };
+        bi = bi + 1;
+    }
     let idxs: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(wt.sessions) {
