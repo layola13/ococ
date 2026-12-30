@@ -4360,6 +4360,12 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       Mutex.unlock plugin_command_mutex;
       running
     in
+    (* bracketed paste CRLF split across reads/batches: a CR
+       already landed as newline, the LF half is dropped.
+       Shared by the idle loop and the mid-turn drive poller:
+       a paste can start in one and end in the other when the
+       turn settles mid-paste. *)
+    let paste_prev_cr = ref false in
     let drive prompt =
       (* mid-turn terminal events step the drive state itself:
          typing, queueing, dialogs and tab clicks survive stream
@@ -4407,14 +4413,128 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                   Tui_notty.reader_event ~timeout:0.01 !reader !term
                 with
                 | None -> (drive_state, Tui_app.Continue)
-                | Some event ->
-                    let next, action =
-                      Tui_app.step_term_event drive_state event
+                | Some first ->
+                    (* Batch like the idle loop (user 2026-12-30:
+                       idle paste fast, paste while the model runs
+                       froze minutes). The poller cadence is 50ms
+                       and this used to step ONE event per poll:
+                       a 40-line / 3.2KB bracketed paste needed
+                       ~160s of polls, one ticker frame per char.
+                       Drain everything already queued in this
+                       poll instead: bracketed paste whole (literal
+                       text accumulates in one chunk, landed via
+                       append_paste_chunk, no frame between chars),
+                       plain keys while the action stays Continue
+                       (unbracketed paste / key repeat), bounded by
+                       a time slice so a key flood cannot hold the
+                       state lock against stream renders/spinner
+                       for long -- the rest lands next poll. A
+                       non-Continue action (submit, interrupt,
+                       paste end, ...) stops the batch and is the
+                       one returned, so no action is swallowed;
+                       events behind it stay queued in order. *)
+                    let current = ref drive_state in
+                    let result = ref Tui_app.Continue in
+                    let paste_chunk = Buffer.create 4096 in
+                    let flush_paste_chunk () =
+                      if Buffer.length paste_chunk > 0 then begin
+                        let text = Buffer.contents paste_chunk in
+                        Buffer.clear paste_chunk;
+                        current :=
+                          Tui_app.append_paste_chunk !current text
+                      end
                     in
+                    let step event =
+                      let pasting_now =
+                        !current.Tui_app.live.Tui_live.app
+                          .Tui_notty.pasting
+                      in
+                      let paste_text =
+                        if not pasting_now then begin
+                          paste_prev_cr := false;
+                          None
+                        end
+                        else if Tui_notty.is_return event then begin
+                          paste_prev_cr := true;
+                          Some "\n"
+                        end
+                        else if Tui_notty.is_newline event then
+                          if !paste_prev_cr then begin
+                            paste_prev_cr := false;
+                            Some ""
+                          end
+                          else Some "\n"
+                        else begin
+                          paste_prev_cr := false;
+                          Tui_notty.text_of_event event
+                        end
+                      in
+                      match paste_text with
+                      | Some text ->
+                          Buffer.add_string paste_chunk text;
+                          Tui_app.Continue
+                      | None ->
+                          flush_paste_chunk ();
+                          let next, action =
+                            Tui_app.step_term_event !current event
+                          in
+                          current := next;
+                          action
+                    in
+                    let deadline = Unix.gettimeofday () +. 0.025 in
+                    let rec drain event plain_left =
+                      let action = step event in
+                      result := action;
+                      let pasting =
+                        !current.Tui_app.live.Tui_live.app
+                          .Tui_notty.pasting
+                      in
+                      match action with
+                      | Tui_app.Continue
+                        when pasting
+                             || (match event with
+                                 | `Key _ -> plain_left > 0
+                                 | _ -> false) -> (
+                          (* plain-key slice check every 64 keys:
+                             gettimeofday per key is noise, but the
+                             check itself must not become the cost *)
+                          let plain_left =
+                            if pasting then plain_left
+                            else plain_left - 1
+                          in
+                          if
+                            (not pasting)
+                            && plain_left mod 64 = 0
+                            && Unix.gettimeofday () > deadline
+                          then ()
+                          else
+                            match
+                              Tui_notty.reader_event ~timeout:0.
+                                !reader !term
+                            with
+                            | Some (`Key _ as queued) ->
+                                drain queued plain_left
+                            | Some (`Paste `End as queued)
+                              when pasting ->
+                                drain queued plain_left
+                            | Some (`Paste `Start as queued)
+                              when not pasting ->
+                                drain queued plain_left
+                            | Some other ->
+                                (* mouse/resize/end behind the
+                                   batch: step it in order and
+                                   return its action rather than
+                                   stashing it for a later poll *)
+                                result := step other
+                            | None -> ())
+                      | _ -> ()
+                    in
+                    drain first 8192;
+                    flush_paste_chunk ();
                     Mutex.lock draw_mutex;
-                    state := next;
+                    state := !current;
                     Mutex.unlock draw_mutex;
-                    (next, action)
+                    (!current, !result)
               end
               else (drive_state, Tui_app.Continue)
       in
@@ -4446,7 +4566,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         state :=
           Tui_app.set_permission_owner !state (Some request.session_id);
         let rec wait () =
-          draw ~force:true ();
+          (* no frame per pasted char: the paste lands whole at
+             Paste End, which repaints (same freeze class as the
+             drive poller, user 2026-12-30) *)
+          if
+            not
+              (!state).Tui_app.live.Tui_live.app.Tui_notty.pasting
+          then draw ~force:true ();
           (* Bounded slice so a focus-in (consumed by the
              decoder, no event) still repaints the footer on
              refocus instead of waiting for a keypress. *)
@@ -5811,7 +5937,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       let rec wait () =
         run_effect ();
         state := Tui_app.set_form_prompt !state (Some !view);
-        draw ~force:true ();
+        (* no frame per pasted char (see permission ask) *)
+        if not !pasting then draw ~force:true ();
         if
           match deadline with
           | Some deadline -> Unix.gettimeofday () >= deadline
@@ -6040,9 +6167,6 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          end
        in
        let needs_draw = ref true in
-       (* bracketed paste CRLF split across reads/batches: a CR
-          already landed as newline, the LF half is dropped *)
-       let paste_prev_cr = ref false in
        (* goal.tsx rpc changed subscription: apply the current
           session's change at once, ignore other sessions' *)
        let apply_goal_changed () =
