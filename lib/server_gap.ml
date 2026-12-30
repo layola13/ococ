@@ -13402,7 +13402,20 @@ let pv_validate operation (request : Http_server.request) params =
         [ q_dup "cursor"; q_number "cursor"; q_dup "limit";
           q_number "limit" ]
   | "experimental.secret.list" ->
-      q_enum "scope" "EnvSecret.Scope" [ "global"; "project" ]
+      (* EnvSecret.ListQuery (protocol/groups/env-secret.ts) in
+         schema field order: projectID optional Project.ID
+         (schema/project-id.ts, branded String, no format check),
+         scope optional EnvSecret.Scope ("global"|"project").
+         Both scalar on the wire, so a repeated or bracket key
+         decodes as an array/object and fails at its field --
+         Expected Project.ID / Expected EnvSecret.Scope -- before
+         the handler's env_secrets gate. *)
+      pv_first
+        [
+          q_scalar "projectID" "Project.ID";
+          q_scalar "scope" "EnvSecret.Scope";
+          q_enum "scope" "EnvSecret.Scope" [ "global"; "project" ];
+        ]
   | "experimental.machine.file.ticket"
   | "experimental.machine.file.read"
   | "experimental.machine.file.list" ->

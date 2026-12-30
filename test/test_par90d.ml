@@ -118,6 +118,62 @@ let () =
   check "secret set 200" (response.status = 200);
   check "secret set hides value" (not (contains response.body secret_value));
 
+  (* secret.list ListQuery decode (protocol/groups/env-secret.ts
+     field order projectID, scope): both fields are scalars on the
+     wire, so a repeated or bracket key decodes as an array/object
+     and fails Query decode at its field -- Expected Project.ID /
+     Expected EnvSecret.Scope -- before the handler; earlier
+     fields win. Project.ID is a branded String with no format
+     check, so any single value (even empty) decodes. *)
+  let secret_query query =
+    call state "GET" ("/api/experimental/secret" ^ query) ()
+  in
+  let expect_query_error name query needle =
+    let response = secret_query query in
+    check (name ^ " 400") (response.status = 400);
+    check (name ^ " wording") (contains response.body needle);
+    check (name ^ " kind Query")
+      (contains response.body "\"kind\":\"Query\"")
+  in
+  List.iter
+    (fun query ->
+      let response = secret_query query in
+      check ("secret.list legal " ^ query) (response.status = 200))
+    [ ""; "?scope=global"; "?scope=project&projectID=prj_x";
+      "?projectID=global"; "?projectID=" ];
+  expect_query_error "projectID dup" "?projectID=a&projectID=b"
+    "Expected Project.ID";
+  expect_query_error "projectID bracket" "?projectID[]=a"
+    "Expected Project.ID";
+  expect_query_error "projectID bracket index" "?projectID[0]=a"
+    "Expected Project.ID";
+  expect_query_error "projectID bracket object" "?projectID[foo]=a"
+    "Expected Project.ID";
+  expect_query_error "projectID plain+bracket" "?projectID=a&projectID[]=b"
+    "Expected Project.ID";
+  expect_query_error "scope dup" "?scope=global&scope=project"
+    "Expected EnvSecret.Scope";
+  expect_query_error "scope bracket" "?scope[]=global"
+    "Expected EnvSecret.Scope";
+  expect_query_error "scope bracket object" "?scope[foo]=global"
+    "Expected EnvSecret.Scope";
+  expect_query_error "scope plain+bracket" "?scope=global&scope[]=project"
+    "Expected EnvSecret.Scope";
+  expect_query_error "scope bad value" "?scope=nope"
+    "Expected EnvSecret.Scope";
+  expect_query_error "scope empty" "?scope=" "Expected EnvSecret.Scope";
+  expect_query_error "projectID before scope"
+    "?scope=nope&projectID=a&projectID=b" "Expected Project.ID";
+  (* Query decode runs before the handler's env_secrets gate: a bad
+     query on a disabled state is a 400, a legal one is the 403. *)
+  let disabled = Server_gap.make_state ~directory:dir () in
+  let response =
+    call disabled "GET" "/api/experimental/secret?scope=a&scope=b" ()
+  in
+  check "secret.list bad query before gate 400" (response.status = 400);
+  let response = call disabled "GET" "/api/experimental/secret" () in
+  check "secret.list legal query gated 403" (response.status = 403);
+
   ignore (get_ok (Sqlite_store.exec db "DROP TABLE credential;"));
   let expect_500 name response =
     check (name ^ " is 500") (response.Http_server.status = 500);
