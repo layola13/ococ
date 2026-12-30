@@ -13337,6 +13337,28 @@ let pv_validate operation (request : Http_server.request) params =
             ~min_message:"Expected a value greater than 0";
           q_dup "cursor";
         ]
+  | "experimental.blob.create" ->
+      (* Blob.CreateQuery (protocol/groups/blob.ts) in schema field
+         order: name optional String, sessionID optional
+         Session.ID (schema/session-id.ts isStartingWith "ses").
+         Both scalar strings on the wire, so a repeated key fails
+         Expected string and a non-ses sessionID fails the prefix,
+         before the handler's session-existence check. *)
+      pv_first
+        [
+          q_dup "name";
+          q_dup "sessionID";
+          (match q "sessionID" with
+           | None -> None
+           | Some id
+             when String.length id >= 3 && String.sub id 0 3 = "ses" ->
+               None
+           | Some _ ->
+               Some
+                 (pv_kind_error "Query"
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"));
+        ]
   | "experimental.automation.list" | "experimental.artifacts.list" -> (
       match q "sessionID" with
       | None -> None

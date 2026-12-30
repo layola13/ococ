@@ -247,4 +247,53 @@ let () =
   in
   assert_true "blob sessionID decoded before limit"
     (r.status = 400 && contains r.body "[\\\"sessionID\\\"]");
+  (* Blob.CreateQuery decode: name, sessionID in schema field
+     order, both scalar; sessionID is a Session.ID (ses prefix).
+     Validation precedes the handler, so these hold with or
+     without a database behind the state. *)
+  List.iter
+    (fun (query, field) ->
+      let r =
+        call state "POST" ("/api/experimental/blob" ^ query) ~body:"x" ()
+      in
+      assert_true ("blob create dup " ^ field)
+        (r.status = 400 && contains r.body "Expected string"
+         && contains r.body (Printf.sprintf "[\\\"%s\\\"]" field)
+         && contains r.body "\"kind\":\"Query\""))
+    [
+      ("?name=a&name=b", "name");
+      ("?sessionID=ses_a&sessionID=ses_b", "sessionID");
+      (* duplicate reported before the ses-format check *)
+      ("?sessionID=bad&sessionID=ses_a", "sessionID");
+    ];
+  List.iter
+    (fun query ->
+      let r =
+        call state "POST" ("/api/experimental/blob" ^ query) ~body:"x" ()
+      in
+      assert_true ("blob create sessionID format " ^ query)
+        (r.status = 400 && contains r.body "starting with"
+         && contains r.body "[\\\"sessionID\\\"]"
+         && contains r.body "\"kind\":\"Query\""))
+    [ "?sessionID=bad"; "?sessionID="; "?name=a.txt&sessionID=bad" ];
+  (* name decodes before sessionID regardless of URL order *)
+  List.iter
+    (fun query ->
+      let r =
+        call state "POST" ("/api/experimental/blob" ^ query) ~body:"x" ()
+      in
+      assert_true ("blob create name before sessionID " ^ query)
+        (r.status = 400 && contains r.body "Expected string"
+         && contains r.body "[\\\"name\\\"]"
+         && not (contains r.body "[\\\"sessionID\\\"]")))
+    [ "?name=a&name=b&sessionID=bad"; "?sessionID=bad&name=a&name=b" ];
+  (* well-formed create query is not a Query decode error *)
+  List.iter
+    (fun query ->
+      let r =
+        call state "POST" ("/api/experimental/blob" ^ query) ~body:"x" ()
+      in
+      assert_true ("blob create query ok " ^ query)
+        (not (r.status = 400 && contains r.body "\"kind\":\"Query\"")))
+    [ "?name=a.txt"; ""; "?name="; "?foo=1&foo=2&name=a.txt" ];
   print_endline "test_server_gap ok"
