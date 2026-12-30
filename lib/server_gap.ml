@@ -13328,16 +13328,53 @@ let pv_validate operation (request : Http_server.request) params =
       with_payload (fun p ->
           [ pv_req_string p "name"; pv_array ~required:true p "reach" ])
   | "experimental.secret.set" ->
+      (* EnvSecret.SetInput (schema/env-secret.ts) in field order:
+         name EnvSecret.Name (1..128, ^[A-Z_][A-Z0-9_]*$), value
+         SecretValue (1..65536, no NUL), scope EnvSecret.Scope,
+         projectID optional Project.ID. The endpoint has no query
+         schema, so query keys are ignored; payload decode runs
+         before the handler's env_secrets gate (reserved names and
+         scope/projectID mismatch stay handler errors). *)
       with_payload (fun p ->
-          [ pv_req_string ~expected:"EnvSecret.Name" p "name";
-            pv_req_string p "value";
+          [ (match pv_req_string ~expected:"EnvSecret.Name" p "name" with
+             | Some _ as error -> error
+             | None -> (
+                 match string_field p "name" with
+                 | Some name
+                   when String.length name >= 1
+                        && String.length name <= 128
+                        && (let c = name.[0] in
+                            (c >= 'A' && c <= 'Z') || c = '_')
+                        && String.for_all
+                             (fun c ->
+                               (c >= 'A' && c <= 'Z')
+                               || (c >= '0' && c <= '9') || c = '_')
+                             name ->
+                     None
+                 | _ -> pv_expected "EnvSecret.Name" [ pv_k "name" ]));
+            (match pv_req_string p "value" with
+             | Some _ as error -> error
+             | None -> (
+                 match string_field p "value" with
+                 | Some value
+                   when value <> "" && String.length value <= 65536
+                        && not (String.contains value '\x00') ->
+                     None
+                 | _ -> pv_expected "string" [ pv_k "value" ]));
             pv_req_enum ~expected:"EnvSecret.Scope" [ "global"; "project" ]
               p "scope";
             pv_opt_string ~expected:"Project.ID" p "projectID" ])
   | "experimental.secret.remove" ->
+      (* EnvSecret.RemoveQuery (protocol/groups/env-secret.ts) in
+         schema field order: name required EnvSecret.Name
+         (1..128, ^[A-Z_][A-Z0-9_]*$), scope required
+         EnvSecret.Scope, projectID optional Project.ID. Every
+         field is a scalar on the wire, so a repeated or bracket
+         key decodes as an array/object and fails at its field
+         before the handler's env_secrets gate. *)
       pv_first
         [
-          q_dup "name";
+          q_scalar "name" "EnvSecret.Name";
           (match q "name" with
            | None ->
                Some (pv_kind_error "Query" "Missing key\n  at [\"name\"]")
@@ -13357,7 +13394,7 @@ let pv_validate operation (request : Http_server.request) params =
                  Some
                    (pv_kind_error "Query"
                       "Expected EnvSecret.Name\n  at [\"name\"]"));
-          q_dup "scope";
+          q_scalar "scope" "EnvSecret.Scope";
           (match q "scope" with
            | None ->
                Some (pv_kind_error "Query" "Missing key\n  at [\"scope\"]")
@@ -13366,6 +13403,7 @@ let pv_validate operation (request : Http_server.request) params =
                Some
                  (pv_kind_error "Query"
                     "Expected EnvSecret.Scope\n  at [\"scope\"]"));
+          q_scalar "projectID" "Project.ID";
         ]
   | "experimental.blob.update" -> (
       match param "blobID" with

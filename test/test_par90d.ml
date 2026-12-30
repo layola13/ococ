@@ -174,6 +174,116 @@ let () =
   let response = call disabled "GET" "/api/experimental/secret" () in
   check "secret.list legal query gated 403" (response.status = 403);
 
+  (* secret.remove RemoveQuery decode (protocol/groups/env-secret.ts
+     field order name, scope, projectID): name/scope required
+     scalars (EnvSecret.Name pattern, EnvSecret.Scope literals),
+     projectID optional Project.ID. A repeated or bracket key
+     decodes as an array/object and fails Query decode at its
+     field -- Expected EnvSecret.Name / EnvSecret.Scope /
+     Project.ID -- before the handler; earlier fields win. *)
+  let remove_query query =
+    call state "DELETE" ("/api/experimental/secret" ^ query) ()
+  in
+  let expect_remove_error name query needle =
+    let response = remove_query query in
+    check (name ^ " 400") (response.status = 400);
+    check (name ^ " wording") (contains response.body needle);
+    check (name ^ " kind Query")
+      (contains response.body "\"kind\":\"Query\"")
+  in
+  List.iter
+    (fun query ->
+      let response = remove_query query in
+      check ("secret.remove legal " ^ query) (response.status = 204))
+    [ "?name=NOPE_KEY&scope=global";
+      "?name=NOPE_KEY&scope=project&projectID=prj_x";
+      "?name=_A1&scope=project&projectID=";
+      "?name=NOPE_KEY&scope=global&unknown=1" ];
+  expect_remove_error "remove name dup"
+    "?name=A_KEY&name=B_KEY&scope=global" "Expected EnvSecret.Name";
+  expect_remove_error "remove name bracket" "?name[]=A_KEY&scope=global"
+    "Expected EnvSecret.Name";
+  expect_remove_error "remove name bracket object"
+    "?name[foo]=A_KEY&scope=global" "Expected EnvSecret.Name";
+  expect_remove_error "remove name plain+bracket"
+    "?name=A_KEY&name[]=B_KEY&scope=global" "Expected EnvSecret.Name";
+  expect_remove_error "remove name missing" "?scope=global"
+    "Missing key";
+  expect_remove_error "remove name bad pattern"
+    "?name=lower&scope=global" "Expected EnvSecret.Name";
+  expect_remove_error "remove name empty" "?name=&scope=global"
+    "Expected EnvSecret.Name";
+  expect_remove_error "remove scope dup"
+    "?name=A_KEY&scope=global&scope=project" "Expected EnvSecret.Scope";
+  expect_remove_error "remove scope bracket" "?name=A_KEY&scope[]=global"
+    "Expected EnvSecret.Scope";
+  expect_remove_error "remove scope plain+bracket"
+    "?name=A_KEY&scope=global&scope[]=project"
+    "Expected EnvSecret.Scope";
+  expect_remove_error "remove scope missing" "?name=A_KEY" "Missing key";
+  expect_remove_error "remove scope bad" "?name=A_KEY&scope=nope"
+    "Expected EnvSecret.Scope";
+  expect_remove_error "remove projectID dup"
+    "?name=A_KEY&scope=project&projectID=a&projectID=b"
+    "Expected Project.ID";
+  expect_remove_error "remove projectID bracket"
+    "?name=A_KEY&scope=project&projectID[]=a" "Expected Project.ID";
+  expect_remove_error "remove projectID plain+bracket"
+    "?name=A_KEY&scope=project&projectID=a&projectID[]=b"
+    "Expected Project.ID";
+  expect_remove_error "remove name before scope"
+    "?name=A_KEY&name=B_KEY&scope=nope" "Expected EnvSecret.Name";
+  expect_remove_error "remove scope before projectID"
+    "?name=A_KEY&scope=nope&projectID=a&projectID=b"
+    "Expected EnvSecret.Scope";
+  let response =
+    call disabled "DELETE"
+      "/api/experimental/secret?name[]=A_KEY&scope=global" ()
+  in
+  check "secret.remove bad query before gate 400" (response.status = 400);
+  let response =
+    call disabled "DELETE"
+      "/api/experimental/secret?name=A_KEY&scope=global" ()
+  in
+  check "secret.remove legal query gated 403" (response.status = 403);
+
+  (* secret.set has no query schema in the original (PUT payload
+     EnvSecret.SetInput only): query keys are ignored, while the
+     payload name/value decode (EnvSecret.Name pattern/length,
+     SecretValue 1..65536 no NUL) runs before the handler gate. *)
+  let set_secret state path body = call state "PUT" path ~body () in
+  let response =
+    set_secret state "/api/experimental/secret?name=a&name=b&scope[]=x"
+      "{\"name\":\"PAR90D_KEY2\",\"value\":\"v\",\"scope\":\"global\"}"
+  in
+  check "secret.set query ignored 200" (response.status = 200);
+  let expect_set_error name body needle =
+    let response = set_secret state "/api/experimental/secret" body in
+    check (name ^ " 400") (response.status = 400);
+    check (name ^ " wording") (contains response.body needle);
+    check (name ^ " kind Payload")
+      (contains response.body "\"kind\":\"Payload\"")
+  in
+  expect_set_error "set name bad pattern"
+    "{\"name\":\"lower\",\"value\":\"v\",\"scope\":\"global\"}"
+    "Expected EnvSecret.Name";
+  expect_set_error "set name empty"
+    "{\"name\":\"\",\"value\":\"v\",\"scope\":\"global\"}"
+    "Expected EnvSecret.Name";
+  expect_set_error "set value empty"
+    "{\"name\":\"A_KEY\",\"value\":\"\",\"scope\":\"global\"}"
+    "Expected string";
+  let response =
+    set_secret disabled "/api/experimental/secret"
+      "{\"name\":\"lower\",\"value\":\"v\",\"scope\":\"global\"}"
+  in
+  check "secret.set bad payload before gate 400" (response.status = 400);
+  let response =
+    set_secret disabled "/api/experimental/secret"
+      "{\"name\":\"A_KEY\",\"value\":\"v\",\"scope\":\"global\"}"
+  in
+  check "secret.set legal payload gated 403" (response.status = 403);
+
   ignore (get_ok (Sqlite_store.exec db "DROP TABLE credential;"));
   let expect_500 name response =
     check (name ^ " is 500") (response.Http_server.status = 500);
