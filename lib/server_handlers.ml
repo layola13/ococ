@@ -6710,6 +6710,20 @@ let pv_validate operation (request : Http_server.request) =
       if query_dup request "resume" || query_bracket request "resume"
       then q_error "Expected \"true\" | \"false\"\n  at [\"resume\"]"
       else q_bool "resume"
+  | "experimental.session.export" ->
+      (* Export query (protocol/groups/session.ts): sanitize
+         optional BooleanFromString, the only query field (no
+         location). Sanitize is a scalar on the wire, so a
+         repeated or bracket key (sanitize[]=, sanitize[0]=,
+         sanitize[foo]=, plain+bracket mixes) decodes as an
+         array/object and fails Expected "true" | "false"
+         before the handler -- not a plain unsanitized export
+         on the ignored bracket value -- same wording as a
+         decoded non-boolean value (handler / q_bool below).
+         Params decode ahead of this still reports first. *)
+      if query_dup request "sanitize" || query_bracket request "sanitize"
+      then q_error "Expected \"true\" | \"false\"\n  at [\"sanitize\"]"
+      else q_bool "sanitize"
   | "model.list" ->
       (* ListQuery field order: location (generic scalar-location
          layer in handler, ahead of this) then types. Every scalar
