@@ -18,3 +18,5 @@ ococ 0.1.226 (linux-x64, GitHub Actions built)
 
 Lite16/lite10 are the lite trees with the version bumped.
 Real-device retest pending.
+
+Lite16/lite10 bumped to 0.1.226.
