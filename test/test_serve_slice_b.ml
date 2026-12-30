@@ -66911,4 +66911,799 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1205 native=google={\"thoughtSignature\":\"rs1205\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1205\"} | Tool_call c1205 f {} native=google={\"thoughtSignature\":\"cs1205\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1206 Ai_core two-hundred-thirty-second
+     deep boundary remainder: rotation D1203
+     Ai_core two-hundred-thirty-first/D1204
+     Provider_openai two-hundred-thirty-first/D1205
+     Provider_gemini two-hundred-thirty-first, this
+     Ai_core two-hundred-thirty-second, next D1207
+     Provider_openai two-hundred-thirty-second;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1203-D1205 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred thirty-one prior faces still has
+     a full remainder (167/256 values differ
+     from D1203 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1203 with
+     1206/2412 values (gen1206 flips 190/190
+     gen572 pairs reverse b->a, opposite D1203
+     direction, same as D1200; pair142 forward
+     per D1203 state, four-tier missing measured,
+     see gen1206.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1206 = Ai_core in
+   let module M1206 = Ai_core.Media in
+   let module C1206 = Ai_core.Cache_policy in
+   let js1206 = Json.to_string in
+   let parse1206 s1206 =
+     match Json.parse s1206 with Ok j1206 -> j1206 | Error _ -> failwith s1206
+   in
+   let b1206 = string_of_bool in
+   let mjs1206 =
+     let rec go1206 = function
+       | Message.Null -> "null"
+       | Message.Bool x1206 -> string_of_bool x1206
+       | Message.Int i1206 -> string_of_int i1206
+       | Message.Float f1206 -> string_of_float f1206
+       | Message.String s1206 -> "\"" ^ s1206 ^ "\""
+       | Message.Array xs1206 ->
+           "[" ^ String.concat "," (List.map go1206 xs1206) ^ "]"
+       | Message.Object fs1206 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1206, v1206) -> "\"" ^ k1206 ^ "\":" ^ go1206 v1206) fs1206)
+           ^ "}"
+     in
+     go1206
+   in
+   let fo1206 = function None -> "None" | Some f1206 -> string_of_float f1206 in
+   let hex1206 s1206 =
+     String.concat ""
+       (List.init (String.length s1206)
+          (fun i1206 -> Printf.sprintf "%02x" (Char.code s1206.[i1206])))
+   in
+   let collected1206 = ref [] in
+   let p1206 _label1206 v1206 = collected1206 := v1206 :: !collected1206 in
+  (
+  (* token *)
+  p1206 "sub zero neg" (fo1206 (A1206.subtract_tokens (Some (-1206.)) (Some 1206.)));
+  p1206 "sub inf neginf" (fo1206 (A1206.subtract_tokens (Some infinity) (Some infinity)));
+  p1206 "sub nan" (fo1206 (A1206.subtract_tokens (Some 1206.) (Some nan)));
+  p1206 "sub tiny" (fo1206 (A1206.subtract_tokens (Some 1206.5) (Some 2412.)));
+  p1206 "sum frac pair" (fo1206 (A1206.sum_tokens [Some 1.206; Some 0.431; Some (-1.)]));
+  p1206 "sum big" (fo1206 (A1206.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1206 "sum two none" (fo1206 (A1206.sum_tokens [None; Some 1206.; None]));
+  p1206 "sum cancel" (fo1206 (A1206.sum_tokens [Some (-1206.); Some 1206.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1206 "visible neg o" (string_of_float (A1206.visible_output_tokens (usage (Some 3618.) (Some 1206.))));
+  p1206 "visible r half" (string_of_float (A1206.visible_output_tokens (usage (Some 0.) (Some (-1206.)))));
+  p1206 "visible neg pos r" (string_of_float (A1206.visible_output_tokens (usage None (Some 1206.))));
+  p1206 "visible none r" (string_of_float (A1206.visible_output_tokens (usage (Some (-2412.)) (Some (-1206.)))));
+  (* tool result *)
+  p1206 "trv text type" (js1206 (A1206.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1206 "trv default type" (js1206 (A1206.tool_result_value (Json.Object [("a1206", Json.Bool true)])));
+  p1206 "trv empty type" (js1206 (A1206.tool_result_value ~result_type:"content" (Json.String "x1206")));
+  p1206 "trv caps error" (js1206 (A1206.tool_result_value ~result_type:"Error" (Json.Number "1206")));
+  List.iter (fun s -> p1206 ("is_trv2 "^s) (b1206 (A1206.is_tool_result_value (parse1206 s))))
+    [{|{"type":"error","value":1206}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1206"}|}; {|{"type":"content","value":[{"type":"file","id":"f1206"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1206}]}|};
+     {|{"type":1206,"value":"x"}|};
+     {|[]|}; {|"x1206"|}; {|{"value":1206}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1206 ("san2 "^l) (hex1206 (A1206.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1206\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1206 "sanjson str top" (js1206 (A1206.sanitize_json (Json.String "\xed\xa0\x80b1206")));
+  p1206 "sanjson key surrogate" (js1206 (A1206.sanitize_json (Json.Object [("\xed\xb0\x80k1206",Json.Number "2412")])));
+  p1206 "sanjson nested arr" (js1206 (A1206.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1206",Json.Array [Json.Object [("c1206",Json.String "1206\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1206 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1206.Allow.all land lnot A1206.Allow.atom) (A1206.Allow.atom land A1206.Allow.collection) (A1206.Allow.special lor A1206.Allow.bool) 1206 (A1206.Allow.neg_infinity lor A1206.Allow.infinity) (A1206.Allow.obj land A1206.Allow.arr) (A1206.Allow.str land A1206.Allow.bool) (A1206.Allow.num lor A1206.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1206 ("repair2 "^String.escaped s) (String.escaped (A1206.repair_json s)))
+    [{|{"j":[1206,],}|}; "{'k':2412}"; {|"\ud800\udc00"|}; {|"\u1206x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1206 (match allow with None -> A1206.parse_partial s | Some a -> A1206.parse_partial ~allow:a s)
+    with A1206.Partial_json m -> "Partial:"^m | A1206.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1206 ("pp2 "^String.escaped s) (pp s))
+    ["0b1206"; "[1206,2412}"; {|{"a":1206]|}; "\"x1206\"y"; "[1206;2412]"; "nul1206"; "tru1206"; "fals1206";
+     "[1206.]"; "-.1206"; "1206e-"; "1206."; "\"s1206"; "[1206,2412,]"; {|{a:1206}|};
+     "[1206e-999]"; "\n [ 1206 ] \n"];
+  p1206 "pp allow num str2" (pp ~allow:A1206.Allow.num "\"s1206\"");
+  p1206 "pp allow str num2" (pp ~allow:A1206.Allow.str "1206");
+  p1206 "pp allow arr obj2" (pp ~allow:A1206.Allow.arr "true");
+  p1206 "pp allow obj arr2" (pp ~allow:A1206.Allow.obj "[1206]");
+  p1206 "pp allow inf neg2" (pp ~allow:A1206.Allow.infinity "Infinity");
+  p1206 "pp allow neginf pos2" (pp ~allow:A1206.Allow.neg_infinity "-Infinity");
+  p1206 "pp allow zero arr2" (pp ~allow:0 "1206");
+  p1206 "pp allow atom arr2" (pp ~allow:A1206.Allow.atom "[1206]");
+  (* merge *)
+  p1206 "merge patch scalar over obj" (js1206 (A1206.merge_json (parse1206 {|{"a":{"b":1206,"c":2412}}|}) (parse1206 {|{"a":2412}|})));
+  p1206 "merge arr over arr" (js1206 (A1206.merge_json (parse1206 {|{"a":[1206,2412]}|}) (parse1206 {|{"a":[2412]}|})));
+  p1206 "merge empty obj patch" (js1206 (A1206.merge_json (parse1206 {|{"a":1206,"b":2412}|}) (parse1206 {|{"c":3618}|})));
+  p1206 "merge null base" (js1206 (A1206.merge_json (Json.Array [Json.Number "1206"]) (parse1206 {|{"a":1206}|})));
+  p1206 "merge deep keep sibling" (js1206 (A1206.merge_json (parse1206 {|{"a":{"b":{"d":1206},"c":2412}}|}) (parse1206 {|{"a":{"b":{"d":2412}}}|})));
+  p1206 "merge when in patch only" (js1206 (A1206.merge_json (parse1206 {|{"a":1206}|}) (parse1206 {|{"when":{"x":1206},"a":2412}|})));
+  p1206 "merge num base obj patch" (js1206 (A1206.merge_json (Json.Number "1206") (parse1206 {|{"a":1206}|})));
+  (* cost_matches *)
+  let cm w facts = match A1206.cost_matches (parse1206 w) facts with None -> "None" | Some v -> b1206 v in
+  p1206 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1206 "cm all both true" (cm {|{"all":[{"x":{"equals":1206}},{"y":{"equals":2412}}]}|} [("x",A1206.Fact_number 1206.);("y",A1206.Fact_number 2412.)]);
+  p1206 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1206}},{"y":{"equals":2412}}]}|} [("x",A1206.Fact_number 1206.)]);
+  p1206 "cm not missing" (cm {|{"not":{"x":{"equals":1206}}}|} []);
+  p1206 "cm not scalar" (cm {|{"not":1206}|} []);
+  p1206 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1206.Fact_number 1206.)]);
+  p1206 "cm equals num vs str" (cm {|{"x":{"equals":"s1206"}}|} [("x",A1206.Fact_number 1206.)]);
+  p1206 "cm in nums" (cm {|{"x":{"in":["a1206","b1206"]}}|} [("x",A1206.Fact_string "c1206")]);
+  p1206 "cm lt str bound" (cm {|{"x":{"lt":"2412"}}|} [("x",A1206.Fact_number 1206.)]);
+  p1206 "cm gte eq bound" (cm {|{"x":{"gte":2412}}|} [("x",A1206.Fact_number 2412.)]);
+  p1206 "cm lte over" (cm {|{"x":{"lte":1206}}|} [("x",A1206.Fact_number 2412.)]);
+  p1206 "cm unknown key cond" (cm {|{"x":{"between":1206}}|} [("x",A1206.Fact_number 2412.)]);
+  (* override/factor *)
+  p1206 "override overrides null" (js1206 (A1206.cost_override (parse1206 {|{"price":1206,"overrides":"x1206"}|}) []));
+  p1206 "override string item" (js1206 (A1206.cost_override (parse1206 {|{"price":1206,"overrides":[1206]}|}) []));
+  p1206 "override no when match" (js1206 (A1206.cost_override (parse1206 {|{"price":1206,"overrides":[{"price":2412},{"when":{},"price":3618}]}|}) []));
+  p1206 "override when missing fact" (js1206 (A1206.cost_override (parse1206 {|{"price":1206,"overrides":[{"when":{"x":{"equals":1206}},"price":2412},{"price":3618}]}|}) [("x",A1206.Fact_number 1206.)]));
+  let cf f path = string_of_float (A1206.cost_factor_at (parse1206 f) path) in
+  p1206 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1206 "cf deep num" (cf {|{"a":{"b":2412}}|} ["a";"b";"c"]);
+  p1206 "cf scalar mid path" (cf {|{"a":[1206]}|} ["a";"b"]);
+  p1206 "cf numeric string" (cf {|{"a":"1206.5x"}|} ["a"]);
+  p1206 "cf empty path obj" (cf {|{"a":1206}|} []);
+  p1206 "cf arr leaf" (cf {|{"a":[1206,2412]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1206.estimate_cost (parse1206 cost) u facts) in
+  let u = A1206.empty_cost_usage in
+  p1206 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2412.; cache_read_input_tokens=Some 1206.} []);
+  p1206 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1206.)} []);
+  p1206 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2412.; reasoning_tokens=Some 1206.} []);
+  p1206 "est websearch zero" (est {|{"webSearch":{"price":1206}}|} {u with web_searches=Some 0.} []);
+  p1206 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1206}]}|}
+    {u with input_tokens=Some 1206.} [("x",A1206.Fact_number 2.)]);
+  p1206 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1206}}}|} {u with media=[("audio","input",[("minutes",2412.)])]} []);
+  p1206 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2412000.; input_tokens=Some 2412.} []);
+  p1206 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1206.Fact_string s->s|A1206.Fact_number n->string_of_float n|A1206.Fact_bool x->b1206 x))
+    (A1206.cost_facts ~usage:usg ~body:(parse1206 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1206 "facts tier string" (facts {|{"service_tier":"priority1206","speed":"slow1206"}|} Turn.empty_usage None);
+  p1206 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1206h"));
+  p1206 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2412.; cacheReadInputTokens=Some 1206.} None);
+  p1206 "trim no slash" (String.escaped (A1206.trim_base_url "http://h1206/api"));
+  p1206 "trim empty" (String.escaped (A1206.trim_base_url ""));
+  p1206 "encode reserved" (A1206.encode_uri_component "a/b?c#d");
+  p1206 "encode tilde bang" (A1206.encode_uri_component "~1206._-");
+  p1206 "encode space pct" (A1206.encode_uri_component "x y%z1206");
+  List.iter (fun s -> p1206 ("valid2 "^s) (b1206 (A1206.valid_url s)))
+    ["https://h1206:443/x"; "ws://h/x1206"; "http://h/%zz"; "http://-h1206";
+     "https://h/p?1206"; "http://[::1]:1206"; "http://h:1206x"; "http://h..1206"];
+  p1206 "query append second" (A1206.apply_query "http://h/p?x=1206#frag" [("z",[""])]);
+  p1206 "query empty val" (A1206.apply_query "http://h/p" [("b",["v1206"])]);
+  p1206 "query dup keys list" (A1206.apply_query "http://h/p?a=0&a=1" [("a",["1206"]);("b",["2412"])]);
+  p1206 "query multi vals2" (A1206.apply_query "http://h/p" [("a",["1206";"2412"]);("b",[])]);
+  p1206 "render slash path" (match A1206.endpoint_render ~base_url:"http://h/api" ~path:"/v1206" () with Ok s->s|Error e->e);
+  p1206 "render query list" (match A1206.endpoint_render ~base_url:"http://h" ~path:"/v1206/" ~query:[("a",["1206";"2412"])] () with Ok s->s|Error e->e);
+  p1206 "render no base path" (match A1206.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1206.history_message = { role; content } in
+  let call id name ns pe = A1206.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1206.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1206.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1206.History_text t -> "text:"^t | A1206.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1206.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1206 r.result | A1206.History_file j -> "file:"^js1206 j) m.content)^"]") msgs) in
+  let txt v = parse1206 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1206 "norm call result same msg" (show (A1206.normalize_tool_history [msg "user" [A1206.History_text "first1206"]; msg "assistant" [call "c1206" "f1206" None false];
+    msg "tool" [res "c1206" "f1206" None false (txt "ok1206")]]));
+  p1206 "norm pe call only" (show (A1206.normalize_tool_history [msg "assistant" [call "1206" "h1206" None true]; msg "tool" [res "1206" "h1206" None true (txt "ok1206")]]));
+  p1206 "norm dup result" (show (A1206.normalize_tool_history [msg "assistant" [call "1206" "f" None false; call "2412" "g" None false];
+    msg "tool" [res "1206" "f" None false (txt "a1206"); res "2412" "g" None false (txt "dup1206")]]));
+  p1206 "norm system only" (show (A1206.normalize_tool_history [msg "developer" [A1206.History_text "dev1206"]]));
+  p1206 "norm file part" (show (A1206.normalize_tool_history [msg "user" [A1206.History_file (parse1206 {|{"uri":"u1206.pdf","mime":"application/pdf"}|})]]));
+  p1206 "norm ns mismatch" (show (A1206.normalize_tool_history [msg "assistant" [call "1206" "f" (Some "a1206") false];
+    msg "tool" [res "1206" "f" (Some "b1206") false (txt "x1206")]]));
+  p1206 "norm assistant mid" (show (A1206.normalize_tool_history [msg "user" [A1206.History_text "mid1206"]; msg "tool" [res "1206" "f" None false (txt "x1206")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1206.Fold_text t -> "T:"^t.text | A1206.Fold_reasoning r -> "R:"^r.text
+    | A1206.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1206.Fold_tool_result r -> "Res:"^r.id
+    | A1206.Fold_compaction c -> "Comp:"^c.provider) (A1206.fold_content st)) in
+  let fold evs = let st = A1206.fold_empty () in List.iter (fun e -> ignore (A1206.fold_reduce st e)) evs; st in
+  p1206 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1206";text="a1206";native=None};
+    Turn.Reasoning_delta{id="1206";text="r1206";native=None}; Turn.Text_delta{id="1206";text="b1206";native=None}]));
+  p1206 "fold complete stop" (match A1206.fold_complete (fold [Turn.Text_delta{id="1";text="yo1206";native=None};
+    Turn.Text_delta{id="2";text="more1206";native=None}]) with Some _ -> "some" | None -> "none");
+  p1206 "fold partial reasoning" (match A1206.partial_of_fold (fold [Turn.Text_delta{id="1206";text="part1206";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1206 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1206a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1206a";name="g1206";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1206.fold_tool_call) -> c.id) (A1206.fold_tool_calls st)));
+  p1206 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1206";native=None}]));
+  p1206 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1206";native=None}; Turn.Text_delta{id="1";text="b1206";native=None}]));
+  p1206 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1206";native=None}]));
+  (* secret/auth *)
+  let module Au1206 = A1206.Auth in
+  p1206 "secret placeholder2" (b1206 (A1206.Secret.is_placeholder (A1206.Secret.make "changeme1206")) ^ b1206 (A1206.Secret.is_placeholder (A1206.Secret.make "1206"))
+    ^ A1206.Secret.to_string (A1206.Secret.make "sk-real") ^ js1206 (A1206.Secret.to_json (A1206.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1206.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1206 "auth get header exact" (match Au1206.get_header [("X-A","1206");("x-a","2412")] "X-A" with Some v -> v | None -> "none");
+  p1206 "auth set replace dup" (hdrs (Au1206.set_header [("X-A","1206");("x-a","2412")] "X-C" "3618"));
+  p1206 "auth remove exact" (hdrs (Au1206.remove_header [("X-A","1206");("X-B","2412")] "X-A"));
+  p1206 "auth bearer value" (apply (Au1206.bearer " ") []);
+  p1206 "auth header empty name" (apply (Au1206.header "" "v1206") []);
+  p1206 "auth api_key env first" (apply (Au1206.from_authentication ~env:(fun n -> if n="K1" then Some "v1206" else None) (Au1206.api_key ["K1";"K2"]) None) []);
+  p1206 "auth api_key env none" (apply (Au1206.from_authentication ~env:(fun _ -> Some "env1206") (Au1206.api_key ["K1206"]) (Some None)) []);
+  p1206 "auth api_key explicit none" (apply (Au1206.from_authentication ~env:(fun _ -> Some "env1206") (Au1206.api_key ["K"]) (Some (Some ""))) []);
+  p1206 "auth custom error" (apply (Au1206.custom (fun _ -> Error (Au1206.missing ""))) [("a1206","b1206")]);
+  p1206 "auth and_then both ok" (apply (Au1206.and_then (Au1206.header "a" "1206") (Au1206.header "b" "2412")) []);
+  p1206 "auth or_else second" (apply (Au1206.or_else (Au1206.header "b" "1206") (Au1206.header "c" "2412")) []);
+  p1206 "auth to_ai_error named" (let (t,m) = Au1206.to_ai_error (Au1206.missing "") in t^":"^m);
+  p1206 "auth config env set" (apply (Au1206.credential_bearer (Au1206.config ~env:(fun _ -> None) "K1206")) []);
+  (* media *)
+  p1206 "kind forms4" (String.concat "," (List.map M1206.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1206 ("detect2 "^l) (match M1206.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1206","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1206 ("ext2 "^s) (match M1206.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1206 "filetype upper ext" (match M1206.file_media_type "junk1206" "photo1206.JPG" with Some t -> t | None -> "none");
+  p1206 "filetype dotfile" (match M1206.file_media_type "junk1206" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1206.media_type ^ "|" ^ (match a.M1206.source with M1206.Bytes r -> "bytes:"^hex1206 r.data | M1206.Base64 r -> "b64:"^r.data | M1206.Url r -> "url:"^r.url | M1206.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1206.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1206 ("dataurl4 "^s) (tryasset (fun () -> M1206.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1206"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1206"];
+  p1206 "parse data url b64" (match M1206.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1206 ("isb64d "^String.escaped s) (b1206 (M1206.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1206 ("decodeheadd "^String.escaped s) (hex1206 (M1206.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1206 "b64 encode3" (String.concat "," (List.map M1206.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1206"]));
+  p1206 "make string url" (tryasset (fun () -> M1206.make (M1206.String_input "https://h/x1206.png")));
+  p1206 "make bytes png" (tryasset (fun () -> M1206.make (M1206.Bytes_input "\x89PNG1206")));
+  p1206 "image data url" (tryasset (fun () -> M1206.image (M1206.String_input "https://h/x1206.gif")));
+  p1206 "inline bytes2" (match M1206.inline (M1206.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1206 "inline url" (match M1206.inline (M1206.url ~media_type:"image/png" "https://h/i1206.png") with Some _ -> "some" | None -> "none");
+  p1206 "is_image forms2" (String.concat "," (List.map (fun mt -> b1206 (M1206.is_image_asset (M1206.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1206 "source b64 json" (js1206 (M1206.source_to_json (M1206.Bytes {data="";media_type="image/png"})));
+  p1206 "source ref json" (js1206 (M1206.source_to_json (M1206.Url {url="https://h/y1206.png";media_type=None;expires_at=None})));
+  p1206 "source of json ref" (match M1206.source_of_json (parse1206 {|{"type":"ref","provider":"google","id":"f1206"}|}) with Some s -> js1206 (M1206.source_to_json s) | None -> "none");
+  p1206 "asset json plain" (js1206 (M1206.asset_to_json (M1206.url ~media_type:"image/png" "https://h/a1206.png")));
+  p1206 "local https ok" (match M1206.local_file_rejection (M1206.url "https://h/x1206.png") with Some m -> m | None -> "none");
+  p1206 "expires set" (fo1206 (M1206.expires_at (M1206.url "https://h/x")));
+  p1206 "from tool file https" (asset (M1206.from_tool_file ~uri:"https://h/t1206.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1206.No_explicit -> "none" | C1206.Explicit_all -> "all" | C1206.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1206 ("gateway4 "^s) (expl (C1206.gateway_cache s)))
+    ["anthropic/claude-1206"; "openai/gpt-1206"; "google/gemini-1206"; "mistral/x1206"; "groq/x1206"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1206.r_tools r.C1206.r_system
+    (match r.C1206.r_messages with None -> "none" | Some C1206.Latest_user_message -> "user" | Some C1206.Latest_assistant -> "asst" | Some (C1206.Tail n) -> "tail"^string_of_int n) in
+  p1206 "resolve object tail" (resolved (C1206.resolve (Some (C1206.Object {tools=Some true;system=Some true;messages=Some (Some (C1206.Tail 3));ttl=Some "5m"}))));
+  p1206 "resolve object none-msg" (resolved (C1206.resolve (Some (C1206.Object {tools=Some true;system=Some true;messages=Some (Some C1206.Latest_user_message);ttl=Some "1h"}))));
+  p1206 "resolve absent" (resolved (C1206.resolve (Some (C1206.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1206 "select no-explicit auto" (resolved (C1206.select_policy C1206.Explicit_all None));
+  p1206 "select targets auto2" (resolved (C1206.select_policy (C1206.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1206.part = { kind; cache } in
+  let hint ttl : C1206.hint = { ttl } in
+  let req tools system messages cache explicit : C1206.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1206:C1206.part) = p1206.kind^(match p1206.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1206.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1206.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1206.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1206.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1206.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1206.messages)^"]" in
+  let msgc role kinds : C1206.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1206 "cache auto tools sys" (showreq (C1206.apply (req [C1206.Namespace{name="ns1206";tools=[C1206.Tool{name="a1206";cache=None}]};C1206.Tool{name="b1206";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1206.Auto) C1206.Explicit_all)));
+  p1206 "cache manual tool hint2" (showreq (C1206.with_manual (req [C1206.Tool{name="t1206";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1206.Explicit_all)
+    {C1206.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1206 "cache manual mixed oob" (showreq (C1206.with_manual (req [] [] [] None C1206.Explicit_all)
+    {C1206.tool_hints=[(1206,hint None)];system_hints=[(-1,hint None)];message_hints=[((1206,0),hint None)]}));
+  p1206 "breakpoints cap0" (let bp = C1206.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1206.max_breakpoints);
+  p1206 "cache control hint5m" (let bp = C1206.new_breakpoints () in
+    match C1206.cache_control bp (Some (hint None)) with Some j -> mjs1206 j | None -> "none");
+  p1206 "cache control drain" (let bp = C1206.new_breakpoints ~cap:1 () in
+    let first = C1206.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1206.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1206 "places none policy" (b1206 (C1206.places_markers (req [] [] [] (Some C1206.Auto) C1206.Explicit_all)));
+  p1206 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1206 v) (C1206.openai_ttl_fields C1206.Explicit_all (Some (C1206.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1206 "manual of applied2" (let r = C1206.apply (req [C1206.Tool{name="t1206";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1206.Auto) C1206.Explicit_all) in
+    let m = C1206.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1206 "partial to json2" (js1206 (A1206.partial_to_json {A1206.text="hi1206"}));
+  p1206 "partial of json text" (match A1206.partial_of_json (parse1206 {|{"text":"","extra":1206}|}) with Some x -> x.text | None -> "none");
+  p1206 "partial of json scalar" (match A1206.partial_of_json (parse1206 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1206 "with partial set" (let e = {A1206.reason_tag="Y1206";message="m1206";partial=None} in
+    match (A1206.with_partial e (Some {A1206.text="new1206"})).partial with Some x -> x.text | None -> "none");
+  p1206 "with partial keep" (let e = {A1206.reason_tag="Y1206";message="m1206";partial=Some {A1206.text="old1206"}} in
+    match (A1206.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1206 = A1206.Extraction in
+  p1206 "ext consts2" (E1206.provider ^ "|" ^ E1206.route_name ^ "|" ^ string_of_int (List.length E1206.answer_types));
+  p1206 "ext endpoint plain" (E1206.endpoint_path "a/b/c1206" ^ "|" ^ E1206.endpoint_path "/");
+  p1206 "ext body plain" (js1206 (E1206.body ~model_id:"m1206" ~input:"input1206" ~fields:[("h1206", parse1206 {|{"type":"text"}|});("i1206", parse1206 {|{"type":"list"}|})] ()));
+  p1206 "ext validate bogus" (match E1206.validate_fields [("f1206", parse1206 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1206 "ext is answer3" (String.concat "," (List.map (fun t -> b1206 (E1206.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1206.decode_answer t (parse1206 s) with Ok j -> js1206 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1206 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1206"}|}); ("number",{|{"value":1206.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1206]}|});
+     ("estimate",{|{"value":1206}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1206.decode_response ~fields (parse1206 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1206 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1206 u.inputTokens^"/"^fo1206 u.outputTokens^"/"^fo1206 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1206 "ext resp two fields" (resp [("f",parse1206 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1206"}},"usage":{"inputTokens":1206,"outputTokens":2412,"totalTokens":3618}}}|});
+  p1206 "ext resp extra answer" (resp [("f",parse1206 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1206"}}}}|});
+  p1206 "ext resp empty env" (resp [("f",parse1206 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1206 = A1206.Compaction in
+  p1206 "comp part full" (match Cp1206.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1206");("id",Message.String "i1206");("encrypted",Message.String "enc1206")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1206 "comp part summary only2" (match Cp1206.part_of_json (Message.Object [("provider",Message.String "p1206")]) with
+    Some c -> c.provider | None -> "none");
+  p1206 "comp part null" (match Cp1206.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1206 "comp resp with usage" (match Cp1206.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2412)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1206 (u <> None) | None -> "none");
+  p1206 "comp resp scalar" (match Cp1206.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1206 "comp can forms2" (String.concat "," (List.map (fun m -> b1206 (Cp1206.can_compact ?mechanism:m Cp1206.no_compact_api))
+    [Some "trigger"; Some "auto1206"; None]));
+  p1206 "comp unsupported trigger2" (match Cp1206.unsupported_compaction ~provider:"p1206" ~route:"r1206" ~mechanism:"trigger1206" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1206 "comp unsupported endpoint2" (match Cp1206.unsupported_compaction ~provider:"p1206" ~route:"r1206" ~mechanism:"auto1206" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1206 = A1206.Request_encoding in
+  p1206 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1206.of_string s with Some e -> Re1206.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1206"]));
+  p1206 "enc threshold2" (string_of_int (Re1206.fast_gzip_threshold mod 1206));
+  p1206 "enc headers gzip" (let (hs, body) = Re1206.headers ~encoding:Re1206.Gzip "hi1206" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1206 "enc compress small" (match Re1206.compress "x1206" (Some Re1206.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1206 "enc compress none enc" (match Re1206.compress "" (Some Re1206.None_encoding) with Some _ -> "some" | None -> "none");
+  p1206 "enc decompress plain" (match Re1206.decompress Re1206.Zstd "not-zstd1206" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1206 = A1206.Route_adapter in
+  let proto : (Json.t, string, int) R1206.protocol = { id="p2412";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1206.http ~name:"n1206" ~kind:"k1206" ~protocol:proto ~path:"/v1206/" in
+  let model = { R1206.id="m1206"; provider="prov1206"; api } in
+  let reqh = R1206.request ~model:{model with api=R1206.with_base_url api "http://h"} ~prompt:"yo1206" in
+  p1206 "route compile slash" (match R1206.compile reqh with Ok pr -> pr.url ^ " " ^ js1206 pr.body | Error e -> e.message);
+  p1206 "route terminal ok" (match R1206.require_terminal ~route:"r1206"
+      [Turn.Text_delta{id="1";text="only1206";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1206 "route terminal no finish" (match R1206.require_terminal ~route:"r1206"
+      [Turn.Text_delta{id="1";text="hi1206";native=None}; Turn.Text_delta{id="2";text="more1206";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1206 "route stream empty" (match R1206.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1206 "route generate finish2" (match R1206.generate ~send:(fun ~url:_ ~body:_ -> "x1206\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1206 = List.rev !collected1206 in
+   let slice1206 a1206 b1206 =
+     List.filteri (fun i1206 _ -> i1206 >= a1206 && i1206 < b1206) all1206
+   in
+   check "D1206 1 token sub sum"
+     (slice1206 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.637";
+        "0.";
+        "1206.";
+        "0.5" ])
+   ;
+   check "D1206 2 visible tool-result"
+     (slice1206 8 16 =
+      [
+        "2412.";
+        "1206.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1206\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1206\"}";
+        "{\"type\":\"Error\",\"value\":1206}" ])
+   ;
+   check "D1206 3 is-value sanitize"
+     (slice1206 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1206 4 sanitize json allow repair"
+     (slice1206 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1206 5 repair parse-partial"
+     (slice1206 32 40 =
+      [
+        "7931323036090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1206\"";
+        "{\"\239\191\189k1206\":2412}";
+        "{\"a\":[{\"b1206\":[{\"c1206\":\"1206\239\191\189\"}]}]}";
+        "12 0 496 1206 384 0 0 10";
+        "{\\\"j\\\":[1206,],}" ])
+   ;
+   check "D1206 6 parse-partial shapes"
+     (slice1206 40 48 =
+      [
+        "{'k':2412}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1206x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1206,2412]";
+        "{\"a\":1206}" ])
+   ;
+   check "D1206 7 parse-partial allow merge"
+     (slice1206 48 56 =
+      [
+        "\"x1206\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1206" ])
+   ;
+   check "D1206 8 merge cost-matches"
+     (slice1206 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1206\"";
+        "[1206,2412]";
+        "{}";
+        "[1206e-999]";
+        "[1206]";
+        "\"s1206\"";
+        "1206" ])
+   ;
+   check "D1206 9 cost-matches ops"
+     (slice1206 64 72 =
+      [
+        "true";
+        "[1206]";
+        "Infinity";
+        "-Infinity";
+        "1206";
+        "[1206]";
+        "{\"a\":2412}";
+        "{\"a\":[2412]}" ])
+   ;
+   check "D1206 10 override factor"
+     (slice1206 72 80 =
+      [
+        "{\"a\":1206,\"b\":2412,\"c\":3618}";
+        "{\"a\":1206}";
+        "{\"a\":{\"b\":{\"d\":2412},\"c\":2412}}";
+        "{\"a\":2412,\"when\":{\"x\":1206}}";
+        "{\"a\":1206}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1206 11 factor estimate"
+     (slice1206 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1206 12 estimate facts trim encode"
+     (slice1206 88 96 =
+      [
+        "false";
+        "{\"price\":1206,\"overrides\":\"x1206\"}";
+        "{\"price\":1206,\"overrides\":[1206]}";
+        "{\"price\":3618,\"overrides\":[{\"price\":2412},{\"when\":{},\"price\":3618}],\"when\":{}}";
+        "{\"price\":2412,\"overrides\":[{\"when\":{\"x\":{\"equals\":1206}},\"price\":2412},{\"price\":3618}],\"when\":{\"x\":{\"equals\":1206}}}";
+        "1.";
+        "2412.";
+        "1." ])
+   ;
+   check "D1206 13 encode valid-url"
+     (slice1206 96 104 =
+      [
+        "1.";
+        "1206.";
+        "1.";
+        "1206.";
+        "0.";
+        "2412.";
+        "0.";
+        "1206." ])
+   ;
+   check "D1206 14 valid-url query endpoint"
+     (slice1206 104 112 =
+      [
+        "0.";
+        "2412.";
+        "nan";
+        "serviceTier=priority1206,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1206h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2412.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1206/api";
+        "" ])
+   ;
+   check "D1206 15 endpoint normalize"
+     (slice1206 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1206._-";
+        "x%20y%25z1206";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1206 16 normalize fold"
+     (slice1206 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1206#frag&z=";
+        "http://h/p?b=v1206";
+        "http://h/p?a=1206&b=2412";
+        "http://h/p?a=1206&a=2412";
+        "http://h/api/v1206" ])
+   ;
+   check "D1206 17 fold secret auth"
+     (slice1206 128 136 =
+      [
+        "http://h/v1206/?a=1206&a=2412";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1206] | assistant:[call:c1206/f1206] | tool:[res:c1206/f1206={\"type\":\"text\",\"value\":\"ok1206\"}]";
+        "assistant:[call:1206/h1206] | tool:[res:1206/h1206={\"type\":\"text\",\"value\":\"ok1206\"}]";
+        "assistant:[call:1206/f,call:2412/g] | tool:[res:1206/f={\"type\":\"text\",\"value\":\"a1206\"},res:2412/g={\"type\":\"text\",\"value\":\"dup1206\"}]";
+        "developer:[text:dev1206]";
+        "user:[file:{\"uri\":\"u1206.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1206/f] | tool:[res:1206/f={\"type\":\"text\",\"value\":\"x1206\"}]" ])
+   ;
+   check "D1206 18 auth headers api-key"
+     (slice1206 136 144 =
+      [
+        "user:[text:mid1206] | tool:[res:1206/f={\"type\":\"text\",\"value\":\"x1206\"}]";
+        "T:a1206b1206,R:r1206";
+        "none";
+        "Some:part1206";
+        "t1206a,t1206a";
+        "T:ghost1206";
+        "T:fin1206b1206";
+        "R:r1206" ])
+   ;
+   check "D1206 19 auth custom media kind"
+     (slice1206 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1206";
+        "X-A=1206,x-a=2412,x-c=3618";
+        "X-B=2412";
+        "Ok authorization=Bearer  ";
+        "Ok =v1206";
+        "Ok authorization=Bearer v1206";
+        "Ok " ])
+   ;
+   check "D1206 20 media detect extension"
+     (slice1206 152 160 =
+      [
+        "Ok authorization=Bearer env1206";
+        "Err :Missing auth credential: ";
+        "Ok a=1206,b=2412";
+        "Ok b=1206";
+        "Authentication:Missing auth credential: ";
+        "Err K1206:K1206 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1206 21 media data-url base64"
+     (slice1206 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1206 22 base64 make inline"
+     (slice1206 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1206";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1206 23 inline source asset"
+     (slice1206 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1206 24 asset gateway resolve"
+     (slice1206 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTIwNg==";
+        "application/octet-stream|url:https://h/x1206.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1206.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1206 25 resolve select cache"
+     (slice1206 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1206.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1206\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1206.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1206.png";
+        "all" ])
+   ;
+   check "D1206 26 cache manual breakpoints"
+     (slice1206 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1206 27 breakpoints places partial"
+     (slice1206 208 216 =
+      [
+        "true false none";
+        "tools[ns1206(1),b1206*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1206*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1206 28 partial extraction"
+     (slice1206 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1206\"}";
+        "";
+        "none";
+        "new1206";
+        "old1206";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1206 29 extraction decode response"
+     (slice1206 224 232 =
+      [
+        "/a/b/c1206|//";
+        "{\"model\":\"m1206\",\"state\":\"input1206\",\"fields\":{\"h1206\":{\"type\":\"text\"},\"i1206\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1206\"}";
+        "{\"value\":1206.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1206]}" ])
+   ;
+   check "D1206 30 compaction encoding"
+     (slice1206 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1206\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1206/i1206";
+        "none";
+        "none" ])
+   ;
+   check "D1206 31 encoding route"
+     (slice1206 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1206";
+        "Unknown compaction mechanism: auto1206";
+        "gzip,zstd,none,none";
+        "1124";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1206 32 route terminal stream"
+     (slice1206 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1206/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
