@@ -30,6 +30,7 @@
 //   local bignum rounding, float_of_string_opt via
 //   gn_float_of_string.
 @import "sa_std/time.sai";
+@import "sa_std/process.sai";
 @import "../../fs_util/src/fs_util.sla";
 @import "../../env_util/src/env_util.sla";
 @import "../../project_id/src/project_id.sla";
@@ -2781,9 +2782,21 @@ fn sh_project_id_real(directory: Str) -> Str {
         Some(g) => { sh_real_read(sh_cat(g.git_dir, sh_s("/opencode"))) },
         None => { None }
     };
-    // root-commit line needs a git subprocess face; empty falls back
-    // to sha1(directory:<root>) exactly like oracle on git failure.
-    return pi_resolve(directory, git, config_text, cached_text, sh_s(""));
+    let root_line: Str = match git {
+        Some(g) => {
+            let argv: Vec<Str> = Vec::new();
+            argv.push(sh_s("git"));
+            argv.push(sh_s("-C"));
+            argv.push(g.root);
+            argv.push(sh_s("rev-list"));
+            argv.push(sh_s("--max-parents=0"));
+            argv.push(sh_s("HEAD"));
+            let r: ShExecOut = sh_exec_capture(&argv);
+            if r.rc == 0 && r.code == 0 { sh_trim(r.stdout) } else { sh_s("") }
+        },
+        None => { sh_s("") }
+    };
+    return pi_resolve(directory, git, config_text, cached_text, root_line);
 }
 
 fn sh_project_id_resolve(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, directory: Str) -> Str {
@@ -7350,7 +7363,47 @@ fn sh_is_active_field(field: &JsonT, answer: &Vec<JsonTField>) -> bool {
 
 // pattern_test via grep -E is a subprocess seam: scripted
 // table (TODO(G439)). kind: 0 match, 1 no_match, 2 invalid.
+struct ShExecOut {
+    rc: i64,
+    code: i64,
+    stdout: Str,
+}
+
+fn sh_exec_capture(argv: &Vec<Str>) -> ShExecOut {
+    let n: i64 = len(argv);
+    let buf = RAW_ALLOC(n * 16 + 16);
+    let i: i64 = 0;
+    while i < n {
+        PTR_WRITE_U64(PTR_BYTE_ADD(buf, i * 16), argv[i].ptr);
+        PTR_WRITE_U64(PTR_BYTE_ADD(buf, i * 16 + 8), argv[i].len);
+        i = i + 1;
+    }
+    let code: u64 = 999;
+    let out_h: u64 = 0;
+    let err_h: u64 = 0;
+    let rc: i32 = sa_std_process_exec_capture(buf, n as u64, &code, &out_h, &err_h);
+    let out: Str = if out_h == 0 { sh_s("") } else {
+        Str { ptr: sa_fmt_buffer_data(out_h) as u64, len: sa_fmt_buffer_len(out_h) }
+    };
+    return ShExecOut { rc: rc as i64, code: code as i64, stdout: out };
+}
+
 fn sh_pattern_test(wc: &ShCore, wd: &ShCoreB, wt: &ShTables, wa: &ShScriptsA, wb: &ShScriptsB, pattern: Str, value: Str) -> i64 {
+    if wd.real_clock == 1 {
+        // Oracle: grep -qE -e <pattern>, value + newline on stdin.
+        let argv: Vec<Str> = Vec::new();
+        argv.push(sh_s("/bin/sh"));
+        argv.push(sh_s("-c"));
+        argv.push(sh_s("printf '%s\n' \"$1\" | grep -qE -e \"$2\""));
+        argv.push(sh_s("sh"));
+        argv.push(value);
+        argv.push(pattern);
+        let r: ShExecOut = sh_exec_capture(&argv);
+        if r.rc != 0 { return 2; };
+        if r.code == 0 { return 0; };
+        if r.code == 1 { return 1; };
+        return 2;
+    };
     let i: i64 = 0;
     while i < len(wa.pattern_results) {
         if str_equal(wa.pattern_results[i].pattern, pattern)
