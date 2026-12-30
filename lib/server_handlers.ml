@@ -6636,7 +6636,14 @@ let pv_validate operation (request : Http_server.request) =
          becomes NaN and defects there (500), not a Query rejection. *)
       q_enum "tools" "\"none\" | \"summary\" | \"detail\""
         [ "none"; "summary"; "detail" ]
-  | "plugin.gui" -> q_dup "id"
+  | "plugin.gui" ->
+      (* id is a Plugin.ID scalar (required): repeated or
+         bracket keys decode as an array/object and fail
+         Expected Plugin.ID before the handler, same wording
+         family as the Project.ID duplicate case. *)
+      if query_dup request "id" || query_bracket request "id" then
+        q_error "Expected Plugin.ID\n  at [\"id\"]"
+      else None
   | "worktree.list" | "permission.saved.list" ->
       (* projectID is a Project.ID scalar (required on
          worktree.list, optional on permission.saved.list):
@@ -6903,7 +6910,11 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
     in
     match route.operation with
     | "fs.find" -> missing "query"
-    | "plugin.gui" -> missing "id"
+    | "plugin.gui" ->
+        (* A bracket id key is present but the wrong shape:
+           pv_validate reports Expected Plugin.ID, not Missing
+           key. A wholly absent id still fails Missing key. *)
+        if query_bracket request "id" then None else missing "id"
     | "worktree.list" ->
         (* Bracket-only projectID is present but wrong-shaped:
            pv_validate reports Expected Project.ID, not
