@@ -36049,3 +36049,77 @@ timeout 900s；运行时重启中断后分两段
 顺序续跑：前 144 文件 + 后 152 文件
 （含中断时在跑的 phase238 重跑），
 不冒充单次全过）。TMPDIR 钉 .tmp313 并清理。
+
+## 第三百一十四阶段（2026-12-30，守成阶段：不新开正确性维度——顺序全量 test_duck 复跑 + 挂着项复测 + phase275 收尾清单核对；保持 PIE）
+
+守成内容：无代码改动（本轮未发现真
+bug），只新增 phase314 守成测试钉预算
+门/挂着口径并复跑全量。两真阻塞（真实
+opencode.db 本体差分本地脚本只回传计数
+还是接受合成已验先行、Win/mac CI 触发
+还是 Linux-only 明说）等用户裁定，本轮
+不执行、不触发。ack 前 fsync 不降，
+合成数据。
+
+清单核对（phase275 三档 + phase276-313
+节）：挂着项口径与本轮实测一致，无已修
+项仍列挂着、无过期声称需勘误——热态树
+Pss 幅度、fts_create/build 口径、
+checkpoint 尾界 16x、CJK 超集有意设计、
+大 base 全区哈希代价、churn reload 与
+混合 p95、daemon 单独 RSS、resolve miss
+双 hash、encode estimate、persist write
+均仍挂；历史数字为各 phase 当轮读数、
+非现行声称。预算门逐项对本轮读数不
+回退：热态树 Pss 中位 <40MiB 门内、
+checkpoint reload <120ms 门内、大 base
+append save on 中位 <150ms 门内。
+
+挂着项复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 30947KiB
+（约 30.2MiB，门 <40MiB，幅度未清；
+helper Pss 双峰 22.5/27.6MiB 量级，
+phase312 约 30.3MiB、phase313 约
+24.7MiB 同为双峰落点不同，不报趋势）；
+fts_create 委托 147.7ms 对 sqlite
+rebuild 136.3ms（WAL+FULL，本轮高、
+历轮互有高低，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+31.2/81.7/363.2ms、checkpoints 14、
+reload 2.5ms，默认 16x 不变；CJK
+含叶 duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致 17,19,20,0；大 base load off
+0.28/on 4.56ms（约 +4.3ms/20MiB），
+append save off 27.49/on 28.13ms。
+
+收尾清单状态更新（phase275 三档）：真
+阻塞两项不变（等用户裁定）；守成项与
+挂着项同 phase313 清单，本轮复测数字
+见上，无新增挂着项、无划掉项。真阻塞
+仍在，先于性能。
+
+未验证/诚实界：真实 opencode.db 本体
+差分未运行；FTS 真实语料同序未验；
+Windows/macOS 真机与 CI 实跑未清；
+粗粒度时间戳 fs 真机未验；真断电介质
+未验（ack 前 fsync 未改）；cgroup
+pids/CPU quota 与实时调度未验；
+geopoly 无 oracle；全量 runtest 未跑
+（本地只跑 test_duck_*）；多机共享同一
+库文件不支持；不声称 lion 合并门槛
+满足，不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase314 15/15
+（docs phase313 节/phase275 清单/两真
+阻塞在列、PIE、热峰/fts_create 对照/
+checkpoint/CJK/大 base load 守成与预算
+门）。顺序全量 test_duck
+297 文件 296 pass/1 fail（非并行、
+OPENCODE_DUCK_DAEMON=off、每文件
+timeout 900s，清单含 phase314 共 297；
+运行时重启中断后分两段顺序续跑：前
+216 文件 + 后 81 文件，不冒充单次全
+过；唯一 fail 为 phase275 并发矩阵
+barrier 项 70/71，隔离复跑 71/71 绿，
+计时抖动披露）。TMPDIR 钉 .tmp314 并清理。
