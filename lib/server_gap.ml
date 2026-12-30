@@ -13466,20 +13466,11 @@ let pv_validate operation (request : Http_server.request) params =
       (* DiffQuery (protocol/groups/vcs.ts) in schema field
          order: location, mode Vcs.Mode, base optional String,
          context optional NumberFromString -> NonNegativeInt,
-         untracked optional Vcs.Untracked. Repeated scalar keys
-         fail at their field: Expected string for base/context,
-         the named literal schema for mode/untracked. *)
-      let dup name expected =
-        if
-          List.length (List.filter (fun (n, _) -> n = name) request.query)
-          > 1
-        then
-          Some
-            (pv_kind_error "Query"
-               (Printf.sprintf "Expected %s\n  at [%S]" expected name))
-        else None
-      in
-      match dup "mode" "Vcs.Mode" with
+         untracked optional Vcs.Untracked. Repeated or bracket
+         scalar keys fail at their field: Expected string for
+         base/context, the named literal schema for
+         mode/untracked. *)
+      match q_scalar "mode" "Vcs.Mode" with
       | Some _ as error -> error
       | None -> (
           match q "mode" with
@@ -13488,12 +13479,12 @@ let pv_validate operation (request : Http_server.request) params =
           | Some ("working" | "branch" | "committed") ->
               pv_first
                 [
-                  q_dup "base";
-                  q_dup "context";
+                  q_scalar "base" "string";
+                  q_scalar "context" "string";
                   q_int "context" ~min:0
                     ~min_message:
                       "Expected a value greater than or equal to 0";
-                  dup "untracked" "Vcs.Untracked";
+                  q_scalar "untracked" "Vcs.Untracked";
                   q_enum "untracked" "Vcs.Untracked"
                     [ "files"; "folders" ];
                 ]

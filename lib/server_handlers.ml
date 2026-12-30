@@ -6713,8 +6713,15 @@ let pv_validate operation (request : Http_server.request) =
         q_error "Expected string\n  at [\"path\"]"
       else None
   | "vcs.diff" ->
-      if List.length (List.filter (fun (n, _) -> n = "mode") request.query) > 1
-      then q_error "Expected Vcs.Mode\n  at [\"mode\"]"
+      (* DiffQuery (protocol/groups/vcs.ts): mode is a scalar
+         Vcs.Mode, so a repeated or bracket key (mode[]=,
+         plain+bracket mixes) decodes as an array/object and
+         fails Expected Vcs.Mode before the handler; the
+         bracket-only form is caught in query_pattern_error
+         ahead of Missing key, base/context/untracked in
+         Server_gap.pv_validate. *)
+      if query_dup request "mode" || query_bracket request "mode" then
+        q_error "Expected Vcs.Mode\n  at [\"mode\"]"
       else None
   | "debug.heapDump" ->
       (* HeapDump query (protocol/groups/debug.ts): the only field
@@ -6922,6 +6929,13 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
         if query_bracket request "projectID" then None
         else missing "projectID"
     | "vcs.diff" -> (
+        (* A bracket mode (mode[]=working) is present but
+           decodes as an array/object: Expected Vcs.Mode, not
+           Missing key. Scalar location still wins (checked
+           ahead of this layer). *)
+        if query_bracket request "mode" then
+          Some (kind_error "Query" "Expected Vcs.Mode\n  at [\"mode\"]")
+        else
         match Http_server.query_param request "mode" with
         | None -> missing "mode"
         | Some ("working" | "branch" | "committed") -> None
