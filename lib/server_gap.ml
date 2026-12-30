@@ -13451,11 +13451,14 @@ let pv_validate operation (request : Http_server.request) params =
          order: location (LocationQuery, generic location layer),
          search optional String, limit optional NumberFromString
          -> PositiveInt. Both scalar strings on the wire, so a
-         repeated key fails Expected string. *)
+         repeated or bracket key (search[]=, limit[foo]=,
+         plain+bracket mixes) decodes as an array/object and
+         fails Expected string at its field before the handler;
+         the limit scalar check beats its integer/range check. *)
       pv_first
         [
-          q_dup "search";
-          q_dup "limit";
+          q_scalar "search" "string";
+          q_scalar "limit" "string";
           q_int "limit" ~min:1
             ~min_message:"Expected a value greater than 0";
         ]
