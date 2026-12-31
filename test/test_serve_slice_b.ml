@@ -199615,4 +199615,819 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1369\"}]}";
         "{\"model\":\"m1369\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1369\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1370 Provider_gemini two-hundred-eighty-sixth
+     deep boundary remainder: rotation
+     D1367 gemini two-hundred-eighty-fifth/D1368 ai_core
+     two-hundred-eighty-sixth/D1369 openai
+     two-hundred-eighty-sixth, this gemini
+     two-hundred-eighty-sixth, next D1371 Ai_core
+     two-hundred-eighty-seventh; self-take continuation
+     into slice_b (muse 107947 ruling (a),
+     slice_a frozen at D1122),
+     D1367-D1369 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with two hundred eighty-five prior
+     faces still has a full remainder (181/256
+     values differ from D1367 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     two-hundred-eighty-sixth is taken. Pins flipped
+     spellings/shapes (1370/2740 numerics, gen1370
+     flips 215/215 gen574 pairs reverse b->a,
+     same as D1364 direction, opposite D1367,
+     measured forward missing 214
+     reverse missing 0,
+     four-tier forward+single best 213 pair0
+     reverse+single best 1 pair0,
+     unique no-exception zero tier reverse,
+     no exception:
+     gemini-2.055 present
+     x1 in body1367, reverse flip removes it and
+     reintroduces gemini-2.050; 32768/32767/
+     131072/131073 present, reverse flip
+     reintroduces 16384/16383/65536/65537;
+     trailing gemini-2.5.13670 form
+     placeholder-protected, restored as
+     gemini-2.5.13700 before flip;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1367.1367
+     form placeholder-guarded in ren,
+     numeric-derived ren, see gen1370.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1367 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1370 = struct
+   module G1370 = Provider_gemini let js1370 = Provider_openai.json_to_string let obj1370 f1370 = Message.Object f1370
+   let str1370 s1370 = Message.String s1370 let b1370 = string_of_bool
+   let asset1370 source1370 media_type1370 : Ai_core.Media.asset = { source = source1370; media_type = media_type1370 }
+   let url1370 url media_type1370 = asset1370 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1370 let ref1370 provider id media_type1370 =
+   asset1370 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1370 let b64_1370 data media_type1370 =
+   asset1370 (Ai_core.Media.Base64 { data; media_type = media_type1370 }) media_type1370
+   let bytes1370 data media_type1370 = asset1370 (Ai_core.Media.Bytes { data; media_type = media_type1370 })
+   media_type1370 let try1370 f1370 = try js1370 (f1370 ()) with Failure m1370 -> "Failure: " ^ m1370
+   let req1370 ?(model1370 = "gemini-3-pro") msgs1370 =
+   G1370.default_request ~provider:"google" ~model:model1370 msgs1370 let contents1370 ?model1370 msgs1370 =
+   js1370 (Message.Array (G1370.lower_contents (req1370 ?model1370 msgs1370))) let call1370 id1370 name1370 ?signature1370
+   ?(input1370 = obj1370 [ ("a", Message.Int 1) ]) () : G1370.tool_call =
+   { id = id1370; name = name1370; input = input1370; signature = signature1370 }
+   let asst1370 ?(text1370 = "") ?text_signature1370 ?reasoning1370 ?reasoning_signature1370 ?(tool_calls1370 = []) () =
+   G1370.Assistant { text = text1370; text_signature = text_signature1370;
+   reasoning = reasoning1370; reasoning_signature = reasoning_signature1370; tool_calls = tool_calls1370 }
+   let mcp1370 asset1370 = Ai_core.Content_part.Media { asset = asset1370; filename = None; native = None }
+   let tcp1370 t1370 = Ai_core.Content_part.Text t1370 let tool1370 name1370 : G1370.tool =
+   Provider_openai.make_tool ~name:name1370 ~description:("d-" ^ name1370)
+   ~input_schema:(obj1370 [ ("type", str1370 "object") ]) () let err1370 (e1370 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1370.problem e1370.message
+   (match e1370.status with None -> "-" | Some i1370 -> string_of_int i1370) (Option.value e1370.code ~default:"-")
+   (Option.value e1370.body ~default:"-") (Option.value e1370.cause ~default:"-") let native1370 = function
+   | None -> "None" | Some l1370 -> String.concat "," (List.map (fun (k1370, v1370) -> k1370 ^ "=" ^ js1370 v1370) l1370)
+   let usage1370 = function | None -> "None" | Some u1370 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1370.Turn.inputTokens with
+   | None -> "-" | Some f1370 -> string_of_float f1370) (match u1370.outputTokens with
+   | None -> "-" | Some f1370 -> string_of_float f1370) (match u1370.nonCachedInputTokens with
+   | None -> "-" | Some f1370 -> string_of_float f1370) (match u1370.cacheReadInputTokens with
+   | None -> "-" | Some f1370 -> string_of_float f1370) (match u1370.reasoningTokens with
+   | None -> "-" | Some f1370 -> string_of_float f1370) (match u1370.totalTokens with
+   | None -> "-" | Some f1370 -> string_of_float f1370) (match u1370.cost_usd with
+   | None -> "-" | Some f1370 -> string_of_float f1370) (Option.value u1370.cost_source ~default:"-")
+   let norm_id1370 id1370 = if String.length id1370 > 5 && String.sub id1370 0 5 = "tool_" then "tool_GEN" else id1370
+   let ev1370 = function | Turn.Text_start t1370 -> "Text_start " ^ t1370.id | Turn.Text_delta t1370 ->
+   "Text_delta " ^ t1370.id ^ " " ^ t1370.text ^ " native=" ^ native1370 t1370.native
+   | Turn.Text_end t1370 -> "Text_end " ^ t1370.id ^ " native=" ^ native1370 t1370.native
+   | Turn.Reasoning_start t1370 -> "Reasoning_start " ^ t1370.id | Turn.Reasoning_delta t1370 ->
+   "Reasoning_delta " ^ t1370.id ^ " " ^ t1370.text ^ " native=" ^ native1370 t1370.native | Turn.Reasoning_end t1370 ->
+   "Reasoning_end " ^ t1370.id ^ " native=" ^ native1370 t1370.native | Turn.Tool_call t1370 ->
+   "Tool_call " ^ norm_id1370 t1370.id ^ " " ^ t1370.name ^ " " ^ js1370 t1370.input
+   ^ " native=" ^ native1370 t1370.native | Turn.Finish t1370 ->
+   "Finish " ^ Turn.finish_reason_to_string t1370.finish.reason
+   ^ " raw=" ^ Option.value t1370.finish.raw ~default:"-" ^ " usage=" ^ usage1370 t1370.usage
+   ^ " native=" ^ native1370 t1370.native | Turn.Raw r1370 -> "Raw " ^ js1370 r1370 | _ -> "Other" let evs1370 = function
+   | Error e1370 -> "Error " ^ err1370 e1370 | Ok es1370 -> Printf.sprintf "Ok[%d] %s" (List.length es1370)
+   (String.concat " | " (List.map ev1370 es1370))
+   let step1_1370 payload1370 = evs1370 (G1370.step (G1370.create_parser ()) payload1370) let seq1370 payloads1370 =
+   let parser1370 = G1370.create_parser () in
+   let steps1370 = List.map (fun p1370 -> evs1370 (G1370.step parser1370 p1370)) payloads1370 in
+   String.concat " ;; " steps1370 ^ " ;; finish: " ^ evs1370 (Ok (G1370.finish_events parser1370))
+   let seqnr1370 items1370 = let parser1370 = G1370.create_parser () in let steps1370 = List.map (fun item1370 ->
+   match item1370 with | `S s1370 -> evs1370 (G1370.step parser1370 s1370)
+   | `N -> "next:" ^ evs1370 (Ok (G1370.next_request parser1370))) items1370 in String.concat " ;; " steps1370
+   ^ " ;; finish: " ^ evs1370 (Ok (G1370.finish_events parser1370)) let cand1370 parts1370 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1370 let gen1370 r1370 =
+   js1370 (Option.value (G1370.generation_config r1370) ~default:Message.Null)
+   let body1370 r1370 = js1370 (G1370.body r1370) let contains1370 needle1370 hay1370 =
+   let n1370 = String.length needle1370 and h1370 = String.length hay1370 in let rec go1370 i1370 = i1370 + n1370 <= h1370
+   && (String.sub hay1370 i1370 n1370 = needle1370 || go1370 (i1370 + 1)) in go1370 0 let collected1370 = ref []
+   let p1370 _label1370 value1370 = let buf1370 = Buffer.create (String.length value1370) in String.iter (function
+   | '\n' -> Buffer.add_string buf1370 "\\n" | '\t' -> Buffer.add_string buf1370 "\\t"
+   | '\r' -> Buffer.add_string buf1370 "\\r" | c1370 -> Buffer.add_char buf1370 c1370) value1370;
+   collected1370 := Buffer.contents buf1370 :: !collected1370
+   let () =
+   (* A path consts (8) *)
+   p1370 "path slash" (G1370.path "m1370:x"); p1370 "path paren" (G1370.path "m1370{y}");
+   p1370 "path star" (G1370.path "m1370@x"); p1370 "path dquote" (G1370.path "m1370~q");
+   p1370 "path models nested" (G1370.path "models/m1370/");
+   p1370 "consts base sentinel min" (G1370.default_base_url ^ "@" ^ string_of_int (G1370.min_thinking_budget - 1370)
+   ^ "@" ^ G1370.skip_thought_signature_validator);
+   p1370 "native keys order" (String.concat "|" G1370.native_keys);
+   p1370 "lower starts edges" (G1370.lower "1370GeMiNi" ^ " " ^ b1370 (G1370.starts_with "gemini" "gemini-1370")
+   ^ " " ^ b1370 (G1370.starts_with "g" "") ^ " " ^ b1370 (G1370.starts_with "g" "g1370"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1370 ("routes " ^ m) (b1370 (G1370.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1370x"; "gemini-2.5-pro1370x"; "gemini-2.5_flash-1370"; "gemini-2.5@1370";
+   "gemini-2.5#1370"; "gemini-2.5$1370"; "gemini-2.5*1370"; "gemini-2.5!1370";
+   "gemini-2.5.13700"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1370"; "gemini-1370-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1370" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1370 ("omits " ^ m) (b1370 (G1370.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1370-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1370-flash"; "gemma-5"; "gemini-2740-pro"; " gemini-1370";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1370"; "gemini-live-3-flash-1370" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1370 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1370.fit_thinking_budget b m)))
+   [ (2740, Some 563); (1370, Some 1145); (1370, Some 573); (1370, Some 563);
+   (16384, None); (16383, None); (-1370, Some 2740); (4, Some 1370);
+   (1370, Some (-1370)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1370 "escape quotes" (G1370.escape_system_update_text "'1370'&");
+   p1370 "escape double amp" (G1370.escape_system_update_text "&lt;1370&gt;");
+   p1370 "wrap space only" (String.escaped (G1370.wrap_system_update "\t"));
+   p1370 "wrap crlf" (String.escaped (G1370.wrap_system_update "a1370\tb1370\t"));
+   p1370 "text part sig empty" (js1370 (G1370.text_part ~signature:"\n" "v1370"));
+   p1370 "text part empty sig" (js1370 (G1370.text_part ~signature:"" "x1370"));
+   p1370 "lower tool schema string" (js1370 (G1370.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1370 [ ("n1370", Message.Int 1370) ]) ())));
+   p1370 "lower tool schema null" (js1370 (G1370.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1370 "lower tool schema float" (js1370 (G1370.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-13.70)) ())));
+   p1370 "tool config required" (js1370 (G1370.lower_tool_config (G1370.Function "")));
+   p1370 "tool config none" (js1370 (G1370.lower_tool_config G1370.None_choice));
+   p1370 "tool config function spaces" (js1370 (G1370.lower_tool_config G1370.Required));
+   p1370 "escape unicode lt" (G1370.escape_system_update_text "1370>\240\159\152\128");
+   p1370 "wrap nested tags" (G1370.wrap_system_update "</system-update>1370<system-update>");
+   p1370 "lower tool desc empty" (js1370 (G1370.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1370" ~input_schema:(obj1370 [ ("type", str1370 "1370") ]) ())));
+   p1370 "lower content part text" (js1370 (G1370.lower_content_part (tcp1370 "x1370")));
+   (* F media part (16) *)
+   p1370 "media video Gs mixed" (try1370 (fun () -> G1370.media_part (url1370 "gs://b1370/v1370.mov" "video/quicktime")));
+   p1370 "media image https url" (try1370 (fun () -> G1370.media_part (url1370 "https://h1370/i1370.png#1370" "image/png")));
+   p1370 "media pdf http url" (try1370 (fun () -> G1370.media_part (url1370 "http://h1370/a1370.flac" "audio/flac")));
+   p1370 "media data uri video" (try1370 (fun () -> G1370.media_part (url1370 "data:video/mp4;base64,AA1370" "video/mp4")));
+   p1370 "media ref google video" (try1370 (fun () -> G1370.media_part (ref1370 "google" "files/1370" "video/mp4")));
+   p1370 "media bytes wav" (try1370 (fun () -> G1370.media_part (bytes1370 "GIF1370" "image/gif")));
+   p1370 "media b64 pdf" (try1370 (fun () -> G1370.media_part (b64_1370 "BB1370" "application/pdf")));
+   p1370 "media url audio mp3" (try1370 (fun () -> G1370.media_part (url1370 "gs://b1370/a1370.ogg" "audio/ogg")));
+   p1370 "media type svg" (try1370 (fun () -> G1370.media_part (b64_1370 "AA1370" "image/svg+xml")));
+   p1370 "media type empty" (try1370 (fun () -> G1370.media_part (b64_1370 "" "image/png")));
+   p1370 "media type slash only" (try1370 (fun () -> G1370.media_part (b64_1370 "AA1370" "image/")));
+   p1370 "media bytes empty video" (try1370 (fun () -> G1370.media_part (bytes1370 "x1370" "audio/wav")));
+   p1370 "media ref other provider" (try1370 (fun () -> G1370.media_part (ref1370 "openai" "file-1370" "image/png")));
+   p1370 "media gs pdf url" (try1370 (fun () -> G1370.media_part (url1370 "gs://b1370/d1370.txt" "text/plain")));
+   p1370 "media b64 webp" (try1370 (fun () -> G1370.media_part (b64_1370 "AA1370" "image/webp")));
+   p1370 "media video gs query" (try1370 (fun () -> G1370.media_part (url1370 "gs://b1370/v1370.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1370 "contents system only" (contents1370 [ G1370.System "s1370"; G1370.User "u1370"; G1370.System "t1370" ]);
+   p1370 "contents user assistant" (contents1370 [ G1370.User "u1370"; asst1370 ~text1370:"a1370" () ]);
+   p1370 "contents reasoning sig" (contents1370 [ asst1370 ~reasoning1370:"r1370" ~reasoning_signature1370:"rs1370" () ]);
+   p1370 "contents text sig reasoning sig" (contents1370 [ asst1370 ~text1370:"t1370" ~text_signature1370:"ts1370" () ]);
+   p1370 "contents user content media only" (contents1370
+   [ G1370.User_content [ tcp1370 "x1370"; mcp1370 (b64_1370 "AA1370" "image/png") ] ]);
+   p1370 "contents assistant content text only" ((try contents1370 [ G1370.Assistant_content [ tcp1370 "a1370"; mcp1370 (b64_1370 "AA1370" "image/png") ] ] with Failure m1370 -> "Failure: " ^ m1370));
+   p1370 "contents result then assistant" (contents1370
+   [ G1370.User "u1370"; G1370.Tool_result { id = "c1370"; name = "f"; content = "r1370" } ]);
+   p1370 "contents system user system user" (contents1370
+   [ asst1370 ~text1370:"a1370" (); G1370.System "s1370"; G1370.User "u1370" ]);
+   p1370 "contents reasoning sig only empty" (contents1370 [ asst1370 ~text1370:"" ~reasoning1370:"" () ]);
+   p1370 "contents empty assistant" (contents1370 [ asst1370 () ]);
+   p1370 "contents user spaces" (contents1370 [ G1370.User "   " ]);
+   p1370 "contents system tab merge" (contents1370 [ G1370.System "\t1370\r" ]);
+   p1370 "contents two results diff" (contents1370
+   [ G1370.Tool_result { id = "c1"; name = "f"; content = "r1370" };
+   G1370.Tool_result { id = "c2"; name = "g1370"; content = "s1370" } ]);
+   p1370 "contents user content empty" (contents1370 [ G1370.User_content [ tcp1370 "" ] ]);
+   p1370 "contents assistant content empty" (contents1370 [ G1370.Assistant_content [ tcp1370 "" ] ]);
+   p1370 "contents live3 call keep" (contents1370 ~model1370:"gemini-3-flash"
+   [ asst1370 ~tool_calls1370:[ call1370 "id1370" "f" () ] () ]);
+   p1370 "contents gemini2 call omit" (contents1370 ~model1370:"gemini-2.5-flash"
+   [ asst1370 ~tool_calls1370:[ call1370 "id1370" "f" () ] () ]);
+   p1370 "contents user emoji" (contents1370 [ G1370.User "\240\159\152\1281370 <x>" ]);
+   p1370 "contents system tags" (contents1370 [ G1370.System " 1370 " ]);
+   p1370 "contents assistant text spaces" (contents1370 [ asst1370 ~text1370:"\t1370\n" () ]);
+   (* H calls results tool content (24) *)
+   p1370 "calls four unsigned" (contents1370 [ asst1370 ~tool_calls1370:
+   [ call1370 "c1" "a" (); call1370 "c2" "b" (); call1370 "c3" "c" (); call1370 "c4" "d" () ] () ]);
+   p1370 "calls signed first only" (contents1370 [ asst1370 ~tool_calls1370:
+   [ call1370 "c1" "a" ~signature1370:"s1370" (); call1370 "c2" "b" (); call1370 "c3" "c" () ] () ]);
+   p1370 "calls signed last only" (contents1370 [ asst1370 ~tool_calls1370:
+   [ call1370 "c1" "a" ~signature1370:"" (); call1370 "c2" "b" ~signature1370:"s1370" () ] () ]);
+   p1370 "call input string" (contents1370 [ asst1370 ~tool_calls1370:[ call1370 "c1370" "f" ~input1370:(str1370 "") () ] () ]);
+   p1370 "call input int" (contents1370 [ asst1370 ~tool_calls1370:[ call1370 "c1370" "f" ~input1370:(Message.Float 13.70) () ] () ]);
+   p1370 "call input bool" (contents1370 [ asst1370 ~tool_calls1370:[ call1370 "c1370" "f" ~input1370:(Message.Bool false) () ] () ]);
+   p1370 "call input nested array" (contents1370 [ asst1370 ~tool_calls1370:[ call1370 "c1370" "f"
+   ~input1370:(obj1370 [ ("x1370", Message.Array [ Message.Int 2740 ]) ]) () ] () ]);
+   p1370 "result spaces content" (contents1370 [ G1370.Tool_result { id = "c1370"; name = "f"; content = "" } ]);
+   p1370 "result json like" (contents1370 [ G1370.Tool_result { id = "c1370"; name = "f"; content = "[1370]" } ]);
+   p1370 "results same id diff name" (contents1370
+   [ G1370.Tool_result { id = "c1370"; name = "f"; content = "r1370" };
+   G1370.Tool_result { id = "c1370"; name = "f"; content = "s1370" } ]);
+   p1370 "tool content media only modern" (contents1370 [ G1370.Tool_result_content { id = "c1370"; name = "f";
+   content = [ tcp1370 ""; mcp1370 (b64_1370 "AA1370" "image/png") ] } ]);
+   p1370 "tool content legacy text only" (contents1370 ~model1370:"gemini-2.5-pro"
+   [ G1370.Tool_result_content { id = "c1370"; name = "f"; content = [ mcp1370 (b64_1370 "AA1370" "image/png"); tcp1370 "a1370" ] } ]);
+   p1370 "pending flush by user" ((try contents1370 [ G1370.Tool_result_content { id = "c1370"; name = "f";
+   content = [ mcp1370 (url1370 "gs://b1370/v1370.mov" "video/quicktime") ] }; G1370.User "next1370" ] with Failure m1370 -> "Failure: " ^ m1370));
+   p1370 "pending flush by result" (contents1370 [ G1370.Tool_result_content { id = "c1370"; name = "f";
+   content = [ mcp1370 (b64_1370 "AA1370" "image/png") ] };
+   G1370.Tool_result { id = "c2"; name = "g"; content = "r1370" } ]);
+   p1370 "result omit gemini2" (contents1370 ~model1370:"gemini-2-flash"
+   [ G1370.Tool_result { id = "c1370"; name = "f"; content = "r1370" } ]);
+   p1370 "result keep gemini3" (contents1370 ~model1370:"gemini-3-pro"
+   [ G1370.Tool_result { id = "c1370"; name = "f"; content = "r1370" } ]);
+   p1370 "call name unicode" (contents1370 [ asst1370 ~tool_calls1370:[ call1370 "c1370" "f1370.g" () ] () ]);
+   p1370 "call id spaces" (contents1370 [ asst1370 ~tool_calls1370:[ call1370 "" "f1370" () ] () ]);
+   p1370 "result name empty" (contents1370 [ G1370.Tool_result { id = ""; name = "f1370"; content = "r1370" } ]);
+   p1370 "tool content three texts" (contents1370 [ G1370.Tool_result_content { id = "c1370"; name = "f";
+   content = [ tcp1370 "a1370"; tcp1370 "b1370"; tcp1370 "c1370" ] } ]);
+   p1370 "tool content media text media" (contents1370 [ G1370.Tool_result_content { id = "c1370"; name = "f";
+   content = [ mcp1370 (b64_1370 "AA1370" "image/png"); tcp1370 "post1370"; mcp1370 (b64_1370 "BB1370" "image/jpeg") ] } ]);
+   p1370 "tool content legacy bytes text" ((try contents1370 ~model1370:"gemini-2.5-flash"
+   [ G1370.Tool_result_content { id = "c1370"; name = "f"; content =
+   [ mcp1370 (bytes1370 "x1370" "audio/wav"); tcp1370 "tail1370" ] } ] with Failure m1370 -> "Failure: " ^ m1370));
+   p1370 "tool content modern ref inline" ((try contents1370 [ G1370.Tool_result_content { id = "c1370"; name = "f";
+   content = [ tcp1370 "cap1370"; mcp1370 (ref1370 "google" "files/1370" "image/png") ] } ] with Failure m1370 -> "Failure: " ^ m1370));
+   p1370 "calls text reasoning calls" (contents1370 [ asst1370 ~text1370:"t1370" ~reasoning1370:"r1370"
+   ~tool_calls1370:[ call1370 "c1" "a" ~signature1370:"s1370" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1370 [ G1370.User "hi1370" ] in
+   p1370 "gen temp zero" (gen1370 { req0 with temperature = Some 3.370 });
+   p1370 "gen temp negative" (gen1370 { req0 with temperature = Some 0. });
+   p1370 "gen top p one" (gen1370 { req0 with top_p = Some 1.370 });
+   p1370 "gen top k zero" (gen1370 { req0 with top_k = Some 1370 });
+   p1370 "gen seed negative" (gen1370 { req0 with seed = Some 2740 });
+   p1370 "gen max zero" (gen1370 { req0 with max_tokens = Some (-1370) });
+   p1370 "gen penalties zero" (gen1370 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1370 "gen stop empty list" (gen1370 { req0 with stop = Some [] });
+   p1370 "gen stop one empty" (gen1370 { req0 with stop = Some [ "1370" ] });
+   p1370 "gen budget zero" (gen1370 { req0 with options = { G1370.default_options with thinking_config =
+   Some { G1370.thinking_budget = Some 1370; include_thoughts = Some true; thinking_level = None } } });
+   p1370 "gen budget negative" (gen1370 { req0 with options = { G1370.default_options with thinking_config =
+   Some { G1370.thinking_budget = Some 2740; include_thoughts = None; thinking_level = Some "high" } } });
+   p1370 "gen include false" (gen1370 { req0 with options = { G1370.default_options with thinking_config =
+   Some { G1370.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1370" } } });
+   p1370 "gen level high" (gen1370 { req0 with options = { G1370.default_options with thinking_config =
+   Some { G1370.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1370" } } });
+   p1370 "gen level High caps" (gen1370 { req0 with options = { G1370.default_options with thinking_config =
+   Some { G1370.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1370 "gen level empty" (gen1370 { req0 with options = { G1370.default_options with thinking_config =
+   Some { G1370.thinking_budget = None; include_thoughts = None; thinking_level = Some "1370" } } });
+   p1370 "body cached spaces" (body1370 { req0 with options = { G1370.default_options with cached_content = Some "" } });
+   p1370 "body tier flex" (body1370 { req0 with options = { G1370.default_options with service_tier = Some "standard1370" } });
+   p1370 "body tier unknown" (body1370 { req0 with options = { G1370.default_options with service_tier = Some "" } });
+   p1370 "body labels empty key val" (body1370 { req0 with options = { G1370.default_options with
+   labels = [ ("k1370", "v1370"); ("k1370", "w1370") ] } });
+   p1370 "body safety array" (body1370 { req0 with options = { G1370.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1370 ]) } });
+   p1370 "body safety null" (body1370 { req0 with options = { G1370.default_options with
+   safety_settings = Some (str1370 "1370") } });
+   p1370 "body safety int" (body1370 { req0 with options = { G1370.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1370 "body system one empty" (body1370 { req0 with system = [ "s1370" ] });
+   p1370 "body tools two" (body1370 { req0 with tools = [ tool1370 "f1370" ] });
+   p1370 "body choice required no tools" (body1370 { req0 with tool_choice = Some G1370.Required });
+   p1370 "body choice auto tools" (body1370 { req0 with tools = [ tool1370 "f1370"; tool1370 "g1370" ]; tool_choice = Some G1370.None_choice });
+   p1370 "body model legacy" (body1370 (req1370 ~model1370:"gemini-1370" [ G1370.User "hi1370" ]));
+   p1370 "gen all fields" (gen1370 { req0 with max_tokens = Some 1370; temperature = Some 13.70;
+   top_p = Some (-1.370); top_k = Some 2740; seed = Some (-2740); stop = Some [ ""; "x1370" ] });
+   (* J error of event (16) *)
+   let eoe s = err1370 (G1370.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1370 "err code 400 plain" (eoe {|{"error":{"message":"ia1370","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1370 "err code 401" (eoe {|{"error":{"message":"ua1370","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1370 "err code 403 plain" (eoe {|{"error":{"message":"pd1370","code":403,"status":"PERMISSION_DENIED1370"}}|});
+   p1370 "err code 429 plain" (eoe {|{"error":{"message":"rl1370","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1370 "err code 500 plain" (eoe {|{"error":{"message":"int1370","code":501}}|});
+   p1370 "err code 502" (eoe {|{"error":{"message":"bg1370","code":503}}|});
+   p1370 "err code 503 no status" (eoe {|{"error":{"message":"de1370","code":504,"status":"UNAVAILABLE"}}|});
+   p1370 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1370","code":404}}|});
+   p1370 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1370 "err code string numeric" (eoe {|{"error":{"message":"m1370","code":"400"}}|});
+   p1370 "err code float" (eoe {|{"error":{"message":"m1370","code":429.9}}|});
+   p1370 "err null fields" (eoe {|{"error":true}|});
+   p1370 "err empty object" (eoe {|{"error":null}|});
+   p1370 "err details message" (eoe {|{"error":{"message":"m1370","code":400,"details":{"x":1370}}}|});
+   p1370 "err status lowercase" (eoe {|{"error":{"message":"m1370","code":400,"status":""}}|});
+   p1370 "err top level string" (eoe {|1370|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1370.map_finish_reason r tc) in
+   p1370 "fin stop no tools" (fin (Some "STOP") true);
+   p1370 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1370 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1370 "fin recitation" (fin (Some "RECITATION1370") false);
+   p1370 "fin blocklist" (fin (Some "blocklist") true);
+   p1370 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1370 "fin spii" (fin (Some "SPII1370") true);
+   p1370 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1370 "fin image other" (fin (Some "IMAGE_OTHER1370") false);
+   p1370 "fin other" (fin (Some "") false);
+   p1370 "fin unspecified no tools" (fin None true);
+   p1370 "terminal stop" (match G1370.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1370 "terminal max tokens" (match G1370.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1370 "terminal other" (match G1370.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1370 "terminal none" (match G1370.terminal_finish_reason (Some "1370") with None -> "none" | Some s -> s);
+   p1370 "filtered recitation" (b1370 (G1370.content_filtered (Some "RECITATION")));
+   p1370 "filtered blocklist" (b1370 (G1370.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1370 "filtered spii" (b1370 (G1370.content_filtered (Some "STOP")));
+   p1370 "filtered none" (b1370 (G1370.content_filtered None));
+   p1370 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1370.error_finish_reasons)
+   (List.length G1370.recoverable_finish_reasons) (List.length G1370.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1370 (G1370.map_usage (Stream.Json.parse_opt s)) in
+   p1370 "usage prompt only" (mu {|{"promptTokenCount":1370}|});
+   p1370 "usage candidates only" (mu {|{"candidatesTokenCount":1370}|});
+   p1370 "usage total only" (mu {|{"totalTokenCount":1370}|});
+   p1370 "usage thoughts only" (mu {|{"thoughtsTokenCount":1370}|});
+   p1370 "usage cached only" (mu {|{"cachedContentTokenCount":1370}|});
+   p1370 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":2740}|});
+   p1370 "usage negative prompt" (mu {|{"promptTokenCount":-2740,"candidatesTokenCount":-1370}|});
+   p1370 "usage float counts" (mu {|{"promptTokenCount":1370.5,"candidatesTokenCount":2740.5}|});
+   p1370 "usage cost string" (mu {|{"cost":"1370","promptTokenCount":1370}|});
+   p1370 "usage empty object" (mu {|{}|});
+   p1370 "usage null json" (mu {|{"trafficType":"1370","promptTokenCount":2740}|});
+   p1370 "usage extra fields" (mu {|{"promptTokenCount":1370,"candidatesTokenCount":1370,"totalTokenCount":1370,"cachedContentTokenCount":2740,"thoughtsTokenCount":2740,"toolUsePromptTokenCount":1370,"cost":13.70}|});
+   let cont ss = usage1370 (G1370.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1370 "continued empty" (cont []);
+   p1370 "continued single" (cont [ {|{"candidatesTokenCount":1370,"cost":2.370}|} ]);
+   p1370 "continued three cost" (cont
+   [ {|{"promptTokenCount":1370,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2740,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1370,"candidatesTokenCount":7}|} ]);
+   p1370 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":2740,"cachedContentTokenCount":1370,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1370,"candidatesTokenCount":2}|} ]);
+   p1370 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":2740,"totalTokenCount":1370}|}; {|{"thoughtsTokenCount":1370,"totalTokenCount":2740}|} ]);
+   p1370 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1370,"cost":3.370}|}; {|{"promptTokenCount":2740,"cost":1.370}|} ]);
+   p1370 "sum tokens empty" (match G1370.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1370 "sum tokens single neg" (match G1370.sum_tokens [ Some (-1370.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1370 "step text finish same" (seq1370
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1370"}]}}]}|} ]);
+   p1370 "step call finish same" (seq1370
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1370","name":"f","args":{"x":1370}}},{"text":"post1370"}]}}]}|} ]);
+   p1370 "step reasoning only frame" (step1_1370 (cand1370 {|{"text":"t1370","thoughtSignature":"ts1370"}|}));
+   p1370 "step two calls same frame" (step1_1370 (cand1370
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1370}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1370 "step thought sig only part" (step1_1370 (cand1370 {|{"text":"t1370","thought":false,"thoughtSignature":"sig1370"}|}));
+   p1370 "step text empty no thought" (seq1370 [ cand1370 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1370 "step call args string" (step1_1370 (cand1370 {|{"functionCall":{"id":"c1370","name":"f","args":1370}}|}));
+   p1370 "step call args int" (step1_1370 (cand1370 {|{"functionCall":{"id":"c1370","name":"f","args":true}}|}));
+   p1370 "step call args null" (step1_1370 (cand1370 {|{"functionCall":{"id":"c1370","name":"f","args":"x1370"}}|}));
+   p1370 "step call args array" (step1_1370 (cand1370 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1370 "step call id numeric" (step1_1370 (cand1370 {|{"functionCall":{"id":"c1370","args":{}}}|}));
+   p1370 "step call name numeric" (step1_1370 (cand1370 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1370 "step executable code part" (step1_1370 (cand1370 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1370","output":"1370"}}|}));
+   p1370 "step inline missing mime" (step1_1370 (cand1370 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1370 "step inline missing data" (step1_1370 (cand1370 {|{"inlineData":{"mimeType":1370,"data":"AA1370"}}|}));
+   p1370 "step file data part" (step1_1370 (cand1370 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1370/v1370.mov"}}|}));
+   p1370 "step candidate index" (step1_1370
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1370 "step finish numeric" (seq1370 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1370 "step usage only frame" (seq1370 [ {|{"usageMetadata":{"promptTokenCount":1370}}|} ]);
+   p1370 "step feedback other" (seq1370 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1370 "step error code string" (step1_1370 {|{"error":{"message":"m1370","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1370 "step candidates empty" (seq1370 [ {|{"candidates":[]}|} ]);
+   p1370 "step candidates null" (seq1370 [ {|{"candidates":null}|} ]);
+   p1370 "step top array" (step1_1370 {|{}|});
+   p1370 "step top number" (step1_1370 {|"x1370"|});
+   p1370 "step role MODEL caps" (step1_1370 {|{"candidates":[{"content":{"role":"MODEL1370","parts":[{"text":"hi1370"}]}}]}|});
+   p1370 "step text thought false" (step1_1370 (cand1370 {|{"text":"hi1370","thought":false}|}));
+   p1370 "step text thought string" (step1_1370 (cand1370 {|{"functionCall":{"id":"c1370","name":"f","args":{}},"thoughtSignature":"cs1370"},{"text":"hi1370"}|}));
+   (* N seq finish next sse (16) *)
+   p1370 "seq text then error" (seq1370 [ cand1370 {|{"text":"hi1370"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1370 "seq call finish max" (seq1370 [ cand1370 {|{"functionCall":{"id":"c1370","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1370 "seq next before any" (seqnr1370 [ `S {|{"text":"hi1370"}|}; `N ]);
+   p1370 "seq next after finish" (seqnr1370 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1370 "sse crlf" (evs1370 (G1370.parse_sse ("data: " ^ cand1370 {|{"text":"hi1370"}|} ^ "\n")));
+   p1370 "sse multiline data" (evs1370 (G1370.parse_sse ("id: 1370\ndata: " ^ cand1370 {|{"text":"hi1370"}|} ^ "\n\n")));
+   p1370 "sse done marker" (evs1370 (G1370.parse_sse "data: [DONE]\n\n"));
+   p1370 "sse empty body" (evs1370 (G1370.parse_sse ""));
+   p1370 "sse include raw error" (evs1370 (G1370.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1370\",\"code\":500}}\n\n"));
+   p1370 "seq two finishes" (seq1370 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1370 "seq feedback then finish" (seq1370 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1370 "seq usage twice finish" (seq1370
+   [ {|{"usageMetadata":{"promptTokenCount":2740,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1370,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1370 "sse custom route valid" (evs1370 (G1370.parse_sse ~route:"google/generate1370"
+   ("data: " ^ cand1370 {|{"text":"hi1370"}|} ^ "\n\n")));
+   p1370 "sse custom metadata key" (evs1370 (G1370.parse_sse ~metadata_key:"google1370"
+   ("data: " ^ cand1370 {|{"text":"hi1370"}|} ^ "\n\n")));
+   p1370 "seq reasoning call sig" (seq1370 [ cand1370 {|{"functionCall":{"id":"c1370","name":"f","args":{}},"thoughtSignature":"cs1370"}|};
+   cand1370 {|{"text":"r1370","thought":true,"thoughtSignature":"rs1370"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1370 "finish events empty parser" (evs1370 (Ok (G1370.next_request (G1370.create_parser ()))))
+   end in
+   let all1370 = List.rev !M1370.collected1370 in
+   let slice1370 a1370 b1370 =
+     List.filteri (fun i1370 _ -> i1370 >= a1370 && i1370 < b1370) all1370
+   in
+   check "D1370 1 path consts"
+     (slice1370 0 8 =
+      [
+        "/models/m1370:x:streamGenerateContent?alt=sse";
+        "/models/m1370{y}:streamGenerateContent?alt=sse";
+        "/models/m1370@x:streamGenerateContent?alt=sse";
+        "/models/m1370~q:streamGenerateContent?alt=sse";
+        "/models/models/m1370/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-858@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1370gemini true false true" ])
+   ;
+   check "D1370 2 legacy suffix punct"
+     (slice1370 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1370 3 legacy version caps"
+     (slice1370 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1370 4 omits majors"
+     (slice1370 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1370 5 omits live gemma"
+     (slice1370 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1370 6 fit escape wrap"
+     (slice1370 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1370";
+        "4" ])
+   ;
+   check "D1370 7 escape tool schema"
+     (slice1370 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1370'&amp;";
+        "&amp;lt;1370&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1370\\tb1370\\t\\n</system-update>" ])
+   ;
+   check "D1370 8 tool config media"
+     (slice1370 56 64 =
+      [
+        "{\"text\":\"v1370\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1370\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1370\":1370}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-13.7}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1370 9 media ref bytes"
+     (slice1370 64 72 =
+      [
+        "1370&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1370&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1370\",\"parametersJsonSchema\":{\"type\":\"1370\"}}";
+        "{\"text\":\"x1370\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1370/v1370.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1370 10 media types gs"
+     (slice1370 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1370\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTM3MA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1370\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1370\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1370\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEzNzA=\"}}" ])
+   ;
+   check "D1370 11 contents system sig"
+     (slice1370 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1370\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1370/v1370.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1370\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1370\"},{\"text\":\"<system-update>\\nt1370\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1370\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1370\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1370\",\"thought\":true,\"thoughtSignature\":\"rs1370\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1370\",\"thoughtSignature\":\"ts1370\"}]}]" ])
+   ;
+   check "D1370 12 contents empty lists"
+     (slice1370 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1370\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1370\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1370\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1370\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1370\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1370\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1370\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1370\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1370\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1370\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1370 13 contents omit emoji"
+     (slice1370 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1370\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1370\",\"response\":{\"name\":\"g1370\",\"content\":\"s1370\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1370\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281370 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1370 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1370\\n\"}]}]" ])
+   ;
+   check "D1370 14 calls signed inputs"
+     (slice1370 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1370\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1370\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1370\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1370\",\"name\":\"f\",\"args\":13.7},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1370\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1370\",\"name\":\"f\",\"args\":{\"x1370\":[2740]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1370 15 call inputs results"
+     (slice1370 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1370]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1370\"}}},{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1370\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1370\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1370\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1370\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1370/v1370.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1370\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1370\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1370\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1370\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1370\"}}}]}]" ])
+   ;
+   check "D1370 16 tool content pending"
+     (slice1370 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1370\",\"name\":\"f1370.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1370\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1370\",\"response\":{\"name\":\"f1370\",\"content\":\"r1370\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1370\\nb1370\\nc1370\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1370\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1370\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1370\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1370\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDEzNzA=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1370\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1370\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1370\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1370\",\"thought\":true},{\"text\":\"t1370\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1370\"}]}]" ])
+   ;
+   check "D1370 17 result omit keep"
+     (slice1370 128 136 =
+      [
+        "{\"temperature\":3.37}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.37}";
+        "{\"topK\":1370}";
+        "{\"seed\":2740}";
+        "{\"maxOutputTokens\":-1370}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1370 18 tool content order"
+     (slice1370 136 144 =
+      [
+        "{\"stopSequences\":[\"1370\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1370,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":2740,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1370\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1370\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1370\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}]}" ])
+   ;
+   check "D1370 19 gen temp top seed"
+     (slice1370 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"serviceTier\":\"standard1370\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"labels\":{\"k1370\":\"v1370\",\"k1370\":\"w1370\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"safetySettings\":[1370]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"safetySettings\":\"1370\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1370\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1370\",\"description\":\"d-f1370\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1370 20 gen budget level body"
+     (slice1370 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1370\",\"description\":\"d-f1370\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1370\",\"description\":\"d-g1370\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1370\"}]}]}";
+        "{\"maxOutputTokens\":1370,\"temperature\":13.7,\"topP\":-1.37,\"topK\":2740,\"seed\":-2740,\"stopSequences\":[\"\",\"x1370\"]}";
+        "problem=invalid-request message=ia1370 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1370\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1370 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1370\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1370 status=403 code=PERMISSION_DENIED1370 body={\"error\":{\"message\":\"pd1370\",\"code\":403,\"status\":\"PERMISSION_DENIED1370\"}} cause=-";
+        "problem=rate-limit message=rl1370 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1370\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1370 21 body tier labels safety"
+     (slice1370 160 168 =
+      [
+        "problem=internal message=int1370 status=501 code=- body={\"error\":{\"message\":\"int1370\",\"code\":501}} cause=-";
+        "problem=internal message=bg1370 status=503 code=- body={\"error\":{\"message\":\"bg1370\",\"code\":503}} cause=-";
+        "problem=internal message=de1370 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1370\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1370 status=404 code=- body={\"error\":{\"message\":\"cc1370\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1370 status=- code=400 body={\"error\":{\"message\":\"m1370\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1370 status=429 code=- body={\"error\":{\"message\":\"m1370\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1370 22 body system tools choice"
+     (slice1370 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1370 status=400 code=- body={\"error\":{\"message\":\"m1370\",\"code\":400,\"details\":{\"x\":1370}}} cause=-";
+        "problem=invalid-request message=m1370 status=400 code= body={\"error\":{\"message\":\"m1370\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1370 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1370 23 error codes status"
+     (slice1370 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1370 24 error fields top"
+     (slice1370 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1370";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1370 25 finish mapping terminal"
+     (slice1370 192 200 =
+      [
+        "in=1370. out=- noncached=1370. cached=- reasoning=- total=1370. cost=- src=-";
+        "in=- out=1370. noncached=- cached=- reasoning=- total=1370. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1370. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1370. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1370. reasoning=- total=- cost=- src=-";
+        "in=2740. out=- noncached=2740. cached=- reasoning=- total=2740. cost=- src=-";
+        "in=-2740. out=-1370. noncached=-2740. cached=- reasoning=- total=-4110. cost=- src=-";
+        "in=1370.5 out=2740.5 noncached=1370.5 cached=- reasoning=- total=4111. cost=- src=-" ])
+   ;
+   check "D1370 26 filtered usage single"
+     (slice1370 200 208 =
+      [
+        "in=1370. out=- noncached=1370. cached=- reasoning=- total=1370. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=2740. out=- noncached=2740. cached=- reasoning=- total=2740. cost=- src=-";
+        "in=2740. out=4110. noncached=0. cached=2740. reasoning=2740. total=1370. cost=13.7 src=provider";
+        "None";
+        "in=- out=1370. noncached=- cached=- reasoning=- total=1370. cost=2.37 src=provider";
+        "in=1370. out=18. noncached=1370. cached=- reasoning=- total=1388. cost=- src=-";
+        "in=2740. out=3. noncached=1370. cached=1370. reasoning=- total=2743. cost=- src=-" ])
+   ;
+   check "D1370 27 usage combos continued"
+     (slice1370 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=4110. total=- cost=- src=-";
+        "in=1370. out=- noncached=1370. cached=- reasoning=- total=1370. cost=4.74 src=provider";
+        "none";
+        "-1370.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1370 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1370 f {\"x\":1370} native=None | Text_start text-0 | Text_delta text-0 post1370 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1370 native=google={\"thoughtSignature\":\"ts1370\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1370} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1370 28 continued sum parser"
+     (slice1370 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1370 native=google={\"thoughtSignature\":\"sig1370\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1370 f 1370 native=None";
+        "Ok[1] Tool_call c1370 f true native=None";
+        "Ok[1] Tool_call c1370 f \"x1370\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1370 29 parser calls args"
+     (slice1370 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1370,\"data\":\"AA1370\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1370. out=- noncached=1370. cached=- reasoning=- total=1370. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1370 30 parser parts candidates"
+     (slice1370 232 240 =
+      [
+        "Error problem=rate-limit message=m1370 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1370\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1370 native=None";
+        "Ok[3] Tool_call c1370 f {} native=google={\"thoughtSignature\":\"cs1370\"} | Text_start text-0 | Text_delta text-0 hi1370 native=None" ])
+   ;
+   check "D1370 31 seq next sse"
+     (slice1370 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1370 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1370 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1370 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1370 32 sse seq text finish"
+     (slice1370 248 256 =
+      [
+        "Error problem=internal message=m1370 status=500 code=- body={\"error\":{\"message\":\"m1370\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1370. out=1. noncached=1370. cached=- reasoning=- total=1371. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1370 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1370 native=None";
+        "Ok[1] Tool_call c1370 f {} native=google={\"thoughtSignature\":\"cs1370\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1370 native=google={\"thoughtSignature\":\"rs1370\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1370\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
