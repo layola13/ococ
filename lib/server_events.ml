@@ -336,7 +336,26 @@ let session_created producer ?slug ?metadata ?permissions (session : Session.t) 
   (* Publish-site key order (dual-serve v2.5.1, par113):
      sessionID, slug, version, projectID, location, subpath,
      parentID?, title?, agent?, model?, metadata?, permissions?.
-     subpath is present as "" at the project root. *)
+     subpath is present as "" at the project root. Core create
+     publishes the resolved metadata/permissions (input ??
+     parent's, core/src/session.ts; Created schema in
+     schema/src/session-event.ts), which is exactly what the
+     row carries after Session_store.create inheritance, so
+     default both from the row like title/agent/model;
+     metadata goes through public_metadata so the internal
+     cwd key never reaches the wire. *)
+  let metadata =
+    match metadata with
+    | Some _ -> metadata
+    | None ->
+        Option.map (fun fields -> Json.Object fields)
+          (Session.public_metadata session)
+  in
+  let permissions =
+    match permissions with
+    | Some _ -> permissions
+    | None -> session.Session.permissions
+  in
   let fields =
     base session.Session.id
     @ [
