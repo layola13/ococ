@@ -959,9 +959,27 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
 (* Token usage detail aggregate (user 2026-12-30): every
    assistant step in this session, totals + per-model,
    sorted by cost then tokens. None when no usage yet. *)
-let usage_detail_of_history history =
+let usage_detail_of_history ?prices history =
+  (* hand-set token prices (user 2026-12-31) override the
+     catalog cost per model, computed per step so the
+     context tier judges each step's own context; models
+     without a hand-set price keep their catalog cost (USD).
+     The store is mtime-cached, so the tick refresh does not
+     re-read the file. *)
+  let prices =
+    Option.value prices ~default:(Token_price.load_cached ())
+  in
   let models = Hashtbl.create 8 in
-  let totals = ref (0., 0., 0., 0., 0., 0.) in
+  let totals = ref (0., 0., 0., 0., 0.) in
+  let cost_totals = ref [] in
+  let add_cost currency amount =
+    let prev =
+      Option.value (List.assoc_opt currency !cost_totals) ~default:0.
+    in
+    cost_totals :=
+      (currency, prev +. amount)
+      :: List.remove_assoc currency !cost_totals
+  in
   (* activity counts ride this same history pass (user
      2026-12-31): no extra scan, same refresh rhythm as the
      token detail. Own session only, like the detail totals
@@ -991,13 +1009,25 @@ let usage_detail_of_history history =
           (match tokens with
            | None -> ()
            | Some t ->
-               let c = Option.value c ~default:0. in
-               let i, o, r, cr, cw, tc = !totals in
+               let key = model.Message.providerID ^ "/" ^ model.id in
+               let currency, step_cost, priced =
+                 match Token_price.find prices key with
+                 | Some price ->
+                     ( price.Token_price.currency,
+                       Token_price.step_cost price ~input:t.Message.input
+                         ~output:t.output ~reasoning:t.reasoning
+                         ~cache_read:t.cache_read
+                         ~cache_write:t.cache_write,
+                       true )
+                 | None ->
+                     (Token_price.USD, Option.value c ~default:0., false)
+               in
+               add_cost currency step_cost;
+               let i, o, r, cr, cw = !totals in
                totals :=
                  ( i +. t.Message.input, o +. t.output,
                    r +. t.reasoning, cr +. t.cache_read,
-                   cw +. t.cache_write, tc +. c );
-               let key = model.Message.providerID ^ "/" ^ model.id in
+                   cw +. t.cache_write );
                let prev =
                  Option.value (Hashtbl.find_opt models key)
                    ~default:
@@ -1005,6 +1035,8 @@ let usage_detail_of_history history =
                        Tui_sidebar.model_name = key;
                        steps = 0;
                        model_cost = 0.;
+                       model_currency = currency;
+                       model_priced = priced;
                        m_input = 0.;
                        m_output = 0.;
                        m_reasoning = 0.;
@@ -1016,7 +1048,9 @@ let usage_detail_of_history history =
                  {
                    prev with
                    Tui_sidebar.steps = prev.steps + 1;
-                   model_cost = prev.model_cost +. c;
+                   model_cost = prev.model_cost +. step_cost;
+                   model_currency = currency;
+                   model_priced = priced;
                    m_input = prev.m_input +. t.input;
                    m_output = prev.m_output +. t.output;
                    m_reasoning = prev.m_reasoning +. t.reasoning;
@@ -1025,8 +1059,15 @@ let usage_detail_of_history history =
                  })
       | _ -> ())
     history;
-  let i, o, r, cr, cw, tc = !totals in
-  if i +. o +. r +. cr +. cw <= 0. && tc <= 0. then None
+  let i, o, r, cr, cw = !totals in
+  let usd_cost =
+    Option.value (List.assoc_opt Token_price.USD !cost_totals)
+      ~default:0.
+  in
+  if
+    i +. o +. r +. cr +. cw <= 0.
+    && List.for_all (fun (_, amount) -> amount <= 0.) !cost_totals
+  then None
   else
     Some
       {
@@ -1039,7 +1080,8 @@ let usage_detail_of_history history =
         u_reasoning = r;
         u_cache_read = cr;
         u_cache_write = cw;
-        u_cost = tc;
+        u_cost = usd_cost;
+        u_costs = !cost_totals;
         u_models =
           Hashtbl.fold (fun _ m acc -> m :: acc) models []
           |> List.sort (fun a b ->
@@ -6055,6 +6097,409 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       draw ~force:true ();
       answer)
     in
+    (* Token price settings panel (user 2026-12-31): clicking
+       the Token usage title or a model row lands here. Rows
+       are a select dialog; numeric rows open a prompt;
+       Esc discards the draft, Save persists every edited
+       model to token-prices.json and the sidebar recomputes
+       at once. Presenting rides plugin_dialog_answer, so
+       the panel is immediate, Esc-cancellable, and safe
+       mid-turn exactly like plugin panels. *)
+    let token_price_panel preselected =
+      let detail = (!state).Tui_app.sidebar.Tui_sidebar.usage_detail in
+      let models =
+        match detail with
+        | None -> []
+        | Some detail ->
+            List.map
+              (fun (m : Tui_sidebar.usage_model) -> m.model_name)
+              detail.u_models
+      in
+      match models with
+      | [] -> ()
+      | _ ->
+          let store = ref (Token_price.load ()) in
+          let drafts = Hashtbl.create 4 in
+          let edited = Hashtbl.create 4 in
+          let draft_of model =
+            match Hashtbl.find_opt drafts model with
+            | Some price -> price
+            | None ->
+                let price =
+                  Option.value (Token_price.find !store model)
+                    ~default:Token_price.default_price
+                in
+                Hashtbl.replace drafts model price;
+                price
+          in
+          let current =
+            ref
+              (match preselected with
+               | Some model when List.mem model models -> model
+               | _ -> List.hd models)
+          in
+          let request kind title =
+            {
+              Tui_plugin_js.seq = 0;
+              kind;
+              title;
+              message = None;
+              description = None;
+              placeholder = None;
+              value = None;
+              secret = false;
+              multiline = false;
+              confirm_label = None;
+              cancel_label = None;
+              danger = false;
+              filter = None;
+              return_filter = false;
+              options = [];
+              current_index = None;
+              actions = [];
+              size = "medium";
+              centered = false;
+              search_fn = None;
+              action_fn = None;
+              clear_poll = (fun () -> `None);
+            }
+          in
+          let option title description =
+            {
+              Tui_plugin_js.option_title = title;
+              option_description = description;
+              option_footer = None;
+              option_category = None;
+              option_disabled = false;
+            }
+          in
+          let select ~title ?description ~current_index options =
+            match
+              plugin_dialog_answer
+                {
+                  (request "select" title) with
+                  Tui_plugin_js.description;
+                  options;
+                  current_index;
+                }
+            with
+            | Json.Number text -> int_of_string_opt text
+            | _ -> None
+          in
+          let prompt ~title ~description ~value =
+            match
+              plugin_dialog_answer
+                {
+                  (request "prompt" title) with
+                  Tui_plugin_js.description = Some description;
+                  placeholder = Some "0";
+                  value = Some value;
+                }
+            with
+            | Json.String text -> Some text
+            | _ -> None
+          in
+          (* exact session-cost preview at the draft prices:
+             re-aggregate the history with the draft store, so
+             the tier judges each step like the sidebar will *)
+          let preview model price =
+            let prices = Token_price.set !store model price in
+            let session = (Tui_app.tui !state).Tui.session in
+            match
+              usage_detail_of_history ~prices (Session.history session)
+            with
+            | None -> Token_price.format_money price.currency 0.
+            | Some detail -> (
+                match
+                  List.find_opt
+                    (fun (m : Tui_sidebar.usage_model) ->
+                      m.model_name = model)
+                    detail.u_models
+                with
+                | Some m ->
+                    Token_price.format_money m.model_currency m.model_cost
+                | None -> Token_price.format_money price.currency 0.)
+          in
+          let edit_amount ~title ~description ~value ~allow_empty apply =
+            let rec ask value error =
+              let description =
+                match error with
+                | None -> description
+                | Some error -> error ^ " " ^ description
+              in
+              match prompt ~title ~description ~value with
+              | None -> () (* Esc: keep the draft value *)
+              | Some text ->
+                  if allow_empty && String.trim text = "" then apply None
+                  else
+                    (match Token_price.parse_amount text with
+                     | Some amount -> apply (Some amount)
+                     | None ->
+                         ask text
+                           (Some
+                              "Enter a non-negative number (per \
+                               million tokens)."))
+            in
+            ask value None
+          in
+          let rec loop selected =
+            let model = !current in
+            let price = draft_of model in
+            let symbol = Token_price.currency_symbol price.currency in
+            let per_m = " " ^ symbol ^ "/M" in
+            let amount value = Token_price.amount_text value in
+            let tier_threshold, tier_rates =
+              match price.tier with
+              | Some (threshold, rates) -> (Some threshold, rates)
+              | None -> (None, price.base)
+            in
+            let priced = Token_price.find !store model <> None in
+            let rows =
+              [
+                option
+                  ((I18n.tr "Model") ^ ": " ^ model)
+                  (Some "Enter to switch model");
+                option
+                  ((I18n.tr "Currency") ^ ": " ^ symbol ^ " "
+                  ^ Token_price.currency_code price.currency)
+                  (Some "Enter to toggle ¥ / $");
+                option
+                  ((I18n.tr "Input") ^ per_m ^ ": " ^ amount price.base.input)
+                  None;
+                option
+                  ((I18n.tr "Output") ^ per_m ^ ": " ^ amount price.base.output)
+                  None;
+                option
+                  ((I18n.tr "Cache read") ^ per_m ^ ": "
+                  ^ amount price.base.cache_read)
+                  None;
+                option
+                  ((I18n.tr "Cache write") ^ per_m ^ ": "
+                  ^ amount price.base.cache_write)
+                  None;
+                option
+                  ((I18n.tr "Tier threshold tokens") ^ ": "
+                  ^ (match tier_threshold with
+                     | None -> "(off)"
+                     | Some threshold -> amount threshold))
+                  (Some
+                     "Step context above this uses tier prices; \
+                      empty turns the tier off");
+                option
+                  ((I18n.tr "Tier input") ^ per_m ^ ": " ^ amount tier_rates.input)
+                  None;
+                option
+                  ((I18n.tr "Tier output") ^ per_m ^ ": "
+                  ^ amount tier_rates.output)
+                  None;
+                option
+                  ((I18n.tr "Tier cache read") ^ per_m ^ ": "
+                  ^ amount tier_rates.cache_read)
+                  None;
+                option
+                  ((I18n.tr "Tier cache write") ^ per_m ^ ": "
+                  ^ amount tier_rates.cache_write)
+                  None;
+                option (I18n.tr "Save") (Some "Persist and recompute Cost");
+              ]
+              @ (if priced then
+                   [
+                     option (I18n.tr "Clear hand-set price")
+                       (Some "Restore the catalog cost for this model");
+                   ]
+                 else [])
+            in
+            let description =
+              Printf.sprintf
+                "Prices per million tokens. Session cost for %s at \
+                 these prices: %s. Input is non-cached input; \
+                 reasoning bills at the output rate; the tier \
+                 judges each step's context (input + cache). Esc \
+                 discards edits."
+                model (preview model price)
+            in
+            match
+              select ~title:(I18n.tr "Token prices") ~description
+                ~current_index:(Some selected) rows
+            with
+            | None -> () (* Esc: discard draft *)
+            | Some index ->
+                let update price =
+                  Hashtbl.replace drafts model price;
+                  Hashtbl.replace edited model ()
+                in
+                let edit_rate title value set =
+                  edit_amount ~title
+                    ~description:
+                      ("Price per million tokens in "
+                      ^ Token_price.currency_code price.currency ^ ".")
+                    ~value:(amount value) ~allow_empty:false
+                    (function
+                      | Some amount -> update (set amount)
+                      | None -> ())
+                in
+                (match index with
+                 | 0 ->
+                     (match
+                        select ~title:(I18n.tr "Model")
+                          ~current_index:
+                            (Some
+                               (let rec find i = function
+                                  | [] -> 0
+                                  | name :: _ when name = model -> i
+                                  | _ :: rest -> find (i + 1) rest
+                                in
+                                find 0 models))
+                          (List.map
+                             (fun name ->
+                               option name
+                                 (if
+                                    Token_price.find !store name
+                                    <> None
+                                  then Some "hand-set price"
+                                  else None))
+                             models)
+                      with
+                      | Some picked ->
+                          current := List.nth models picked
+                      | None -> ());
+                     loop 0
+                 | 1 ->
+                     update
+                       {
+                         price with
+                         currency =
+                           (match price.currency with
+                            | Token_price.CNY -> Token_price.USD
+                            | Token_price.USD -> Token_price.CNY);
+                       };
+                     loop index
+                 | 2 ->
+                     edit_rate "Input price" price.base.input (fun v ->
+                         { price with base = { price.base with input = v } });
+                     loop index
+                 | 3 ->
+                     edit_rate "Output price" price.base.output (fun v ->
+                         {
+                           price with
+                           base = { price.base with output = v };
+                         });
+                     loop index
+                 | 4 ->
+                     edit_rate "Cache read price" price.base.cache_read
+                       (fun v ->
+                         {
+                           price with
+                           base = { price.base with cache_read = v };
+                         });
+                     loop index
+                 | 5 ->
+                     edit_rate "Cache write price" price.base.cache_write
+                       (fun v ->
+                         {
+                           price with
+                           base = { price.base with cache_write = v };
+                         });
+                     loop index
+                 | 6 ->
+                     edit_amount ~title:"Tier threshold tokens"
+                       ~description:
+                         "Step context (input + cache read + cache \
+                          write) above this many tokens uses the tier \
+                          prices. Empty turns the tier off."
+                       ~value:
+                         (match tier_threshold with
+                          | None -> ""
+                          | Some threshold -> amount threshold)
+                       ~allow_empty:true (function
+                         | None -> update { price with tier = None }
+                         | Some threshold ->
+                             update
+                               {
+                                 price with
+                                 tier = Some (threshold, tier_rates);
+                               });
+                     loop index
+                 | 7 | 8 | 9 | 10 ->
+                     let title, value, set =
+                       match index with
+                       | 7 ->
+                           ( "Tier input price",
+                             tier_rates.input,
+                             fun v -> { tier_rates with input = v } )
+                       | 8 ->
+                           ( "Tier output price",
+                             tier_rates.output,
+                             fun v -> { tier_rates with output = v } )
+                       | 9 ->
+                           ( "Tier cache read price",
+                             tier_rates.cache_read,
+                             fun v ->
+                               { tier_rates with cache_read = v } )
+                       | _ ->
+                           ( "Tier cache write price",
+                             tier_rates.cache_write,
+                             fun v ->
+                               { tier_rates with cache_write = v } )
+                     in
+                     edit_rate title value (fun v ->
+                         {
+                           price with
+                           tier =
+                             Some
+                               ( Option.value tier_threshold
+                                   ~default:272000.,
+                                 set v );
+                         });
+                     loop index
+                 | 11 ->
+                     (* save every edited model, then recompute *)
+                     Hashtbl.iter
+                       (fun name () ->
+                         store :=
+                           Token_price.set !store name (draft_of name))
+                       edited;
+                     (try
+                        Token_price.save !store;
+                        Token_price.invalidate_cache ();
+                        state := refresh_sidebar_usage !state data;
+                        state :=
+                          Tui_app.show_toast !state
+                            (Tui_screens.toast_make
+                               ~variant:Tui_screens.Toast_success
+                               ("Token prices saved for " ^ model
+                               ^ " · session cost "
+                               ^ preview model (draft_of model)))
+                      with exn ->
+                        state :=
+                          Tui_app.show_toast !state
+                            (Tui_screens.toast_make
+                               ~variant:Tui_screens.Toast_error
+                               ("Failed to save token prices: "
+                               ^ Printexc.to_string exn)))
+                 | 12 ->
+                     store := Token_price.remove !store model;
+                     (try
+                        Token_price.save !store;
+                        Token_price.invalidate_cache ();
+                        state := refresh_sidebar_usage !state data;
+                        state :=
+                          Tui_app.show_toast !state
+                            (Tui_screens.toast_make
+                               ~variant:Tui_screens.Toast_success
+                               ("Hand-set price cleared for " ^ model
+                               ^ "; catalog cost restored"))
+                      with exn ->
+                        state :=
+                          Tui_app.show_toast !state
+                            (Tui_screens.toast_make
+                               ~variant:Tui_screens.Toast_error
+                               ("Failed to clear token price: "
+                               ^ Printexc.to_string exn)))
+                 | _ -> loop index)
+          in
+          loop 2
+    in
     (* Form.ask presenter (routes/session/form.tsx FormPrompt):
        a blocking form from a tool (websearch provider selection,
        question) renders over the session instead of falling
@@ -7787,6 +8232,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Sidebar_usage_open_changed open_ ->
              Tui_sidebar.save_usage_open open_;
+             true
+         | Token_price_open model ->
+             token_price_panel model;
              true
          | Layout_changed writes ->
              List.iter

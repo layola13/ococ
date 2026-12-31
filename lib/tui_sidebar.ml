@@ -203,6 +203,11 @@ type usage_model = {
   model_name : string;
   steps : int;
   model_cost : float;
+  (* currency [model_cost] is denominated in: USD for the
+     catalog cost, the hand-set price's currency when the
+     user priced this model (user 2026-12-31) *)
+  model_currency : Token_price.currency;
+  model_priced : bool; (* a hand-set price overrides catalog *)
   m_input : float;
   m_output : float;
   m_reasoning : float;
@@ -224,7 +229,10 @@ type usage_detail = {
   u_reasoning : float;
   u_cache_read : float;
   u_cache_write : float;
-  u_cost : float;
+  u_cost : float; (* USD-denominated part of [u_costs] *)
+  (* totals by currency: hand-set ¥ prices and catalog $
+     costs are never added together (user 2026-12-31) *)
+  u_costs : (Token_price.currency * float) list;
   u_models : usage_model list;
 }
 
@@ -558,7 +566,7 @@ let usage_section ?color ~width s =
                      (usage_num
                         (d.u_input +. d.u_output +. d.u_reasoning
                        +. d.u_cache_read +. d.u_cache_write))
-                     (money d.u_cost),
+                     (Token_price.format_totals d.u_costs),
                    muted, false );
                ]))
       in
@@ -573,7 +581,7 @@ let usage_section ?color ~width s =
         @ cache_rate_row "Cache rate " ~input:d.u_input
             ~cache_read:d.u_cache_read
             ~cache_write:d.u_cache_write
-        @ [ row ("Cost " ^ money d.u_cost) ]
+        @ [ row ("Cost " ^ Token_price.format_totals d.u_costs) ]
         @ (if d.u_models = [] then []
            else
              sidebar_line ?color ~inner ~width s s.theme.text_base
@@ -585,7 +593,9 @@ let usage_section ?color ~width s =
                         s.theme.text_base false m.model_name;
                       row
                         (Printf.sprintf "  Steps %d \u{00b7} Cost %s"
-                           m.steps (money m.model_cost));
+                           m.steps
+                             (Token_price.format_money m.model_currency
+                                m.model_cost));
                       row
                         (Printf.sprintf "  In %s \u{00b7} Out %s"
                            (usage_num m.m_input)
@@ -966,7 +976,13 @@ type sidebar_hit =
   | Hit_mcp_header
   | Hit_todo_header
   | Hit_host_header
-  | Hit_usage_header
+  (* Token usage header: the ▼/▶ glyph folds (243), the
+     title text opens the token price settings panel, and a
+     model name row opens that model's prices (user
+     2026-12-31) *)
+  | Hit_usage_fold
+  | Hit_usage_title
+  | Hit_usage_model of string
   | Hit_mcp_row of string
   | Hit_none
 
@@ -1043,7 +1059,46 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
       | Some ("host", start, _) ->
           if target = start then Hit_host_header else Hit_none
       | Some ("usage", start, _) ->
-          if target = start then Hit_usage_header else Hit_none
+          if target = start then
+            (* painted header: 2-cell padding, ▼, space, then
+               the title from x=4 *)
+            if x < 4 then Hit_usage_fold else Hit_usage_title
+          else if not s.usage_open then Hit_none
+          else
+            (* model name rows inside the open section: header,
+               Input/Output/Reasoning/Cache read/Cache write,
+               optional Cache rate, Cost, Models, then each
+               model block (name, Steps, In/Out, Reason/Cache,
+               optional Cache rate) -- mirrors usage_section *)
+            (match s.usage_detail with
+             | None -> Hit_none
+             | Some d ->
+                 let rate_rows input cache_read cache_write =
+                   if
+                     cache_rate_percent ~input ~cache_read
+                       ~cache_write
+                     = None
+                   then 0
+                   else 1
+                 in
+                 let first_model =
+                   start + 6
+                   + rate_rows d.u_input d.u_cache_read d.u_cache_write
+                   + 2
+                 in
+                 let rec find row = function
+                   | [] -> Hit_none
+                   | (m : usage_model) :: rest ->
+                       if target = row then Hit_usage_model m.model_name
+                       else
+                         find
+                           (row + 4
+                           + rate_rows m.m_input m.m_cache_read
+                               m.m_cache_write)
+                           rest
+                 in
+                 if d.u_models = [] then Hit_none
+                 else find first_model d.u_models)
       | _ -> Hit_none
 
 

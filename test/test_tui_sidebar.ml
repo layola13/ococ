@@ -92,12 +92,15 @@ let () =
       u_cache_read = 30000.;
       u_cache_write = 1000.;
       u_cost = 1.25;
+      u_costs = [ (Token_price.USD, 1.25) ];
       u_models =
         [
           {
             model_name = "anyrouter/gpt-6.1-sol";
             steps = 12;
             model_cost = 1.0;
+            model_currency = Token_price.USD;
+            model_priced = false;
             m_input = 8000.;
             m_output = 1500.;
             m_reasoning = 500.;
@@ -108,6 +111,8 @@ let () =
             model_name = "opencode/iceman";
             steps = 3;
             model_cost = 0.25;
+            model_currency = Token_price.USD;
+            model_priced = false;
             m_input = 2000.;
             m_output = 500.;
             m_reasoning = 0.;
@@ -216,14 +221,36 @@ let () =
     Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
       ~x:6 ~y:host_row
     = Tui_sidebar.Hit_host_header);
+  (* Token usage header (user 2026-12-31): the ▼ glyph folds,
+     the title text opens the token price panel *)
   assert (
     Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
       ~x:2 ~y:usage_row
-    = Tui_sidebar.Hit_usage_header);
+    = Tui_sidebar.Hit_usage_fold);
   assert (
     Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
       ~x:6 ~y:usage_row
-    = Tui_sidebar.Hit_usage_header);
+    = Tui_sidebar.Hit_usage_title);
+  (* model name rows open that model's prices; body rows and
+     the Models label do not *)
+  let model_row = row_of "anyrouter/gpt-6.1-sol" in
+  assert (model_row > usage_row);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:6 ~y:model_row
+    = Tui_sidebar.Hit_usage_model "anyrouter/gpt-6.1-sol");
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:6 ~y:(row_of "opencode/iceman")
+    = Tui_sidebar.Hit_usage_model "opencode/iceman");
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:6 ~y:(row_of "Models")
+    = Tui_sidebar.Hit_none);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
+      ~x:6 ~y:(model_row + 1)
+    = Tui_sidebar.Hit_none);
   (* the row below a header is body, not the header *)
   assert (
     Tui_sidebar.sidebar_hit ~width:42 ~height:40 context_sidebar
@@ -269,6 +296,8 @@ let () =
             Tui_sidebar.model_name = "m";
             steps = 1;
             model_cost = 0.;
+            model_currency = Token_price.USD;
+            model_priced = false;
             m_input = 1000.;
             m_output = 0.;
             m_reasoning = 0.;
@@ -573,4 +602,125 @@ let () =
     ((Tui_sidebar.layout_of_json
         (Some (Json.parse_exn "{\"sidebarLocked\":true}")))
        .Tui_sidebar.sidebar_locked);
+  (* token prices (user 2026-12-31): per-million rates, tier
+     judged on the step context, reasoning at the output
+     rate, input is non-cached only (no double count) *)
+  let price : Token_price.price =
+    {
+      currency = Token_price.CNY;
+      base =
+        { input = 0.96; output = 4.8; cache_read = 0.048;
+          cache_write = 1.2 };
+      tier =
+        Some
+          ( 272000.,
+            { input = 1.92; output = 7.2; cache_read = 0.096;
+              cache_write = 2.4 } );
+    }
+  in
+  let close a b = abs_float (a -. b) < 1e-9 in
+  (* below tier: (100k*.96 + (10k+5k)*4.8 + 100k*.048 + 0)/1e6 *)
+  assert
+    (close
+       (Token_price.step_cost price ~input:100000. ~output:10000.
+          ~reasoning:5000. ~cache_read:100000. ~cache_write:0.)
+       ((100000. *. 0.96 +. 15000. *. 4.8 +. 100000. *. 0.048)
+       /. 1_000_000.));
+  (* context exactly at the threshold stays on base rates;
+     one token over takes the tier for the whole step *)
+  assert
+    (close
+       (Token_price.step_cost price ~input:72000. ~output:0.
+          ~reasoning:0. ~cache_read:200000. ~cache_write:0.)
+       ((72000. *. 0.96 +. 200000. *. 0.048) /. 1_000_000.));
+  assert
+    (close
+       (Token_price.step_cost price ~input:72001. ~output:0.
+          ~reasoning:0. ~cache_read:200000. ~cache_write:0.)
+       ((72001. *. 1.92 +. 200000. *. 0.096) /. 1_000_000.));
+  (* no tier: base rates at any context *)
+  assert
+    (close
+       (Token_price.step_cost
+          { price with tier = None }
+          ~input:1_000_000. ~output:0. ~reasoning:0. ~cache_read:0.
+          ~cache_write:0.)
+       0.96);
+  (* numeric input validation *)
+  assert (Token_price.parse_amount "0.96" = Some 0.96);
+  assert (Token_price.parse_amount " 272,000 " = Some 272000.);
+  assert (Token_price.parse_amount "" = None);
+  assert (Token_price.parse_amount "-1" = None);
+  assert (Token_price.parse_amount "abc" = None);
+  assert (Token_price.amount_text 0.048 = "0.048");
+  assert (Token_price.amount_text 272000. = "272000");
+  (* money: currency symbol, grouping, sub-cent *)
+  assert (Token_price.format_money Token_price.CNY 1234.5 = "¥1,234.50");
+  assert (Token_price.format_money Token_price.USD 0.001 = "<$0.01");
+  assert (Token_price.format_money Token_price.USD 0. = "$0.00");
+  (* totals never add ¥ and $ together *)
+  assert
+    (Token_price.format_totals
+       [ (Token_price.USD, 5.); (Token_price.CNY, 12.34) ]
+     = "¥12.34 + $5.00");
+  assert (Token_price.format_totals [] = "$0.00");
+  assert
+    (Token_price.format_totals [ (Token_price.CNY, 3.) ] = "¥3.00");
+  (* persistence round-trip + clear restores catalog (empty) *)
+  let price_path = Filename.temp_file "ococ-token-prices" ".json" in
+  Sys.remove price_path;
+  assert (Token_price.load ~path:price_path () = []);
+  Token_price.save ~path:price_path
+    (Token_price.set [] "cxu-4-subq/group/model" price);
+  (match
+     Token_price.find (Token_price.load ~path:price_path ())
+       "cxu-4-subq/group/model"
+   with
+   | Some loaded ->
+       assert (loaded.currency = Token_price.CNY);
+       assert (close loaded.base.input 0.96);
+       assert (close loaded.base.cache_read 0.048);
+       (match loaded.tier with
+        | Some (threshold, rates) ->
+            assert (close threshold 272000.);
+            assert (close rates.output 7.2)
+        | None -> assert false)
+   | None -> assert false);
+  Token_price.save ~path:price_path
+    (Token_price.remove (Token_price.load ~path:price_path ())
+       "cxu-4-subq/group/model");
+  assert (Token_price.load ~path:price_path () = []);
+  Sys.remove price_path;
+  (* sidebar renders hand-set currency totals + per-model *)
+  let priced_detail =
+    {
+      detail with
+      Tui_sidebar.u_cost = 0.25;
+      u_costs = [ (Token_price.CNY, 12.34); (Token_price.USD, 0.25) ];
+      u_models =
+        [
+          {
+            Tui_sidebar.model_name = "cxu-4-subq/group/model";
+            steps = 23;
+            model_cost = 12.34;
+            model_currency = Token_price.CNY;
+            model_priced = true;
+            m_input = 406753.;
+            m_output = 69311.;
+            m_reasoning = 33993.;
+            m_cache_read = 37470976.;
+            m_cache_write = 0.;
+          };
+        ];
+    }
+  in
+  let priced_text =
+    join
+      (Tui_sidebar.render_sidebar ~height:40
+         (Tui_sidebar.create_sidebar ~usage_detail:priced_detail
+            ~color_enabled:false ()))
+  in
+  assert (contains priced_text "Cost ¥12.34 + $0.25");
+  assert (contains priced_text "Steps 23");
+  assert (contains priced_text "Cost ¥12.34");
   print_endline "test_tui_sidebar ok"
