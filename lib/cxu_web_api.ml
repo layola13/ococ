@@ -906,6 +906,7 @@ let is_cxu_http_path ~method_ ~path =
          || starts_with "/api/codex/command-center" path ->
       true
   | "POST", "/api/codex/relay-settings" -> true
+  | "POST", "/api/codex/relay-settings/omniroute-free/import" -> true
   | ("GET" | "PUT"), path
     when starts_with "/api/codex/relay-settings/" path ->
       true
@@ -1706,6 +1707,17 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                           Some
                             ( 200,
                               data (Cxu_web.relay_settings_view saved) ))))
+  | "POST", "/api/codex/relay-settings/omniroute-free/import" ->
+      (* CodexUltraFree upstream sync is not implemented in the
+         ococ backend yet; say so explicitly instead of a bare
+         404 (never fake a successful import). *)
+      Some
+        ( 501,
+          obj
+            [ ( "error",
+                s
+                  "CodexUltraFree sync is not implemented in the \
+                   ococ backend yet" ) ] )
   | "GET", "/api/provider/details" -> (
       match List.assoc_opt "providerId" query with
       | None | Some "" ->
