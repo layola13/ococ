@@ -293,8 +293,9 @@ let () =
                 "timeout"; "state"; "time";
               ]
         | None -> false));
-  (* A stored prompt action without a target shapes as stored,
-     no invented recipient, rest of Info still schema order. *)
+  (* A prompt create without a target and without a creating
+     Session fails (par758 defaultTarget); a stored legacy
+     promptless row still shapes as stored above. *)
   let promptless =
     call "POST" "/api/experimental/automation"
       ~body:
@@ -303,19 +304,10 @@ let () =
            (Json.to_string (Json.String root)))
       ()
   in
-  check "create prompt without target Info order"
-    (promptless.status = 200
-    && (match field "data" (parse promptless.body) with
-        | Some item ->
-            keys item
-            = [
-                "id"; "name"; "projectID"; "directory"; "trigger"; "tz";
-                "action"; "status"; "nextDueAt"; "runCount"; "time";
-              ]
-            && (match field "action" item with
-                | Some action -> keys action = [ "type"; "prompt" ]
-                | None -> false)
-        | None -> false));
+  check "create prompt without target or session fails"
+    (promptless.status = 400
+    && contains promptless.body
+         "A prompt action needs `to` when there is no session");
   if !failures <> [] then begin
     Printf.eprintf "par757: %d/%d failed: %s\n" (List.length !failures) !total
       (String.concat ", " (List.rev !failures));

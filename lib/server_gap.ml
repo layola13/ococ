@@ -10776,6 +10776,33 @@ let automation_strip_action action =
       automation_strip_fields [ "type"; "command" ] action
   | _ -> action
 
+(* automation.ts resolveAction/defaultTarget: PromptActionInput.to
+   is optional and defaults to the creating Session, while the
+   stored PromptAction.to is required. Create's owner is the
+   payload sessionID, update's owner is the stored creating
+   Session; with no owner a prompt without to is InvalidError.
+   Explicit targets and non-prompt actions ride unchanged. *)
+let automation_resolve_prompt_target owner action =
+  match
+    ( string_field action "type",
+      string_field action "prompt",
+      Json.find "to" action )
+  with
+  | Some "prompt", Some prompt, None -> (
+      match owner with
+      | Some session ->
+          Ok
+            (Json.Object
+               [
+                 ("type", Json.String "prompt");
+                 ("prompt", Json.String prompt);
+                 ( "to",
+                   Json.Object [ ("session", Json.String session) ] );
+               ])
+      | None ->
+          Error "A prompt action needs `to` when there is no session")
+  | _ -> Ok action
+
 let automation_handler state request operation params =
   (* Handler-level gate is per-directory (location config): the
      target directory resolves from the payload, the existing
@@ -10869,7 +10896,15 @@ let automation_handler state request operation params =
                     (match automation_first_due trigger action tz now with
                     | Error reason ->
                         Some (invalid ~kind:"automation" reason)
-                    | Ok first_due ->
+                    | Ok first_due -> (
+                        match
+                          automation_resolve_prompt_target
+                            (string_field payload "sessionID")
+                            action
+                        with
+                        | Error reason ->
+                            Some (invalid ~kind:"automation" reason)
+                        | Ok action ->
                     let info =
                       Json.Object
                         ([
@@ -10943,7 +10978,7 @@ let automation_handler state request operation params =
                     automations := !automations @ [ info ];
                     persist_automation state info;
                     automation_ring_doorbell state;
-                    Some (data (automation_info state info)))
+                    Some (data (automation_info state info))))
               | _ ->
                   Some
                     (invalid ~kind:"automation"
@@ -11005,6 +11040,28 @@ let automation_handler state request operation params =
                              fields)
                     | other -> other
                   in
+                  (* A supplied prompt action without to resolves
+                     against the stored creating Session; a retained
+                     action is not re-resolved. *)
+                  match
+                    match Json.find "action" payload with
+                    | None -> Ok payload
+                    | Some action -> (
+                        match
+                          automation_resolve_prompt_target
+                            (string_field item "sessionID")
+                            action
+                        with
+                        | Ok resolved ->
+                            Ok
+                              (merge
+                                 (Json.Object [ ("action", resolved) ])
+                                 payload)
+                        | Error reason -> Error reason)
+                  with
+                  | Error reason ->
+                      Some (invalid ~kind:"automation" reason)
+                  | Ok payload ->
                   let updated = merge payload item in
                   match Json.find "trigger" payload with
                   | Some trigger
