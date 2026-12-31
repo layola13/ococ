@@ -157,16 +157,30 @@ let publish_id producer ~metadata ~location:id_location ~id ~type_ ~data =
     | None ->
         if not with_location then None
         else
-          (* session.created stamps the session's own location. *)
-          let directory =
+          (* session.created stamps the session's own location,
+             the full Location.Ref: a workspaceID on the data
+             location rides the envelope too (schema/src/event.ts
+             Payload location is Ref, not PublicRef). *)
+          let directory, workspace_id =
             match Json.find "location" data with
             | Some loc -> (
                 match Json.find "directory" loc with
-                | Some (Json.String directory) -> directory
-                | _ -> producer.directory)
-            | None -> producer.directory
+                | Some (Json.String directory) ->
+                    ( directory,
+                      match Json.find "workspaceID" loc with
+                      | Some (Json.String workspace_id) -> Some workspace_id
+                      | _ -> None )
+                | _ -> (producer.directory, None))
+            | None -> (producer.directory, None)
           in
-          Some (Json.Object [ ("directory", Json.String directory) ])
+          Some
+            (Json.Object
+               ([ ("directory", Json.String directory) ]
+               @
+               match workspace_id with
+               | Some workspace_id ->
+                   [ ("workspaceID", Json.String workspace_id) ]
+               | None -> []))
   in
   Server_sse.publish producer.bus
     (Server_sse.make_event ~id ~type_ ~data ?metadata ?durable ?location ());
@@ -332,7 +346,8 @@ let base session_id = [ ("sessionID", Json.String session_id) ]
 
 (* --- session lifecycle --- *)
 
-let session_created producer ?slug ?metadata ?permissions (session : Session.t) =
+let session_created producer ?slug ?metadata ?permissions ?project_id
+    (session : Session.t) =
   (* Publish-site key order (dual-serve v2.5.1, par113):
      sessionID, slug, version, projectID, location, subpath,
      parentID?, title?, agent?, model?, metadata?, permissions?.
@@ -343,7 +358,16 @@ let session_created producer ?slug ?metadata ?permissions (session : Session.t) 
      row carries after Session_store.create inheritance, so
      default both from the row like title/agent/model;
      metadata goes through public_metadata so the internal
-     cwd key never reaches the wire. *)
+     cwd key never reaches the wire. projectID is the project
+     resolved from the session location (core create:
+     projects.resolve(location.directory).id), which the row
+     carries after create/import resolution and parent
+     inheritance -- not the server/producer project when the
+     location is another project; an explicit project_id (the
+     create response's, from the handler wrapper) wins so a
+     resolved global row is not masked by the producer.
+     location is the full Location.Ref, so a stored-row
+     workspaceID inherited from a parent rides the event. *)
   let metadata =
     match metadata with
     | Some _ -> metadata
@@ -363,10 +387,24 @@ let session_created producer ?slug ?metadata ?permissions (session : Session.t) 
           Json.String
             (Option.value slug ~default:(Worktree.slug_create ())) );
         ("version", Json.String producer.version);
-        ("projectID", Json.String producer.project_id);
+        ( "projectID",
+          Json.String
+            (match project_id with
+             | Some project_id -> project_id
+             | None ->
+                 if
+                   session.projectID <> ""
+                   && session.projectID <> Session.global_project_id
+                 then session.projectID
+                 else if producer.project_id <> "" then producer.project_id
+                 else session.projectID) );
         ( "location",
           Json.Object
-            [ ("directory", Json.String session.location.directory) ] );
+            ([ ("directory", Json.String session.location.directory) ]
+            @
+            match session.location.workspaceID with
+            | Some workspace_id -> [ ("workspaceID", Json.String workspace_id) ]
+            | None -> []) );
         ("subpath", Json.String (Option.value session.subpath ~default:""));
       ]
     |> opt_string "parentID" session.parentID
@@ -1970,7 +2008,13 @@ let handler ctx producer (request : Http_server.request)
                match Json.find "id" data with
                | Some (Json.String id) -> (
                    match Session_store.get ctx.store id with
-                   | Some session -> session_created producer session
+                   | Some session ->
+                       let project_id =
+                         match Json.find "projectID" data with
+                         | Some (Json.String project_id) -> Some project_id
+                         | _ -> None
+                       in
+                       session_created producer ?project_id session
                    | None -> ())
                | _ -> ())
            | None -> ())
