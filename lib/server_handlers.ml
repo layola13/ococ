@@ -2392,11 +2392,10 @@ let session_messages ctx request params =
                             Json.Array
                               (List.map
                                  (fun message ->
-                                   Session_cmd.json_of_message_json
-                                     (Message_json.to_json
-                                        (Live_overlay.Live_tool_metadata.overlay
-                                           (Live_overlay.Live_text.overlay
-                                              message))))
+                                   Session_cmd.public_message_json
+                                     (Live_overlay.Live_tool_metadata.overlay
+                                        (Live_overlay.Live_text.overlay
+                                           message)))
                                  page) );
                           ("cursor", Json.Object cursor_fields);
                         ]))
@@ -2413,10 +2412,9 @@ let session_message ctx params =
           | Some message ->
               Ok
                 (data_response
-                   (Session_cmd.json_of_message_json
-                      (Message_json.to_json
-                         (Live_overlay.Live_tool_metadata.overlay
-                            (Live_overlay.Live_text.overlay message)))))
+                   (Session_cmd.public_message_json
+                      (Live_overlay.Live_tool_metadata.overlay
+                         (Live_overlay.Live_text.overlay message))))
           | None ->
               Error
                 (error "MessageNotFoundError"
@@ -3897,7 +3895,7 @@ let session_context ctx params =
       Ok
         (data_response
            (Json.Array
-              (List.map (fun m -> Session_cmd.json_of_message_json (Message_json.to_json m)) (context_messages session)))))
+              (List.map Session_cmd.public_message_json (context_messages session)))))
 
 let message_chars message =
   String.length (Json.to_string (Session_cmd.json_of_message_json (Message_json.to_json message)))
@@ -5307,8 +5305,7 @@ let session_export ctx (request : Http_server.request) params =
                   Json.Array
                     (List.map
                        (fun m ->
-                         Session_cmd.json_of_message_json
-                           (Message_json.to_json m))
+                         Session_cmd.public_message_json m)
                        messages) );
               ])))
 

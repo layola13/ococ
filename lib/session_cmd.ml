@@ -48,6 +48,44 @@ let rec message_json_of_json = function
       Message.Object
         (List.map (fun (k, v) -> (k, message_json_of_json v)) fields)
 
+(* PublicSessionMessage (protocol/src/groups/message.ts): the
+   location-switched variant is PublicLocationSwitched, whose
+   location and previous.location are Location.PublicRef (the
+   stored Location.Ref minus workspaceID). Every HTTP message
+   response (session.messages, session.message, session.context,
+   transfer export) encodes through here so a stored workspaceID
+   never echoes; Message_json.to_json stays the full-Ref
+   persistence encoding and the stored message is not mutated.
+   Opaque metadata is not a location and rides verbatim. *)
+let public_message_json message =
+  let strip_workspace_id = function
+    | Json.Object fields ->
+        Json.Object
+          (List.filter (fun (name, _) -> name <> "workspaceID") fields)
+    | other -> other
+  in
+  match json_of_message_json (Message_json.to_json message) with
+  | Json.Object fields
+    when List.assoc_opt "type" fields
+         = Some (Json.String "location-switched") ->
+      Json.Object
+        (List.map
+           (fun (name, value) ->
+             match (name, value) with
+             | "location", _ -> (name, strip_workspace_id value)
+             | "previous", Json.Object previous ->
+                 ( name,
+                   Json.Object
+                     (List.map
+                        (fun (key, item) ->
+                          if key = "location" then
+                            (key, strip_workspace_id item)
+                          else (key, item))
+                        previous) )
+             | _ -> (name, value))
+           fields)
+  | other -> other
+
 let opt_field name value fields =
   match value with None -> fields | Some v -> (name, v) :: fields
 
@@ -508,7 +546,7 @@ let export entry ?(sanitize = false) () =
       ( "messages",
         Json.Array
           (List.map
-             (fun m -> json_of_message_json (Message_json.to_json m))
+             (fun m -> public_message_json m)
              messages) );
     ]
   |> Json.to_string_pretty
