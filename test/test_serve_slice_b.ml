@@ -335910,4 +335910,820 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1537\"}]}";
         "{\"model\":\"m1537\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1537\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1538 Provider_gemini three-hundred-forty-second
+     deep boundary remainder: rotation D1535
+     Provider_gemini three-hundred-forty-first/D1536
+     Ai_core three-hundred-forty-second/D1537
+     Provider_openai three-hundred-forty-second, this
+     Provider_gemini three-hundred-forty-second, next
+     D1539 Ai_core three-hundred-forty-third;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1535-D1537 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with three hundred forty-one prior
+     faces still has a full remainder (181/256
+     values differ from D1535 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     three-hundred-forty-second is taken. Pins flipped
+     spellings/shapes (1538/3076 numerics, gen1538
+     flips 215/215 gen574 pairs reverse b->a,
+     same base as D1532 direction, opposite D1535,
+     measured forward missing 214
+     reverse missing 0,
+     four-tier forward+single best 213 pair0
+     reverse+single best 1 pair0,
+     unique no-exception zero tier reverse,
+     no-exception tier applied,
+     no exception:
+     gemini-2.055/gemini-2.505 present
+     x1 each in body1535, reverse flip removes them
+     and reintroduces gemini-2.050/gemini-2.500;
+     32768/32767/131072/131073 present, reverse flip
+     reintroduces 16384/16383/65536/65537;
+     trailing gemini-2.5.15351 in body1535,
+     ren+reverse-flip lands gemini-2.5.15380;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1535.1535
+     and 3070.1535 forms placeholder-guarded
+     in ren,
+     numeric-derived ren, see gen1538.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1535 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1538 = struct
+   module G1538 = Provider_gemini let js1538 = Provider_openai.json_to_string let obj1538 f1538 = Message.Object f1538
+   let str1538 s1538 = Message.String s1538 let b1538 = string_of_bool
+   let asset1538 source1538 media_type1538 : Ai_core.Media.asset = { source = source1538; media_type = media_type1538 }
+   let url1538 url media_type1538 = asset1538 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1538 let ref1538 provider id media_type1538 =
+   asset1538 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1538 let b64_1538 data media_type1538 =
+   asset1538 (Ai_core.Media.Base64 { data; media_type = media_type1538 }) media_type1538
+   let bytes1538 data media_type1538 = asset1538 (Ai_core.Media.Bytes { data; media_type = media_type1538 })
+   media_type1538 let try1538 f1538 = try js1538 (f1538 ()) with Failure m1538 -> "Failure: " ^ m1538
+   let req1538 ?(model1538 = "gemini-3-pro") msgs1538 =
+   G1538.default_request ~provider:"google" ~model:model1538 msgs1538 let contents1538 ?model1538 msgs1538 =
+   js1538 (Message.Array (G1538.lower_contents (req1538 ?model1538 msgs1538))) let call1538 id1538 name1538 ?signature1538
+   ?(input1538 = obj1538 [ ("a", Message.Int 1) ]) () : G1538.tool_call =
+   { id = id1538; name = name1538; input = input1538; signature = signature1538 }
+   let asst1538 ?(text1538 = "") ?text_signature1538 ?reasoning1538 ?reasoning_signature1538 ?(tool_calls1538 = []) () =
+   G1538.Assistant { text = text1538; text_signature = text_signature1538;
+   reasoning = reasoning1538; reasoning_signature = reasoning_signature1538; tool_calls = tool_calls1538 }
+   let mcp1538 asset1538 = Ai_core.Content_part.Media { asset = asset1538; filename = None; native = None }
+   let tcp1538 t1538 = Ai_core.Content_part.Text t1538 let tool1538 name1538 : G1538.tool =
+   Provider_openai.make_tool ~name:name1538 ~description:("d-" ^ name1538)
+   ~input_schema:(obj1538 [ ("type", str1538 "object") ]) () let err1538 (e1538 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1538.problem e1538.message
+   (match e1538.status with None -> "-" | Some i1538 -> string_of_int i1538) (Option.value e1538.code ~default:"-")
+   (Option.value e1538.body ~default:"-") (Option.value e1538.cause ~default:"-") let native1538 = function
+   | None -> "None" | Some l1538 -> String.concat "," (List.map (fun (k1538, v1538) -> k1538 ^ "=" ^ js1538 v1538) l1538)
+   let usage1538 = function | None -> "None" | Some u1538 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1538.Turn.inputTokens with
+   | None -> "-" | Some f1538 -> string_of_float f1538) (match u1538.outputTokens with
+   | None -> "-" | Some f1538 -> string_of_float f1538) (match u1538.nonCachedInputTokens with
+   | None -> "-" | Some f1538 -> string_of_float f1538) (match u1538.cacheReadInputTokens with
+   | None -> "-" | Some f1538 -> string_of_float f1538) (match u1538.reasoningTokens with
+   | None -> "-" | Some f1538 -> string_of_float f1538) (match u1538.totalTokens with
+   | None -> "-" | Some f1538 -> string_of_float f1538) (match u1538.cost_usd with
+   | None -> "-" | Some f1538 -> string_of_float f1538) (Option.value u1538.cost_source ~default:"-")
+   let norm_id1538 id1538 = if String.length id1538 > 5 && String.sub id1538 0 5 = "tool_" then "tool_GEN" else id1538
+   let ev1538 = function | Turn.Text_start t1538 -> "Text_start " ^ t1538.id | Turn.Text_delta t1538 ->
+   "Text_delta " ^ t1538.id ^ " " ^ t1538.text ^ " native=" ^ native1538 t1538.native
+   | Turn.Text_end t1538 -> "Text_end " ^ t1538.id ^ " native=" ^ native1538 t1538.native
+   | Turn.Reasoning_start t1538 -> "Reasoning_start " ^ t1538.id | Turn.Reasoning_delta t1538 ->
+   "Reasoning_delta " ^ t1538.id ^ " " ^ t1538.text ^ " native=" ^ native1538 t1538.native | Turn.Reasoning_end t1538 ->
+   "Reasoning_end " ^ t1538.id ^ " native=" ^ native1538 t1538.native | Turn.Tool_call t1538 ->
+   "Tool_call " ^ norm_id1538 t1538.id ^ " " ^ t1538.name ^ " " ^ js1538 t1538.input
+   ^ " native=" ^ native1538 t1538.native | Turn.Finish t1538 ->
+   "Finish " ^ Turn.finish_reason_to_string t1538.finish.reason
+   ^ " raw=" ^ Option.value t1538.finish.raw ~default:"-" ^ " usage=" ^ usage1538 t1538.usage
+   ^ " native=" ^ native1538 t1538.native | Turn.Raw r1538 -> "Raw " ^ js1538 r1538 | _ -> "Other" let evs1538 = function
+   | Error e1538 -> "Error " ^ err1538 e1538 | Ok es1538 -> Printf.sprintf "Ok[%d] %s" (List.length es1538)
+   (String.concat " | " (List.map ev1538 es1538))
+   let step1_1538 payload1538 = evs1538 (G1538.step (G1538.create_parser ()) payload1538) let seq1538 payloads1538 =
+   let parser1538 = G1538.create_parser () in
+   let steps1538 = List.map (fun p1538 -> evs1538 (G1538.step parser1538 p1538)) payloads1538 in
+   String.concat " ;; " steps1538 ^ " ;; finish: " ^ evs1538 (Ok (G1538.finish_events parser1538))
+   let seqnr1538 items1538 = let parser1538 = G1538.create_parser () in let steps1538 = List.map (fun item1538 ->
+   match item1538 with | `S s1538 -> evs1538 (G1538.step parser1538 s1538)
+   | `N -> "next:" ^ evs1538 (Ok (G1538.next_request parser1538))) items1538 in String.concat " ;; " steps1538
+   ^ " ;; finish: " ^ evs1538 (Ok (G1538.finish_events parser1538)) let cand1538 parts1538 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1538 let gen1538 r1538 =
+   js1538 (Option.value (G1538.generation_config r1538) ~default:Message.Null)
+   let body1538 r1538 = js1538 (G1538.body r1538) let contains1538 needle1538 hay1538 =
+   let n1538 = String.length needle1538 and h1538 = String.length hay1538 in let rec go1538 i1538 = i1538 + n1538 <= h1538
+   && (String.sub hay1538 i1538 n1538 = needle1538 || go1538 (i1538 + 1)) in go1538 0 let collected1538 = ref []
+   let p1538 _label1538 value1538 = let buf1538 = Buffer.create (String.length value1538) in String.iter (function
+   | '\n' -> Buffer.add_string buf1538 "\\n" | '\t' -> Buffer.add_string buf1538 "\\t"
+   | '\r' -> Buffer.add_string buf1538 "\\r" | c1538 -> Buffer.add_char buf1538 c1538) value1538;
+   collected1538 := Buffer.contents buf1538 :: !collected1538
+   let () =
+   (* A path consts (8) *)
+   p1538 "path slash" (G1538.path "m1538:x"); p1538 "path paren" (G1538.path "m1538{y}");
+   p1538 "path star" (G1538.path "m1538@x"); p1538 "path dquote" (G1538.path "m1538~q");
+   p1538 "path models nested" (G1538.path "models/m1538/");
+   p1538 "consts base sentinel min" (G1538.default_base_url ^ "@" ^ string_of_int (G1538.min_thinking_budget - 1538)
+   ^ "@" ^ G1538.skip_thought_signature_validator);
+   p1538 "native keys order" (String.concat "|" G1538.native_keys);
+   p1538 "lower starts edges" (G1538.lower "1538GeMiNi" ^ " " ^ b1538 (G1538.starts_with "gemini" "gemini-1538")
+   ^ " " ^ b1538 (G1538.starts_with "g" "") ^ " " ^ b1538 (G1538.starts_with "g" "g1538"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1538 ("routes " ^ m) (b1538 (G1538.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1538x"; "gemini-2.5-pro1538x"; "gemini-2.5_flash-1538"; "gemini-2.5@1538";
+   "gemini-2.5#1538"; "gemini-2.5$1538"; "gemini-2.5*1538"; "gemini-2.5!1538";
+   "gemini-2.5.15380"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1538"; "gemini-1538-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1538" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1538 ("omits " ^ m) (b1538 (G1538.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1538-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1538-flash"; "gemma-5"; "gemini-3076-pro"; " gemini-1538";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1538"; "gemini-live-3-flash-1538" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1538 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1538.fit_thinking_budget b m)))
+   [ (3076, Some 563); (1538, Some 1145); (1538, Some 573); (1538, Some 563);
+   (16384, None); (16383, None); (-1538, Some 3076); (4, Some 1538);
+   (1538, Some (-1538)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1538 "escape quotes" (G1538.escape_system_update_text "'1538'&");
+   p1538 "escape double amp" (G1538.escape_system_update_text "&lt;1538&gt;");
+   p1538 "wrap space only" (String.escaped (G1538.wrap_system_update "\t"));
+   p1538 "wrap crlf" (String.escaped (G1538.wrap_system_update "a1538\tb1538\t"));
+   p1538 "text part sig empty" (js1538 (G1538.text_part ~signature:"\n" "v1538"));
+   p1538 "text part empty sig" (js1538 (G1538.text_part ~signature:"" "x1538"));
+   p1538 "lower tool schema string" (js1538 (G1538.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1538 [ ("n1538", Message.Int 1538) ]) ())));
+   p1538 "lower tool schema null" (js1538 (G1538.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1538 "lower tool schema float" (js1538 (G1538.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-15.38)) ())));
+   p1538 "tool config required" (js1538 (G1538.lower_tool_config (G1538.Function "")));
+   p1538 "tool config none" (js1538 (G1538.lower_tool_config G1538.None_choice));
+   p1538 "tool config function spaces" (js1538 (G1538.lower_tool_config G1538.Required));
+   p1538 "escape unicode lt" (G1538.escape_system_update_text "1538>\240\159\152\128");
+   p1538 "wrap nested tags" (G1538.wrap_system_update "</system-update>1538<system-update>");
+   p1538 "lower tool desc empty" (js1538 (G1538.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1538" ~input_schema:(obj1538 [ ("type", str1538 "1538") ]) ())));
+   p1538 "lower content part text" (js1538 (G1538.lower_content_part (tcp1538 "x1538")));
+   (* F media part (16) *)
+   p1538 "media video Gs mixed" (try1538 (fun () -> G1538.media_part (url1538 "gs://b1538/v1538.mov" "video/quicktime")));
+   p1538 "media image https url" (try1538 (fun () -> G1538.media_part (url1538 "https://h1538/i1538.png#1538" "image/png")));
+   p1538 "media pdf http url" (try1538 (fun () -> G1538.media_part (url1538 "http://h1538/a1538.flac" "audio/flac")));
+   p1538 "media data uri video" (try1538 (fun () -> G1538.media_part (url1538 "data:video/mp4;base64,AA1538" "video/mp4")));
+   p1538 "media ref google video" (try1538 (fun () -> G1538.media_part (ref1538 "google" "files/1538" "video/mp4")));
+   p1538 "media bytes wav" (try1538 (fun () -> G1538.media_part (bytes1538 "GIF1538" "image/gif")));
+   p1538 "media b64 pdf" (try1538 (fun () -> G1538.media_part (b64_1538 "BB1538" "application/pdf")));
+   p1538 "media url audio mp3" (try1538 (fun () -> G1538.media_part (url1538 "gs://b1538/a1538.ogg" "audio/ogg")));
+   p1538 "media type svg" (try1538 (fun () -> G1538.media_part (b64_1538 "AA1538" "image/svg+xml")));
+   p1538 "media type empty" (try1538 (fun () -> G1538.media_part (b64_1538 "" "image/png")));
+   p1538 "media type slash only" (try1538 (fun () -> G1538.media_part (b64_1538 "AA1538" "image/")));
+   p1538 "media bytes empty video" (try1538 (fun () -> G1538.media_part (bytes1538 "x1538" "audio/wav")));
+   p1538 "media ref other provider" (try1538 (fun () -> G1538.media_part (ref1538 "openai" "file-1538" "image/png")));
+   p1538 "media gs pdf url" (try1538 (fun () -> G1538.media_part (url1538 "gs://b1538/d1538.txt" "text/plain")));
+   p1538 "media b64 webp" (try1538 (fun () -> G1538.media_part (b64_1538 "AA1538" "image/webp")));
+   p1538 "media video gs query" (try1538 (fun () -> G1538.media_part (url1538 "gs://b1538/v1538.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1538 "contents system only" (contents1538 [ G1538.System "s1538"; G1538.User "u1538"; G1538.System "t1538" ]);
+   p1538 "contents user assistant" (contents1538 [ G1538.User "u1538"; asst1538 ~text1538:"a1538" () ]);
+   p1538 "contents reasoning sig" (contents1538 [ asst1538 ~reasoning1538:"r1538" ~reasoning_signature1538:"rs1538" () ]);
+   p1538 "contents text sig reasoning sig" (contents1538 [ asst1538 ~text1538:"t1538" ~text_signature1538:"ts1538" () ]);
+   p1538 "contents user content media only" (contents1538
+   [ G1538.User_content [ tcp1538 "x1538"; mcp1538 (b64_1538 "AA1538" "image/png") ] ]);
+   p1538 "contents assistant content text only" ((try contents1538 [ G1538.Assistant_content [ tcp1538 "a1538"; mcp1538 (b64_1538 "AA1538" "image/png") ] ] with Failure m1538 -> "Failure: " ^ m1538));
+   p1538 "contents result then assistant" (contents1538
+   [ G1538.User "u1538"; G1538.Tool_result { id = "c1538"; name = "f"; content = "r1538" } ]);
+   p1538 "contents system user system user" (contents1538
+   [ asst1538 ~text1538:"a1538" (); G1538.System "s1538"; G1538.User "u1538" ]);
+   p1538 "contents reasoning sig only empty" (contents1538 [ asst1538 ~text1538:"" ~reasoning1538:"" () ]);
+   p1538 "contents empty assistant" (contents1538 [ asst1538 () ]);
+   p1538 "contents user spaces" (contents1538 [ G1538.User "   " ]);
+   p1538 "contents system tab merge" (contents1538 [ G1538.System "\t1538\r" ]);
+   p1538 "contents two results diff" (contents1538
+   [ G1538.Tool_result { id = "c1"; name = "f"; content = "r1538" };
+   G1538.Tool_result { id = "c2"; name = "g1538"; content = "s1538" } ]);
+   p1538 "contents user content empty" (contents1538 [ G1538.User_content [ tcp1538 "" ] ]);
+   p1538 "contents assistant content empty" (contents1538 [ G1538.Assistant_content [ tcp1538 "" ] ]);
+   p1538 "contents live3 call keep" (contents1538 ~model1538:"gemini-3-flash"
+   [ asst1538 ~tool_calls1538:[ call1538 "id1538" "f" () ] () ]);
+   p1538 "contents gemini2 call omit" (contents1538 ~model1538:"gemini-2.5-flash"
+   [ asst1538 ~tool_calls1538:[ call1538 "id1538" "f" () ] () ]);
+   p1538 "contents user emoji" (contents1538 [ G1538.User "\240\159\152\1281538 <x>" ]);
+   p1538 "contents system tags" (contents1538 [ G1538.System " 1538 " ]);
+   p1538 "contents assistant text spaces" (contents1538 [ asst1538 ~text1538:"\t1538\n" () ]);
+   (* H calls results tool content (24) *)
+   p1538 "calls four unsigned" (contents1538 [ asst1538 ~tool_calls1538:
+   [ call1538 "c1" "a" (); call1538 "c2" "b" (); call1538 "c3" "c" (); call1538 "c4" "d" () ] () ]);
+   p1538 "calls signed first only" (contents1538 [ asst1538 ~tool_calls1538:
+   [ call1538 "c1" "a" ~signature1538:"s1538" (); call1538 "c2" "b" (); call1538 "c3" "c" () ] () ]);
+   p1538 "calls signed last only" (contents1538 [ asst1538 ~tool_calls1538:
+   [ call1538 "c1" "a" ~signature1538:"" (); call1538 "c2" "b" ~signature1538:"s1538" () ] () ]);
+   p1538 "call input string" (contents1538 [ asst1538 ~tool_calls1538:[ call1538 "c1538" "f" ~input1538:(str1538 "") () ] () ]);
+   p1538 "call input int" (contents1538 [ asst1538 ~tool_calls1538:[ call1538 "c1538" "f" ~input1538:(Message.Float 15.38) () ] () ]);
+   p1538 "call input bool" (contents1538 [ asst1538 ~tool_calls1538:[ call1538 "c1538" "f" ~input1538:(Message.Bool false) () ] () ]);
+   p1538 "call input nested array" (contents1538 [ asst1538 ~tool_calls1538:[ call1538 "c1538" "f"
+   ~input1538:(obj1538 [ ("x1538", Message.Array [ Message.Int 3076 ]) ]) () ] () ]);
+   p1538 "result spaces content" (contents1538 [ G1538.Tool_result { id = "c1538"; name = "f"; content = "" } ]);
+   p1538 "result json like" (contents1538 [ G1538.Tool_result { id = "c1538"; name = "f"; content = "[1538]" } ]);
+   p1538 "results same id diff name" (contents1538
+   [ G1538.Tool_result { id = "c1538"; name = "f"; content = "r1538" };
+   G1538.Tool_result { id = "c1538"; name = "f"; content = "s1538" } ]);
+   p1538 "tool content media only modern" (contents1538 [ G1538.Tool_result_content { id = "c1538"; name = "f";
+   content = [ tcp1538 ""; mcp1538 (b64_1538 "AA1538" "image/png") ] } ]);
+   p1538 "tool content legacy text only" (contents1538 ~model1538:"gemini-2.5-pro"
+   [ G1538.Tool_result_content { id = "c1538"; name = "f"; content = [ mcp1538 (b64_1538 "AA1538" "image/png"); tcp1538 "a1538" ] } ]);
+   p1538 "pending flush by user" ((try contents1538 [ G1538.Tool_result_content { id = "c1538"; name = "f";
+   content = [ mcp1538 (url1538 "gs://b1538/v1538.mov" "video/quicktime") ] }; G1538.User "next1538" ] with Failure m1538 -> "Failure: " ^ m1538));
+   p1538 "pending flush by result" (contents1538 [ G1538.Tool_result_content { id = "c1538"; name = "f";
+   content = [ mcp1538 (b64_1538 "AA1538" "image/png") ] };
+   G1538.Tool_result { id = "c2"; name = "g"; content = "r1538" } ]);
+   p1538 "result omit gemini2" (contents1538 ~model1538:"gemini-2-flash"
+   [ G1538.Tool_result { id = "c1538"; name = "f"; content = "r1538" } ]);
+   p1538 "result keep gemini3" (contents1538 ~model1538:"gemini-3-pro"
+   [ G1538.Tool_result { id = "c1538"; name = "f"; content = "r1538" } ]);
+   p1538 "call name unicode" (contents1538 [ asst1538 ~tool_calls1538:[ call1538 "c1538" "f1538.g" () ] () ]);
+   p1538 "call id spaces" (contents1538 [ asst1538 ~tool_calls1538:[ call1538 "" "f1538" () ] () ]);
+   p1538 "result name empty" (contents1538 [ G1538.Tool_result { id = ""; name = "f1538"; content = "r1538" } ]);
+   p1538 "tool content three texts" (contents1538 [ G1538.Tool_result_content { id = "c1538"; name = "f";
+   content = [ tcp1538 "a1538"; tcp1538 "b1538"; tcp1538 "c1538" ] } ]);
+   p1538 "tool content media text media" (contents1538 [ G1538.Tool_result_content { id = "c1538"; name = "f";
+   content = [ mcp1538 (b64_1538 "AA1538" "image/png"); tcp1538 "post1538"; mcp1538 (b64_1538 "BB1538" "image/jpeg") ] } ]);
+   p1538 "tool content legacy bytes text" ((try contents1538 ~model1538:"gemini-2.5-flash"
+   [ G1538.Tool_result_content { id = "c1538"; name = "f"; content =
+   [ mcp1538 (bytes1538 "x1538" "audio/wav"); tcp1538 "tail1538" ] } ] with Failure m1538 -> "Failure: " ^ m1538));
+   p1538 "tool content modern ref inline" ((try contents1538 [ G1538.Tool_result_content { id = "c1538"; name = "f";
+   content = [ tcp1538 "cap1538"; mcp1538 (ref1538 "google" "files/1538" "image/png") ] } ] with Failure m1538 -> "Failure: " ^ m1538));
+   p1538 "calls text reasoning calls" (contents1538 [ asst1538 ~text1538:"t1538" ~reasoning1538:"r1538"
+   ~tool_calls1538:[ call1538 "c1" "a" ~signature1538:"s1538" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1538 [ G1538.User "hi1538" ] in
+   p1538 "gen temp zero" (gen1538 { req0 with temperature = Some 3.538 });
+   p1538 "gen temp negative" (gen1538 { req0 with temperature = Some 0. });
+   p1538 "gen top p one" (gen1538 { req0 with top_p = Some 1.538 });
+   p1538 "gen top k zero" (gen1538 { req0 with top_k = Some 1538 });
+   p1538 "gen seed negative" (gen1538 { req0 with seed = Some 3076 });
+   p1538 "gen max zero" (gen1538 { req0 with max_tokens = Some (-1538) });
+   p1538 "gen penalties zero" (gen1538 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1538 "gen stop empty list" (gen1538 { req0 with stop = Some [] });
+   p1538 "gen stop one empty" (gen1538 { req0 with stop = Some [ "1538" ] });
+   p1538 "gen budget zero" (gen1538 { req0 with options = { G1538.default_options with thinking_config =
+   Some { G1538.thinking_budget = Some 1538; include_thoughts = Some true; thinking_level = None } } });
+   p1538 "gen budget negative" (gen1538 { req0 with options = { G1538.default_options with thinking_config =
+   Some { G1538.thinking_budget = Some 3076; include_thoughts = None; thinking_level = Some "high" } } });
+   p1538 "gen include false" (gen1538 { req0 with options = { G1538.default_options with thinking_config =
+   Some { G1538.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1538" } } });
+   p1538 "gen level high" (gen1538 { req0 with options = { G1538.default_options with thinking_config =
+   Some { G1538.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1538" } } });
+   p1538 "gen level High caps" (gen1538 { req0 with options = { G1538.default_options with thinking_config =
+   Some { G1538.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1538 "gen level empty" (gen1538 { req0 with options = { G1538.default_options with thinking_config =
+   Some { G1538.thinking_budget = None; include_thoughts = None; thinking_level = Some "1538" } } });
+   p1538 "body cached spaces" (body1538 { req0 with options = { G1538.default_options with cached_content = Some "" } });
+   p1538 "body tier flex" (body1538 { req0 with options = { G1538.default_options with service_tier = Some "standard1538" } });
+   p1538 "body tier unknown" (body1538 { req0 with options = { G1538.default_options with service_tier = Some "" } });
+   p1538 "body labels empty key val" (body1538 { req0 with options = { G1538.default_options with
+   labels = [ ("k1538", "v1538"); ("k1538", "w1538") ] } });
+   p1538 "body safety array" (body1538 { req0 with options = { G1538.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1538 ]) } });
+   p1538 "body safety null" (body1538 { req0 with options = { G1538.default_options with
+   safety_settings = Some (str1538 "1538") } });
+   p1538 "body safety int" (body1538 { req0 with options = { G1538.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1538 "body system one empty" (body1538 { req0 with system = [ "s1538" ] });
+   p1538 "body tools two" (body1538 { req0 with tools = [ tool1538 "f1538" ] });
+   p1538 "body choice required no tools" (body1538 { req0 with tool_choice = Some G1538.Required });
+   p1538 "body choice auto tools" (body1538 { req0 with tools = [ tool1538 "f1538"; tool1538 "g1538" ]; tool_choice = Some G1538.None_choice });
+   p1538 "body model legacy" (body1538 (req1538 ~model1538:"gemini-1538" [ G1538.User "hi1538" ]));
+   p1538 "gen all fields" (gen1538 { req0 with max_tokens = Some 1538; temperature = Some 15.38;
+   top_p = Some (-1.538); top_k = Some 3076; seed = Some (-3076); stop = Some [ ""; "x1538" ] });
+   (* J error of event (16) *)
+   let eoe s = err1538 (G1538.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1538 "err code 400 plain" (eoe {|{"error":{"message":"ia1538","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1538 "err code 401" (eoe {|{"error":{"message":"ua1538","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1538 "err code 403 plain" (eoe {|{"error":{"message":"pd1538","code":403,"status":"PERMISSION_DENIED1538"}}|});
+   p1538 "err code 429 plain" (eoe {|{"error":{"message":"rl1538","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1538 "err code 500 plain" (eoe {|{"error":{"message":"int1538","code":501}}|});
+   p1538 "err code 502" (eoe {|{"error":{"message":"bg1538","code":503}}|});
+   p1538 "err code 503 no status" (eoe {|{"error":{"message":"de1538","code":504,"status":"UNAVAILABLE"}}|});
+   p1538 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1538","code":404}}|});
+   p1538 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1538 "err code string numeric" (eoe {|{"error":{"message":"m1538","code":"400"}}|});
+   p1538 "err code float" (eoe {|{"error":{"message":"m1538","code":429.9}}|});
+   p1538 "err null fields" (eoe {|{"error":true}|});
+   p1538 "err empty object" (eoe {|{"error":null}|});
+   p1538 "err details message" (eoe {|{"error":{"message":"m1538","code":400,"details":{"x":1538}}}|});
+   p1538 "err status lowercase" (eoe {|{"error":{"message":"m1538","code":400,"status":""}}|});
+   p1538 "err top level string" (eoe {|1538|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1538.map_finish_reason r tc) in
+   p1538 "fin stop no tools" (fin (Some "STOP") true);
+   p1538 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1538 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1538 "fin recitation" (fin (Some "RECITATION1538") false);
+   p1538 "fin blocklist" (fin (Some "blocklist") true);
+   p1538 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1538 "fin spii" (fin (Some "SPII1538") true);
+   p1538 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1538 "fin image other" (fin (Some "IMAGE_OTHER1538") false);
+   p1538 "fin other" (fin (Some "") false);
+   p1538 "fin unspecified no tools" (fin None true);
+   p1538 "terminal stop" (match G1538.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1538 "terminal max tokens" (match G1538.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1538 "terminal other" (match G1538.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1538 "terminal none" (match G1538.terminal_finish_reason (Some "1538") with None -> "none" | Some s -> s);
+   p1538 "filtered recitation" (b1538 (G1538.content_filtered (Some "RECITATION")));
+   p1538 "filtered blocklist" (b1538 (G1538.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1538 "filtered spii" (b1538 (G1538.content_filtered (Some "STOP")));
+   p1538 "filtered none" (b1538 (G1538.content_filtered None));
+   p1538 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1538.error_finish_reasons)
+   (List.length G1538.recoverable_finish_reasons) (List.length G1538.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1538 (G1538.map_usage (Stream.Json.parse_opt s)) in
+   p1538 "usage prompt only" (mu {|{"promptTokenCount":1538}|});
+   p1538 "usage candidates only" (mu {|{"candidatesTokenCount":1538}|});
+   p1538 "usage total only" (mu {|{"totalTokenCount":1538}|});
+   p1538 "usage thoughts only" (mu {|{"thoughtsTokenCount":1538}|});
+   p1538 "usage cached only" (mu {|{"cachedContentTokenCount":1538}|});
+   p1538 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":3076}|});
+   p1538 "usage negative prompt" (mu {|{"promptTokenCount":-3076,"candidatesTokenCount":-1538}|});
+   p1538 "usage float counts" (mu {|{"promptTokenCount":1538.5,"candidatesTokenCount":3076.5}|});
+   p1538 "usage cost string" (mu {|{"cost":"1538","promptTokenCount":1538}|});
+   p1538 "usage empty object" (mu {|{}|});
+   p1538 "usage null json" (mu {|{"trafficType":"1538","promptTokenCount":3076}|});
+   p1538 "usage extra fields" (mu {|{"promptTokenCount":1538,"candidatesTokenCount":1538,"totalTokenCount":1538,"cachedContentTokenCount":3076,"thoughtsTokenCount":3076,"toolUsePromptTokenCount":1538,"cost":15.38}|});
+   let cont ss = usage1538 (G1538.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1538 "continued empty" (cont []);
+   p1538 "continued single" (cont [ {|{"candidatesTokenCount":1538,"cost":2.538}|} ]);
+   p1538 "continued three cost" (cont
+   [ {|{"promptTokenCount":1538,"candidatesTokenCount":5}|}; {|{"promptTokenCount":3076,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1538,"candidatesTokenCount":7}|} ]);
+   p1538 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":3076,"cachedContentTokenCount":1538,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1538,"candidatesTokenCount":2}|} ]);
+   p1538 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":3076,"totalTokenCount":1538}|}; {|{"thoughtsTokenCount":1538,"totalTokenCount":3076}|} ]);
+   p1538 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1538,"cost":3.538}|}; {|{"promptTokenCount":3076,"cost":1.538}|} ]);
+   p1538 "sum tokens empty" (match G1538.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1538 "sum tokens single neg" (match G1538.sum_tokens [ Some (-1538.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1538 "step text finish same" (seq1538
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1538"}]}}]}|} ]);
+   p1538 "step call finish same" (seq1538
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1538","name":"f","args":{"x":1538}}},{"text":"post1538"}]}}]}|} ]);
+   p1538 "step reasoning only frame" (step1_1538 (cand1538 {|{"text":"t1538","thoughtSignature":"ts1538"}|}));
+   p1538 "step two calls same frame" (step1_1538 (cand1538
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1538}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1538 "step thought sig only part" (step1_1538 (cand1538 {|{"text":"t1538","thought":false,"thoughtSignature":"sig1538"}|}));
+   p1538 "step text empty no thought" (seq1538 [ cand1538 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1538 "step call args string" (step1_1538 (cand1538 {|{"functionCall":{"id":"c1538","name":"f","args":1538}}|}));
+   p1538 "step call args int" (step1_1538 (cand1538 {|{"functionCall":{"id":"c1538","name":"f","args":true}}|}));
+   p1538 "step call args null" (step1_1538 (cand1538 {|{"functionCall":{"id":"c1538","name":"f","args":"x1538"}}|}));
+   p1538 "step call args array" (step1_1538 (cand1538 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1538 "step call id numeric" (step1_1538 (cand1538 {|{"functionCall":{"id":"c1538","args":{}}}|}));
+   p1538 "step call name numeric" (step1_1538 (cand1538 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1538 "step executable code part" (step1_1538 (cand1538 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1538","output":"1538"}}|}));
+   p1538 "step inline missing mime" (step1_1538 (cand1538 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1538 "step inline missing data" (step1_1538 (cand1538 {|{"inlineData":{"mimeType":1538,"data":"AA1538"}}|}));
+   p1538 "step file data part" (step1_1538 (cand1538 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1538/v1538.mov"}}|}));
+   p1538 "step candidate index" (step1_1538
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1538 "step finish numeric" (seq1538 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1538 "step usage only frame" (seq1538 [ {|{"usageMetadata":{"promptTokenCount":1538}}|} ]);
+   p1538 "step feedback other" (seq1538 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1538 "step error code string" (step1_1538 {|{"error":{"message":"m1538","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1538 "step candidates empty" (seq1538 [ {|{"candidates":[]}|} ]);
+   p1538 "step candidates null" (seq1538 [ {|{"candidates":null}|} ]);
+   p1538 "step top array" (step1_1538 {|{}|});
+   p1538 "step top number" (step1_1538 {|"x1538"|});
+   p1538 "step role MODEL caps" (step1_1538 {|{"candidates":[{"content":{"role":"MODEL1538","parts":[{"text":"hi1538"}]}}]}|});
+   p1538 "step text thought false" (step1_1538 (cand1538 {|{"text":"hi1538","thought":false}|}));
+   p1538 "step text thought string" (step1_1538 (cand1538 {|{"functionCall":{"id":"c1538","name":"f","args":{}},"thoughtSignature":"cs1538"},{"text":"hi1538"}|}));
+   (* N seq finish next sse (16) *)
+   p1538 "seq text then error" (seq1538 [ cand1538 {|{"text":"hi1538"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1538 "seq call finish max" (seq1538 [ cand1538 {|{"functionCall":{"id":"c1538","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1538 "seq next before any" (seqnr1538 [ `S {|{"text":"hi1538"}|}; `N ]);
+   p1538 "seq next after finish" (seqnr1538 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1538 "sse crlf" (evs1538 (G1538.parse_sse ("data: " ^ cand1538 {|{"text":"hi1538"}|} ^ "\n")));
+   p1538 "sse multiline data" (evs1538 (G1538.parse_sse ("id: 1538\ndata: " ^ cand1538 {|{"text":"hi1538"}|} ^ "\n\n")));
+   p1538 "sse done marker" (evs1538 (G1538.parse_sse "data: [DONE]\n\n"));
+   p1538 "sse empty body" (evs1538 (G1538.parse_sse ""));
+   p1538 "sse include raw error" (evs1538 (G1538.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1538\",\"code\":500}}\n\n"));
+   p1538 "seq two finishes" (seq1538 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1538 "seq feedback then finish" (seq1538 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1538 "seq usage twice finish" (seq1538
+   [ {|{"usageMetadata":{"promptTokenCount":3076,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1538,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1538 "sse custom route valid" (evs1538 (G1538.parse_sse ~route:"google/generate1538"
+   ("data: " ^ cand1538 {|{"text":"hi1538"}|} ^ "\n\n")));
+   p1538 "sse custom metadata key" (evs1538 (G1538.parse_sse ~metadata_key:"google1538"
+   ("data: " ^ cand1538 {|{"text":"hi1538"}|} ^ "\n\n")));
+   p1538 "seq reasoning call sig" (seq1538 [ cand1538 {|{"functionCall":{"id":"c1538","name":"f","args":{}},"thoughtSignature":"cs1538"}|};
+   cand1538 {|{"text":"r1538","thought":true,"thoughtSignature":"rs1538"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1538 "finish events empty parser" (evs1538 (Ok (G1538.next_request (G1538.create_parser ()))))
+   end in
+   let all1538 = List.rev !M1538.collected1538 in
+   let slice1538 a1538 b1538 =
+     List.filteri (fun i1538 _ -> i1538 >= a1538 && i1538 < b1538) all1538
+   in
+   check "D1538 1 path consts"
+     (slice1538 0 8 =
+      [
+        "/models/m1538:x:streamGenerateContent?alt=sse";
+        "/models/m1538{y}:streamGenerateContent?alt=sse";
+        "/models/m1538@x:streamGenerateContent?alt=sse";
+        "/models/m1538~q:streamGenerateContent?alt=sse";
+        "/models/models/m1538/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-1026@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1538gemini true false true" ])
+   ;
+   check "D1538 2 legacy suffix punct"
+     (slice1538 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1538 3 legacy version caps"
+     (slice1538 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1538 4 omits majors"
+     (slice1538 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1538 5 omits live gemma"
+     (slice1538 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1538 6 fit escape wrap"
+     (slice1538 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1538";
+        "4" ])
+   ;
+   check "D1538 7 escape tool schema"
+     (slice1538 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1538'&amp;";
+        "&amp;lt;1538&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1538\\tb1538\\t\\n</system-update>" ])
+   ;
+   check "D1538 8 tool config media"
+     (slice1538 56 64 =
+      [
+        "{\"text\":\"v1538\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1538\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1538\":1538}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-15.38}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1538 9 media ref bytes"
+     (slice1538 64 72 =
+      [
+        "1538&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1538&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1538\",\"parametersJsonSchema\":{\"type\":\"1538\"}}";
+        "{\"text\":\"x1538\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1538/v1538.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1538 10 media types gs"
+     (slice1538 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1538\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTUzOA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1538\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1538\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1538\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE1Mzg=\"}}" ])
+   ;
+   check "D1538 11 contents system sig"
+     (slice1538 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1538\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1538/v1538.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1538\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1538\"},{\"text\":\"<system-update>\\nt1538\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1538\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1538\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1538\",\"thought\":true,\"thoughtSignature\":\"rs1538\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1538\",\"thoughtSignature\":\"ts1538\"}]}]" ])
+   ;
+   check "D1538 12 contents empty lists"
+     (slice1538 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1538\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1538\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1538\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1538\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1538\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1538\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1538\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1538\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1538\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1538\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1538 13 contents omit emoji"
+     (slice1538 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1538\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1538\",\"response\":{\"name\":\"g1538\",\"content\":\"s1538\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1538\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281538 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1538 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1538\\n\"}]}]" ])
+   ;
+   check "D1538 14 calls signed inputs"
+     (slice1538 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1538\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1538\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1538\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1538\",\"name\":\"f\",\"args\":15.38},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1538\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1538\",\"name\":\"f\",\"args\":{\"x1538\":[3076]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1538 15 call inputs results"
+     (slice1538 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1538]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1538\"}}},{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1538\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1538\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1538\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1538\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1538/v1538.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1538\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1538\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1538\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1538\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1538\"}}}]}]" ])
+   ;
+   check "D1538 16 tool content pending"
+     (slice1538 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1538\",\"name\":\"f1538.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1538\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1538\",\"response\":{\"name\":\"f1538\",\"content\":\"r1538\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1538\\nb1538\\nc1538\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1538\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1538\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1538\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1538\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE1Mzg=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1538\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1538\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1538\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1538\",\"thought\":true},{\"text\":\"t1538\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1538\"}]}]" ])
+   ;
+   check "D1538 17 result omit keep"
+     (slice1538 128 136 =
+      [
+        "{\"temperature\":3.538}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.538}";
+        "{\"topK\":1538}";
+        "{\"seed\":3076}";
+        "{\"maxOutputTokens\":-1538}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1538 18 tool content order"
+     (slice1538 136 144 =
+      [
+        "{\"stopSequences\":[\"1538\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1538,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":3076,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1538\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1538\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1538\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}]}" ])
+   ;
+   check "D1538 19 gen temp top seed"
+     (slice1538 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"serviceTier\":\"standard1538\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"labels\":{\"k1538\":\"v1538\",\"k1538\":\"w1538\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"safetySettings\":[1538]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"safetySettings\":\"1538\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1538\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1538\",\"description\":\"d-f1538\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1538 20 gen budget level body"
+     (slice1538 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1538\",\"description\":\"d-f1538\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1538\",\"description\":\"d-g1538\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1538\"}]}]}";
+        "{\"maxOutputTokens\":1538,\"temperature\":15.38,\"topP\":-1.538,\"topK\":3076,\"seed\":-3076,\"stopSequences\":[\"\",\"x1538\"]}";
+        "problem=invalid-request message=ia1538 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1538\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1538 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1538\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1538 status=403 code=PERMISSION_DENIED1538 body={\"error\":{\"message\":\"pd1538\",\"code\":403,\"status\":\"PERMISSION_DENIED1538\"}} cause=-";
+        "problem=rate-limit message=rl1538 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1538\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1538 21 body tier labels safety"
+     (slice1538 160 168 =
+      [
+        "problem=internal message=int1538 status=501 code=- body={\"error\":{\"message\":\"int1538\",\"code\":501}} cause=-";
+        "problem=internal message=bg1538 status=503 code=- body={\"error\":{\"message\":\"bg1538\",\"code\":503}} cause=-";
+        "problem=internal message=de1538 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1538\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1538 status=404 code=- body={\"error\":{\"message\":\"cc1538\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1538 status=- code=400 body={\"error\":{\"message\":\"m1538\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1538 status=429 code=- body={\"error\":{\"message\":\"m1538\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1538 22 body system tools choice"
+     (slice1538 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1538 status=400 code=- body={\"error\":{\"message\":\"m1538\",\"code\":400,\"details\":{\"x\":1538}}} cause=-";
+        "problem=invalid-request message=m1538 status=400 code= body={\"error\":{\"message\":\"m1538\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1538 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1538 23 error codes status"
+     (slice1538 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1538 24 error fields top"
+     (slice1538 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1538";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1538 25 finish mapping terminal"
+     (slice1538 192 200 =
+      [
+        "in=1538. out=- noncached=1538. cached=- reasoning=- total=1538. cost=- src=-";
+        "in=- out=1538. noncached=- cached=- reasoning=- total=1538. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1538. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1538. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1538. reasoning=- total=- cost=- src=-";
+        "in=3076. out=- noncached=3076. cached=- reasoning=- total=3076. cost=- src=-";
+        "in=-3076. out=-1538. noncached=-3076. cached=- reasoning=- total=-4614. cost=- src=-";
+        "in=1538.5 out=3076.5 noncached=1538.5 cached=- reasoning=- total=4615. cost=- src=-" ])
+   ;
+   check "D1538 26 filtered usage single"
+     (slice1538 200 208 =
+      [
+        "in=1538. out=- noncached=1538. cached=- reasoning=- total=1538. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=3076. out=- noncached=3076. cached=- reasoning=- total=3076. cost=- src=-";
+        "in=3076. out=4614. noncached=0. cached=3076. reasoning=3076. total=1538. cost=15.38 src=provider";
+        "None";
+        "in=- out=1538. noncached=- cached=- reasoning=- total=1538. cost=2.538 src=provider";
+        "in=1538. out=18. noncached=1538. cached=- reasoning=- total=1556. cost=- src=-";
+        "in=3076. out=3. noncached=1538. cached=1538. reasoning=- total=3079. cost=- src=-" ])
+   ;
+   check "D1538 27 usage combos continued"
+     (slice1538 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=4614. total=- cost=- src=-";
+        "in=1538. out=- noncached=1538. cached=- reasoning=- total=1538. cost=5.076 src=provider";
+        "none";
+        "-1538.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1538 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1538 f {\"x\":1538} native=None | Text_start text-0 | Text_delta text-0 post1538 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1538 native=google={\"thoughtSignature\":\"ts1538\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1538} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1538 28 continued sum parser"
+     (slice1538 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1538 native=google={\"thoughtSignature\":\"sig1538\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1538 f 1538 native=None";
+        "Ok[1] Tool_call c1538 f true native=None";
+        "Ok[1] Tool_call c1538 f \"x1538\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1538 29 parser calls args"
+     (slice1538 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1538,\"data\":\"AA1538\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1538. out=- noncached=1538. cached=- reasoning=- total=1538. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1538 30 parser parts candidates"
+     (slice1538 232 240 =
+      [
+        "Error problem=rate-limit message=m1538 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1538\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1538 native=None";
+        "Ok[3] Tool_call c1538 f {} native=google={\"thoughtSignature\":\"cs1538\"} | Text_start text-0 | Text_delta text-0 hi1538 native=None" ])
+   ;
+   check "D1538 31 seq next sse"
+     (slice1538 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1538 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1538 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1538 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1538 32 sse seq text finish"
+     (slice1538 248 256 =
+      [
+        "Error problem=internal message=m1538 status=500 code=- body={\"error\":{\"message\":\"m1538\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1538. out=1. noncached=1538. cached=- reasoning=- total=1539. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1538 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1538 native=None";
+        "Ok[1] Tool_call c1538 f {} native=google={\"thoughtSignature\":\"cs1538\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1538 native=google={\"thoughtSignature\":\"rs1538\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1538\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
